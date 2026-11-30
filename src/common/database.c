@@ -3963,10 +3963,12 @@ static gboolean pid_is_alive(int pid)
 
     if(g_file_get_contents(filename, &contents, NULL, NULL))
     {
-      if(strstr(contents, "darktable") == NULL)
+      // the engine binary is lighthouse-engine, which has no "darktable" in
+      // its name, so both names have to count as one of us
+      if(strstr(contents, "darktable") == NULL && strstr(contents, "lighthouse") == NULL)
       {
-        // If the cmdline of the app with the pid does not contain the string
-        // "darktable," we assume that the pid recorded in the lock file has
+        // If the cmdline of the app with the pid does not contain either
+        // string, we assume that the pid recorded in the lock file has
         // been assigned to an unrelated app (this can realistically happen,
         // for example, after a system reboot). So the recorded pid is not
         // the pid of the darktable instance that is alive.

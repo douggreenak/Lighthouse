@@ -38,6 +38,14 @@ def main():
         assert any(r.cancelled for r in results[:-1]), "nothing was skipped"
 
         assert eng.call("thumbnail").result(30).is_error  # a tool error is a result
+
+        # a second engine on the same library must be refused, not run beside the first
+        try:
+            Engine(os.path.join(tmp, "cfg"), binary)
+            raise AssertionError("a second engine opened a library that is already open")
+        except EngineError as e:
+            assert "already open" in str(e), e
+
         eng.close()
         try:
             eng.call("list_images").result(5)
