@@ -42,6 +42,10 @@ A very different subject, a night sky with the Basic panel:
 
 ![Night sky](doc/screenshots/08_darkroom_night.jpg)
 
+## Why "Lighthouse"?
+
+Lightroom is a room. A lighthouse is bigger than a room: it stands on its own, can be seen from a long way off, and helps you find your way. That is the idea behind the name. The goal is a photo library and editor that is not boxed in by a subscription or a single company, and that you can read, change and keep.
+
 ## What is different from darktable
 
 - **Lighthouse theme**: navy-slate panels with an amber accent. The area around the photo stays neutral grey so colors are judged accurately.
@@ -80,7 +84,7 @@ I tested this against a synthetic catalog, and confirmed that Lighthouse imports
 
 ## Installing
 
-Download a package from the [releases page](https://github.com/douggreenak/Photo-Editor/releases) when one is attached:
+Download a package from the [releases page](https://github.com/douggreenak/Lighthouse/releases) when one is attached:
 
 - Linux: the `.AppImage` (make it executable and run it)
 - Windows: the `.exe` installer
@@ -93,8 +97,8 @@ Lighthouse builds like darktable. On Ubuntu:
 ```bash
 sudo apt-get build-dep darktable        # needs deb-src enabled
 sudo apt-get install ninja-build libpotrace-dev libarchive-dev
-git clone --recurse-submodules https://github.com/douggreenak/Photo-Editor
-cd Photo-Editor
+git clone --recurse-submodules https://github.com/douggreenak/Lighthouse
+cd Lighthouse
 ./build.sh --build-type RelWithDebInfo --build-dir ../build
 ../build/bin/darktable
 ```

@@ -7,7 +7,7 @@
 #define MyAppCopyright "Copyright © 2009-" + CurrentYear + " darktable developers and contributors"
 
 #define MyAppPublisher "Lighthouse"
-#define MyAppURL "https://github.com/douggreenak/Photo-Editor"
+#define MyAppURL "https://github.com/douggreenak/Lighthouse"
 #define MyAppExeName "darktable.exe"
 #define MyAppCliExeName "darktable-cli.exe"
 
