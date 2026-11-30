@@ -1427,6 +1427,64 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   return TRUE;
 }
 
+// a preview must leave no trace, so the stack goes onto a duplicate row that
+// is removed again. the source image and its sidecar are never written
+gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
+                               uint8_t **png_out, size_t *png_len, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "preview: imgid is required"); return FALSE; }
+  if(size < 64) size = 64;
+  if(size > 2048) size = 2048;
+
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+
+  const dt_imgid_t dup = dt_image_duplicate(imgid);
+  if(!dt_is_valid_imgid(dup))
+  {
+    _xmp_unmute(&mute);
+    _seterr(err, "preview: image %d not found", imgid);
+    return FALSE;
+  }
+  dt_history_copy_and_paste_on_image(imgid, dup, FALSE, NULL, TRUE, TRUE, FALSE);
+
+  int history_end = -1;
+  cairo_surface_t *surf = NULL;
+  if(_commit_stack(dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
+    surf = _render_to_surface(dup, size, size, -1, err);
+
+  // main.module_order has no foreign key (see _drop_scratch), so it is
+  // cleared by hand; everything else goes with the row
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  if(db && sqlite3_prepare_v2(db, "DELETE FROM main.module_order WHERE imgid = ?1",
+                              -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, dup);
+    sqlite3_step(st);
+    sqlite3_finalize(st);
+  }
+  dt_image_remove(dup);
+  _xmp_unmute(&mute);
+
+  if(!surf) return FALSE;
+  GByteArray *buf = g_byte_array_new();
+  gboolean ok = FALSE;
+  if(cairo_surface_write_to_png_stream(surf, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
+  {
+    *png_len = buf->len;
+    *png_out = g_byte_array_free(buf, FALSE);
+    ok = TRUE;
+  }
+  else
+  {
+    g_byte_array_free(buf, TRUE);
+    _seterr(err, "PNG encoding failed");
+  }
+  cairo_surface_destroy(surf);
+  return ok;
+}
+
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,
                                  int history_end, char **err)

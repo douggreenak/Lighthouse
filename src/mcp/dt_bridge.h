@@ -55,6 +55,14 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 
+/** render a library image with `stack` (JsonArray*) applied on top of its
+    current edits, for live feedback while a slider moves. unlike render, nothing
+    persists: the stack goes to a throwaway duplicate that is deleted before this
+    returns, so the image, its history and its sidecar are untouched. `size` is
+    the longest side in pixels */
+gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
+                               uint8_t **png_out, size_t *png_len, char **err);
+
 /** like render, but returns per-channel statistics as JSON instead of a PNG */
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,

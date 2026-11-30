@@ -190,6 +190,9 @@ jobs:
           python3 "${SRC_DIR}/src/tests/mcp/thumbnail_cache.py" \
                   "${INSTALL_PREFIX}/bin/darktable-mcp" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
+          python3 "${SRC_DIR}/src/tests/mcp/preview.py" \
+                  "${INSTALL_PREFIX}/bin/darktable-mcp" \
+                  "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
 
   Windows:
     name: Windows_${{ matrix.msystem }}_${{ matrix.btype }}

@@ -246,6 +246,27 @@ static JsonNode *_tool_thumbnail(JsonObject *args)
   return r;
 }
 
+static JsonNode *_tool_preview(JsonObject *args)
+{
+  const int imgid = _arg_int(args, "imgid", 0);
+  if(imgid <= 0) return _text_result("preview: imgid is required", TRUE);
+  JsonArray *stack = _arg_array(args, "stack");
+
+  uint8_t *png = NULL;
+  size_t len = 0;
+  char *err = NULL;
+  if(!dt_bridge_preview_png(imgid, _arg_int(args, "size", 1024), stack, &png, &len,
+                            &err))
+  {
+    JsonNode *r = _text_result(err ? err : "preview failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  JsonNode *r = _image_result(png, len);
+  g_free(png);
+  return r;
+}
+
 static JsonNode *_tool_image_stats(JsonObject *args)
 {
   const char *path; int imgid, w, h, he; gboolean dtm; JsonArray *stack;
@@ -537,6 +558,7 @@ static const mcp_handler_t _handlers[] = {
   { "encode_params",    _tool_encode_params },
   { "render",           _tool_render },
   { "thumbnail",        _tool_thumbnail },
+  { "preview",          _tool_preview },
   { "image_stats",      _tool_image_stats },
   { "list_images",      _tool_list_images },
   { "get_history",      _tool_get_history },

@@ -187,6 +187,28 @@ millisecond and an edit makes the next call re-render. Unlike `render` it never
 takes a stack and never changes the image. Library images only: it needs an
 `imgid`.
 
+### Live preview
+
+| Tool | Input | Output |
+|------|-------|--------|
+| `preview` | `{imgid, size?, stack?}` | PNG image block, or `cancelled: true` |
+
+Renders a library image with `stack` layered on its current edits and keeps
+nothing: the stack is applied to a duplicate row that is deleted before the
+call returns, so the image, its history and its sidecar are untouched (use
+`render` to commit an edit). `size` is the longest side, 64 to 2048, default
+1024.
+
+Cancellation: requests are read by a separate thread, so the server can see
+what is queued behind the one it is about to run. When a later `preview` for
+the same `imgid` is already waiting, the earlier one is not rendered and is
+answered at once with `cancelled: true`. A client can therefore send a preview
+on every slider tick and only the newest is rendered. A render already running
+is not interrupted; it finishes, and the queued newer one runs next.
+
+Measured on a 3840x2517 JPEG: roughly 0.5 s at 512 px and 0.6 s at 1024 px per
+preview. Raw files have not been measured and will be slower.
+
 ### Input
 
 `render`, `image_stats` and `export_images` take either an `imgid` or a

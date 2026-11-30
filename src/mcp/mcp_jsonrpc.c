@@ -163,6 +163,23 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
   _send_result(out, id, result);
 }
 
+// the answer to a preview that a newer request has made pointless
+static JsonNode *_cancelled_result(void)
+{
+  JsonObject *block = json_object_new();
+  json_object_set_string_member(block, "type", "text");
+  json_object_set_string_member(block, "text", "{\"cancelled\":true}");
+  JsonArray *content = json_array_new();
+  json_array_add_object_element(content, block);
+  JsonObject *res = json_object_new();
+  json_object_set_array_member(res, "content", content);
+  json_object_set_boolean_member(res, "isError", FALSE);
+  json_object_set_boolean_member(res, "cancelled", TRUE);
+  JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(node, res);
+  return node;
+}
+
 // ---------------------------------------------------------------------------
 // read loop
 // ---------------------------------------------------------------------------
@@ -172,38 +189,141 @@ static void _rstrip(char *s, ssize_t *n)
   while(*n > 0 && (s[*n - 1] == '\n' || s[*n - 1] == '\r')) s[--(*n)] = '\0';
 }
 
-void mcp_jsonrpc_loop(FILE *in, FILE *out)
-{
-  char *line = NULL;
-  size_t cap = 0;
-  ssize_t n;
-  gboolean done = FALSE;
+// ---------------------------------------------------------------------------
+// input queue
+//
+// a reader thread takes messages off stdin as they arrive, so the loop can see
+// what is waiting behind the request it is about to run. that is what lets a
+// client send a preview for every slider tick while only the newest is rendered
+// ---------------------------------------------------------------------------
 
-  while(!done && (n = getline(&line, &cap, in)) != -1)
+typedef struct mcp_input_t
+{
+  FILE *in;
+  GMutex lock;
+  GCond ready;
+  GQueue messages;  // gchar*, one complete JSON message each
+  gboolean eof;
+} mcp_input_t;
+
+// one message: a bare line, or a Content-Length framed body. NULL at EOF
+static gchar *_read_message(FILE *in, char **line, size_t *cap)
+{
+  ssize_t n;
+  while((n = getline(line, cap, in)) != -1)
   {
-    _rstrip(line, &n);
+    _rstrip(*line, &n);
     if(n == 0) continue; // blank line between messages
 
-    char *msg = line;
-    char *framed_msg = NULL;
+    if(g_ascii_strncasecmp(*line, "Content-Length:", 15) != 0)
+      return g_strdup(*line);
 
-    if(g_ascii_strncasecmp(line, "Content-Length:", 15) == 0)
+    _use_framing = TRUE;
+    const long clen = strtol(*line + 15, NULL, 10);
+    // consume any remaining header lines up to the blank separator
+    while((n = getline(line, cap, in)) != -1)
     {
-      _use_framing = TRUE;
-      const long clen = strtol(line + 15, NULL, 10);
-      // consume any remaining header lines up to the blank separator
-      while((n = getline(&line, &cap, in)) != -1)
-      {
-        _rstrip(line, &n);
-        if(n == 0) break;
-      }
-      if(clen <= 0) continue;
-      framed_msg = g_malloc(clen + 1);
-      const size_t got = fread(framed_msg, 1, clen, in);
-      framed_msg[got] = '\0';
-      msg = framed_msg;
+      _rstrip(*line, &n);
+      if(n == 0) break;
     }
+    if(clen <= 0) continue;
+    gchar *body = g_malloc(clen + 1);
+    const size_t got = fread(body, 1, clen, in);
+    body[got] = '\0';
+    return body;
+  }
+  return NULL;
+}
 
+static gpointer _reader_thread(gpointer data)
+{
+  mcp_input_t *q = data;
+  char *line = NULL;
+  size_t cap = 0;
+  gchar *msg;
+  while((msg = _read_message(q->in, &line, &cap)))
+  {
+    g_mutex_lock(&q->lock);
+    g_queue_push_tail(&q->messages, msg);
+    g_cond_signal(&q->ready);
+    g_mutex_unlock(&q->lock);
+  }
+  free(line);
+  g_mutex_lock(&q->lock);
+  q->eof = TRUE;
+  g_cond_signal(&q->ready);
+  g_mutex_unlock(&q->lock);
+  return NULL;
+}
+
+static gchar *_next_message(mcp_input_t *q)
+{
+  g_mutex_lock(&q->lock);
+  while(g_queue_is_empty(&q->messages) && !q->eof) g_cond_wait(&q->ready, &q->lock);
+  gchar *msg = g_queue_pop_head(&q->messages);
+  g_mutex_unlock(&q->lock);
+  return msg;
+}
+
+// the imgid of a tools/call preview request, or 0 when `msg` is anything else
+static int _preview_target(const char *msg)
+{
+  if(!strstr(msg, "\"preview\"")) return 0; // cheap filter before parsing
+  JsonParser *parser = json_parser_new();
+  int imgid = 0;
+  if(json_parser_load_from_data(parser, msg, -1, NULL))
+  {
+    JsonNode *root = json_parser_get_root(parser);
+    JsonObject *req = root && JSON_NODE_HOLDS_OBJECT(root) ? json_node_get_object(root) : NULL;
+    const char *method = req && json_object_has_member(req, "method")
+                           ? json_object_get_string_member(req, "method") : NULL;
+    JsonNode *pn = req && json_object_has_member(req, "params")
+                     ? json_object_get_member(req, "params") : NULL;
+    JsonObject *params = pn && JSON_NODE_HOLDS_OBJECT(pn) ? json_node_get_object(pn) : NULL;
+    const char *name = params && json_object_has_member(params, "name")
+                         ? json_object_get_string_member(params, "name") : NULL;
+    if(method && !strcmp(method, "tools/call") && name && !strcmp(name, "preview")
+       && json_object_has_member(params, "arguments"))
+    {
+      JsonNode *an = json_object_get_member(params, "arguments");
+      if(JSON_NODE_HOLDS_OBJECT(an))
+      {
+        JsonObject *a = json_node_get_object(an);
+        if(json_object_has_member(a, "imgid"))
+          imgid = (int)json_object_get_int_member(a, "imgid");
+      }
+    }
+  }
+  g_object_unref(parser);
+  return imgid;
+}
+
+// true when a later preview of the same image is already waiting, so the one
+// about to run is out of date before it starts
+static gboolean _preview_superseded(mcp_input_t *q, const char *msg)
+{
+  const int imgid = _preview_target(msg);
+  if(imgid <= 0) return FALSE;
+  gboolean newer = FALSE;
+  g_mutex_lock(&q->lock);
+  for(GList *i = q->messages.head; i && !newer; i = i->next)
+    newer = _preview_target(i->data) == imgid;
+  g_mutex_unlock(&q->lock);
+  return newer;
+}
+
+void mcp_jsonrpc_loop(FILE *in, FILE *out)
+{
+  mcp_input_t q = { .in = in };
+  g_mutex_init(&q.lock);
+  g_cond_init(&q.ready);
+  g_queue_init(&q.messages);
+  GThread *reader = g_thread_new("mcp-reader", _reader_thread, &q);
+
+  gboolean done = FALSE;
+  gchar *msg;
+  while(!done && (msg = _next_message(&q)))
+  {
     JsonParser *parser = json_parser_new();
     GError *e = NULL;
     if(!json_parser_load_from_data(parser, msg, -1, &e))
@@ -211,7 +331,7 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       _send_error(out, NULL, ERR_PARSE, e ? e->message : "parse error");
       if(e) g_error_free(e);
       g_object_unref(parser);
-      g_free(framed_msg);
+      g_free(msg);
       continue;
     }
 
@@ -220,7 +340,7 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
     {
       _send_error(out, NULL, ERR_INVALID_REQUEST, "not a JSON-RPC object");
       g_object_unref(parser);
-      g_free(framed_msg);
+      g_free(msg);
       continue;
     }
 
@@ -239,7 +359,12 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
     else if(!strcmp(method, "tools/list"))
       _send_result(out, id, _tools_list_result());
     else if(!strcmp(method, "tools/call"))
-      _handle_tools_call(out, id, req);
+    {
+      if(_preview_superseded(&q, msg))
+        _send_result(out, id, _cancelled_result());
+      else
+        _handle_tools_call(out, id, req);
+    }
     else if(!strcmp(method, "ping"))
       _send_result(out, id, _empty_object());
     else if(g_str_has_prefix(method, "notifications/"))
@@ -253,8 +378,11 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       _send_error(out, id, ERR_METHOD_NOT_FOUND, "method not found");
 
     g_object_unref(parser);
-    g_free(framed_msg);
+    g_free(msg);
   }
 
-  g_free(line);
+  // the reader may still be blocked on stdin after a shutdown request; the
+  // process is about to exit, so it is left to die with it rather than joined
+  if(q.eof) g_thread_join(reader);
+  else g_thread_unref(reader);
 }
