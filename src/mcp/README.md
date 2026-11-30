@@ -216,6 +216,22 @@ is not interrupted; it finishes, and the queued newer one runs next.
 Measured on a 3840x2517 JPEG: roughly 0.5 s at 512 px and 0.6 s at 1024 px per
 preview. Raw files have not been measured and will be slower.
 
+### Crop and rotate
+
+These are ordinary modules, so they go in a `stack` for `preview` or `render`:
+
+| Want | Stack entry |
+|------|-------------|
+| crop to a region | `{"operation":"crop","params":{"cx":0.1,"cy":0.2,"cw":0.9,"ch":0.8}}` |
+| rotate 90 degrees | `{"operation":"flip","params":{"orientation":"ORIENTATION_ROTATE_CW_90_DEG"}}` |
+| straighten | `{"operation":"ashift","params":{"rotation":-1.5}}` (degrees) |
+
+`crop`'s `cx`, `cy` are the left and top edges and `cw`, `ch` are the right and
+bottom edges, all as fractions of the image (0 to 1), not a width and height.
+`ratio_n`/`ratio_d` only record the aspect-ratio choice for the GUI. Read the
+other fields with `module_schema`. Interactive handles on a canvas are a client
+job: it draws them and sends the numbers.
+
 ### Input
 
 `render`, `image_stats` and `export_images` take either an `imgid` or a

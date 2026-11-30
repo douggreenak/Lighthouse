@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -86,6 +87,24 @@ def main():
         cancelled = sum(1 for i in ids if results[i].get("cancelled"))
         assert cancelled >= 1, "no stale request was skipped"
         print("burst: %d of %d skipped" % (cancelled, len(ids)))
+
+        # crop, rotate and straighten need no tools of their own: they are
+        # ordinary modules in the stack (see "Crop and rotate" in src/mcp/README.md)
+        def dims(r):
+            png = base64.b64decode(r["content"][0]["data"])
+            return struct.unpack(">II", png[16:24])
+
+        w0, h0 = dims(plain)
+        cropped = tool("preview", imgid=imgid, size=400, stack=[
+            {"operation": "crop", "params": {"cx": 0.0, "cy": 0.0, "cw": 0.5, "ch": 1.0}}])
+        base = tool("preview", imgid=imgid, size=400)
+        bw, bh = dims(base)
+        cw, ch = dims(cropped)
+        assert abs((cw / ch) - 0.5 * (bw / bh)) < 0.05, ("crop", (bw, bh), (cw, ch))
+        rotated = tool("preview", imgid=imgid, size=400, stack=[
+            {"operation": "flip", "params": {"orientation": "ORIENTATION_ROTATE_CW_90_DEG"}}])
+        rw, rh = dims(rotated)
+        assert (rw < rh) == (bw > bh), ("rotate", (bw, bh), (rw, rh))
 
         assert tool("preview")["isError"], "a missing imgid should be an error"
         p.stdin.close()
