@@ -8,7 +8,9 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
 from .basic import SLIDERS, ops_in_stack, stack_for, values_from_history, zero_values  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
-PREVIEW_SIZE = 1600
+PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
+DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
+SETTLE_MS = 350
 COMMIT_DELAY_MS = 1200
 
 
@@ -22,6 +24,7 @@ class EditorPage(Adw.NavigationPage):
         self.values = zero_values()
         self.active_ops = set()      # modules switched on in the image's history
         self._loading = True
+        self._settle_id = 0
         self._seq = 0                # newest preview asked for
         self._shown = 0              # newest preview on screen
         self._commit_id = 0
@@ -131,19 +134,30 @@ class EditorPage(Adw.NavigationPage):
         if self._loading:
             return
         self.values[(s.op, s.field)] = v
-        self._request_preview()
+        self._request_preview(DRAG_SIZE)
+        self._schedule_settle()
         self._schedule_commit()
 
     def _on_reset(self, _btn):
         for scale, _l, _s in self._scales.values():
             scale.set_value(0)
 
-    def _request_preview(self):
+    def _schedule_settle(self):
+        if self._settle_id:
+            GLib.source_remove(self._settle_id)
+        self._settle_id = GLib.timeout_add(SETTLE_MS, self._settle)
+
+    def _settle(self):
+        self._settle_id = 0
+        self._request_preview(PREVIEW_SIZE)
+        return GLib.SOURCE_REMOVE
+
+    def _request_preview(self, size=PREVIEW_SIZE):
         self._seq += 1
         seq = self._seq
         stack = stack_for(self.values, self.active_ops)
         self.spinner.set_visible(True)
-        fut = self.engine.call("preview", imgid=self.photo.imgid, size=PREVIEW_SIZE, stack=stack)
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
 
     def _preview_done(self, seq, fut):
