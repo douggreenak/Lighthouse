@@ -4,7 +4,16 @@ Goal: a cross-platform replacement for Lightroom Classic that looks and feels na
 
 Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/issues) and grouped into milestones. This file is the overview; the issues are the source of truth for status.
 
-## Where we are (v0.2.0)
+## Where we are
+
+Released: v0.2.0. On `main` since then:
+
+- The engine has cached thumbnails, a live `preview` that skips stale requests, and refuses a second engine on one library. Preview is about 0.5 s at 512 px, short of the 100 ms goal (#46).
+- A GTK 4 + libadwaita client for Linux: library, viewer, six edit panels with 57 sliders, undo and redo, export.
+- A SwiftUI client for macOS, run and driven on a real Mac: the same, plus filters, histogram and presets.
+- A WinUI 3 client for Windows that has a library window and import. It compiles in CI and has never been run.
+
+Still true of v0.2.0:
 
 - The full darktable editor under the Lighthouse name, theme and icon, with a Lightroom-style Basic panel.
 - `tools/lrcat2xmp.py` carries ratings, labels and keywords over from a Lightroom catalog (tested on a synthetic catalog only).
@@ -14,10 +23,10 @@ Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/iss
 
 | Milestone | Focus | Status |
 |---|---|---|
-| [v0.3 Foundations](https://github.com/douggreenak/Lighthouse/milestone/1) | Engine API (thumbnails, live preview, events), CI and tests, install testing | next |
-| [v0.4 Linux native client](https://github.com/douggreenak/Lighthouse/milestone/2) | GTK 4 + libadwaita: library, viewer, Basic panel, export, Flatpak | planned |
-| [v0.5 macOS native client](https://github.com/douggreenak/Lighthouse/milestone/3) | SwiftUI with Liquid Glass, same scope | planned |
-| [v0.6 Windows native client](https://github.com/douggreenak/Lighthouse/milestone/4) | WinUI 3 with Mica, same scope | planned |
+| [v0.3 Foundations](https://github.com/douggreenak/Lighthouse/milestone/1) | Engine API (thumbnails, live preview, events), CI and tests, install testing | in progress |
+| [v0.4 Linux native client](https://github.com/douggreenak/Lighthouse/milestone/2) | GTK 4 + libadwaita: library, viewer, Basic panel, export, Flatpak | in progress |
+| [v0.5 macOS native client](https://github.com/douggreenak/Lighthouse/milestone/3) | SwiftUI with Liquid Glass, same scope | in progress |
+| [v0.6 Windows native client](https://github.com/douggreenak/Lighthouse/milestone/4) | WinUI 3 with Mica, same scope | started |
 | [v0.7 Lightroom migration](https://github.com/douggreenak/Lighthouse/milestone/5) | Develop settings, collections, presets, virtual copies | planned |
 | [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, tether, sync | planned |
 
