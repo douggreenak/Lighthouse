@@ -1,0 +1,76 @@
+/*
+    This file is part of darktable,
+    Copyright (C) 2026 darktable developers.
+
+    darktable is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    darktable is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/* Neutral dark workspace with lighter side panels, in the style of a
+   classic photo-library application. Tested with GTK 3.24. */
+
+@import url("darktable.css");
+@import url("chunk-fonts.css");
+
+/* General */
+@define-color selected_bg_color @grey_30;
+@define-color border_color @grey_05;
+@define-color bg_color @grey_20;                /* side panels */
+@define-color fg_color @grey_70;
+@define-color disabled_fg_color @grey_40;
+
+/* Scroll bars */
+@define-color scroll_bar_inactive @grey_35;
+@define-color scroll_bar_active @grey_55;
+@define-color scroll_bar_bg @grey_15;
+
+/* Modules box */
+@define-color plugin_bg_color @grey_20;
+@define-color plugin_label_color @grey_65;
+@define-color collapsible_bg_color @grey_25;
+
+/* Sliders and comboboxes */
+@define-color bauhaus_fill @grey_60;
+@define-color bauhaus_indicator_border @grey_20;
+@define-color bauhaus_bg_hover @grey_60;
+@define-color bauhaus_fg_hover @grey_95;
+@define-color bauhaus_fg_selected @grey_85;
+
+/* Buttons and tabs */
+@define-color button_bg @grey_25;
+@define-color button_hover_bg @grey_45;
+@define-color button_hover_fg @grey_10;
+
+/* Text fields */
+@define-color field_bg @grey_15;
+@define-color field_active_bg @grey_25;
+@define-color field_selected_bg @grey_35;
+
+/* Library grid and film strip: darker than the panels so the
+   thumbnails stand out */
+@define-color lighttable_bg_color @grey_15;
+@define-color lighttable_bg_font_color @grey_70;
+@define-color filmstrip_bg_color @grey_10;
+@define-color thumbnail_bg_color @grey_25;
+@define-color thumbnail_font_color @grey_70;
+@define-color thumbnail_fg_color @grey_40;
+@define-color thumbnail_selected_bg_color @grey_40;
+@define-color thumbnail_hover_bg_color @grey_30;
+@define-color thumbnail_hover_fg_color @grey_90;
+
+/* Histogram and graphs */
+@define-color graph_bg @grey_10;
+@define-color graph_fg @grey_70;
+
+/* hide selection frame in culling */
+@define-color culling_selected_border_color transparent;
