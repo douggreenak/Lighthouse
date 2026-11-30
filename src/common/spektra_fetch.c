@@ -1498,7 +1498,7 @@ static gpointer _fetch_worker(gpointer data)
        against another repository or ref */
     char why[256];
     if(unsupported_fmt > SF_PACK_FORMAT_MAX)
-      g_strlcpy(why, _("that data pack needs a newer darktable"), sizeof(why));
+      g_strlcpy(why, _("that data pack needs a newer Lighthouse"), sizeof(why));
     else if(unsupported_fmt)
       g_strlcpy(why, _("that data pack is too old for this darktable -- "
                        "the data repository needs re-exporting"), sizeof(why));
