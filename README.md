@@ -48,6 +48,18 @@ See the [roadmap](ROADMAP.md) for where the project is headed.
 
 Lightroom is a room. A lighthouse is bigger than a room: it stands on its own, can be seen from a long way off, and helps you find your way. That is the idea behind the name. The goal is a photo library and editor that is not boxed in by a subscription or a single company, and that you can read, change and keep.
 
+## Native clients (in development)
+
+The goal is for Lighthouse to look like a native app on each system. The engine runs as its own process, `lighthouse-engine`, and each platform gets a native front end on top of it. See [doc/NATIVE_UI_PLAN.md](doc/NATIVE_UI_PLAN.md).
+
+**Linux (GTK 4 + libadwaita)** is the first one and runs today from a build tree: a library grid and a viewer with a Basic panel whose sliders show a live preview and save into the photo's edit history. It is early: nine sliders, no export yet. See [clients/linux](clients/linux/README.md). The macOS and Windows clients have not been started.
+
+![Lighthouse for GNOME, library](doc/screenshots/linux_native_library.jpg)
+
+![Lighthouse for GNOME, editing](doc/screenshots/linux_native_editor.jpg)
+
+The full editor described above is still the classic GTK 3 app and remains the one to use for real work.
+
 ## What is different from darktable
 
 - **Lighthouse theme**: navy-slate panels with an amber accent. The area around the photo stays neutral grey so colors are judged accurately.

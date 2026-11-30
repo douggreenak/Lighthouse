@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
+from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 
 APP_ID = "io.github.douggreenak.Lighthouse"
@@ -23,6 +24,7 @@ CSS = b"""
 .thumb-info { background: linear-gradient(transparent, alpha(black, 0.6));
               color: white; padding: 18px 8px 6px 8px; border-radius: 0 0 8px 8px; }
 .stars { letter-spacing: 1px; font-size: 0.85em; }
+.viewer-surface { background: @view_bg_color; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
 """
 
@@ -112,9 +114,11 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.store = Gio.ListStore.new(Photo)
 
         split = Adw.NavigationSplitView()
-        self.set_content(split)
         split.set_sidebar(self._build_sidebar())
         split.set_content(self._build_content())
+        self.nav = Adw.NavigationView()
+        self.nav.add(Adw.NavigationPage(title="Lighthouse", child=split))
+        self.set_content(self.nav)
         self.connect("close-request", self._on_close)
         self.refresh()
 
@@ -147,6 +151,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.grid = Gtk.GridView(model=self.selection, factory=factory, max_columns=12,
                                  min_columns=2)
         self.grid.add_css_class("navigation-sidebar")
+        self.grid.set_single_click_activate(False)
+        self.grid.connect("activate", self._on_activate_photo)
         scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
 
         self.empty = Adw.StatusPage(
@@ -208,6 +214,28 @@ class LibraryWindow(Adw.ApplicationWindow):
                 photo.disconnect(item._handler)
                 item._handler = None
             self.loader.unwant(photo)
+
+    def _on_activate_photo(self, _grid, position):
+        photo = self.store.get_item(position)
+        if photo is not None:
+            self.nav.push(EditorPage(self, photo))
+
+    def open_neighbor(self, photo, delta):
+        for i in range(self.store.get_n_items()):
+            if self.store.get_item(i) is photo:
+                j = i + delta
+                if 0 <= j < self.store.get_n_items():
+                    self.nav.pop()
+                    self.nav.push(EditorPage(self, self.store.get_item(j)))
+                return
+
+    def photo_edited(self, photo):
+        """An edit was saved: the cached thumbnail is out of date."""
+        photo.texture = None
+        photo.queued = False
+        if photo.wanted:
+            self.loader.want(photo)
+        return GLib.SOURCE_REMOVE
 
     # -- data -----------------------------------------------------------
     def refresh(self, select_roll=None):

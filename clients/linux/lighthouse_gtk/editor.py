@@ -1,0 +1,202 @@
+"""Single-image viewer with the Basic panel."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
+
+from .basic import SLIDERS, ops_in_stack, stack_for, values_from_history, zero_values  # noqa: E402
+from .engine import EngineError  # noqa: E402
+
+PREVIEW_SIZE = 1600
+COMMIT_DELAY_MS = 1200
+
+
+class EditorPage(Adw.NavigationPage):
+    def __init__(self, window, photo):
+        name = photo.path.rsplit("/", 1)[-1]
+        super().__init__(title=name)
+        self.window = window
+        self.engine = window.engine
+        self.photo = photo
+        self.values = zero_values()
+        self.active_ops = set()      # modules switched on in the image's history
+        self._loading = True
+        self._seq = 0                # newest preview asked for
+        self._shown = 0              # newest preview on screen
+        self._commit_id = 0
+        self._scales = {}
+
+        header = Adw.HeaderBar()
+        self.status = Gtk.Label(css_classes=["dim-label"])
+        header.pack_end(self.status)
+        panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
+                                     tooltip_text="Show or hide the edit panel")
+        header.pack_end(panel_btn)
+
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
+                                   hexpand=True, vexpand=True)
+        self.picture.set_paintable(photo.texture)   # the thumbnail, until the preview arrives
+        self.picture.add_css_class("viewer-surface")
+        self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        overlay = Gtk.Overlay(child=self.picture)
+        overlay.add_overlay(self.spinner)
+
+        split = Adw.OverlaySplitView(sidebar_position=Gtk.PackType.END,
+                                     max_sidebar_width=340, min_sidebar_width=280,
+                                     sidebar_width_fraction=0.28)
+        split.set_content(overlay)
+        split.set_sidebar(self._build_panel())
+        panel_btn.bind_property("active", split, "show-sidebar",
+                                GObject.BindingFlags.BIDIRECTIONAL)
+        view = Adw.ToolbarView(content=split)
+        view.add_top_bar(header)
+        self.set_child(view)
+        self.connect("hidden", self._on_hidden)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        self.add_controller(keys)
+
+        self.engine.call("get_history", imgid=photo.imgid).add_done_callback(
+            lambda f: GLib.idle_add(self._history_loaded, f))
+
+    # -- panel ----------------------------------------------------------
+    def _build_panel(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=12,
+                      margin_bottom=18, margin_start=16, margin_end=16)
+        title = Gtk.Label(label="Basic", xalign=0, css_classes=["title-4"])
+        reset = Gtk.Button(label="Reset", tooltip_text="Set every slider back to zero",
+                           halign=Gtk.Align.END)
+        reset.add_css_class("flat")
+        reset.connect("clicked", self._on_reset)
+        top = Gtk.Box()
+        title.set_hexpand(True)
+        top.append(title)
+        top.append(reset)
+        box.append(top)
+        for s in SLIDERS:
+            box.append(self._slider_row(s))
+        scroll = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        return scroll
+
+    def _slider_row(self, s):
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        head = Gtk.Box()
+        name = Gtk.Label(label=s.label, xalign=0, hexpand=True)
+        value = Gtk.Label(label=s.show(0.0), xalign=1, css_classes=["dim-label", "numeric"])
+        head.append(name)
+        head.append(value)
+        adj = Gtk.Adjustment(value=0, lower=s.lo, upper=s.hi, step_increment=s.step,
+                             page_increment=s.step * 10)
+        scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
+                          draw_value=False, hexpand=True)
+        scale.add_mark(0, Gtk.PositionType.BOTTOM, None)
+        scale.connect("value-changed", self._on_slider, s, value)
+        click = Gtk.GestureClick()
+        click.connect("pressed", self._on_label_click, scale)
+        name.add_controller(click)
+        name.set_tooltip_text("Double-click to reset")
+        row.append(head)
+        row.append(scale)
+        self._scales[(s.op, s.field)] = (scale, value, s)
+        return row
+
+    def _on_label_click(self, gesture, n_press, _x, _y, scale):
+        if n_press == 2:
+            scale.set_value(0)
+
+    # -- loading --------------------------------------------------------
+    def _history_loaded(self, fut):
+        try:
+            history = fut.result().json
+        except (EngineError, ValueError):
+            history = []
+        self.values = values_from_history(history)
+        self.active_ops = {i["operation"] for i in history
+                           if i.get("enabled") and i.get("multi_priority", 0) == 0}
+        for key, (scale, label, s) in self._scales.items():
+            scale.set_value(self.values[key])
+            label.set_text(s.show(self.values[key]))
+        self._loading = False
+        self._request_preview()
+        return GLib.SOURCE_REMOVE
+
+    # -- editing --------------------------------------------------------
+    def _on_slider(self, scale, s, label):
+        v = scale.get_value()
+        label.set_text(s.show(v))
+        if self._loading:
+            return
+        self.values[(s.op, s.field)] = v
+        self._request_preview()
+        self._schedule_commit()
+
+    def _on_reset(self, _btn):
+        for scale, _l, _s in self._scales.values():
+            scale.set_value(0)
+
+    def _request_preview(self):
+        self._seq += 1
+        seq = self._seq
+        stack = stack_for(self.values, self.active_ops)
+        self.spinner.set_visible(True)
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=PREVIEW_SIZE, stack=stack)
+        fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
+
+    def _preview_done(self, seq, fut):
+        try:
+            res = fut.result()
+        except EngineError as e:
+            self.status.set_text(str(e))
+            return GLib.SOURCE_REMOVE
+        if res.cancelled or seq < self._shown:
+            return GLib.SOURCE_REMOVE   # a newer request is on its way or already shown
+        if res.is_error:
+            self.status.set_text(res.text)
+        else:
+            self._shown = seq
+            try:
+                self.picture.set_paintable(Gdk.Texture.new_from_bytes(
+                    GLib.Bytes.new(res.image_bytes)))
+                self.status.set_text("")
+            except GLib.Error:
+                self.status.set_text("could not show the preview")
+        if seq == self._seq:
+            self.spinner.set_visible(False)
+        return GLib.SOURCE_REMOVE
+
+    def _on_key(self, _ctl, keyval, _code, state):
+        # keys typed into a slider or text field belong to it, not to the viewer
+        if isinstance(self.get_root().get_focus(), (Gtk.Editable, Gtk.Scale)):
+            return False
+        if keyval == Gdk.KEY_Escape:
+            self.window.nav.pop()
+        elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
+            self.window.open_neighbor(self.photo, -1 if keyval == Gdk.KEY_Left else 1)
+        else:
+            return False
+        return True
+
+    # -- saving ---------------------------------------------------------
+    def _schedule_commit(self):
+        if self._commit_id:
+            GLib.source_remove(self._commit_id)
+        self._commit_id = GLib.timeout_add(COMMIT_DELAY_MS, self._commit)
+
+    def _commit(self):
+        self._commit_id = 0
+        stack = stack_for(self.values, self.active_ops)
+        if not stack:
+            return GLib.SOURCE_REMOVE
+        fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=64,
+                               height=64, stack=stack)
+        on, off = ops_in_stack(stack), {e["operation"] for e in stack if not e.get("enabled", True)}
+        self.active_ops = (self.active_ops | on) - off
+        fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo))
+        return GLib.SOURCE_REMOVE
+
+    def _on_hidden(self, *_a):
+        # leaving the page must not lose an edit still waiting for its delay
+        if self._commit_id:
+            GLib.source_remove(self._commit_id)
+            self._commit()
