@@ -11,42 +11,40 @@
   <translation type="gettext">darktable</translation>
   <description>
     <_p>
-      darktable manages your camera raw files and images in a database, lets you
-      view them through lighttable mode and develop/enhance them in darkroom mode.
+      Lighthouse manages your camera raw files and images in a library, lets you
+      view them in a lighttable and develop them non-destructively in a darkroom.
+      It is a Lightroom Classic style photo workflow without a subscription.
     </_p>
     <_p>
       Other modes besides lighttable and darkroom are a map for geotagging,
       tethering, print and a slideshow.
     </_p>
     <_p>
-      darktable supports most modern cameras' raw formats, and does all
-      of its processing at very high precision.
+      Lighthouse is based on darktable. It supports most modern cameras' raw
+      formats, and does all of its processing at very high precision.
     </_p>
   </description>
   <screenshots>
-    <screenshot width="1920" height="1080">
-      <image>https://www.darktable.org/images/darktable-appdata-lighttable.jpg</image>
-      <_caption>Virtual light table, showing a collection</_caption>
+    <screenshot width="1600" height="1000">
+      <image>https://raw.githubusercontent.com/douggreenak/Lighthouse/main/doc/screenshots/01_library.jpg</image>
+      <_caption>Library grid with ratings and color labels</_caption>
     </screenshot>
-    <screenshot width="1920" height="1080" type="default">
-      <image>https://www.darktable.org/images/darktable-appdata-darkroom1.jpg</image>
-      <_caption>Virtual dark room with an opened image</_caption>
+    <screenshot width="1600" height="1000" type="default">
+      <image>https://raw.githubusercontent.com/douggreenak/Lighthouse/main/doc/screenshots/04_darkroom_edited.jpg</image>
+      <_caption>Darkroom with the Basic panel</_caption>
     </screenshot>
-    <screenshot width="1920" height="1080">
-      <image>https://www.darktable.org/images/darktable-appdata-darkroom2.jpg</image>
-      <_caption>Virtual dark room, sharpening an image</_caption>
+    <screenshot width="1600" height="1000">
+      <image>https://raw.githubusercontent.com/douggreenak/Lighthouse/main/doc/screenshots/09_culling.jpg</image>
+      <_caption>Compare photos side by side</_caption>
     </screenshot>
-    <screenshot width="1920" height="1080">
-      <image>https://www.darktable.org/images/darktable-appdata-map.jpg</image>
-      <_caption>Show images on a map</_caption>
-    </screenshot>
-    <screenshot width="1920" height="1080">
-      <image>https://www.darktable.org/images/darktable-appdata-print.jpg</image>
-      <_caption>Print your images</_caption>
+    <screenshot width="1600" height="1000">
+      <image>https://raw.githubusercontent.com/douggreenak/Lighthouse/main/doc/screenshots/06_darkroom_color.jpg</image>
+      <_caption>Color equalizer</_caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release date="2026-11-30" version="0.2.0"/>
     <release date="2026-10-04" version="5.6.2"/>
     <release date="2026-08-27" version="5.6.1"/>
     <release date="2026-06-21" version="5.6.0"/>
@@ -82,11 +80,10 @@
     <release date="2019-03-07" version="2.6.1"/>
     <release date="2018-12-24" version="2.6.0"/>
   </releases>
-  <developer id="org.darktable">
-    <name>darktable developers</name>
+  <developer id="io.github.douggreenak">
+    <name>Lighthouse contributors</name>
   </developer>
-  <url type="homepage">https://www.darktable.org/</url>
-  <url type="bugtracker">https://github.com/darktable-org/darktable/issues</url>
-  <url type="help">https://www.darktable.org/resources/</url>
-  <update_contact>darktable-dev@lists.darktable.org</update_contact>
+  <url type="homepage">https://github.com/douggreenak/Lighthouse</url>
+  <url type="bugtracker">https://github.com/douggreenak/Lighthouse/issues</url>
+  <url type="help">https://github.com/douggreenak/Lighthouse#readme</url>
 </component>
