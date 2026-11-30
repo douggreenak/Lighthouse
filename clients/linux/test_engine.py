@@ -39,6 +39,20 @@ def main():
 
         assert eng.call("thumbnail").result(30).is_error  # a tool error is a result
 
+        # an engine copied away from its data and modules must say so at start
+        # instead of crashing in the pixelpipe on the first render (issue #48)
+        bare = os.path.join(tmp, "bare", "bin")
+        os.makedirs(bare)
+        shutil.copy(binary, bare)
+        try:
+            Engine(os.path.join(tmp, "cfg_bare"), os.path.join(bare, os.path.basename(binary)))
+            raise AssertionError("an engine with no data folder started")
+        except EngineError as e:
+            if "shared libraries" in str(e):
+                print("bare-engine check skipped: the copy cannot load its libraries")
+            else:
+                assert "cannot find its" in str(e) and "--datadir" in str(e), e
+
         # a second engine on the same library must be refused, not run beside the first
         try:
             Engine(os.path.join(tmp, "cfg"), binary)

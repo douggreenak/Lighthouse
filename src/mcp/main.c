@@ -121,10 +121,27 @@ int main(int argc, char **argv)
   // in-memory catalog, also costs access to the user's images
   dt_bridge_set_read_only(read_only);
 
+  // an engine copied out of its tree has no data and no processing modules.
+  // it would still start, then crash in the pixelpipe on the first render, so
+  // say what is missing now. both are found relative to the binary
+  // (../share/darktable and ../lib/darktable), or by --datadir and --moduledir
   gchar *tools_file = g_build_filename(datadir, "mcp_tools.json", NULL);
-  if(mcp_tools_load(tools_file) < 0)
-    fprintf(stderr, "darktable-mcp: no tools available (could not load '%s')\n",
-            tools_file);
+  const gboolean no_tools = mcp_tools_load(tools_file) < 0;
+  if(no_tools || !darktable.iop)
+  {
+    fprintf(stderr,
+            "lighthouse-engine: cannot find its %s%s%s.\n"
+            "  data folder: %s\n  modules folder: %s\n"
+            "  Run an installed copy of Lighthouse (ninja install), or point the engine\n"
+            "  at them with --datadir and --moduledir.\n",
+            no_tools ? "data files" : "", no_tools && !darktable.iop ? " and " : "",
+            darktable.iop ? "" : "processing modules", datadir, darktable.plugindir);
+    g_free(tools_file);
+    dt_cleanup();
+    if(proto_out) fflush(proto_out);
+    g_ptr_array_free(m, TRUE);
+    return 2;
+  }
   g_free(tools_file);
 
   dt_bridge_preview_sweep();
