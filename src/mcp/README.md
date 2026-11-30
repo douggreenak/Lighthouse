@@ -171,6 +171,19 @@ Standard MCP handshake over stdio, both newline-delimited JSON (default) and
 `doc_url` is the module's page in the darktable usermanual — fetch it for prose
 docs on what each parameter means.
 
+### Thumbnails
+
+| Tool | Input | Output |
+|------|-------|--------|
+| `thumbnail` | `{imgid, size?}` | PNG image block plus `cached` (boolean) |
+
+A small preview for grids and lists. `size` is the longest side, 16 to 1024,
+default 256. Results are cached under `<cachedir>/thumbnails`, keyed by image,
+size and a checksum of the decoded edit history, so repeat calls take about a
+millisecond and an edit makes the next call re-render. Unlike `render` it never
+takes a stack and never changes the image. Library images only: it needs an
+`imgid`.
+
 ### Input
 
 `render`, `image_stats` and `export_images` take either an `imgid` or a

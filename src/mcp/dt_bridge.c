@@ -1370,6 +1370,63 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
   return ok;
 }
 
+// cache file for an image at a size; the name carries a checksum of the
+// decoded history, so editing the image makes the old file unreachable. the
+// stored history hash is not used: a stack render does not refresh it
+static char *_thumbnail_cache_file(int imgid, int size)
+{
+  char *err = NULL;
+  char *history = dt_bridge_get_history_json(imgid, &err);
+  g_free(err);
+  char *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA1, history ? history : "", -1);
+  g_free(history);
+
+  char cachedir[PATH_MAX] = { 0 };
+  dt_loc_get_user_cache_dir(cachedir, sizeof(cachedir));
+  char *dir = g_build_filename(cachedir, "thumbnails", NULL);
+  g_mkdir_with_parents(dir, 0755);
+  char *name = g_strdup_printf("%d-%d-%s.png", imgid, size, sum);
+  char *file = g_build_filename(dir, name, NULL);
+  g_free(name);
+  g_free(sum);
+  g_free(dir);
+  return file;
+}
+
+gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
+                                 size_t *png_len, gboolean *cached, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "thumbnail: imgid is required"); return FALSE; }
+  if(size < 16) size = 16;
+  if(size > 1024) size = 1024;
+
+  char *file = _thumbnail_cache_file(imgid, size);
+  gchar *data = NULL;
+  gsize len = 0;
+  if(g_file_get_contents(file, &data, &len, NULL) && len > 0)
+  {
+    g_free(file);
+    *png_out = (uint8_t *)data;
+    *png_len = len;
+    *cached = TRUE;
+    return TRUE;
+  }
+  g_free(data);
+  g_free(file);
+
+  *cached = FALSE;
+  if(!dt_bridge_render_png(NULL, imgid, size, size, NULL, FALSE, -1,
+                           png_out, png_len, err))
+    return FALSE;
+  // the first render of an undeveloped image writes its auto-applied history,
+  // so the key is derived again after rendering
+  file = _thumbnail_cache_file(imgid, size);
+  // a failed cache write only costs speed, so it is not an error
+  g_file_set_contents(file, (const gchar *)*png_out, *png_len, NULL);
+  g_free(file);
+  return TRUE;
+}
+
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,
                                  int history_end, char **err)

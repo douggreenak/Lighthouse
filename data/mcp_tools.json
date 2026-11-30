@@ -82,6 +82,19 @@
     }
   },
   {
+    "name": "thumbnail",
+    "description": "A small PNG of a library image for grids and lists. Cached on disk by image, size and edit history, so repeat calls are fast and an edit refreshes it. The result carries `cached`: true when the cache answered. Unlike render it never changes the image.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer", "description": "library image id" },
+        "size": { "type": "integer", "description": "longest side in pixels, 16 to 1024, default 256" }
+      },
+      "required": ["imgid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "image_stats",
     "description": "Like render, but returns per-channel statistics (min/max/mean/p1/p50/p99 + clip counts) of the developed preview instead of a PNG. Useful for measuring the tonal effect of a param change.",
     "inputSchema": {

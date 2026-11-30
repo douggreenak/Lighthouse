@@ -49,6 +49,12 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
                               int history_end, uint8_t **png_out, size_t *png_len,
                               char **err);
 
+/** a small PNG of a library image, cached on disk under the user cache dir.
+    the cache key is imgid, size and the image's current history hash, so an
+    edit makes the next call re-render; `cached` reports whether it was a hit */
+gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
+                                 size_t *png_len, gboolean *cached, char **err);
+
 /** like render, but returns per-channel statistics as JSON instead of a PNG */
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,

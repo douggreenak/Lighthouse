@@ -222,6 +222,30 @@ static JsonNode *_tool_render(JsonObject *args)
   return r;
 }
 
+static JsonNode *_tool_thumbnail(JsonObject *args)
+{
+  const int imgid = _arg_int(args, "imgid", 0);
+  if(imgid <= 0) return _text_result("thumbnail: imgid is required", TRUE);
+
+  uint8_t *png = NULL;
+  size_t len = 0;
+  gboolean cached = FALSE;
+  char *err = NULL;
+  if(!dt_bridge_thumbnail_png(imgid, _arg_int(args, "size", 256), &png, &len,
+                              &cached, &err))
+  {
+    JsonNode *r = _text_result(err ? err : "thumbnail failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  JsonNode *r = _image_result(png, len);
+  g_free(png);
+  // tell the caller whether the cache answered, so tests and clients can see it
+  JsonObject *res = json_node_get_object(r);
+  json_object_set_boolean_member(res, "cached", cached);
+  return r;
+}
+
 static JsonNode *_tool_image_stats(JsonObject *args)
 {
   const char *path; int imgid, w, h, he; gboolean dtm; JsonArray *stack;
@@ -512,6 +536,7 @@ static const mcp_handler_t _handlers[] = {
   { "decode_params",    _tool_decode_params },
   { "encode_params",    _tool_encode_params },
   { "render",           _tool_render },
+  { "thumbnail",        _tool_thumbnail },
   { "image_stats",      _tool_image_stats },
   { "list_images",      _tool_list_images },
   { "get_history",      _tool_get_history },
