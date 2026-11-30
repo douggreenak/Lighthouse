@@ -11,10 +11,11 @@ final class EditorModel {
     var image: NSImage?
     var busy = false
     var status = ""
-    private var activeOps = Set<String>()
-    private var loaded = false
-    private var seq = 0, shown = 0
-    private var commitTask: Task<Void, Never>?
+    @ObservationIgnored private var activeOps = Set<String>()
+    @ObservationIgnored private var loaded = false
+    @ObservationIgnored private var seq = 0
+    @ObservationIgnored private var shown = 0
+    @ObservationIgnored private var commitTask: Task<Void, Never>?
 
     init(photo: Photo, engine: Engine) {
         self.photo = photo

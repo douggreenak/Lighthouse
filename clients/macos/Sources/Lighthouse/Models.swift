@@ -16,6 +16,11 @@ final class Photo: Identifiable {
     }
 }
 
+extension Photo: Hashable {
+    static func == (a: Photo, b: Photo) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
 struct FilmRoll: Identifiable, Hashable {
     let id: Int
     let name: String
