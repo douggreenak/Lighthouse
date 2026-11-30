@@ -112,8 +112,9 @@ final class EditorModel {
     /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
     func crop(toAspect ratio: Double?) {
         checkpoint()
-        let full = Double(info?.width ?? 0) / max(Double(info?.height ?? 1), 1)
-        let frame = full > 0 ? full : (image.map { $0.size.width / max($0.size.height, 1) } ?? 1.5)
+        let full: Double = Double(info?.width ?? 0) / max(Double(info?.height ?? 1), 1)
+        let shown: Double = image.map { Double($0.size.width / max($0.size.height, 1)) } ?? 1.5
+        let frame: Double = full > 0 ? full : shown
         var l = 0.0, t = 0.0, r = 100.0, b = 100.0
         if let ratio {
             if ratio > frame { let h = frame / ratio * 100; t = (100 - h) / 2; b = t + h }
