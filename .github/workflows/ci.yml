@@ -192,6 +192,7 @@ jobs:
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
           python3 "${SRC_DIR}/clients/linux/test_develop.py"
           python3 "${SRC_DIR}/clients/linux/test_histogram.py"
+          python3 "${SRC_DIR}/clients/linux/test_filters.py"
           python3 "${SRC_DIR}/clients/linux/test_export.py"
           python3 "${SRC_DIR}/clients/linux/test_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \

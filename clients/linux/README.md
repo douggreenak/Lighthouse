@@ -12,7 +12,9 @@ export. The slider table is shared in spirit with the macOS client
 A live RGB histogram sits above the panels, with markers for clipped
 shadows and highlights. Keys, in the grid (on the selected photos) and in the viewer: 0-5 stars,
 X reject (again to undo it), 6-9 red, yellow, green, blue (again to remove).
-Not yet here: zoom, presets, filters and sorting. See the v0.4 milestone.
+A filter button in the grid header limits the view by rating, color label or
+rejected, and sorts by import order, name or rating; it lights up while photos
+are hidden. Not yet here: zoom, presets. See the v0.4 milestone.
 
 Sharpening and noise reduction scale with the output size, so they show only
 once the slider stops and the large preview arrives.
@@ -34,6 +36,7 @@ separate from the classic app's, so the two never fight over a library lock.
 - `lighthouse_gtk/develop.py`: every slider and how it maps to an engine module.
 - `test_engine.py`: tests the connection against a real engine
   (`test_engine.py /path/to/lighthouse-engine image.jpg`).
+- `test_filters.py`: the filter's query and sort order.
 - `test_culling.py [ENGINE PHOTO]`: what each rating key asks of the engine; with
   an engine, checks the plans against what it really does.
 - `test_develop.py`, `test_histogram.py`: the slider mapping and the histogram,

@@ -12,6 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 from . import __version__  # noqa: E402
 from .app_text import rating_text  # noqa: E402
 from .culling import action_for, plan  # noqa: E402
+from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
@@ -116,6 +117,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.engine = engine
         self.loader = ThumbLoader(engine)
         self.rolls = []
+        self.filter = LibraryFilter()
+        self._roll = None             # film roll shown, None for all
         self.store = Gio.ListStore.new(Photo)
 
         split = Adw.NavigationSplitView()
@@ -151,6 +154,18 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(export_btn)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
+        # icon names differ between themes (GNOME's newer one has funnel-symbolic); a
+        # missing one draws a placeholder, so take the first the theme has, or say it in words
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        icon = next((n for n in ("funnel-symbolic", "view-filter-symbolic", "filter-symbolic")
+                     if theme.has_icon(n)), None)
+        self.filter_btn = Gtk.MenuButton(tooltip_text="Filter and sort",
+                                         popover=self._build_filter_popover())
+        if icon:
+            self.filter_btn.set_icon_name(icon)
+        else:
+            self.filter_btn.set_label("Filter")
+        header.pack_end(self.filter_btn)
 
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._cell_setup)
@@ -337,19 +352,74 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _on_roll_selected(self, _lb, row):
         if row is None:
             return
-        args = {} if row.roll is None else {"film_roll": row.roll}
+        self._roll = row.roll
+        self.reload()
+
+    def reload(self):
+        """List the current film roll through the filter, in the chosen order."""
         try:
-            images = self.engine.call("list_images", **args).result(120).json
+            images = self.engine.call("list_images", **self.filter.query(self._roll)).result(120).json
         except EngineError as e:
             self._error(str(e))
             return
+        images = self.filter.order(images)
         self.store.remove_all()
         for im in images:
             self.store.append(Photo(im["imgid"], im["path"], im.get("rating", 0),
                                     im.get("color_labels", []), bool(im.get("rejected"))))
         n = len(images)
-        self.count_label.set_text("%d photo%s" % (n, "" if n == 1 else "s"))
+        self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
+                                                    " (filtered)" if self.filter.active else ""))
+        if self.filter.active:
+            self.filter_btn.add_css_class("suggested-action")
+        else:
+            self.filter_btn.remove_css_class("suggested-action")
+        self.empty.set_title("No photos match" if self.filter.active else "No photos yet")
+        self.empty.set_description("Change or clear the filter." if self.filter.active
+                                   else "Import a folder of photos to get started.")
         self.stack.set_visible_child_name("grid" if n else "empty")
+
+    def _build_filter_popover(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=12,
+                      margin_bottom=12, margin_start=12, margin_end=12)
+
+        def row(title, widget):
+            line = Gtk.Box(spacing=12)
+            line.append(Gtk.Label(label=title, xalign=0, hexpand=True))
+            line.append(widget)
+            box.append(line)
+
+        rating = Gtk.DropDown.new_from_strings(
+            ["Any"] + ["%d star%s or more" % (n, "" if n == 1 else "s") for n in range(1, 6)])
+        rating.connect("notify::selected", lambda w, _p: self._set_filter(rating=w.get_selected()))
+        color = Gtk.DropDown.new_from_strings(["Any"] + [c.capitalize() for c in COLORS])
+        color.connect("notify::selected", lambda w, _p: self._set_filter(
+            color=None if w.get_selected() == 0 else COLORS[w.get_selected() - 1]))
+        rejected = Gtk.Switch(valign=Gtk.Align.CENTER)
+        rejected.connect("notify::active", lambda w, _p: self._set_filter(rejected=w.get_active()))
+        sort = Gtk.DropDown.new_from_strings([label for _k, label in SORTS])
+        sort.connect("notify::selected", lambda w, _p: self._set_filter(
+            sort=SORTS[w.get_selected()][0]))
+        row("Rating", rating)
+        row("Color label", color)
+        row("Rejected only", rejected)
+        box.append(Gtk.Separator())
+        row("Sort by", sort)
+        clear = Gtk.Button(label="Clear filter", halign=Gtk.Align.END)
+        clear.add_css_class("flat")
+
+        def reset(_b):
+            rating.set_selected(0)
+            color.set_selected(0)
+            rejected.set_active(False)
+        clear.connect("clicked", reset)
+        box.append(clear)
+        return Gtk.Popover(child=box)
+
+    def _set_filter(self, **changes):
+        for key, value in changes.items():
+            setattr(self.filter, key, value)
+        self.reload()
 
     def _on_import(self, _btn):
         dlg = Gtk.FileDialog(title="Import photos from a folder")
