@@ -221,6 +221,38 @@ jobs:
           swift build
           swift test
 
+  Windows_client_core:
+    name: Windows_client_core_dotnet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: The slider table matches the Python client's
+        run: python3 tools/gen_develop_cs.py --check
+      - name: Test the C# core (a stand-in engine, no Windows needed)
+        run: |
+          dotnet --version
+          dotnet test clients/windows/Lighthouse.Core.Tests
+
+  Windows_client_app:
+    name: Windows_client_winui
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the WinUI 3 app
+        run: dotnet build clients/windows/Lighthouse.App/Lighthouse.App.csproj -c Release -r win-x64 -p:Platform=x64
+
   Windows:
     name: Windows_${{ matrix.msystem }}_${{ matrix.btype }}
     runs-on: windows-latest

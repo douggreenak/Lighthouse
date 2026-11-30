@@ -1,0 +1,29 @@
+# Lighthouse for Windows
+
+A native WinUI 3 client for the Lighthouse engine: Mica backdrop, a
+NavigationView sidebar of film rolls, a thumbnail grid and folder import. The
+look is Windows 11 Fluent; on Windows 10 the backdrop is plain.
+
+**Status: compiles in CI only. Nobody has run it on Windows yet.** See
+[HANDOFF.md](HANDOFF.md).
+
+- `Lighthouse.Core`: plain C# (net8.0), no Windows APIs. `EngineClient` speaks
+  JSON-RPC to the engine over stdio; `Develop.cs` and the generated
+  `DevelopTable.g.cs` are the slider table, the same one the GTK client uses.
+- `Lighthouse.Core.Tests`: xunit. Runs on any OS against a stand-in engine
+  (`fake_engine.py`), so it needs python3 but no real engine.
+- `Lighthouse.App`: the WinUI 3 app, unpackaged and self-contained.
+
+The slider table is generated, not written: edit
+`clients/linux/lighthouse_gtk/develop.py`, then `python3 tools/gen_develop_cs.py`.
+CI fails if the generated file is stale.
+
+    dotnet test Lighthouse.Core.Tests
+    dotnet build Lighthouse.App -c Release -r win-x64 -p:Platform=x64
+
+The app finds the engine through `LIGHTHOUSE_ENGINE`, then `lighthouse-engine.exe`
+beside it or in an `engine` folder next to it. Options: `--configdir DIR`
+(default `%APPDATA%\Lighthouse`), `--import-dir FOLDER`.
+
+Not built yet: the viewer and edit panels (#29), export, packaging and signing
+(#30).

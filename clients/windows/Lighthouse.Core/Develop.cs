@@ -1,0 +1,119 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>
+/// One develop slider and the engine module parameter it drives. The value the slider
+/// shows is in UI units; the engine field is value * Factor. Neutral is the UI value
+/// that means "no edit": a module whose sliders all sit at neutral is left out of the
+/// stack, or switched off if it was on before.
+/// </summary>
+public sealed record DevParam(
+    string Label, string Op, string Field, double Lo, double Hi, double Step,
+    double Neutral, double Factor, string Unit, int Decimals, bool Signed)
+{
+    public string Key => $"{Op}.{Field}";
+
+    public string Show(double value)
+    {
+        var text = value.ToString("F" + Decimals, CultureInfo.InvariantCulture);
+        if (Signed && !text.StartsWith('-')) text = "+" + text;
+        return text + Unit;
+    }
+
+    public bool IsNeutral(double value) => Math.Abs(value - Neutral) <= (Hi - Lo) * 1e-6;
+}
+
+/// <summary>A labelled run of sliders inside a section; Title is null for an unlabelled one.</summary>
+public sealed record DevGroup(string? Title, DevParam[] Params);
+
+public sealed record DevSection(string Id, string Title, DevGroup[] Groups)
+{
+    public IEnumerable<DevParam> Params => Groups.SelectMany(g => g.Params);
+}
+
+public static partial class DevelopTable
+{
+    // not field initializers: Sections is in the generated half of this class, and the
+    // order in which the two halves' initializers run is undefined
+    private static DevParam[]? _all;
+    private static string[]? _ops;
+
+    public static DevParam[] All => _all ??= Sections.SelectMany(s => s.Params).ToArray();
+
+    private static string[] Ops => _ops ??= All.Select(p => p.Op).Distinct().ToArray();
+
+    public static Dictionary<string, double> NeutralValues() => All.ToDictionary(p => p.Key, p => p.Neutral);
+
+    /// <summary>
+    /// Slider values from the engine's get_history output. The last entry of a module
+    /// wins; a module that is absent, disabled or not ours reads as neutral.
+    /// </summary>
+    public static Dictionary<string, double> ValuesFromHistory(JsonNode? history)
+    {
+        var values = NeutralValues();
+        var state = new Dictionary<string, JsonNode>();
+        foreach (var item in history as JsonArray ?? new JsonArray())
+        {
+            if (item is null) continue;
+            var priority = item["multi_priority"] is JsonValue pv && pv.TryGetValue<int>(out var n) ? n : 0;
+            if (priority == 0 && item["operation"] is JsonValue ov && ov.TryGetValue<string>(out var op))
+                state[op] = item;
+        }
+        foreach (var p in All)
+        {
+            if (!state.TryGetValue(p.Op, out var item)) continue;
+            if (!(item["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var on) && on)) continue;
+            var fields = item["fields"] as JsonObject;
+            if (fields is null) continue;
+            if (Fixed.TryGetValue(p.Op, out var want) &&
+                want.Any(kv => !(fields[kv.Key] is JsonValue fv && fv.TryGetValue<string>(out var s) && s == kv.Value)))
+                continue;
+            if (fields[p.Field] is JsonValue v && v.TryGetValue<double>(out var d))
+                values[p.Key] = d / p.Factor;
+        }
+        return values;
+    }
+
+    /// <summary>
+    /// The stack that makes the image match <paramref name="values"/>. A module with every
+    /// slider at neutral is left out, or switched off if it was on before (activeOps).
+    /// </summary>
+    public static JsonArray StackFor(IReadOnlyDictionary<string, double> values,
+                                     IReadOnlySet<string>? activeOps = null)
+    {
+        var stack = new JsonArray();
+        foreach (var op in Ops)
+        {
+            var mine = All.Where(p => p.Op == op).ToArray();
+            double Value(DevParam p) => values.TryGetValue(p.Key, out var v) ? v : p.Neutral;
+            if (mine.Any(p => !p.IsNeutral(Value(p))))
+            {
+                var ps = new JsonObject();
+                if (Fixed.TryGetValue(op, out var fixedFields))
+                    foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
+                foreach (var p in mine) ps[p.Field] = Value(p) * p.Factor;
+                stack.Add(new JsonObject { ["operation"] = op, ["params"] = ps });
+            }
+            else if (activeOps?.Contains(op) == true)
+            {
+                stack.Add(new JsonObject { ["operation"] = op, ["enabled"] = false });
+            }
+        }
+        return stack;
+    }
+
+    public static bool IsEdited(DevSection section, IReadOnlyDictionary<string, double> values) =>
+        section.Params.Any(p => !p.IsNeutral(values.TryGetValue(p.Key, out var v) ? v : p.Neutral));
+
+    /// <summary>Modules a stack leaves switched on.</summary>
+    public static HashSet<string> OpsOn(JsonArray stack) =>
+        stack.Select(e => e!).Where(e => e["enabled"]?.GetValue<bool>() ?? true)
+             .Select(e => e["operation"]!.GetValue<string>()).ToHashSet();
+
+    /// <summary>Modules a stack switches off.</summary>
+    public static HashSet<string> OpsOff(JsonArray stack) =>
+        stack.Select(e => e!).Where(e => !(e["enabled"]?.GetValue<bool>() ?? true))
+             .Select(e => e["operation"]!.GetValue<string>()).ToHashSet();
+}

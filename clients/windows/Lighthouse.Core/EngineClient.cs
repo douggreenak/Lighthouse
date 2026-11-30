@@ -1,0 +1,207 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>The engine reported an error or could not be reached.</summary>
+public sealed class EngineException(string message) : Exception(message);
+
+/// <summary>One tool result: JSON text, or an image.</summary>
+public sealed class ToolResult
+{
+    private readonly JsonNode? _block;
+
+    public ToolResult(JsonNode? raw)
+    {
+        IsError = raw?["isError"]?.GetValue<bool>() ?? false;
+        Cancelled = raw?["cancelled"]?.GetValue<bool>() ?? false;
+        _block = (raw?["content"] as JsonArray)?.FirstOrDefault();
+    }
+
+    public bool IsError { get; }
+
+    /// <summary>The engine skipped this request because a newer one superseded it.</summary>
+    public bool Cancelled { get; }
+
+    public string Text => _block?["text"]?.GetValue<string>() ?? "";
+
+    public JsonNode? Json => JsonNode.Parse(Text);
+
+    public byte[]? ImageBytes =>
+        _block?["type"]?.GetValue<string>() == "image" ? Convert.FromBase64String(_block["data"]!.GetValue<string>()) : null;
+}
+
+/// <summary>
+/// Connection to the Lighthouse engine process (JSON-RPC 2.0, one message per line over
+/// stdio). The engine answers in order, but a client may queue many requests, so every
+/// call returns a Task and a reader loop matches replies to them by id.
+/// </summary>
+public sealed class EngineClient : IAsyncDisposable
+{
+    private readonly Process _proc;
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonNode?>> _pending = new();
+    private readonly ConcurrentQueue<string> _errLines = new();
+    private readonly object _writeLock = new();
+    private readonly Task _reader;
+    private readonly Task _errReader;
+    private int _nextId;
+    private volatile bool _closed;
+
+    private EngineClient(Process proc)
+    {
+        _proc = proc;
+        _errReader = Task.Run(ReadErrors);
+        _reader = Task.Run(ReadLoop);
+    }
+
+    /// <summary>$LIGHTHOUSE_ENGINE, then next to the app, then an engine folder beside it.</summary>
+    public static string? FindEngine(string appDir)
+    {
+        var env = Environment.GetEnvironmentVariable("LIGHTHOUSE_ENGINE");
+        if (!string.IsNullOrEmpty(env)) return env;
+        foreach (var rel in new[] { ".", "engine", Path.Combine("..", "engine") })
+            foreach (var name in new[] { "lighthouse-engine.exe", "lighthouse-engine" })
+            {
+                var path = Path.GetFullPath(Path.Combine(appDir, rel, name));
+                if (File.Exists(path)) return path;
+            }
+        return null;
+    }
+
+    /// <summary>Start the engine on a library in <paramref name="configDir"/>.</summary>
+    public static Task<EngineClient> StartAsync(string configDir, string? binary = null, string? appDir = null)
+    {
+        binary ??= FindEngine(appDir ?? AppContext.BaseDirectory)
+            ?? throw new EngineException("lighthouse-engine was not found; set LIGHTHOUSE_ENGINE");
+        Directory.CreateDirectory(configDir);
+        var psi = new ProcessStartInfo(binary);
+        foreach (var a in new[] { "--core", "--configdir", configDir, "--cachedir", Path.Combine(configDir, "cache") })
+            psi.ArgumentList.Add(a);
+        return StartAsync(psi);
+    }
+
+    /// <summary>Start any process that speaks the protocol (the tests use a stand-in).</summary>
+    public static async Task<EngineClient> StartAsync(ProcessStartInfo psi)
+    {
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardInput = psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+        psi.StandardInputEncoding = new UTF8Encoding(false);
+        psi.StandardOutputEncoding = new UTF8Encoding(false);
+        psi.StandardErrorEncoding = new UTF8Encoding(false);
+        var proc = Process.Start(psi) ?? throw new EngineException("the engine could not be started");
+        proc.StandardInput.NewLine = "\n";
+        var client = new EngineClient(proc);
+        try
+        {
+            await client.RequestAsync("initialize", new JsonObject()).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is EngineException or TimeoutException)
+        {
+            var why = await client.ExplainAsync(e.Message).ConfigureAwait(false);
+            await client.DisposeAsync().ConfigureAwait(false);
+            throw new EngineException(why);
+        }
+        return client;
+    }
+
+    /// <summary>The engine's own last words in plain terms, or <paramref name="fallback"/>.</summary>
+    private async Task<string> ExplainAsync(string fallback)
+    {
+        await Task.WhenAny(Task.WhenAll(_reader, _errReader), Task.Delay(2000)).ConfigureAwait(false);
+        var text = string.Join("\n", _errLines.Where(l => !string.IsNullOrWhiteSpace(l)));
+        if (text.Contains("lock", StringComparison.OrdinalIgnoreCase))
+            return "The library is already open in another Lighthouse window or program. Close it and try again.";
+        return text.Length > 0 ? text[^Math.Min(400, text.Length)..] : fallback;
+    }
+
+    public Task<JsonNode?> RequestAsync(string method, JsonNode? parameters)
+    {
+        var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_closed)
+        {
+            tcs.SetException(new EngineException("the engine is not running"));
+            return tcs.Task;
+        }
+        var id = Interlocked.Increment(ref _nextId);
+        _pending[id] = tcs;
+        var line = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters }
+            .ToJsonString();
+        try
+        {
+            lock (_writeLock)
+            {
+                _proc.StandardInput.Write(line + "\n");
+                _proc.StandardInput.Flush();
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            _pending.TryRemove(id, out _);
+            tcs.TrySetException(new EngineException("the engine stopped"));
+        }
+        return tcs.Task;
+    }
+
+    /// <summary>Run a tool. A tool that fails comes back as a result with IsError set.</summary>
+    public async Task<ToolResult> CallAsync(string tool, JsonObject? arguments = null)
+    {
+        var raw = await RequestAsync("tools/call",
+            new JsonObject { ["name"] = tool, ["arguments"] = arguments?.DeepClone() ?? new JsonObject() }).ConfigureAwait(false);
+        return new ToolResult(raw);
+    }
+
+    private async Task ReadLoop()
+    {
+        try
+        {
+            string? line;
+            while ((line = await _proc.StandardOutput.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                JsonNode? msg;
+                try { msg = JsonNode.Parse(line); }
+                catch (JsonException) { continue; }
+                if (msg?["id"] is not JsonValue idv || !idv.TryGetValue<int>(out var id)) continue;
+                if (!_pending.TryRemove(id, out var tcs)) continue;
+                if (msg["error"] is JsonNode err)
+                    tcs.TrySetException(new EngineException(err["message"]?.GetValue<string>() ?? "error"));
+                else
+                    tcs.TrySetResult(msg["result"]?.DeepClone());
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        _closed = true;
+        foreach (var id in _pending.Keys)
+            if (_pending.TryRemove(id, out var tcs))
+                tcs.TrySetException(new EngineException("the engine stopped"));
+    }
+
+    private async Task ReadErrors()
+    {
+        try
+        {
+            string? line;
+            while ((line = await _proc.StandardError.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                _errLines.Enqueue(line);
+                while (_errLines.Count > 20) _errLines.TryDequeue(out _);
+            }
+        }
+        catch (IOException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _closed = true;
+        try { _proc.StandardInput.Close(); } catch (IOException) { }
+        if (!_proc.WaitForExit(5000))
+        {
+            try { _proc.Kill(true); } catch (InvalidOperationException) { }
+        }
+        await Task.WhenAny(_reader, Task.Delay(1000)).ConfigureAwait(false);
+        _proc.Dispose();
+    }
+}
