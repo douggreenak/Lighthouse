@@ -8,7 +8,7 @@ Status: usable. The library (film rolls, a thumbnail grid with ratings and
 color labels), folder import, a viewer with live preview, six edit panels (Basic,
 Tone Equalizer, Color Grading, Detail, Effects, Geometry, 57 sliders in all) and
 export. The slider table is shared in spirit with the macOS client
-(`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step.
+(`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step. The Presets button applies a style (the camera styles, or your own) and saves the current edits as a new one; undo puts the sliders back, but modules a preset added that have no slider stay.
 A live RGB histogram sits above the panels, with markers for clipped
 shadows and highlights. Keys, in the grid (on the selected photos) and in the viewer: 0-5 stars,
 X reject (again to undo it), 6-9 red, yellow, green, blue (again to remove).

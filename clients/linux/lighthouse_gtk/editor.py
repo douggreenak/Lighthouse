@@ -15,6 +15,7 @@ from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa
                       stack_for, values_from_history)
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
+from .presets import parse_list, sections as preset_sections  # noqa: E402
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
@@ -68,6 +69,8 @@ class EditorPage(Adw.NavigationPage):
         self.redo_btn.connect("clicked", lambda _b: self.redo())
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
+        self._presets = None            # fetched when the popover first opens
+        self._build_presets(header)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         header.pack_end(panel_btn)
@@ -158,6 +161,124 @@ class EditorPage(Adw.NavigationPage):
     def _on_label_click(self, gesture, n_press, _x, _y, scale, s):
         if n_press == 2:
             scale.set_value(s.neutral)
+
+    # -- presets --------------------------------------------------------
+    def _build_presets(self, header):
+        self.preset_search = Gtk.SearchEntry(placeholder_text="Search presets")
+        self.preset_search.connect("search-changed", lambda _e: self._fill_presets())
+        self.preset_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroll = Gtk.ScrolledWindow(child=self.preset_box, min_content_height=320,
+                                    min_content_width=300, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.preset_name = Gtk.Entry(placeholder_text="Name", hexpand=True)
+        save = Gtk.Button(label="Save current", tooltip_text="Keep this photo's edits as a preset")
+        save.connect("clicked", lambda _b: self._save_preset())
+        self.preset_name.connect("activate", lambda _e: self._save_preset())
+        row = Gtk.Box(spacing=6)
+        row.append(self.preset_name)
+        row.append(save)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8,
+                      margin_bottom=8, margin_start=8, margin_end=8)
+        for w in (self.preset_search, scroll, row):
+            col.append(w)
+        pop = Gtk.Popover(child=col)
+        pop.connect("show", lambda _p: self._load_presets())
+        self.preset_btn = Gtk.MenuButton(label="Presets", popover=pop,
+                                         tooltip_text="Apply or save a preset")
+        header.pack_start(self.preset_btn)
+
+    def _load_presets(self):
+        if self._presets is not None:
+            self._fill_presets()
+            return
+
+        def done(fut):
+            try:
+                styles = fut.result().json.get("styles", [])
+            except (EngineError, ValueError, AttributeError):
+                styles = []
+            self._presets = parse_list(styles)
+            GLib.idle_add(self._fill_presets)
+        self.engine.call("list_styles", limit=2000).add_done_callback(done)
+
+    def _fill_presets(self):
+        child = self.preset_box.get_first_child()
+        while child:
+            self.preset_box.remove(child)
+            child = self.preset_box.get_first_child()
+        found = preset_sections(self._presets or [], self.preset_search.get_text())
+        if not found:
+            self.preset_box.append(Gtk.Label(label="No presets", css_classes=["dim-label"],
+                                             margin_top=12))
+        for heading, items in found:
+            self.preset_box.append(Gtk.Label(label=heading, xalign=0, css_classes=["heading"],
+                                             margin_top=8, margin_start=4))
+            for p in items:
+                b = Gtk.Button(label=p.title, css_classes=["flat"])
+                b.get_child().set_xalign(0)
+                b.connect("clicked", lambda _b, p=p: self._apply_preset(p))
+                self.preset_box.append(b)
+        return GLib.SOURCE_REMOVE
+
+    def _flush_commit(self):
+        if self._commit_id:
+            GLib.source_remove(self._commit_id)
+            self._commit()
+
+    def _apply_preset(self, preset):
+        self.preset_btn.get_popover().popdown()
+        self._flush_commit()
+        self._checkpoint_now()
+        self._loading = True
+
+        def done(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self._preset_failed, str(e))
+                return
+            if res.is_error:
+                GLib.idle_add(self._preset_failed, "Could not apply " + preset.title)
+                return
+            self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
+                lambda g: GLib.idle_add(self._history_loaded, g))
+            GLib.idle_add(self.window.photo_edited, self.photo)
+        self.engine.call("apply_style", name=preset.name,
+                         imgids=[self.photo.imgid]).add_done_callback(done)
+
+    def _preset_failed(self, text):
+        self._loading = False
+        self.status.set_text(text)
+        return GLib.SOURCE_REMOVE
+
+    def _checkpoint_now(self):
+        """An undo step of its own, never merged with a slider move."""
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._group_id = 0
+        self._undo.append(dict(self.values))
+        del self._undo[:-UNDO_LIMIT]
+        self._redo.clear()
+        self._sync_undo()
+
+    def _save_preset(self):
+        name = self.preset_name.get_text().strip()
+        if not name:
+            return
+        self._flush_commit()
+
+        def done(f):
+            try:
+                ok = not f.result().is_error
+            except EngineError:
+                ok = False
+            if ok:
+                self._presets = None
+            GLib.idle_add(self.status.set_text, ("Saved preset " + name) if ok
+                          else "Could not save the preset")
+        self.engine.call("save_style", name=name, description="",
+                         imgid=self.photo.imgid).add_done_callback(done)
+        self.preset_name.set_text("")
+        self.preset_btn.get_popover().popdown()
 
     # -- loading --------------------------------------------------------
     def _history_loaded(self, fut):
