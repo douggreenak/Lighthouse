@@ -4,9 +4,43 @@
 
 Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-destructive raw editor, aimed at people who want a Lightroom Classic style workflow without a subscription. It is a standalone fork of [darktable](https://www.darktable.org/) 5.7 and is licensed under the GPLv3. It is not affiliated with, or endorsed by, Adobe or the darktable project.
 
-![Darkroom with the Basic panel](doc/screenshots/darkroom.png)
+![Darkroom with the Basic panel](doc/screenshots/04_darkroom_edited.jpg)
 
-![Library](doc/screenshots/library.png)
+![Library](doc/screenshots/01_library.jpg)
+
+## Screenshots
+
+All screenshots use public-domain and CC0 landscape photos, credited in [doc/screenshots/CREDITS.md](doc/screenshots/CREDITS.md).
+
+**Library**: a grid with star ratings, color labels, file names and EXIF, read from XMP sidecars.
+
+![Library grid](doc/screenshots/01_library.jpg)
+
+With the collections, image information, metadata editor and tagging panels open:
+
+![Library with panels](doc/screenshots/02_library_panels.jpg)
+
+**Culling**: compare selected photos at a larger size.
+
+![Culling view](doc/screenshots/09_culling.jpg)
+
+**Darkroom**: the Basic panel on a fresh photo, then after a few adjustments (shadows +70, contrast 1.9, vibrance +45%).
+
+![Darkroom, before](doc/screenshots/03_darkroom_basic.jpg)
+
+![Darkroom, after](doc/screenshots/04_darkroom_edited.jpg)
+
+The tone curve, color and detail tabs:
+
+![Tone curve tab](doc/screenshots/05_darkroom_tone.jpg)
+
+![Color tab](doc/screenshots/06_darkroom_color.jpg)
+
+![Detail tab](doc/screenshots/07_darkroom_detail.jpg)
+
+A very different subject, a night sky with the Basic panel:
+
+![Night sky](doc/screenshots/08_darkroom_night.jpg)
 
 ## What is different from darktable
 
