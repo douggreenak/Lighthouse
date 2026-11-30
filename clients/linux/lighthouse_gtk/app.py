@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
+from .basic import rating_text  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
@@ -35,11 +36,13 @@ class Photo(GObject.Object):
     path = GObject.Property(type=str)
     rating = GObject.Property(type=int)
     labels = GObject.Property(type=object)
+    rejected = GObject.Property(type=bool, default=False)
     texture = GObject.Property(type=object)
 
-    def __init__(self, imgid, path, rating, labels):
+    def __init__(self, imgid, path, rating, labels, rejected=False):
         super().__init__()
         self.imgid, self.path, self.rating, self.labels = imgid, path, rating, labels
+        self.rejected = rejected
         self.texture = None
         self.wanted = False   # a visible cell is waiting for this thumbnail
         self.queued = False
@@ -194,8 +197,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo = item.get_item()
         pic, stars, dots = item._widgets
         pic.set_paintable(photo.texture)
-        stars.set_text("★" * max(photo.rating, 0) + "☆" * (5 - max(photo.rating, 0))
-                       if photo.rating >= 0 else "rejected")
+        stars.set_text(rating_text(photo.rating, photo.rejected))
         child = dots.get_first_child()
         while child:
             nxt = child.get_next_sibling()
@@ -290,7 +292,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.store.remove_all()
         for im in images:
             self.store.append(Photo(im["imgid"], im["path"], im.get("rating", 0),
-                                    im.get("color_labels", [])))
+                                    im.get("color_labels", []), bool(im.get("rejected"))))
         n = len(images)
         self.count_label.set_text("%d photo%s" % (n, "" if n == 1 else "s"))
         self.stack.set_visible_child_name("grid" if n else "empty")

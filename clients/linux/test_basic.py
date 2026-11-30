@@ -4,8 +4,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lighthouse_gtk.basic import (SLIDERS, ops_in_stack, stack_for,  # noqa: E402
-                                  values_from_history, zero_values)
+from lighthouse_gtk.basic import (SLIDERS, ops_in_stack, rating_text,  # noqa: E402
+                                  stack_for, values_from_history, zero_values)
 
 
 def main():
@@ -41,6 +41,9 @@ def main():
     assert r[("shadhi", "shadows")] == 0.0, "a disabled module reads as zero"
     assert r[("colorbalancergb", "vibrance")] == 0.0, "other instances are ignored"
     assert len(r) == len(SLIDERS)
+    assert rating_text(3) == "\u2605\u2605\u2605\u2606\u2606"
+    assert rating_text(3, rejected=True) == "rejected", "a reject keeps its stars in the engine"
+    assert rating_text(-1) == "rejected"
     print("basic panel mapping test ok")
 
 

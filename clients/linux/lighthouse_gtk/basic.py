@@ -77,3 +77,14 @@ def stack_for(values, active_ops=()):
 
 def ops_in_stack(stack):
     return {e["operation"] for e in stack if e.get("enabled", True)}
+
+
+def rating_text(rating, rejected=False):
+    """The caption for a photo's rating: five stars, or "rejected".
+
+    The engine reports a reject as a separate flag and keeps the stars, so a
+    rejected photo can still have a rating.
+    """
+    if rejected or rating < 0:
+        return "rejected"
+    return "\u2605" * rating + "\u2606" * (5 - rating)

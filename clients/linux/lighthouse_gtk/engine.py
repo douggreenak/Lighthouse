@@ -5,6 +5,7 @@ several. `Engine.call` returns a Future, so callers can have many requests
 outstanding; a reader thread matches replies to futures by id.
 """
 import base64
+import collections
 import json
 import os
 import shutil
@@ -66,10 +67,29 @@ class Engine:
         self._proc = subprocess.Popen(
             [self.binary, "--core", "--configdir", configdir,
              "--cachedir", os.path.join(configdir, "cache"), *extra_core_args],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # the engine explains why it cannot start (a locked library, say) on stderr
+        self._errlines = collections.deque(maxlen=20)
+        threading.Thread(target=self._err_loop, daemon=True).start()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
-        self.request("initialize", {}).result(timeout=60)
+        try:
+            self.request("initialize", {}).result(timeout=60)
+        except EngineError as e:
+            raise EngineError(self._explain(str(e))) from None
+
+    def _err_loop(self):
+        for raw in self._proc.stderr:
+            self._errlines.append(raw.decode(errors="replace").rstrip())
+
+    def _explain(self, fallback):
+        """The engine's own last words, in plain terms, or `fallback`."""
+        self._reader.join(timeout=2)
+        text = "\n".join(l for l in self._errlines if l.strip())
+        if "lock" in text.lower():
+            return ("The library is already open in another Lighthouse window or "
+                    "program. Close it and try again.")
+        return text[-400:] if text else fallback
 
     def request(self, method, params):
         fut = Future()
