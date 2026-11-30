@@ -199,6 +199,21 @@ jobs:
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
 
+  macOS_client:
+    name: macOS_client_swift
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 1
+      - name: Build and test the Swift package
+        working-directory: clients/macos
+        run: |
+          swift --version
+          swift build
+          swift test
+
   Windows:
     name: Windows_${{ matrix.msystem }}_${{ matrix.btype }}
     runs-on: windows-latest

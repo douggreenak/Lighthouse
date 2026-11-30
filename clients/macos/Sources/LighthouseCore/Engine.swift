@@ -1,0 +1,145 @@
+import Foundation
+
+public enum EngineError: Error, LocalizedError {
+    case notFound
+    case stopped
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound: return "lighthouse-engine was not found. Set LIGHTHOUSE_ENGINE to its path."
+        case .stopped: return "The engine stopped."
+        case .failed(let message): return message
+        }
+    }
+}
+
+/// One tool result: JSON text, or an image.
+public struct ToolResult: Sendable {
+    public var isError = false
+    public var cancelled = false
+    public var cached: Bool?
+    public var text = ""
+    public var imageData: Data?
+
+    public func decodeJSON() throws -> Any {
+        try JSONSerialization.jsonObject(with: Data(text.utf8))
+    }
+}
+
+/// Connection to the Lighthouse engine process (JSON-RPC 2.0 over stdio).
+///
+/// The engine answers one request at a time but a client may queue several, so
+/// `call` is async and many calls can be outstanding. A reader task matches
+/// replies to waiting callers by id.
+public actor Engine {
+    private let process = Process()
+    private let input: FileHandle
+    private var nextID = 0
+    private var waiting: [Int: CheckedContinuation<ToolResult, Error>] = [:]
+    private var stopped = false
+
+    /// Looks for the engine: $LIGHTHOUSE_ENGINE, inside the app bundle, next to
+    /// the executable, then a build tree.
+    public static func locate() -> URL? {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let env = ProcessInfo.processInfo.environment["LIGHTHOUSE_ENGINE"] { candidates.append(env) }
+        if let aux = Bundle.main.url(forAuxiliaryExecutable: "lighthouse-engine") { candidates.append(aux.path) }
+        let exeDir = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        candidates.append(exeDir.appendingPathComponent("lighthouse-engine").path)
+        candidates.append("/Applications/Lighthouse.app/Contents/MacOS/lighthouse-engine")
+        var dir = URL(fileURLWithPath: fm.currentDirectoryPath)
+        for _ in 0..<5 {   // walk up looking for a build tree
+            candidates.append(dir.appendingPathComponent("build/bin/lighthouse-engine").path)
+            dir.deleteLastPathComponent()
+        }
+        return candidates.first { fm.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
+    public init(binary: URL? = nil, configDir: URL) async throws {
+        guard let exe = binary ?? Engine.locate() else { throw EngineError.notFound }
+        try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+
+        let stdin = Pipe(), stdout = Pipe()
+        process.executableURL = exe
+        process.arguments = ["--core", "--configdir", configDir.path,
+                             "--cachedir", configDir.appendingPathComponent("cache").path]
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        input = stdin.fileHandleForWriting
+        try process.run()
+
+        let reader = stdout.fileHandleForReading
+        Task { [weak self] in
+            do {
+                for try await line in reader.bytes.lines {
+                    await self?.handle(line: line)
+                }
+            } catch {}
+            await self?.finish()
+        }
+        _ = try await request(method: "initialize", params: [:])
+    }
+
+    /// Run a tool. A tool that fails is a result with `isError` set; this throws
+    /// only when the engine itself is gone or the reply is malformed.
+    public func call(_ tool: String, _ arguments: [String: Any] = [:]) async throws -> ToolResult {
+        try await request(method: "tools/call", params: ["name": tool, "arguments": arguments])
+    }
+
+    public func close() {
+        try? input.close()
+        if process.isRunning { process.terminate() }
+    }
+
+    // MARK: - plumbing
+
+    private func request(method: String, params: [String: Any]) async throws -> ToolResult {
+        if stopped { throw EngineError.stopped }
+        nextID += 1
+        let id = nextID
+        let message: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
+        var data = try JSONSerialization.data(withJSONObject: message)
+        data.append(0x0A)
+        return try await withCheckedThrowingContinuation { cont in
+            waiting[id] = cont
+            do { try input.write(contentsOf: data) } catch {
+                waiting[id] = nil
+                cont.resume(throwing: EngineError.stopped)
+            }
+        }
+    }
+
+    private func handle(line: String) {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let id = obj["id"] as? Int, let cont = waiting.removeValue(forKey: id) else { return }
+        if let err = obj["error"] as? [String: Any] {
+            cont.resume(throwing: EngineError.failed(err["message"] as? String ?? "error"))
+            return
+        }
+        cont.resume(returning: Engine.parseResult(obj["result"] as? [String: Any] ?? [:]))
+    }
+
+    private func finish() {
+        stopped = true
+        let all = waiting
+        waiting = [:]
+        for (_, cont) in all { cont.resume(throwing: EngineError.stopped) }
+    }
+
+    static func parseResult(_ result: [String: Any]) -> ToolResult {
+        var r = ToolResult()
+        r.isError = result["isError"] as? Bool ?? false
+        r.cancelled = result["cancelled"] as? Bool ?? false
+        r.cached = result["cached"] as? Bool
+        if let block = (result["content"] as? [[String: Any]])?.first {
+            r.text = block["text"] as? String ?? ""
+            if block["type"] as? String == "image", let b64 = block["data"] as? String {
+                r.imageData = Data(base64Encoded: b64)
+            }
+        }
+        return r
+    }
+}
