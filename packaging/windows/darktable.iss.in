@@ -1,13 +1,13 @@
 
-#define MyAppName "darktable"
+#define MyAppName "Lighthouse"
 #define MyAppVersion "${PROJECT_VERSION}"
 #define MyAppVersionLength Len(MyAppVersion)
 
 #define CurrentYear GetDateTimeString('yyyy', '', '')
-#define MyAppCopyright "Copyright © 2009-" + CurrentYear + " darktable developers"
+#define MyAppCopyright "Copyright © 2009-" + CurrentYear + " darktable developers and contributors"
 
-#define MyAppPublisher "darktable team"
-#define MyAppURL "https://darktable.org/"
+#define MyAppPublisher "Lighthouse"
+#define MyAppURL "https://github.com/douggreenak/Photo-Editor"
 #define MyAppExeName "darktable.exe"
 #define MyAppCliExeName "darktable-cli.exe"
 
@@ -73,7 +73,7 @@ AllowNoIcons=yes
 
 PrivilegesRequiredOverridesAllowed=dialog
 
-OutputBaseFilename=darktable-{#MyAppVersion}-${ARCH_STRING}
+OutputBaseFilename=Lighthouse-{#MyAppVersion}-${ARCH_STRING}
 
 ; When this directive is set, the compiler will create a manifest file
 ; detailing information about the files compiled into Setup.
@@ -286,7 +286,7 @@ begin
       'may keep using the default directory.',
       False, '');
     ConfigDirPage.Add('');
-    ConfigDirPage.Values[0] := ExpandConstant('{localappdata}\darktable');
+    ConfigDirPage.Values[0] := ExpandConstant('{localappdata}\lighthouse');
     ConfigDirPage.OnNextButtonClick := @ValidateConfigDir;
   end;
 end;

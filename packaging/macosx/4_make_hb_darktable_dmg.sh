@@ -96,7 +96,7 @@ echo '
 chmod -Rf go-w /Volumes/"${PROGN}"
 sync
 hdiutil detach ${device}
-DMG="${PROGN}-$(git describe --tags --match release-* | sed 's/^release-//;s/-/+/;s/-/~/;s/rc/~rc/')-$(uname -m)"
+DMG="${PROGN}-$(git describe --tags --match 'v*' | sed 's/^v//;s/-/+/;s/-/~/;s/rc/~rc/')-$(uname -m)"
 hdiutil convert "pack.temp.dmg" -format UDZO -imagekey zlib-level=9 -o "${DMG}"
 
 #cleanup
