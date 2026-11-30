@@ -12,6 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 from . import __version__  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
+from .export import ExportDialog  # noqa: E402
 
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
@@ -21,8 +22,8 @@ LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
 
 CSS = b"""
 .thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
-.thumb-info { background: linear-gradient(transparent, alpha(black, 0.6));
-              color: white; padding: 18px 8px 6px 8px; border-radius: 0 0 8px 8px; }
+.thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 8px;
+              border-radius: 0 0 8px 8px; }
 .stars { letter-spacing: 1px; font-size: 0.85em; }
 .viewer-surface { background: @view_bg_color; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
@@ -118,7 +119,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         split.set_content(self._build_content())
         self.nav = Adw.NavigationView()
         self.nav.add(Adw.NavigationPage(title="Lighthouse", child=split))
-        self.set_content(self.nav)
+        self.toasts = Adw.ToastOverlay(child=self.nav)
+        self.set_content(self.toasts)
         self.connect("close-request", self._on_close)
         self.refresh()
 
@@ -140,6 +142,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         import_btn.add_css_class("suggested-action")
         import_btn.connect("clicked", self._on_import)
         header.pack_start(import_btn)
+        export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
+        export_btn.connect("clicked", self._on_export)
+        header.pack_start(export_btn)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
 
@@ -214,6 +219,25 @@ class LibraryWindow(Adw.ApplicationWindow):
                 photo.disconnect(item._handler)
                 item._handler = None
             self.loader.unwant(photo)
+
+    def selected_photos(self):
+        picked = []
+        sel = self.selection.get_selection()
+        for i in range(self.store.get_n_items()):
+            if sel.contains(i):
+                picked.append(self.store.get_item(i))
+        return picked or [self.store.get_item(i) for i in range(self.store.get_n_items())]
+
+    def _on_export(self, _btn):
+        photos = self.selected_photos()
+        if photos:
+            self.export(photos)
+
+    def export(self, photos):
+        ExportDialog(self, photos).present(self)
+
+    def toast(self, message):
+        self.toasts.add_toast(Adw.Toast(title=message))
 
     def _on_activate_photo(self, _grid, position):
         photo = self.store.get_item(position)

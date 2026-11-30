@@ -29,7 +29,10 @@ class EditorPage(Adw.NavigationPage):
 
         header = Adw.HeaderBar()
         self.status = Gtk.Label(css_classes=["dim-label"])
+        export_btn = Gtk.Button(label="Export…", tooltip_text="Export this photo")
+        export_btn.connect("clicked", lambda _b: self._export())
         header.pack_end(self.status)
+        header.pack_start(export_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         header.pack_end(panel_btn)
@@ -164,6 +167,13 @@ class EditorPage(Adw.NavigationPage):
         if seq == self._seq:
             self.spinner.set_visible(False)
         return GLib.SOURCE_REMOVE
+
+    def _export(self):
+        # an edit still waiting for its delay must be in the history before export reads it
+        if self._commit_id:
+            GLib.source_remove(self._commit_id)
+            self._commit()
+        self.window.export([self.photo])
 
     def _on_key(self, _ctl, keyval, _code, state):
         # keys typed into a slider or text field belong to it, not to the viewer
