@@ -47,8 +47,8 @@
 DT_MODULE(1)
 
 // the T_ macros are for the translation engine to take them into account
-#define FALLBACK_PRESET_NAME     "workflow: scene-referred"
-#define T_FALLBACK_PRESET_NAME _("workflow: scene-referred")
+#define FALLBACK_PRESET_NAME     "workflow: classic basic"
+#define T_FALLBACK_PRESET_NAME _("workflow: classic basic")
 
 #define DEPRECATED_PRESET_NAME     "modules: deprecated"
 #define T_DEPRECATED_PRESET_NAME _("modules: deprecated")
@@ -1976,6 +1976,103 @@ void init_presets(dt_lib_module_t *self)
   AM("diffuse");
 
   dt_lib_presets_add(_("workflow: scene-referred"),
+                     self->plugin_name, self->version(), tx, strlen(tx), TRUE, 0);
+
+  // classic basic: a quick access panel laid out like the basic panel of
+  // other photo editors, followed by tabs for the usual editing tasks
+
+  g_free(tx);
+  tx = g_strdup_printf("1|0ꬹ1||");
+
+  AM("temperature/temperature");
+  AM("temperature/tint");
+  AM("exposure/exposure");
+  if(wf_filmic)
+    AM("filmicrgb/contrast");
+  else if(wf_sigmoid)
+    AM("sigmoid/contrast");
+  else if(wf_agx)
+    AM("agx/curve/contrast");
+  else
+    AM("colorbalancergb/contrast");
+  AM("shadhi/highlights");
+  AM("shadhi/shadows");
+  AM("shadhi/white point adjustment");
+  AM("exposure/black level correction");
+  AM("contrastntexture/fine details");
+  AM("contrastntexture/coarse details");
+  AM("hazeremoval/strength");
+  AM("colorbalancergb/global vibrance");
+  AM("colorbalancergb/global saturation");
+
+  SMG(C_("modulegroup", "basic"), "basic");
+  AM("exposure");
+  AM("temperature");
+  if(wf_filmic || wf_none)
+    AM("filmicrgb");
+  if(wf_sigmoid || wf_none)
+    AM("sigmoid");
+  if(wf_agx || wf_none)
+    AM("agx");
+  if(wf_spektrafilm || wf_none)
+    AM("spektrafilm");
+  if(!is_scene_referred)
+    AM("basecurve");
+  AM("shadhi");
+  AM("highlights");
+  AM("toneequal");
+  AM("contrastntexture");
+  AM("hazeremoval");
+
+  SMG(C_("modulegroup", "tone curve"), "tone");
+  AM("rgbcurve");
+  AM("tonecurve");
+  AM("rgblevels");
+  AM("levels");
+
+  SMG(C_("modulegroup", "color"), "color");
+  AM("colorbalancergb");
+  AM("colorequal");
+  AM("colorzones");
+  AM("channelmixerrgb");
+  AM("colorharmonizer");
+  AM("satcurvergb");
+  AM("primaries");
+  AM("monochrome");
+  AM("velvia");
+
+  SMG(C_("modulegroup", "detail"), "correct");
+  AM("sharpen");
+  AM("denoiseprofile");
+  AM("nlmeans");
+  AM("atrous");
+  AM("diffuse");
+  AM("blurs");
+  AM("bilat");
+
+  SMG(C_("modulegroup", "lens and geometry"), "correct");
+  AM("crop");
+  AM("ashift");
+  AM("flip");
+  AM("lens");
+  AM("cacorrect");
+  AM("cacorrectrgb");
+  AM("hotpixels");
+  AM("retouch");
+  AM("liquify");
+
+  SMG(C_("modulegroup", "effects"), "effect");
+  AM("vignette");
+  AM("grain");
+  AM("graduatednd");
+  AM("splittoning");
+  AM("borders");
+  AM("enlargecanvas");
+  AM("overlay");
+  AM("watermark");
+  AM("censorize");
+
+  dt_lib_presets_add(_("workflow: classic basic"),
                      self->plugin_name, self->version(), tx, strlen(tx), TRUE, 0);
 
   // search only (only active modules visible)
