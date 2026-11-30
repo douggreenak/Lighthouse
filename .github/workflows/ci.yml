@@ -191,7 +191,7 @@ jobs:
                   "${INSTALL_PREFIX}/bin/darktable-mcp" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
           python3 "${SRC_DIR}/src/tests/mcp/preview.py" \
-                  "${INSTALL_PREFIX}/bin/darktable-mcp" \
+                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
 
   Windows:

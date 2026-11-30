@@ -9,6 +9,13 @@ native styles/history — no XMP hand-editing or SQL injection.
 The complete tool reference is generated from the tool schemas: see
 [doc/ENGINE_API.md](../../doc/ENGINE_API.md).
 
+## Names
+
+The program is installed twice, with identical contents: `darktable-mcp`, for
+AI agents that configure it as an MCP server, and `lighthouse-engine`, which the
+native clients start. Both speak the same protocol. The engine's identity string
+in the `initialize` reply stays `darktable-mcp`.
+
 ## Building
 
 `darktable-mcp` is built by default (CMake option `USE_MCP`, default `ON`,

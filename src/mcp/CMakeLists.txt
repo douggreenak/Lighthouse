@@ -25,3 +25,14 @@ else()
 endif(WIN32)
 
 install(TARGETS darktable-mcp DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
+
+# the native clients start the engine under a name that does not say "AI agent".
+# it is the same program, so it is a copy rather than a symlink, which MSI/dmg
+# packaging and Windows handle badly
+add_custom_command(TARGET darktable-mcp POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          $<TARGET_FILE:darktable-mcp>
+          $<TARGET_FILE_DIR:darktable-mcp>/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}
+  COMMENT "lighthouse-engine (copy of darktable-mcp)")
+install(PROGRAMS $<TARGET_FILE_DIR:darktable-mcp>/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}
+        DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
