@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="47" fill="none" stroke="#a9a9a9" stroke-width="3"/><polygon fill="#f2a93b" points="50.00,6.00 88.11,28.00 64.77,52.60 59.64,38.51"/>
-<polygon fill="#d98a1f" points="88.11,28.00 88.11,72.00 55.13,64.10 64.77,52.60"/>
-<polygon fill="#f2a93b" points="88.11,72.00 50.00,94.00 40.36,61.49 55.13,64.10"/>
-<polygon fill="#d98a1f" points="50.00,94.00 11.89,72.00 35.23,47.40 40.36,61.49"/>
-<polygon fill="#f2a93b" points="11.89,72.00 11.89,28.00 44.87,35.90 35.23,47.40"/>
-<polygon fill="#d98a1f" points="11.89,28.00 50.00,6.00 59.64,38.51 44.87,35.90"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 100 100"><polygon fill="#f6c453" fill-opacity="0.75" points="50,36 4,24 4,48"/><polygon fill="#f6c453" fill-opacity="0.75" points="50,36 96,24 96,48"/><polygon fill="#f1f1f1" points="46.00,40.00 54.00,40.00 55.50,52.00 44.50,52.00"/><polygon fill="#c9382f" points="44.50,52.00 55.50,52.00 57.00,64.00 43.00,64.00"/><polygon fill="#f1f1f1" points="43.00,64.00 57.00,64.00 58.50,76.00 41.50,76.00"/><polygon fill="#c9382f" points="41.50,76.00 58.50,76.00 60.00,88.00 40.00,88.00"/><rect x="44" y="31" width="12" height="9" fill="#f6c453"/><polygon fill="#c9382f" points="41,31 50,21 59,31"/><rect x="30" y="88" width="40" height="5" rx="2" fill="#8d96a3"/></svg>

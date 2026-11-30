@@ -29,7 +29,7 @@ void darktable_show_about_dialog()
 #ifdef GDK_WINDOWING_QUARTZ
   dt_osx_disallow_fullscreen(dialog);
 #endif
-  gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(dialog), "Lightbench");
+  gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(dialog), "Lighthouse");
   gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), darktable_package_version);
   char *copyright = g_strdup_printf(_("copyright (c) the authors 2009-%s"),
                                     darktable_last_commit_year);

@@ -1,0 +1,97 @@
+/*
+    This file is part of Lighthouse, based on darktable,
+    Copyright (C) 2026 darktable developers.
+
+    darktable is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    darktable is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/* Navy-slate workspace with an amber beam accent, matching the Lighthouse
+   logo. The area around the photo stays neutral grey so colors are judged
+   accurately. Tested with GTK 3.24. */
+
+@import url("darktable.css");
+@import url("chunk-fonts.css");
+
+/* Palette */
+@define-color lh_panel #1c222d;
+@define-color lh_panel_dark #141922;
+@define-color lh_panel_light #262e3b;
+@define-color lh_panel_hover #313b4c;
+@define-color lh_text #aab3c2;
+@define-color lh_text_bright #e4e9f1;
+@define-color lh_accent #f2b84b;
+@define-color lh_accent_dim #b88a34;
+
+/* General */
+@define-color selected_bg_color @lh_panel_hover;
+@define-color border_color @lh_panel_dark;
+@define-color bg_color @lh_panel;
+@define-color fg_color @lh_text;
+@define-color text_color @lh_panel_dark;
+@define-color disabled_fg_color #566074;
+@define-color placeholder_text_color #6c778b;
+
+/* Scroll bars */
+@define-color scroll_bar_inactive #3a4457;
+@define-color scroll_bar_active @lh_accent_dim;
+@define-color scroll_bar_bg @lh_panel_dark;
+
+/* Modules box */
+@define-color plugin_bg_color @lh_panel;
+@define-color plugin_label_color #8d98ab;
+@define-color collapsible_bg_color @lh_panel_light;
+
+/* Sliders and comboboxes */
+@define-color bauhaus_fill @lh_accent_dim;
+@define-color bauhaus_indicator_border @lh_panel;
+@define-color bauhaus_bg_hover #566074;
+@define-color bauhaus_fg_hover @lh_text_bright;
+@define-color bauhaus_fg_selected @lh_accent;
+
+/* Buttons and tabs */
+@define-color button_bg @lh_panel_light;
+@define-color button_hover_bg @lh_accent_dim;
+@define-color button_hover_fg @lh_panel_dark;
+
+/* Text fields */
+@define-color field_bg @lh_panel_dark;
+@define-color field_active_bg @lh_panel_light;
+@define-color field_active_fg @lh_text_bright;
+@define-color field_selected_bg #3a4457;
+@define-color field_selected_fg @lh_text_bright;
+@define-color field_hover_bg @lh_accent_dim;
+@define-color field_hover_fg @lh_panel_dark;
+
+/* Tooltips */
+@define-color tooltip_bg_color @lh_panel_dark;
+@define-color tooltip_fg_color @lh_text_bright;
+
+/* Library grid and film strip */
+@define-color lighttable_bg_color #1b1b1d;
+@define-color lighttable_bg_font_color @lh_text;
+@define-color filmstrip_bg_color @lh_panel_dark;
+@define-color thumbnail_bg_color @lh_panel_light;
+@define-color thumbnail_font_color @lh_text;
+@define-color thumbnail_fg_color #566074;
+@define-color thumbnail_selected_bg_color #3a4457;
+@define-color thumbnail_hover_bg_color @lh_panel_hover;
+@define-color thumbnail_hover_fg_color @lh_text_bright;
+@define-color thumbnail_star_hover_color @lh_accent;
+
+/* Histogram and graphs */
+@define-color graph_bg @lh_panel_dark;
+@define-color graph_fg @lh_text;
+
+/* hide selection frame in culling */
+@define-color culling_selected_border_color transparent;
