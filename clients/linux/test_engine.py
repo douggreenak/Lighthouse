@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Tests for lighthouse_gtk.engine against a real engine.
+
+usage: test_engine.py /path/to/lighthouse-engine some_image.jpg
+"""
+import os
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lighthouse_gtk.engine import Engine, EngineError  # noqa: E402
+
+
+def main():
+    binary, image = sys.argv[1:3]
+    with tempfile.TemporaryDirectory() as tmp:
+        photos = os.path.join(tmp, "photos")
+        os.makedirs(photos)
+        shutil.copy(image, photos)
+        eng = Engine(os.path.join(tmp, "cfg"), binary)
+        assert not eng.call("import_images", folder=photos).result(30).is_error
+        images = eng.call("list_images").result(30).json
+        iid = images[0]["imgid"]
+
+        thumb = eng.call("thumbnail", imgid=iid, size=64).result(30)
+        assert thumb.image_bytes.startswith(b"\x89PNG")
+
+        # many requests outstanding at once, answered in order and to the right caller
+        futs = [eng.call("thumbnail", imgid=iid, size=s) for s in (32, 48, 64, 80)]
+        assert all(f.result(30).image_bytes for f in futs)
+
+        # a burst of previews: the newest renders, older ones are skipped
+        burst = [eng.call("preview", imgid=iid, size=64, stack=[
+            {"operation": "exposure", "params": {"exposure": 0.1 * i}}]) for i in range(1, 7)]
+        results = [f.result(60) for f in burst]
+        assert not results[-1].cancelled and results[-1].image_bytes
+        assert any(r.cancelled for r in results[:-1]), "nothing was skipped"
+
+        assert eng.call("thumbnail").result(30).is_error  # a tool error is a result
+        eng.close()
+        try:
+            eng.call("list_images").result(5)
+            raise AssertionError("a closed engine should fail")
+        except EngineError:
+            pass
+    print("engine client test ok")
+
+
+if __name__ == "__main__":
+    main()

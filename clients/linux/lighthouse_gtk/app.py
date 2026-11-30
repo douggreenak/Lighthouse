@@ -1,0 +1,307 @@
+"""Lighthouse for GNOME: library window."""
+import os
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+
+from . import __version__  # noqa: E402
+from .engine import Engine, EngineError  # noqa: E402
+
+APP_ID = "io.github.douggreenak.Lighthouse"
+THUMB = 256
+
+LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
+             "blue": "#3584e4", "purple": "#9141ac"}
+
+CSS = b"""
+.thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
+.thumb-info { background: linear-gradient(transparent, alpha(black, 0.6));
+              color: white; padding: 18px 8px 6px 8px; border-radius: 0 0 8px 8px; }
+.stars { letter-spacing: 1px; font-size: 0.85em; }
+.label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
+"""
+
+
+class Photo(GObject.Object):
+    imgid = GObject.Property(type=int)
+    path = GObject.Property(type=str)
+    rating = GObject.Property(type=int)
+    labels = GObject.Property(type=object)
+    texture = GObject.Property(type=object)
+
+    def __init__(self, imgid, path, rating, labels):
+        super().__init__()
+        self.imgid, self.path, self.rating, self.labels = imgid, path, rating, labels
+        self.texture = None
+        self.wanted = False   # a visible cell is waiting for this thumbnail
+        self.queued = False
+
+
+class ThumbLoader:
+    """Fetches thumbnails one at a time, most recently shown first.
+
+    The engine renders requests in order, so firing one per cell as a grid
+    scrolls would make it render pictures already scrolled past. Here a cell
+    that is no longer visible is simply skipped.
+    """
+
+    def __init__(self, engine):
+        self.engine = engine
+        self._stack = []
+        self._cv = threading.Condition()
+        self._stop = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def want(self, photo):
+        photo.wanted = True
+        if photo.texture is not None or photo.queued:
+            return
+        photo.queued = True
+        with self._cv:
+            self._stack.append(photo)
+            self._cv.notify()
+
+    def unwant(self, photo):
+        photo.wanted = False
+
+    def stop(self):
+        with self._cv:
+            self._stop = True
+            self._cv.notify()
+
+    def _run(self):
+        while True:
+            with self._cv:
+                while not self._stack and not self._stop:
+                    self._cv.wait()
+                if self._stop:
+                    return
+                photo = self._stack.pop()
+            photo.queued = False
+            if not photo.wanted:
+                continue
+            try:
+                res = self.engine.call("thumbnail", imgid=photo.imgid, size=THUMB).result(120)
+            except EngineError:
+                continue
+            data = res.image_bytes
+            if data:
+                GLib.idle_add(self._set_texture, photo, data)
+
+    @staticmethod
+    def _set_texture(photo, data):
+        try:
+            photo.texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        except GLib.Error:
+            pass
+        return GLib.SOURCE_REMOVE
+
+
+class LibraryWindow(Adw.ApplicationWindow):
+    def __init__(self, app, engine):
+        super().__init__(application=app, title="Lighthouse", default_width=1280,
+                         default_height=800)
+        self.engine = engine
+        self.loader = ThumbLoader(engine)
+        self.rolls = []
+        self.store = Gio.ListStore.new(Photo)
+
+        split = Adw.NavigationSplitView()
+        self.set_content(split)
+        split.set_sidebar(self._build_sidebar())
+        split.set_content(self._build_content())
+        self.connect("close-request", self._on_close)
+        self.refresh()
+
+    # -- layout ---------------------------------------------------------
+    def _build_sidebar(self):
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title="Lighthouse", subtitle=""))
+        self.roll_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.roll_list.add_css_class("navigation-sidebar")
+        self.roll_list.connect("row-selected", self._on_roll_selected)
+        scroll = Gtk.ScrolledWindow(vexpand=True, child=self.roll_list)
+        view = Adw.ToolbarView(content=scroll)
+        view.add_top_bar(header)
+        return Adw.NavigationPage(title="Library", child=view)
+
+    def _build_content(self):
+        header = Adw.HeaderBar()
+        import_btn = Gtk.Button(label="Import", tooltip_text="Add photos from a folder")
+        import_btn.add_css_class("suggested-action")
+        import_btn.connect("clicked", self._on_import)
+        header.pack_start(import_btn)
+        self.count_label = Gtk.Label(css_classes=["dim-label"])
+        header.pack_end(self.count_label)
+
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", self._cell_setup)
+        factory.connect("bind", self._cell_bind)
+        factory.connect("unbind", self._cell_unbind)
+        self.selection = Gtk.MultiSelection(model=self.store)
+        self.grid = Gtk.GridView(model=self.selection, factory=factory, max_columns=12,
+                                 min_columns=2)
+        self.grid.add_css_class("navigation-sidebar")
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
+
+        self.empty = Adw.StatusPage(
+            icon_name="folder-pictures-symbolic", title="No photos yet",
+            description="Import a folder of photos to get started.")
+        self.stack = Gtk.Stack()
+        self.stack.add_named(scroll, "grid")
+        self.stack.add_named(self.empty, "empty")
+
+        view = Adw.ToolbarView(content=self.stack)
+        view.add_top_bar(header)
+        return Adw.NavigationPage(title="Photos", child=view)
+
+    # -- grid cells -----------------------------------------------------
+    def _cell_setup(self, _f, item):
+        overlay = Gtk.Overlay(width_request=THUMB // 2 + 24, height_request=THUMB // 2 + 24,
+                              margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
+        overlay.add_css_class("thumb")
+        pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True)
+        pic.set_size_request(THUMB // 2 + 24, THUMB // 2 + 24)
+        overlay.set_child(pic)
+        info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=6)
+        info.add_css_class("thumb-info")
+        stars = Gtk.Label(xalign=0, hexpand=True)
+        stars.add_css_class("stars")
+        dots = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        info.append(stars)
+        info.append(dots)
+        overlay.add_overlay(info)
+        item.set_child(overlay)
+        item._widgets = (pic, stars, dots)
+
+    def _cell_bind(self, _f, item):
+        photo = item.get_item()
+        pic, stars, dots = item._widgets
+        pic.set_paintable(photo.texture)
+        stars.set_text("★" * max(photo.rating, 0) + "☆" * (5 - max(photo.rating, 0))
+                       if photo.rating >= 0 else "rejected")
+        child = dots.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            dots.remove(child)
+            child = nxt
+        for name in photo.labels or []:
+            dot = Gtk.Box()
+            dot.add_css_class("label-dot")
+            prov = Gtk.CssProvider()
+            prov.load_from_string("box { background: %s; }" % LABEL_CSS.get(name, "gray"))
+            dot.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            dots.append(dot)
+        item._handler = photo.connect("notify::texture",
+                                      lambda p, _x, pic=pic: pic.set_paintable(p.texture))
+        self.loader.want(photo)
+
+    def _cell_unbind(self, _f, item):
+        photo = item.get_item()
+        if photo is not None:
+            if getattr(item, "_handler", None):
+                photo.disconnect(item._handler)
+                item._handler = None
+            self.loader.unwant(photo)
+
+    # -- data -----------------------------------------------------------
+    def refresh(self, select_roll=None):
+        try:
+            self.rolls = self.engine.call("list_film_rolls").result(60).json
+        except EngineError as e:
+            self._error(str(e))
+            return
+        self.roll_list.remove_all()
+        total = sum(r["images"] for r in self.rolls)
+        for label, count, roll in [("All Photos", total, None)] + [
+                (r["name"], r["images"], r["film_roll"]) for r in self.rolls]:
+            row = Adw.ActionRow(title=label)
+            row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
+            row.roll = roll
+            self.roll_list.append(row)
+        self.roll_list.select_row(self.roll_list.get_row_at_index(0))
+
+    def _on_roll_selected(self, _lb, row):
+        if row is None:
+            return
+        args = {} if row.roll is None else {"film_roll": row.roll}
+        try:
+            images = self.engine.call("list_images", **args).result(120).json
+        except EngineError as e:
+            self._error(str(e))
+            return
+        self.store.remove_all()
+        for im in images:
+            self.store.append(Photo(im["imgid"], im["path"], im.get("rating", 0),
+                                    im.get("color_labels", [])))
+        n = len(images)
+        self.count_label.set_text("%d photo%s" % (n, "" if n == 1 else "s"))
+        self.stack.set_visible_child_name("grid" if n else "empty")
+
+    def _on_import(self, _btn):
+        dlg = Gtk.FileDialog(title="Import photos from a folder")
+        dlg.select_folder(self, None, self._import_chosen)
+
+    def _import_chosen(self, dlg, result):
+        try:
+            folder = dlg.select_folder_finish(result).get_path()
+        except GLib.Error:
+            return
+        self.import_folder(folder)
+
+    def import_folder(self, folder):
+        self.count_label.set_text("Importing...")
+        self.engine.call("import_images", folder=folder, recursive=True).add_done_callback(
+            lambda _f: GLib.idle_add(self.refresh))
+
+    def _error(self, message):
+        Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
+
+    def _on_close(self, *_a):
+        self.loader.stop()
+        self.engine.close()
+        return False
+
+
+class LighthouseApp(Adw.Application):
+    def __init__(self, configdir, import_dir=None):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.configdir = configdir
+        self.import_dir = import_dir
+        self.connect("activate", self._on_activate)
+
+    def _on_activate(self, _app):
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        try:
+            engine = Engine(self.configdir)
+        except EngineError as e:
+            dlg = Adw.AlertDialog(heading="Lighthouse could not start its engine", body=str(e))
+            dlg.add_response("quit", "Quit")
+            dlg.connect("response", lambda *_a: self.quit())
+            win = Adw.ApplicationWindow(application=self)
+            win.present()
+            dlg.present(win)
+            return
+        win = LibraryWindow(self, engine)
+        win.present()
+        if self.import_dir:
+            win.import_folder(self.import_dir)
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="lighthouse-gtk", description="Lighthouse for GNOME")
+    ap.add_argument("--configdir", default=os.path.expanduser("~/.config/lighthouse-native"),
+                    help="engine config directory (holds the library)")
+    ap.add_argument("--import-dir", help="import this folder at start")
+    ap.add_argument("--version", action="version", version=__version__)
+    args = ap.parse_args(argv)
+    return LighthouseApp(args.configdir, args.import_dir).run([sys.argv[0]])

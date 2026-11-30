@@ -1,0 +1,132 @@
+"""Connection to the Lighthouse engine process (JSON-RPC 2.0 over stdio).
+
+The engine answers requests one at a time, in order, but a client may queue
+several. `Engine.call` returns a Future, so callers can have many requests
+outstanding; a reader thread matches replies to futures by id.
+"""
+import base64
+import json
+import os
+import shutil
+import subprocess
+import threading
+from concurrent.futures import Future
+
+
+class EngineError(Exception):
+    """The engine reported an error or could not be reached."""
+
+
+def find_engine():
+    """Locate the engine binary: $LIGHTHOUSE_ENGINE, next to this app, then PATH."""
+    env = os.environ.get("LIGHTHOUSE_ENGINE")
+    if env:
+        return env
+    here = os.path.dirname(os.path.abspath(__file__))
+    for rel in ("../../../build/bin", "../../bin", "../../../bin"):
+        cand = os.path.normpath(os.path.join(here, rel, "lighthouse-engine"))
+        if os.access(cand, os.X_OK):
+            return cand
+    return shutil.which("lighthouse-engine") or shutil.which("darktable-mcp")
+
+
+class Result:
+    """One tool result: JSON text, or an image."""
+
+    def __init__(self, raw):
+        self.raw = raw
+        self.is_error = bool(raw.get("isError"))
+        self.cancelled = bool(raw.get("cancelled"))
+        self.cached = raw.get("cached")
+        self._block = (raw.get("content") or [{}])[0]
+
+    @property
+    def text(self):
+        return self._block.get("text", "")
+
+    @property
+    def json(self):
+        return json.loads(self.text)
+
+    @property
+    def image_bytes(self):
+        return base64.b64decode(self._block["data"]) if self._block.get("type") == "image" else None
+
+
+class Engine:
+    def __init__(self, configdir, binary=None, extra_core_args=()):
+        self.binary = binary or find_engine()
+        if not self.binary:
+            raise EngineError("lighthouse-engine was not found; set LIGHTHOUSE_ENGINE")
+        os.makedirs(configdir, exist_ok=True)
+        self._next_id = 0
+        self._pending = {}
+        self._lock = threading.Lock()
+        self._closed = False
+        self._proc = subprocess.Popen(
+            [self.binary, "--core", "--configdir", configdir,
+             "--cachedir", os.path.join(configdir, "cache"), *extra_core_args],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+        self.request("initialize", {}).result(timeout=60)
+
+    def request(self, method, params):
+        fut = Future()
+        with self._lock:
+            if self._closed:
+                fut.set_exception(EngineError("the engine is not running"))
+                return fut
+            self._next_id += 1
+            rid = self._next_id
+            self._pending[rid] = fut
+            line = json.dumps({"jsonrpc": "2.0", "id": rid, "method": method,
+                               "params": params}) + "\n"
+            try:
+                self._proc.stdin.write(line.encode())
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                self._pending.pop(rid, None)
+                fut.set_exception(EngineError("the engine stopped"))
+        return fut
+
+    def call(self, tool, **arguments):
+        """Run a tool; the Future yields a Result, or raises EngineError."""
+        outer = Future()
+        inner = self.request("tools/call", {"name": tool, "arguments": arguments})
+
+        def done(f):
+            try:
+                outer.set_result(Result(f.result()))
+            except Exception as e:  # noqa: BLE001 - forwarded to the caller
+                outer.set_exception(e)
+        inner.add_done_callback(done)
+        return outer
+
+    def _read_loop(self):
+        for raw in self._proc.stdout:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            with self._lock:
+                fut = self._pending.pop(msg.get("id"), None)
+            if fut is None:
+                continue
+            if "error" in msg:
+                fut.set_exception(EngineError(msg["error"].get("message", "error")))
+            else:
+                fut.set_result(msg.get("result"))
+        # stdout closed: fail whatever is still waiting
+        with self._lock:
+            self._closed = True
+            waiting, self._pending = self._pending, {}
+        for fut in waiting.values():
+            fut.set_exception(EngineError("the engine stopped"))
+
+    def close(self):
+        try:
+            self._proc.stdin.close()
+            self._proc.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            self._proc.kill()
