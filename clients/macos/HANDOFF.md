@@ -1,8 +1,9 @@
 # Handoff: macOS client (for a Claude session running on a Mac)
 
-Written on a Linux machine with no Swift toolchain. **None of this Swift has
-been compiled or run.** Expect compile errors and fix them; that is the first
-job. The owner has your Mac; this Linux session has no way to see macOS.
+Written on a Linux machine with no Swift toolchain. It now **compiles with
+Xcode 26.3 and its 5 unit tests pass in CI** (job `macOS_client_swift`), but
+**it has never been run**: nobody has seen a window. The engine test is skipped
+in CI. The owner has your Mac; this Linux session has no way to see macOS.
 
 ## What this is
 
@@ -37,7 +38,7 @@ Then `export LIGHTHOUSE_ENGINE=/path/to/lighthouse-engine`.
 ## Step 2: build and test
 
     cd clients/macos
-    swift build          # fix compile errors first
+    swift build
     swift test           # BasicTests need nothing; EngineTests need the engine
     LIGHTHOUSE_TEST_IMAGE=/path/to/some.jpg swift test
     swift run Lighthouse
