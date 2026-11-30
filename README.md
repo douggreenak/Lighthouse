@@ -42,6 +42,8 @@ A very different subject, a night sky with the Basic panel:
 
 ![Night sky](doc/screenshots/08_darkroom_night.jpg)
 
+See the [roadmap](ROADMAP.md) for where the project is headed.
+
 ## Why "Lighthouse"?
 
 Lightroom is a room. A lighthouse is bigger than a room: it stands on its own, can be seen from a long way off, and helps you find your way. That is the idea behind the name. The goal is a photo library and editor that is not boxed in by a subscription or a single company, and that you can read, change and keep.
