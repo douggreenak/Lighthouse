@@ -3333,7 +3333,7 @@
   <dtconfig>
     <name>plugins/darkroom/groups</name>
     <type>int</type>
-    <default>2</default>
+    <default>9999</default>
     <shortdescription/>
     <longdescription/>
   </dtconfig>
