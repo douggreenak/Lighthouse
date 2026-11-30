@@ -653,6 +653,9 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
     if(!g_strcmp0(name, _handlers[i].name))
     {
       if(found) *found = TRUE;
+      // previews keep a hidden duplicate row between calls; anything else
+      // must see the library as it really is
+      if(g_strcmp0(name, "preview")) dt_bridge_preview_release();
       return _handlers[i].fn(arguments);
     }
   }

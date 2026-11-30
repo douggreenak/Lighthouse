@@ -127,7 +127,9 @@ int main(int argc, char **argv)
             tools_file);
   g_free(tools_file);
 
+  dt_bridge_preview_sweep();
   mcp_jsonrpc_loop(stdin, proto_out ? proto_out : stdout);
+  dt_bridge_preview_release();
 
   dt_cleanup();
   if(proto_out) fflush(proto_out);

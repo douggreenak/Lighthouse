@@ -34,6 +34,7 @@
 #include "common/iop_order.h"
 #include "common/history.h"
 #include "common/styles.h"
+#include "common/tags.h"
 #include "common/usermanual_url.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
@@ -1427,8 +1428,55 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   return TRUE;
 }
 
-// a preview must leave no trace, so the stack goes onto a duplicate row that
-// is removed again. the source image and its sidecar are never written
+// a preview must leave no trace in what a client can see, so the stack goes
+// onto a duplicate row, never onto the image. rendering the duplicate decodes
+// the full-size image into darktable's mipmap cache, which is keyed by image
+// id and costs about 120 ms for a 10 MP JPEG; a fresh duplicate every call
+// would pay that every time. so one duplicate is kept across a burst of
+// previews of the same image, and dropped by the first request that is not a
+// preview, at shutdown, and (after a crash) by the sweep at the next start
+#define PREVIEW_SCRATCH_TAG "darktable|lighthouse|preview-scratch"
+
+static struct { dt_imgid_t src, dup; } _scratch = { NO_IMGID, NO_IMGID };
+
+static void _remove_image_row(dt_imgid_t imgid)
+{
+  // main.module_order has no foreign key (see _drop_scratch), so it is
+  // cleared by hand; everything else goes with the row
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  if(db && sqlite3_prepare_v2(db, "DELETE FROM main.module_order WHERE imgid = ?1",
+                              -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    sqlite3_step(st);
+    sqlite3_finalize(st);
+  }
+  dt_image_remove(imgid);
+}
+
+void dt_bridge_preview_release(void)
+{
+  if(!dt_is_valid_imgid(_scratch.dup)) return;
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+  _remove_image_row(_scratch.dup);
+  _xmp_unmute(&mute);
+  _scratch.src = _scratch.dup = NO_IMGID;
+}
+
+void dt_bridge_preview_sweep(void)
+{
+  const uint32_t tagid = dt_tag_get_tag_id_by_name(PREVIEW_SCRATCH_TAG);
+  if(!tagid) return;
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+  GList *rows = dt_tag_get_images(tagid);
+  for(GList *i = rows; i; i = g_list_next(i)) _remove_image_row(GPOINTER_TO_INT(i->data));
+  g_list_free(rows);
+  _xmp_unmute(&mute);
+}
+
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                uint8_t **png_out, size_t *png_len, char **err)
 {
@@ -1439,32 +1487,30 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   _xmp_mute(&mute);
 
-  const dt_imgid_t dup = dt_image_duplicate(imgid);
-  if(!dt_is_valid_imgid(dup))
+  if(_scratch.src != imgid) dt_bridge_preview_release();
+  if(!dt_is_valid_imgid(_scratch.dup))
   {
-    _xmp_unmute(&mute);
-    _seterr(err, "preview: image %d not found", imgid);
-    return FALSE;
+    const dt_imgid_t dup = dt_image_duplicate(imgid);
+    if(!dt_is_valid_imgid(dup))
+    {
+      _xmp_unmute(&mute);
+      _seterr(err, "preview: image %d not found", imgid);
+      return FALSE;
+    }
+    guint tagid = 0;
+    if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, dup, FALSE, FALSE);
+    _scratch.src = imgid;
+    _scratch.dup = dup;
   }
-  dt_history_copy_and_paste_on_image(imgid, dup, FALSE, NULL, TRUE, TRUE, FALSE);
+  // start from the source's current edits every time: the user may have
+  // changed them (a commit) since the last preview, and the previous stack
+  // must not carry over
+  dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
 
   int history_end = -1;
   cairo_surface_t *surf = NULL;
-  if(_commit_stack(dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
-    surf = _render_to_surface(dup, size, size, -1, err);
-
-  // main.module_order has no foreign key (see _drop_scratch), so it is
-  // cleared by hand; everything else goes with the row
-  sqlite3 *db = dt_database_get(darktable.db);
-  sqlite3_stmt *st = NULL;
-  if(db && sqlite3_prepare_v2(db, "DELETE FROM main.module_order WHERE imgid = ?1",
-                              -1, &st, NULL) == SQLITE_OK)
-  {
-    sqlite3_bind_int(st, 1, dup);
-    sqlite3_step(st);
-    sqlite3_finalize(st);
-  }
-  dt_image_remove(dup);
+  if(_commit_stack(_scratch.dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
+    surf = _render_to_surface(_scratch.dup, size, size, -1, err);
   _xmp_unmute(&mute);
 
   if(!surf) return FALSE;

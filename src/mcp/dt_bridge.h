@@ -63,6 +63,13 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                uint8_t **png_out, size_t *png_len, char **err);
 
+/** drop the duplicate that previews keep between calls. every tool other than
+    preview calls this first, so a client never sees the extra row */
+void dt_bridge_preview_release(void);
+
+/** remove duplicates a crashed engine left behind; call once after start */
+void dt_bridge_preview_sweep(void);
+
 /** like render, but returns per-channel statistics as JSON instead of a PNG */
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,

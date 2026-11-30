@@ -107,6 +107,19 @@ def main():
         assert (rw < rh) == (bw > bh), ("rotate", (bw, bh), (rw, rh))
 
         assert tool("preview")["isError"], "a missing imgid should be an error"
+
+        # previews keep a hidden duplicate between calls. an engine that dies
+        # with one in place must not leave it in the library
+        tool("preview", imgid=imgid, size=64,
+             stack=[{"operation": "exposure", "params": {"exposure": 0.4}}])
+        p.kill()
+        p.wait(timeout=30)
+        p = subprocess.Popen(
+            [binary, "--core", "--configdir", cfg, "--cachedir", cfg + "/cache"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True)
+        call("initialize")
+        assert len(text(tool("list_images"))) == 1, "a crash left a preview duplicate behind"
         p.stdin.close()
         p.wait(timeout=30)
     print("preview test ok")
