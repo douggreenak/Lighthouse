@@ -20,6 +20,7 @@ from .presets import parse_list, sections as preset_sections  # noqa: E402
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
+ZOOM_MIN, ZOOM_MAX = 2400, 6000   # long edge of the picture at 100%: the photo's own size, within these
 COMMIT_DELAY_MS = 1200
 UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
 UNDO_LIMIT = 100
@@ -70,7 +71,13 @@ class EditorPage(Adw.NavigationPage):
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
         self._presets = None            # fetched when the popover first opens
+        self.zoomed = False
+        self.long_edge = 0              # the photo's own long edge, once known
+        self._recenter = False
         self._build_presets(header)
+        self.zoom_btn = Gtk.ToggleButton(label="1:1", tooltip_text="Zoom to 100% (Z, or double-click)")
+        self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
+        header.pack_start(self.zoom_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         header.pack_end(panel_btn)
@@ -80,7 +87,11 @@ class EditorPage(Adw.NavigationPage):
         self.picture.set_paintable(photo.texture)   # the thumbnail, until the preview arrives
         self.picture.add_css_class("viewer-surface")
         self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        overlay = Gtk.Overlay(child=self.picture)
+        self.scroller = Gtk.ScrolledWindow(child=self.picture, hexpand=True, vexpand=True,
+                                           hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                           vscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._build_zoom_input()
+        overlay = Gtk.Overlay(child=self.scroller)
         overlay.add_overlay(self.spinner)
 
         split = Adw.OverlaySplitView(sidebar_position=Gtk.PackType.END,
@@ -100,6 +111,8 @@ class EditorPage(Adw.NavigationPage):
 
         self.engine.call("get_history", imgid=photo.imgid).add_done_callback(
             lambda f: GLib.idle_add(self._history_loaded, f))
+        self.engine.call("get_metadata", imgid=photo.imgid).add_done_callback(
+            lambda f: GLib.idle_add(self._info_loaded, f))
 
     # -- panel ----------------------------------------------------------
     def _build_panel(self):
@@ -161,6 +174,59 @@ class EditorPage(Adw.NavigationPage):
     def _on_label_click(self, gesture, n_press, _x, _y, scale, s):
         if n_press == 2:
             scale.set_value(s.neutral)
+
+    # -- zoom -----------------------------------------------------------
+    def _build_zoom_input(self):
+        click = Gtk.GestureClick()
+        click.connect("pressed", lambda _g, n, _x, _y: n == 2 and self.zoom_btn.set_active(
+            not self.zoomed))
+        self.scroller.add_controller(click)
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._pan_begin)
+        drag.connect("drag-update", self._pan_update)
+        self.scroller.add_controller(drag)
+        self._pan_from = (0, 0)
+
+    def _pan_begin(self, *_a):
+        self._pan_from = (self.scroller.get_hadjustment().get_value(),
+                          self.scroller.get_vadjustment().get_value())
+
+    def _pan_update(self, _g, dx, dy):
+        if self.zoomed:
+            self.scroller.get_hadjustment().set_value(self._pan_from[0] - dx)
+            self.scroller.get_vadjustment().set_value(self._pan_from[1] - dy)
+
+    def full_size(self):
+        return min(max(self.long_edge, ZOOM_MIN), ZOOM_MAX)
+
+    def set_zoom(self, on):
+        if on == self.zoomed:
+            return
+        self.zoomed = on
+        if self.zoom_btn.get_active() != on:
+            self.zoom_btn.set_active(on)
+        policy = Gtk.PolicyType.AUTOMATIC if on else Gtk.PolicyType.NEVER
+        self.scroller.set_policy(policy, policy)
+        self.picture.set_can_shrink(not on)
+        self.picture.set_content_fit(Gtk.ContentFit.FILL if on else Gtk.ContentFit.CONTAIN)
+        self.picture.set_halign(Gtk.Align.START if on else Gtk.Align.FILL)
+        self.picture.set_valign(Gtk.Align.START if on else Gtk.Align.FILL)
+        self.scroller.set_cursor_from_name("grab" if on else None)
+        self._recenter = on
+        self._request_preview()
+
+    def _center(self):
+        for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
+            adj.set_value((adj.get_upper() - adj.get_page_size()) / 2)
+        return GLib.SOURCE_REMOVE
+
+    def _info_loaded(self, fut):
+        try:
+            d = fut.result().json.get("dimensions", {})
+            self.long_edge = max(int(d.get("width", 0)), int(d.get("height", 0)))
+        except (EngineError, ValueError, AttributeError, TypeError):
+            pass
+        return GLib.SOURCE_REMOVE
 
     # -- presets --------------------------------------------------------
     def _build_presets(self, header):
@@ -374,6 +440,8 @@ class EditorPage(Adw.NavigationPage):
         return GLib.SOURCE_REMOVE
 
     def _request_preview(self, size=PREVIEW_SIZE):
+        if self.zoomed:
+            size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
         stack = stack_for(self.values, self.active_ops)
@@ -398,6 +466,9 @@ class EditorPage(Adw.NavigationPage):
                 self.picture.set_paintable(Gdk.Texture.new_from_bytes(
                     GLib.Bytes.new(res.image_bytes)))
                 self.status.set_text("")
+                if self._recenter:
+                    self._recenter = False
+                    GLib.idle_add(self._center)
             except GLib.Error:
                 self.status.set_text("could not show the preview")
         if seq == self._seq:
@@ -495,7 +566,9 @@ class EditorPage(Adw.NavigationPage):
         # keys typed into a slider or text field belong to it, not to the viewer
         if isinstance(self.get_root().get_focus(), (Gtk.Editable, Gtk.Scale)):
             return False
-        if keyval == Gdk.KEY_Escape:
+        if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+            self.zoom_btn.set_active(not self.zoomed)
+        elif keyval == Gdk.KEY_Escape:
             self.window.nav.pop()
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
             self.window.open_neighbor(self.photo, -1 if keyval == Gdk.KEY_Left else 1)
