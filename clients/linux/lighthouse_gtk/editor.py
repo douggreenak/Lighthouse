@@ -9,6 +9,8 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
 
+from .app_text import rating_text  # noqa: E402
+from .culling import action_for  # noqa: E402
 from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from .engine import EngineError  # noqa: E402
@@ -51,6 +53,12 @@ class EditorPage(Adw.NavigationPage):
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export this photo")
         export_btn.connect("clicked", lambda _b: self._export())
         header.pack_end(self.status)
+        self.rating_label = Gtk.Label(css_classes=["dim-label"],
+                                      tooltip_text="Keys 0-5 rate, X rejects, 6-9 label")
+        header.pack_end(self.rating_label)
+        self._photo_handlers = [photo.connect("notify::" + n, self._show_rating)
+                                for n in ("rating", "rejected")]
+        self._show_rating()
         header.pack_start(export_btn)
         self.undo_btn = Gtk.Button(icon_name="edit-undo-symbolic", sensitive=False,
                                    tooltip_text="Undo (Ctrl+Z)")
@@ -343,7 +351,19 @@ class EditorPage(Adw.NavigationPage):
             self._commit()
         self.window.export([self.photo])
 
+    def _show_rating(self, *_a):
+        self.rating_label.set_text(rating_text(self.photo.rating, self.photo.rejected))
+
     def _on_key(self, _ctl, keyval, _code, state):
+        focus = self.get_root().get_focus()
+        if isinstance(focus, Gtk.Editable):
+            return False
+        # rating keys work with a slider focused too: it keeps the focus after a drag
+        if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            action = action_for(chr(keyval)) if 0 < keyval < 128 else None
+            if action:
+                self.window.cull([self.photo], action)
+                return True
         # undo and redo work wherever the focus is, a slider included
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z, Gdk.KEY_y):
             if keyval == Gdk.KEY_y or state & Gdk.ModifierType.SHIFT_MASK:
@@ -381,6 +401,9 @@ class EditorPage(Adw.NavigationPage):
         return GLib.SOURCE_REMOVE
 
     def _on_hidden(self, *_a):
+        for h in self._photo_handlers:
+            self.photo.disconnect(h)
+        self._photo_handlers = []
         # leaving the page must not lose an edit still waiting for its delay
         if self._commit_id:
             GLib.source_remove(self._commit_id)

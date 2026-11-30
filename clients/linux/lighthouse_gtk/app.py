@@ -11,6 +11,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .app_text import rating_text  # noqa: E402
+from .culling import action_for, plan  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
@@ -161,6 +162,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.grid.add_css_class("navigation-sidebar")
         self.grid.set_single_click_activate(False)
         self.grid.connect("activate", self._on_activate_photo)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_grid_key)
+        self.grid.add_controller(keys)
         scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
 
         self.empty = Adw.StatusPage(
@@ -197,38 +201,88 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo = item.get_item()
         pic, stars, dots = item._widgets
         pic.set_paintable(photo.texture)
-        stars.set_text(rating_text(photo.rating, photo.rejected))
-        child = dots.get_first_child()
-        while child:
-            nxt = child.get_next_sibling()
-            dots.remove(child)
-            child = nxt
-        for name in photo.labels or []:
-            dot = Gtk.Box()
-            dot.add_css_class("label-dot")
-            prov = Gtk.CssProvider()
-            prov.load_from_string("box { background: %s; }" % LABEL_CSS.get(name, "gray"))
-            dot.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-            dots.append(dot)
-        item._handler = photo.connect("notify::texture",
-                                      lambda p, _x, pic=pic: pic.set_paintable(p.texture))
+
+        def render(*_a):
+            stars.set_text(rating_text(photo.rating, photo.rejected))
+            child = dots.get_first_child()
+            while child:
+                nxt = child.get_next_sibling()
+                dots.remove(child)
+                child = nxt
+            for name in photo.labels or []:
+                dot = Gtk.Box()
+                dot.add_css_class("label-dot")
+                prov = Gtk.CssProvider()
+                prov.load_from_string("box { background: %s; }" % LABEL_CSS.get(name, "gray"))
+                dot.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                dots.append(dot)
+            pic.set_opacity(0.45 if photo.rejected else 1.0)   # a rejected photo is dimmed
+
+        render()
+        # a key press can change the photo while the cell is on screen
+        item._handlers = [
+            photo.connect("notify::texture", lambda p, _x, pic=pic: pic.set_paintable(p.texture)),
+            photo.connect("notify::rating", render),
+            photo.connect("notify::rejected", render),
+            photo.connect("notify::labels", render),
+        ]
         self.loader.want(photo)
 
     def _cell_unbind(self, _f, item):
         photo = item.get_item()
         if photo is not None:
-            if getattr(item, "_handler", None):
-                photo.disconnect(item._handler)
-                item._handler = None
+            for h in getattr(item, "_handlers", []):
+                photo.disconnect(h)
+            item._handlers = []
             self.loader.unwant(photo)
 
-    def selected_photos(self):
-        picked = []
+    def picked_photos(self):
+        """Only what is selected; empty when nothing is."""
         sel = self.selection.get_selection()
-        for i in range(self.store.get_n_items()):
-            if sel.contains(i):
-                picked.append(self.store.get_item(i))
-        return picked or [self.store.get_item(i) for i in range(self.store.get_n_items())]
+        return [self.store.get_item(i) for i in range(self.store.get_n_items()) if sel.contains(i)]
+
+    def selected_photos(self):
+        """What export acts on: the selection, or everything when nothing is selected."""
+        return self.picked_photos() or [self.store.get_item(i)
+                                        for i in range(self.store.get_n_items())]
+
+    def _on_grid_key(self, _ctl, keyval, _code, state):
+        if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
+        char = chr(keyval) if 0 < keyval < 128 else ""
+        action = action_for(char) if char else None
+        if action is None:
+            return False
+        photos = self.picked_photos()
+        if photos:
+            self.cull(photos, action)
+        else:
+            self.toast("Select photos first")
+        return True
+
+    def cull(self, photos, action):
+        """Rate, reject or label `photos`: shown at once, then sent to the engine."""
+        calls, after = plan(photos, action)
+        for p in photos:
+            p.rating, p.rejected, p.labels = after[p.imgid]
+        futures = [self.engine.call(tool, **args) for tool, args in calls]
+
+        def done(_f):
+            try:
+                bad = [f.result() for f in futures if f.result().is_error]
+            except EngineError as e:
+                GLib.idle_add(self._cull_failed, str(e))
+                return
+            if bad:
+                GLib.idle_add(self._cull_failed, bad[0].text)
+
+        if futures:
+            futures[-1].add_done_callback(done)
+
+    def _cull_failed(self, message):
+        self.toast("Could not save that: %s" % message)
+        self.refresh()      # show what the library really holds
+        return GLib.SOURCE_REMOVE
 
     def _on_export(self, _btn):
         photos = self.selected_photos()
