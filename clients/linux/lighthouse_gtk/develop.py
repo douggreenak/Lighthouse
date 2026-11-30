@@ -1,0 +1,216 @@
+"""The develop panels' sliders and how they map onto engine modules.
+
+The same table as clients/macos/Sources/LighthouseCore/Develop.swift; keep the
+two in step. Free of GTK so it can be tested without a display.
+
+A slider's value is in UI units; the engine field is value * factor. `neutral`
+is the UI value that means "no edit": a module whose sliders all sit at neutral
+is left out of the stack, or switched off if it was on before.
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Slider:
+    label: str
+    op: str          # engine module
+    field: str       # parameter in that module
+    lo: float
+    hi: float
+    step: float = 1.0
+    neutral: float = 0.0
+    factor: float = 1.0
+    unit: str = ""
+    decimals: int = 0
+    signed: bool = True
+
+    @property
+    def key(self):
+        return "%s.%s" % (self.op, self.field)
+
+    def show(self, value):
+        return ("%+.*f" if self.signed else "%.*f") % (self.decimals, value) + self.unit
+
+    def is_neutral(self, value):
+        return abs(value - self.neutral) <= (self.hi - self.lo) * 1e-6
+
+
+@dataclass(frozen=True)
+class Group:
+    title: str | None
+    sliders: tuple
+
+
+@dataclass(frozen=True)
+class Section:
+    id: str
+    title: str
+    icon: str          # a symbolic icon name from the GNOME icon set
+    groups: tuple
+
+    @property
+    def sliders(self):
+        return tuple(s for g in self.groups for s in g.sliders)
+
+
+def _g(title, *sliders):
+    return Group(title, sliders)
+
+
+S = Slider
+SECTIONS = (
+    Section("basic", "Basic", "preferences-system-symbolic", (
+        _g("White balance",
+           S("Temp", "channelmixerrgb", "temperature", 2500, 12000, 50, 6500,
+             unit=" K", signed=False)),
+        _g("Tone",
+           S("Exposure", "exposure", "exposure", -5, 5, 0.05, unit=" EV", decimals=2),
+           S("Contrast", "colorbalancergb", "contrast", -100, 100, factor=0.01),
+           S("Highlights", "shadhi", "highlights", -100, 100),
+           S("Shadows", "shadhi", "shadows", -100, 100),
+           S("Whites", "toneequal", "whites", -100, 100, factor=0.02),
+           S("Blacks", "exposure", "black", -100, 100, factor=-0.001)),
+        _g("Presence",
+           S("Texture", "contrastntexture", "gain_fine", -100, 100, factor=0.01),
+           S("Clarity", "contrastntexture", "gain_coarse", -100, 100, factor=0.01),
+           S("Dehaze", "hazeremoval", "strength", -100, 100, factor=0.01),
+           S("Vibrance", "colorbalancergb", "vibrance", -100, 100, factor=0.01),
+           S("Saturation", "colorbalancergb", "saturation_global", -100, 100, factor=0.01)),
+    )),
+    Section("tone", "Tone Equalizer", "view-continuous-symbolic", (
+        _g(None,
+           S("Deep blacks", "toneequal", "ultra_deep_blacks", -100, 100, factor=0.02),
+           S("Blacks", "toneequal", "deep_blacks", -100, 100, factor=0.02),
+           S("Dark", "toneequal", "blacks", -100, 100, factor=0.02),
+           S("Shadows", "toneequal", "shadows", -100, 100, factor=0.02),
+           S("Midtones", "toneequal", "midtones", -100, 100, factor=0.02),
+           S("Highlights", "toneequal", "highlights", -100, 100, factor=0.02),
+           S("Speculars", "toneequal", "speculars", -100, 100, factor=0.02)),
+    )),
+    Section("grading", "Color Grading", "applications-graphics-symbolic", (
+        _g("Global",
+           S("Hue", "colorbalancergb", "global_H", 0, 360, unit="\u00b0", signed=False),
+           S("Amount", "colorbalancergb", "global_C", 0, 100, factor=0.01, signed=False)),
+        _g("Shadows",
+           S("Hue", "colorbalancergb", "shadows_H", 0, 360, unit="\u00b0", signed=False),
+           S("Amount", "colorbalancergb", "shadows_C", 0, 100, factor=0.01, signed=False),
+           S("Luminance", "colorbalancergb", "shadows_Y", -100, 100, factor=0.01)),
+        _g("Midtones",
+           S("Hue", "colorbalancergb", "midtones_H", 0, 360, unit="\u00b0", signed=False),
+           S("Amount", "colorbalancergb", "midtones_C", 0, 100, factor=0.01, signed=False)),
+        _g("Highlights",
+           S("Hue", "colorbalancergb", "highlights_H", 0, 360, unit="\u00b0", signed=False),
+           S("Amount", "colorbalancergb", "highlights_C", 0, 100, factor=0.01, signed=False)),
+        _g("Overall",
+           S("Hue shift", "colorbalancergb", "hue_angle", -180, 180, unit="\u00b0"),
+           S("Chroma", "colorbalancergb", "chroma_global", -100, 100, factor=0.01),
+           S("Brilliance", "colorbalancergb", "brilliance_global", -100, 100, factor=0.01)),
+    )),
+    Section("detail", "Detail", "find-location-symbolic", (
+        _g("Sharpening",
+           S("Amount", "sharpen", "amount", 0, 150, factor=0.01, signed=False),
+           S("Radius", "sharpen", "radius", 0.5, 10, 0.1, 2, decimals=1, signed=False)),
+        _g("Noise reduction",
+           S("Luminance", "nlmeans", "luma", 0, 100, factor=0.01, signed=False),
+           S("Color", "nlmeans", "chroma", 0, 100, factor=0.01, signed=False)),
+    )),
+    Section("effects", "Effects", "starred-symbolic", (
+        _g("Vignette",
+           S("Amount", "vignette", "brightness", -100, 100, factor=0.01),
+           S("Midpoint", "vignette", "scale", 0, 100, neutral=80, signed=False),
+           S("Feather", "vignette", "falloff_scale", 0, 100, neutral=50, signed=False)),
+        _g("Grain",
+           S("Amount", "grain", "strength", 0, 100, signed=False),
+           S("Size", "grain", "scale", 1, 30, 0.5, 7.5, decimals=1, signed=False)),
+        _g("Glow",
+           S("Amount", "soften", "amount", 0, 100, signed=False)),
+        _g("Graduated filter",
+           S("Density", "graduatednd", "density", -8, 8, 0.1, unit=" EV", decimals=1),
+           S("Rotation", "graduatednd", "rotation", -180, 180, unit="\u00b0"),
+           S("Position", "graduatednd", "offset", 0, 100, neutral=50, signed=False),
+           S("Feather", "graduatednd", "hardness", 0, 100, signed=False)),
+        _g("Split toning",
+           S("Shadow hue", "splittoning", "shadow_hue", 0, 100, factor=0.01, signed=False),
+           S("Shadow saturation", "splittoning", "shadow_saturation", 0, 100,
+             factor=0.01, signed=False),
+           S("Highlight hue", "splittoning", "highlight_hue", 0, 100, neutral=20,
+             factor=0.01, signed=False),
+           S("Highlight saturation", "splittoning", "highlight_saturation", 0, 100,
+             factor=0.01, signed=False),
+           S("Balance", "splittoning", "balance", 0, 100, neutral=50, factor=0.01,
+             signed=False)),
+    )),
+    Section("geometry", "Geometry", "object-rotate-right-symbolic", (
+        _g("Crop",
+           S("Left", "crop", "cx", 0, 100, factor=0.01, signed=False),
+           S("Top", "crop", "cy", 0, 100, factor=0.01, signed=False),
+           S("Right", "crop", "cw", 0, 100, neutral=100, factor=0.01, signed=False),
+           S("Bottom", "crop", "ch", 0, 100, neutral=100, factor=0.01, signed=False)),
+        _g("Straighten",
+           S("Angle", "ashift", "rotation", -45, 45, 0.1, unit="\u00b0", decimals=1),
+           S("Vertical", "ashift", "lensshift_v", -100, 100, factor=0.01),
+           S("Horizontal", "ashift", "lensshift_h", -100, 100, factor=0.01)),
+    )),
+)
+
+# fields the engine needs besides the sliders; they also mark a module as ours
+# when reading history back (an auto-applied color calibration is not)
+FIXED = {"channelmixerrgb": {"illuminant": "DT_ILLUMINANT_D"}}
+
+ALL = tuple(s for sec in SECTIONS for s in sec.sliders)
+_OPS = tuple(dict.fromkeys(s.op for s in ALL))
+
+
+def neutral_values():
+    return {s.key: s.neutral for s in ALL}
+
+
+def values_from_history(history):
+    """Slider values from the engine's get_history output.
+
+    The last entry of a module wins; a module that is absent, disabled or not
+    ours reads as neutral.
+    """
+    values = neutral_values()
+    state = {}
+    for item in history:
+        if item.get("multi_priority", 0) == 0:
+            state[item["operation"]] = item
+    for s in ALL:
+        item = state.get(s.op)
+        if not item or not item.get("enabled"):
+            continue
+        fields = item.get("fields", {})
+        if any(fields.get(k) != v for k, v in FIXED.get(s.op, {}).items()):
+            continue
+        v = fields.get(s.field)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            values[s.key] = float(v) / s.factor
+    return values
+
+
+def stack_for(values, active_ops=()):
+    """The stack that makes the image match `values`.
+
+    A module with every slider at neutral is left out, or switched off if it was
+    on before (`active_ops`), so putting a slider back really removes its effect.
+    """
+    stack = []
+    for op in _OPS:
+        mine = [s for s in ALL if s.op == op]
+        if any(not s.is_neutral(values.get(s.key, s.neutral)) for s in mine):
+            params = dict(FIXED.get(op, {}))
+            for s in mine:
+                params[s.field] = values.get(s.key, s.neutral) * s.factor
+            stack.append({"operation": op, "params": params})
+        elif op in active_ops:
+            stack.append({"operation": op, "enabled": False})
+    return stack
+
+
+def is_edited(section, values):
+    return any(not s.is_neutral(values.get(s.key, s.neutral)) for s in section.sliders)
+
+
+def ops_in_stack(stack):
+    return {e["operation"] for e in stack if e.get("enabled", True)}

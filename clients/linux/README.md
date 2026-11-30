@@ -4,9 +4,15 @@ A native GTK 4 + libadwaita client for the Lighthouse engine. It follows the
 system dark mode, accent color and window controls. Written in Python
 (PyGObject); the engine is the C program `lighthouse-engine`.
 
-Status: early. It shows the library (film rolls, a thumbnail grid with ratings
-and color labels) and imports folders. There is no viewer or editing yet; see
-the v0.4 milestone.
+Status: usable. The library (film rolls, a thumbnail grid with ratings and
+color labels), folder import, a viewer with live preview, six edit panels (Basic,
+Tone Equalizer, Color Grading, Detail, Effects, Geometry, 57 sliders in all) and
+export. The slider table is shared in spirit with the macOS client
+(`clients/macos/.../Develop.swift`); keep the two in step. Not yet here: zoom,
+undo, histogram, presets, filters and sorting. See the v0.4 milestone.
+
+Sharpening and noise reduction scale with the output size, so they show only
+once the slider stops and the large preview arrives.
 
 ## Run from a build tree
 
@@ -21,9 +27,13 @@ separate from the classic app's, so the two never fight over a library lock.
 
 - `lighthouse_gtk/engine.py`: the engine connection. `Engine.call(tool, **args)`
   returns a Future, so many requests can be outstanding.
-- `lighthouse_gtk/app.py`: the window.
+- `lighthouse_gtk/app.py`: the window. `editor.py`: the viewer and its panels.
+- `lighthouse_gtk/develop.py`: every slider and how it maps to an engine module.
 - `test_engine.py`: tests the connection against a real engine
   (`test_engine.py /path/to/lighthouse-engine image.jpg`).
+- `test_develop.py`: the slider mapping, no engine needed.
+- `test_develop_engine.py ENGINE PHOTO`: moves each of the 57 sliders through a
+  real engine and checks the picture changes and the edit reads back.
 
 ## Known gaps
 

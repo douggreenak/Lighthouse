@@ -1,11 +1,12 @@
-"""Single-image viewer with the Basic panel."""
+"""Single-image viewer with the develop panels."""
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
 
-from .basic import SLIDERS, ops_in_stack, stack_for, values_from_history, zero_values  # noqa: E402
+from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
+                      stack_for, values_from_history)
 from .engine import EngineError  # noqa: E402
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
@@ -21,7 +22,7 @@ class EditorPage(Adw.NavigationPage):
         self.window = window
         self.engine = window.engine
         self.photo = photo
-        self.values = zero_values()
+        self.values = neutral_values()
         self.active_ops = set()      # modules switched on in the image's history
         self._loading = True
         self._settle_id = 0
@@ -29,6 +30,7 @@ class EditorPage(Adw.NavigationPage):
         self._shown = 0              # newest preview on screen
         self._commit_id = 0
         self._scales = {}
+        self._dots = {}              # section id -> its "edited" marker
 
         header = Adw.HeaderBar()
         self.status = Gtk.Label(css_classes=["dim-label"])
@@ -68,48 +70,61 @@ class EditorPage(Adw.NavigationPage):
 
     # -- panel ----------------------------------------------------------
     def _build_panel(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=12,
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12,
                       margin_bottom=18, margin_start=16, margin_end=16)
-        title = Gtk.Label(label="Basic", xalign=0, css_classes=["title-4"])
-        reset = Gtk.Button(label="Reset", tooltip_text="Set every slider back to zero",
+        reset = Gtk.Button(label="Reset all", tooltip_text="Put every slider back to no edit",
                            halign=Gtk.Align.END)
         reset.add_css_class("flat")
         reset.connect("clicked", self._on_reset)
-        top = Gtk.Box()
-        title.set_hexpand(True)
-        top.append(title)
-        top.append(reset)
-        box.append(top)
-        for s in SLIDERS:
-            box.append(self._slider_row(s))
-        scroll = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        return scroll
+        box.append(reset)
+        for sec in SECTIONS:
+            box.append(self._section(sec))
+        return Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
+
+    def _section(self, sec):
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=8,
+                        margin_bottom=10)
+        for group in sec.groups:
+            if group.title:
+                inner.append(Gtk.Label(label=group.title, xalign=0,
+                                       css_classes=["heading", "dim-label"]))
+            for s in group.sliders:
+                inner.append(self._slider_row(s))
+        dot = Gtk.Label(label="\u25cf", css_classes=["accent"], visible=False,
+                        tooltip_text="This section has edits")
+        self._dots[sec.id] = dot
+        head = Gtk.Box(spacing=8)
+        head.append(Gtk.Image(icon_name=sec.icon))
+        head.append(Gtk.Label(label=sec.title, css_classes=["title-4"]))
+        head.append(dot)
+        return Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
 
     def _slider_row(self, s):
         row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         head = Gtk.Box()
         name = Gtk.Label(label=s.label, xalign=0, hexpand=True)
-        value = Gtk.Label(label=s.show(0.0), xalign=1, css_classes=["dim-label", "numeric"])
+        value = Gtk.Label(label=s.show(s.neutral), xalign=1, css_classes=["dim-label", "numeric"])
         head.append(name)
         head.append(value)
-        adj = Gtk.Adjustment(value=0, lower=s.lo, upper=s.hi, step_increment=s.step,
+        adj = Gtk.Adjustment(value=s.neutral, lower=s.lo, upper=s.hi, step_increment=s.step,
                              page_increment=s.step * 10)
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
-                          draw_value=False, hexpand=True)
-        scale.add_mark(0, Gtk.PositionType.BOTTOM, None)
+                          draw_value=False, hexpand=True,
+                          has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
+        scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.connect("value-changed", self._on_slider, s, value)
         click = Gtk.GestureClick()
-        click.connect("pressed", self._on_label_click, scale)
+        click.connect("pressed", self._on_label_click, scale, s)
         name.add_controller(click)
         name.set_tooltip_text("Double-click to reset")
         row.append(head)
         row.append(scale)
-        self._scales[(s.op, s.field)] = (scale, value, s)
+        self._scales[s.key] = (scale, value, s)
         return row
 
-    def _on_label_click(self, gesture, n_press, _x, _y, scale):
+    def _on_label_click(self, gesture, n_press, _x, _y, scale, s):
         if n_press == 2:
-            scale.set_value(0)
+            scale.set_value(s.neutral)
 
     # -- loading --------------------------------------------------------
     def _history_loaded(self, fut):
@@ -123,6 +138,7 @@ class EditorPage(Adw.NavigationPage):
         for key, (scale, label, s) in self._scales.items():
             scale.set_value(self.values[key])
             label.set_text(s.show(self.values[key]))
+        self._update_dots()
         self._loading = False
         self._request_preview()
         return GLib.SOURCE_REMOVE
@@ -133,14 +149,19 @@ class EditorPage(Adw.NavigationPage):
         label.set_text(s.show(v))
         if self._loading:
             return
-        self.values[(s.op, s.field)] = v
+        self.values[s.key] = v
+        self._update_dots()
         self._request_preview(DRAG_SIZE)
         self._schedule_settle()
         self._schedule_commit()
 
     def _on_reset(self, _btn):
-        for scale, _l, _s in self._scales.values():
-            scale.set_value(0)
+        for scale, _l, s in self._scales.values():
+            scale.set_value(s.neutral)
+
+    def _update_dots(self):
+        for sec in SECTIONS:
+            self._dots[sec.id].set_visible(is_edited(sec, self.values))
 
     def _schedule_settle(self):
         if self._settle_id:

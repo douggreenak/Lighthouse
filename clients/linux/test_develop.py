@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Tests for the develop panels' mapping (no display or engine needed)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lighthouse_gtk.develop import (ALL, SECTIONS, is_edited, neutral_values,  # noqa: E402
+                                    ops_in_stack, stack_for, values_from_history)
+from lighthouse_gtk.app_text import rating_text  # noqa: E402
+
+
+def main():
+    assert len({s.key for s in ALL}) == len(ALL), "slider keys must be unique"
+    for s in ALL:
+        assert s.lo < s.hi and s.lo <= s.neutral <= s.hi, s
+    v = neutral_values()
+    assert stack_for(v) == []
+
+    v["exposure.exposure"] = 0.5
+    v["shadhi.shadows"] = 30
+    st = stack_for(v)
+    ops = {e["operation"]: e for e in st}
+    assert set(ops) == {"exposure", "shadhi"}, ops
+    # a module's whole parameter set is sent, so the untouched slider is explicit
+    assert ops["shadhi"]["params"] == {"highlights": 0.0, "shadows": 30.0}
+    assert ops_in_stack(st) == {"exposure", "shadhi"}
+
+    # the engine field is the slider value times its factor
+    v = neutral_values()
+    v["colorbalancergb.contrast"] = 50
+    assert stack_for(v)[0]["params"]["contrast"] == 0.5
+    v = neutral_values()
+    v["exposure.black"] = 100
+    assert stack_for(v)[0]["params"]["black"] == -0.1, "Blacks is inverted"
+
+    # a slider whose neutral is not zero must not switch its module on at rest
+    v = neutral_values()
+    assert v["channelmixerrgb.temperature"] == 6500 and stack_for(v) == []
+    v["channelmixerrgb.temperature"] = 5000
+    p = stack_for(v)[0]["params"]
+    assert p == {"illuminant": "DT_ILLUMINANT_D", "temperature": 5000}, p
+
+    # resetting a slider switches the module off rather than leaving it applied
+    back = stack_for(neutral_values(), active_ops={"exposure", "shadhi"})
+    assert all(e == {"operation": e["operation"], "enabled": False} for e in back), back
+    assert {e["operation"] for e in back} == {"exposure", "shadhi"}
+
+    hist = [
+        {"operation": "exposure", "enabled": True, "multi_priority": 0,
+         "fields": {"exposure": 1.25}},
+        {"operation": "shadhi", "enabled": False, "multi_priority": 0,
+         "fields": {"shadows": 50.0, "highlights": -50.0}},
+        {"operation": "colorbalancergb", "enabled": True, "multi_priority": 1,
+         "fields": {"vibrance": 0.9}},
+        {"operation": "colorbalancergb", "enabled": True, "multi_priority": 0,
+         "fields": {"contrast": 0.25}},
+        # an auto-applied color calibration is not a temperature edit of ours
+        {"operation": "channelmixerrgb", "enabled": True, "multi_priority": 0,
+         "fields": {"temperature": 4000.0, "illuminant": "DT_ILLUMINANT_CUSTOM"}},
+        {"operation": "exposure", "enabled": True, "multi_priority": 0,
+         "fields": {"exposure": 0.75}},
+    ]
+    r = values_from_history(hist)
+    assert r["exposure.exposure"] == 0.75, "the last entry wins"
+    assert r["shadhi.shadows"] == 0.0, "a disabled module reads as neutral"
+    assert r["colorbalancergb.vibrance"] == 0.0, "other instances are ignored"
+    assert abs(r["colorbalancergb.contrast"] - 25) < 1e-9, "engine value / factor"
+    assert r["channelmixerrgb.temperature"] == 6500, "not ours"
+    assert len(r) == len(ALL)
+
+    sec = {s.id: s for s in SECTIONS}
+    assert not is_edited(sec["basic"], neutral_values())
+    assert is_edited(sec["basic"], dict(neutral_values(), **{"exposure.exposure": 1}))
+
+    assert rating_text(3) == "★★★☆☆"
+    assert rating_text(3, rejected=True) == "rejected", "a reject keeps its stars in the engine"
+    assert rating_text(-1) == "rejected"
+    print("develop mapping test ok")
+
+
+if __name__ == "__main__":
+    main()
