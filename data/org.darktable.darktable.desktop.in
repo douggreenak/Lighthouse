@@ -1,9 +1,9 @@
 [Desktop Entry]
-Name=Darktable
-_GenericName=Virtual Lighttable and Darkroom
+Name=Lightbench
+_GenericName=Photo Library and Raw Editor
 _Comment=Organize and develop images from digital cameras
 
-X-GNOME-FullName=Darktable Photo Workflow Software
+X-GNOME-FullName=Lightbench Photo Workflow Software
 
 Version=1.0
 
