@@ -1,3 +1,4 @@
+import LighthouseCore
 import SwiftUI
 
 struct ExportSheet: View {
@@ -6,6 +7,7 @@ struct ExportSheet: View {
     let photos: [Photo]
     @State private var options = ExportOptions()
     @State private var choosing = false
+    @State private var exporting = false
 
     var body: some View {
         Form {
@@ -18,8 +20,7 @@ struct ExportSheet: View {
                 Stepper("Quality: \(options.quality)", value: $options.quality, in: 1...100)
             }
             Picker("Longest side", selection: $options.longEdge) {
-                Text("Original size").tag(0)
-                ForEach([3840, 2560, 1920, 1080], id: \.self) { Text("\($0) px").tag($0) }
+                ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }
             }
             LabeledContent("Folder") {
                 HStack {
@@ -34,12 +35,16 @@ struct ExportSheet: View {
             if case .success(let url) = r { options.folder = url }
         }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(exporting) }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Export") {
-                    Task { await library.export(photos, options: options) }
-                    dismiss()
+                Button(exporting ? "Exporting…" : "Export") {
+                    exporting = true
+                    Task {
+                        await library.export(photos, options: options)
+                        dismiss()
+                    }
                 }
+                .disabled(exporting)
             }
         }
         .padding(.bottom, 8)

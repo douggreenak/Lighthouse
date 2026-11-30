@@ -7,12 +7,16 @@ final class Photo: Identifiable {
     let id: Int          // the engine's image id
     let path: String
     var rating: Int
+    var rejected: Bool
     var labels: [String]
     var thumbnail: NSImage?
+    @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
+    @ObservationIgnored var queued = false
     var name: String { (path as NSString).lastPathComponent }
 
-    init(id: Int, path: String, rating: Int, labels: [String]) {
+    init(id: Int, path: String, rating: Int, labels: [String], rejected: Bool = false) {
         self.id = id; self.path = path; self.rating = rating; self.labels = labels
+        self.rejected = rejected || rating < 0
     }
 }
 
@@ -33,18 +37,25 @@ final class LibraryModel {
     var rolls: [FilmRoll] = []
     var selectedRoll: FilmRoll?          // nil means all photos
     var photos: [Photo] = []
-    var message: String?
+    var message: String?                 // a toast
+    var alert: String?                   // an error dialog
+    var importing = false
     var startupError: String?
+    @ObservationIgnored lazy var loader = ThumbnailLoader { [weak self] in self?.engine }
 
-    static var configDir: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    static let shared = LibraryModel()
+    let options = LaunchOptions.parse(CommandLine.arguments)
+
+    var configDir: URL {
+        options.configDir ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Lighthouse", isDirectory: true)
     }
 
     func start() async {
         do {
-            engine = try await Engine(configDir: Self.configDir)
+            engine = try await Engine(configDir: configDir)
             await reload()
+            if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
         } catch {
             startupError = error.localizedDescription
         }
@@ -65,40 +76,34 @@ final class LibraryModel {
             if let arr = try l.decodeJSON() as? [[String: Any]] {
                 photos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
                                          rating: $0["rating"] as? Int ?? 0,
-                                         labels: $0["color_labels"] as? [String] ?? []) }
+                                         labels: $0["color_labels"] as? [String] ?? [],
+                                         rejected: $0["rejected"] as? Bool ?? false) }
             }
         } catch {
-            message = error.localizedDescription
+            alert = error.localizedDescription
         }
     }
 
     func importFolder(_ url: URL) async {
         guard let engine else { return }
-        message = "Importing…"
+        importing = true
         _ = try? await engine.call("import_images", ["folder": url.path, "recursive": true])
-        message = nil
+        importing = false
         await reload()
     }
 
-    /// Fetch a thumbnail unless the cell scrolled away first. The short wait is
-    /// what keeps the engine from rendering pictures already scrolled past.
-    func loadThumbnail(_ photo: Photo) async {
-        guard photo.thumbnail == nil, let engine else { return }
-        try? await Task.sleep(for: .milliseconds(60))
-        if Task.isCancelled { return }
-        if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 256]),
-           let data = r.imageData, let image = NSImage(data: data) {
-            photo.thumbnail = image
-        }
+    /// An edit was saved: the cached thumbnail is out of date.
+    func photoEdited(_ photo: Photo) {
+        photo.thumbnail = nil
+        photo.queued = false
+        if photo.wanted { loader.want(photo) }
     }
 
     func export(_ photos: [Photo], options: ExportOptions) async {
         guard let engine else { return }
-        var args: [String: Any] = ["imgids": photos.map(\.id), "out_dir": options.folder.path,
-                                   "format": options.format.rawValue]
-        if options.format.isLossy { args["quality"] = options.quality }
-        if options.longEdge > 0 { args["width"] = options.longEdge; args["height"] = options.longEdge }
-        message = "Exporting…"
+        let args = exportArguments(imgids: photos.map(\.id), folder: options.folder.path, format: options.format,
+                                   quality: options.format.isLossy ? options.quality : nil,
+                                   longEdge: options.longEdge)
         do {
             let r = try await engine.call("export_images", args)
             if !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int {
@@ -112,17 +117,38 @@ final class LibraryModel {
     }
 }
 
-enum ExportFormat: String, CaseIterable, Identifiable {
-    case jpeg, png, tiff, webp
-    var id: String { rawValue }
-    var title: String { rawValue == "jpeg" ? "JPEG" : rawValue == "webp" ? "WebP" : rawValue.uppercased() }
-    var isLossy: Bool { self == .jpeg || self == .webp }
-}
+/// Fetches thumbnails one at a time, most recently shown first.
+///
+/// The engine renders requests in order, so firing one per cell as the grid
+/// scrolls would make it render pictures already scrolled past. A cell that is
+/// no longer visible is skipped. Same design as ThumbLoader in the Linux client.
+@MainActor
+final class ThumbnailLoader {
+    private var stack: [Photo] = []
+    private var worker: Task<Void, Never>?
+    private let engine: () -> Engine?
 
-struct ExportOptions {
-    var format: ExportFormat = .jpeg
-    var quality = 92
-    var longEdge = 0      // 0 keeps the original size
-    var folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Lighthouse Exports", isDirectory: true)
+    init(engine: @escaping () -> Engine?) { self.engine = engine }
+
+    func want(_ photo: Photo) {
+        photo.wanted = true
+        guard photo.thumbnail == nil, !photo.queued else { return }
+        photo.queued = true
+        stack.append(photo)
+        if worker == nil { worker = Task { await run() } }
+    }
+
+    func unwant(_ photo: Photo) { photo.wanted = false }
+
+    private func run() async {
+        while let photo = stack.popLast() {
+            photo.queued = false
+            guard photo.wanted, photo.thumbnail == nil, let engine = engine() else { continue }
+            if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 256]),
+               let data = r.imageData, let image = NSImage(data: data) {
+                photo.thumbnail = image
+            }
+        }
+        worker = nil
+    }
 }

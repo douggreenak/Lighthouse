@@ -1,9 +1,14 @@
 # Handoff: macOS client (for a Claude session running on a Mac)
 
-Written on a Linux machine with no Swift toolchain. It now **compiles with
-Xcode 26.3 and its 5 unit tests pass in CI** (job `macOS_client_swift`), but
-**it has never been run**: nobody has seen a window. The engine test is skipped
-in CI. The owner has your Mac; this Linux session has no way to see macOS.
+Written on a Linux machine with no Swift toolchain, then built, run and driven
+on a real Mac (macOS 27.2, Apple silicon, Xcode 27). It compiles in CI (job
+`macOS_client_swift`; the engine test is skipped there). See "Seen on a real Mac"
+at the end for what was and was not looked at.
+
+The engine had to be built from source and installed (`ninja install`):
+`lighthouse-engine` crashes on thumbnails when run straight from `build/bin`,
+because it looks for `share/darktable` next to itself. Use
+`install/bin/lighthouse-engine`.
 
 ## What this is
 
@@ -87,3 +92,38 @@ for something you did not see working.
 No zoom or pan, no undo, no temperature/tint, no import preview, no engine
 restart after a crash, and each saved edit appends history entries. Not tested
 with raw files or large libraries.
+
+## Seen on a real Mac (macOS 27.2, arm64, `swift run`, synthetic JPEGs)
+
+Parity with `clients/linux`: every feature of the GTK client has a Mac
+counterpart (viewer neighbors and Escape, shift/cmd range selection, select
+all, rejected label, error alert, Quit on engine failure, visible-first
+thumbnail loader, thumbnail refresh after an edit, `--configdir`,
+`--import-dir`, `--version`, quit with the window).
+
+Seen working, by driving the real app and looking at its window: engine
+starts; `--import-dir` into a fresh `--configdir`; thumbnails (edits in the XMP
+sidecar show); star ratings, "rejected" and color-label dots; sidebar folder
+count; shift-click range selection; double-click opens the viewer; Exposure
+slider changes the picture; edit survives quit and relaunch (quit by SIGTERM);
+the grid thumbnail updates after an edit with no relaunch; Escape and
+Left/Right in the viewer (stopping at both ends); Cmd-Shift-E opens the export
+sheet and Return exports; Cmd-Shift-I opens the folder picker; export writes
+files and the edited one is brighter; toast; inspector toggle; closing the
+window ends the app and the engine; Liquid Glass on toolbar buttons and
+sidebar, dark and light.
+
+Fixed on the way: no window came to the front under `swift run` (activation
+policy); no Liquid Glass because SwiftPM linked against SDK 14.0; the viewer's
+Export offered all photos instead of the open one; a thumbnail went blank after
+an edit until relaunch.
+
+The engine reports a reject as `"rejected": true` with the stars kept in
+`rating`, so `rating < 0` never happens and the Linux client's "rejected" label
+never shows. The Mac client shows it for either. Worth fixing in `app.py`.
+
+Not checked: Cmd-A and the Format picker in the export sheet (code only), the
+"Exporting…" state (too brief to catch), the engine-failure alert, raw files,
+large libraries, Intel Macs, macOS 14 to 25, a real `.app` bundle (#25).
+Seen but not fixed: a second instance on a locked library shows only "The
+engine stopped."

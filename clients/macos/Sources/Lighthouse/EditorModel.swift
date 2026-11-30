@@ -7,6 +7,7 @@ import Observation
 final class EditorModel {
     let photo: Photo
     private let engine: Engine
+    private let library: LibraryModel
     var values = Basic.zeroValues()
     var image: NSImage?
     var busy = false
@@ -17,9 +18,10 @@ final class EditorModel {
     @ObservationIgnored private var shown = 0
     @ObservationIgnored private var commitTask: Task<Void, Never>?
 
-    init(photo: Photo, engine: Engine) {
+    init(photo: Photo, engine: Engine, library: LibraryModel) {
         self.photo = photo
         self.engine = engine
+        self.library = library
         self.image = photo.thumbnail
     }
 
@@ -54,14 +56,22 @@ final class EditorModel {
         let stack = Basic.stack(for: values, activeOps: activeOps)
         busy = true
         Task {
-            let r = try? await engine.call("preview", ["imgid": photo.id, "size": 1600, "stack": stack])
+            let r: ToolResult
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": 1600, "stack": stack]) }
+            catch {
+                if mine == seq { busy = false }
+                status = error.localizedDescription
+                return
+            }
             if mine == seq { busy = false }
-            guard let r, !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
+            guard !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
             if r.isError { status = r.text; return }
             if let data = r.imageData, let img = NSImage(data: data) {
                 shown = mine
                 image = img
                 status = ""
+            } else {
+                status = "could not show the preview"
             }
         }
     }
@@ -82,6 +92,6 @@ final class EditorModel {
         activeOps = activeOps.union(Basic.opsOn(stack)).subtracting(Basic.opsOff(stack))
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
                                               "stack": stack])
-        photo.thumbnail = nil       // the cached thumbnail no longer matches
+        library.photoEdited(photo)   // the cached thumbnail no longer matches
     }
 }

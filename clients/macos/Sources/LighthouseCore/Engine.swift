@@ -33,8 +33,8 @@ public struct ToolResult: Sendable {
 /// `call` is async and many calls can be outstanding. A reader task matches
 /// replies to waiting callers by id.
 public actor Engine {
-    private let process = Process()
-    private let input: FileHandle
+    nonisolated(unsafe) private let process = Process()
+    nonisolated(unsafe) private let input: FileHandle
     private var nextID = 0
     private var waiting: [Int: CheckedContinuation<ToolResult, Error>] = [:]
     private var stopped = false
@@ -89,7 +89,8 @@ public actor Engine {
         try await request(method: "tools/call", params: ["name": tool, "arguments": arguments])
     }
 
-    public func close() {
+    /// Safe from any thread; the app calls it as it quits so no engine is left holding the library.
+    public nonisolated func close() {
         try? input.close()
         if process.isRunning { process.terminate() }
     }
