@@ -8,8 +8,8 @@ Status: usable. The library (film rolls, a thumbnail grid with ratings and
 color labels), folder import, a viewer with live preview, six edit panels (Basic,
 Tone Equalizer, Color Grading, Detail, Effects, Geometry, 57 sliders in all) and
 export. The slider table is shared in spirit with the macOS client
-(`clients/macos/.../Develop.swift`); keep the two in step. Not yet here: zoom,
-undo, histogram, presets, filters and sorting. See the v0.4 milestone.
+(`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step.
+Not yet here: zoom, histogram, presets, filters and sorting. See the v0.4 milestone.
 
 Sharpening and noise reduction scale with the output size, so they show only
 once the slider stops and the large preview arrives.

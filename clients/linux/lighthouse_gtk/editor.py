@@ -13,6 +13,8 @@ PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
 COMMIT_DELAY_MS = 1200
+UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
+UNDO_LIMIT = 100
 
 
 class EditorPage(Adw.NavigationPage):
@@ -30,6 +32,9 @@ class EditorPage(Adw.NavigationPage):
         self._shown = 0              # newest preview on screen
         self._commit_id = 0
         self._scales = {}
+        self._undo = []              # slider values before each step, oldest first
+        self._redo = []
+        self._group_id = 0           # while set, further changes join the open undo step
         self._dots = {}              # section id -> its "edited" marker
 
         header = Adw.HeaderBar()
@@ -38,6 +43,14 @@ class EditorPage(Adw.NavigationPage):
         export_btn.connect("clicked", lambda _b: self._export())
         header.pack_end(self.status)
         header.pack_start(export_btn)
+        self.undo_btn = Gtk.Button(icon_name="edit-undo-symbolic", sensitive=False,
+                                   tooltip_text="Undo (Ctrl+Z)")
+        self.redo_btn = Gtk.Button(icon_name="edit-redo-symbolic", sensitive=False,
+                                   tooltip_text="Redo (Ctrl+Shift+Z)")
+        self.undo_btn.connect("clicked", lambda _b: self.undo())
+        self.redo_btn.connect("clicked", lambda _b: self.redo())
+        header.pack_start(self.undo_btn)
+        header.pack_start(self.redo_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         header.pack_end(panel_btn)
@@ -149,6 +162,7 @@ class EditorPage(Adw.NavigationPage):
         label.set_text(s.show(v))
         if self._loading:
             return
+        self._checkpoint()
         self.values[s.key] = v
         self._update_dots()
         self._request_preview(DRAG_SIZE)
@@ -158,6 +172,51 @@ class EditorPage(Adw.NavigationPage):
     def _on_reset(self, _btn):
         for scale, _l, s in self._scales.values():
             scale.set_value(s.neutral)
+
+    # -- undo -----------------------------------------------------------
+    def _checkpoint(self):
+        """Remember the values as they are, unless this change joins an open step."""
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+        else:
+            self._undo.append(dict(self.values))
+            del self._undo[:-UNDO_LIMIT]
+            self._redo.clear()
+            self._sync_undo()
+        self._group_id = GLib.timeout_add(UNDO_GROUP_MS, self._close_group)
+
+    def _close_group(self):
+        self._group_id = 0
+        return GLib.SOURCE_REMOVE
+
+    def _sync_undo(self):
+        self.undo_btn.set_sensitive(bool(self._undo))
+        self.redo_btn.set_sensitive(bool(self._redo))
+
+    def undo(self):
+        if self._undo:
+            self._redo.append(dict(self.values))
+            self._restore(self._undo.pop())
+
+    def redo(self):
+        if self._redo:
+            self._undo.append(dict(self.values))
+            self._restore(self._redo.pop())
+
+    def _restore(self, values):
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._group_id = 0
+        self._loading = True
+        self.values = dict(values)
+        for key, (scale, label, s) in self._scales.items():
+            scale.set_value(self.values[key])
+            label.set_text(s.show(self.values[key]))
+        self._loading = False
+        self._update_dots()
+        self._sync_undo()
+        self._request_preview()
+        self._schedule_commit()
 
     def _update_dots(self):
         for sec in SECTIONS:
@@ -211,6 +270,13 @@ class EditorPage(Adw.NavigationPage):
         self.window.export([self.photo])
 
     def _on_key(self, _ctl, keyval, _code, state):
+        # undo and redo work wherever the focus is, a slider included
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z, Gdk.KEY_y):
+            if keyval == Gdk.KEY_y or state & Gdk.ModifierType.SHIFT_MASK:
+                self.redo()
+            else:
+                self.undo()
+            return True
         # keys typed into a slider or text field belong to it, not to the viewer
         if isinstance(self.get_root().get_focus(), (Gtk.Editable, Gtk.Scale)):
             return False
