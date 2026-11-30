@@ -40,7 +40,9 @@ Press `h` over the image to see the active keyboard shortcuts. Ratings are `1` t
 
 ### Importing from Lightroom
 
-There is no catalog (`.lrcat`) importer. darktable reads standard XMP sidecars on import, so ratings, color labels and keywords written by Lightroom into `.xmp` files next to your photos should come across. This has not been tested against a real Lightroom library, and develop settings are not converted.
+`tools/lrcat2xmp.py catalog.lrcat` reads a Lightroom Classic catalog and writes an XMP sidecar next to each photo with its star rating, color label, reject flag and keywords. Import the folders into Lighthouse afterwards and the sidecars are picked up. Use `--dry-run` to see what would be written and `--path-map OLD=NEW` if the photos moved. It never overwrites an existing sidecar and opens the catalog read-only. Develop settings, collections and virtual copies are not converted.
+
+I tested this against a synthetic catalog, and confirmed that Lighthouse imports the resulting rating, label and keyword. It has not been tried on a real Lightroom catalog.
 
 ## Installing
 
