@@ -66,6 +66,9 @@ actually saw rather than what the code suggests:
    sidebar and the floating busy indicator and toast show Liquid Glass? Dark
    mode and light mode both. Take screenshots with `screencapture -x file.png`
    and save the good ones to `doc/screenshots/mac_*.jpg` (JPEG, about 90).
+   **Screenshots that go in this repo must show only `doc/sample-photos`** (CC0
+   or public domain, no people). Never Apple wallpapers, stock images or
+   anything else you have not checked the license of: the repo is public.
 6. Anything that feels un-Mac-like: list it as issues rather than guessing.
 
 ## Reporting
