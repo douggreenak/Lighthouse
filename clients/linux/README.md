@@ -9,14 +9,15 @@ color labels), folder import, a viewer with live preview, six edit panels (Basic
 Tone Equalizer, Color Grading, Detail, Effects, Geometry, 57 sliders in all) and
 export. The slider table is shared in spirit with the macOS client
 (`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step.
-Not yet here: zoom, histogram, presets, filters and sorting. See the v0.4 milestone.
+A live RGB histogram sits above the panels, with markers for clipped
+shadows and highlights. Not yet here: zoom, presets, filters and sorting. See the v0.4 milestone.
 
 Sharpening and noise reduction scale with the output size, so they show only
 once the slider stops and the large preview arrives.
 
 ## Run from a build tree
 
-    # needs: python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1
+    # needs: python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1
     LIGHTHOUSE_ENGINE=build/bin/lighthouse-engine \
         clients/linux/lighthouse-gtk [--configdir DIR] [--import-dir FOLDER]
 
@@ -31,7 +32,8 @@ separate from the classic app's, so the two never fight over a library lock.
 - `lighthouse_gtk/develop.py`: every slider and how it maps to an engine module.
 - `test_engine.py`: tests the connection against a real engine
   (`test_engine.py /path/to/lighthouse-engine image.jpg`).
-- `test_develop.py`: the slider mapping, no engine needed.
+- `test_develop.py`, `test_histogram.py`: the slider mapping and the histogram,
+  no engine needed.
 - `test_develop_engine.py ENGINE PHOTO`: moves each of the 57 sliders through a
   real engine and checks the picture changes and the edit reads back.
 

@@ -1,13 +1,18 @@
 """Single-image viewer with the develop panels."""
+import threading
+
+import cairo
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
 
 from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from .engine import EngineError  # noqa: E402
+from .histogram import compute as compute_histogram  # noqa: E402
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
@@ -15,6 +20,8 @@ SETTLE_MS = 350
 COMMIT_DELAY_MS = 1200
 UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
 UNDO_LIMIT = 100
+HISTOGRAM_WIDTH = 384     # the picture is shrunk to this before it is counted
+CLIP_SHOWN = 0.001        # clip markers light up above this fraction of the pixels
 
 
 class EditorPage(Adw.NavigationPage):
@@ -35,6 +42,8 @@ class EditorPage(Adw.NavigationPage):
         self._undo = []              # slider values before each step, oldest first
         self._redo = []
         self._group_id = 0           # while set, further changes join the open undo step
+        self._hist = None
+        self._hist_seq = 0
         self._dots = {}              # section id -> its "edited" marker
 
         header = Adw.HeaderBar()
@@ -85,6 +94,9 @@ class EditorPage(Adw.NavigationPage):
     def _build_panel(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=12,
                       margin_bottom=18, margin_start=16, margin_end=16)
+        self.hist_area = Gtk.DrawingArea(content_height=96, hexpand=True, css_classes=["card"])
+        self.hist_area.set_draw_func(self._draw_histogram)
+        box.append(self.hist_area)
         reset = Gtk.Button(label="Reset all", tooltip_text="Put every slider back to no edit",
                            halign=Gtk.Align.END)
         reset.add_css_class("flat")
@@ -252,6 +264,7 @@ class EditorPage(Adw.NavigationPage):
             self.status.set_text(res.text)
         else:
             self._shown = seq
+            self._update_histogram(res.image_bytes)
             try:
                 self.picture.set_paintable(Gdk.Texture.new_from_bytes(
                     GLib.Bytes.new(res.image_bytes)))
@@ -261,6 +274,67 @@ class EditorPage(Adw.NavigationPage):
         if seq == self._seq:
             self.spinner.set_visible(False)
         return GLib.SOURCE_REMOVE
+
+    # -- histogram ------------------------------------------------------
+    def _update_histogram(self, png):
+        """Count the preview's pixels off the UI thread; the newest picture wins."""
+        self._hist_seq += 1
+        mine = self._hist_seq
+
+        def work():
+            try:
+                loader = GdkPixbuf.PixbufLoader()
+                loader.write(png)
+                loader.close()
+                pb = loader.get_pixbuf()
+                if pb.get_width() > HISTOGRAM_WIDTH:
+                    pb = pb.scale_simple(HISTOGRAM_WIDTH,
+                                         max(1, pb.get_height() * HISTOGRAM_WIDTH // pb.get_width()),
+                                         GdkPixbuf.InterpType.BILINEAR)
+                hist = compute_histogram(pb.get_pixels(), pb.get_width(), pb.get_height(),
+                                         pb.get_rowstride(), pb.get_n_channels())
+            except GLib.Error:
+                return
+            GLib.idle_add(self._histogram_ready, mine, hist)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _histogram_ready(self, seq, hist):
+        if seq == self._hist_seq:
+            self._hist = hist
+            self.hist_area.set_tooltip_text(
+                "%.1f%% of the pixels are clipped to black, %.1f%% to white"
+                % (hist.shadow_fraction * 100, hist.highlight_fraction * 100))
+            self.hist_area.queue_draw()
+        return GLib.SOURCE_REMOVE
+
+    def _draw_histogram(self, _area, cr, width, height):
+        hist = self._hist
+        if hist is None:
+            return
+        # a spike in the first or last bin (pure black or white) would flatten
+        # everything else, so scale to the tallest of the rest
+        peak = max(max(c[1:255]) for c in (hist.red, hist.green, hist.blue)) or hist.max_count
+        cr.set_operator(cairo.OPERATOR_ADD)    # overlaps add up toward white, as in other editors
+        for counts, rgb in ((hist.red, (0.95, 0.2, 0.2)), (hist.green, (0.2, 0.8, 0.3)),
+                            (hist.blue, (0.25, 0.4, 1.0))):
+            cr.move_to(0, height)
+            for i, c in enumerate(counts):
+                cr.line_to(i * width / 255, height - min(1.0, c / peak) * (height - 4))
+            cr.line_to(width, height)
+            cr.close_path()
+            cr.set_source_rgba(*rgb, 0.85)
+            cr.fill()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        for x, sign, fraction, rgb in ((4, 1, hist.shadow_fraction, (0.3, 0.5, 1.0)),
+                                       (width - 4, -1, hist.highlight_fraction, (1.0, 0.3, 0.3))):
+            if fraction > CLIP_SHOWN:
+                cr.move_to(x, 4)
+                cr.line_to(x + sign * 10, 4)
+                cr.line_to(x, 14)
+                cr.close_path()
+                cr.set_source_rgb(*rgb)
+                cr.fill()
 
     def _export(self):
         # an edit still waiting for its delay must be in the history before export reads it
