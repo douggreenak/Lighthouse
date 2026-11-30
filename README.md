@@ -111,11 +111,13 @@ Lighthouse builds like darktable. On Ubuntu:
 ```bash
 sudo apt-get build-dep darktable        # needs deb-src enabled
 sudo apt-get install ninja-build libpotrace-dev libarchive-dev
-git clone --recurse-submodules https://github.com/douggreenak/Lighthouse
+git clone --recurse-submodules --depth 1 https://github.com/douggreenak/Lighthouse
 cd Lighthouse
 ./build.sh --build-type RelWithDebInfo --build-dir ../build
 ../build/bin/darktable
 ```
+
+The clone is a few hundred MB at most. The regression-test images (`src/tests/integration`, over 4 GB with history) are skipped by default; fetch them only if you run the integration tests: `git submodule update --init --depth 1 src/tests/integration`.
 
 The binary and some internal names are still `darktable`. Full dependency lists for other systems, and notes on Windows (MSYS2) and macOS (Homebrew) builds, are in [doc/README-darktable.md](doc/README-darktable.md). The workflows in `.github/workflows` show exactly what CI installs on each platform.
 
