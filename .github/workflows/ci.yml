@@ -186,6 +186,7 @@ jobs:
                  --conf plugins/lighttable/export/iccintent=0
       - name: Engine thumbnail test
         run: |
+          python3 "${SRC_DIR}/tools/gen_engine_api.py" --check
           python3 "${SRC_DIR}/src/tests/mcp/thumbnail_cache.py" \
                   "${INSTALL_PREFIX}/bin/darktable-mcp" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"

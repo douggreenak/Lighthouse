@@ -6,6 +6,9 @@ It is a sibling command-line binary to `darktable-cli`, linking `libdarktable`
 directly, so it gets real module introspection, the in-process pixelpipe, and
 native styles/history — no XMP hand-editing or SQL injection.
 
+The complete tool reference is generated from the tool schemas: see
+[doc/ENGINE_API.md](../../doc/ENGINE_API.md).
+
 ## Building
 
 `darktable-mcp` is built by default (CMake option `USE_MCP`, default `ON`,
