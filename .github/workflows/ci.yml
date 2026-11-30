@@ -184,6 +184,11 @@ jobs:
                  --conf worker_threads=4 -t 4 \
                  --conf plugins/lighttable/export/force_lcms2=FALSE \
                  --conf plugins/lighttable/export/iccintent=0
+      - name: Engine thumbnail test
+        run: |
+          python3 "${SRC_DIR}/src/tests/mcp/thumbnail_cache.py" \
+                  "${INSTALL_PREFIX}/bin/darktable-mcp" \
+                  "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
 
   Windows:
     name: Windows_${{ matrix.msystem }}_${{ matrix.btype }}
