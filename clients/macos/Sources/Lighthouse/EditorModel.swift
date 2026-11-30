@@ -8,15 +8,29 @@ final class EditorModel {
     let photo: Photo
     private let engine: Engine
     private let library: LibraryModel
-    var values = Basic.zeroValues()
+
+    var values = Develop.neutralValues()
     var image: NSImage?
+    var before: NSImage?
+    var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
+    var histogram: Histogram?
+    var clipping: NSImage?
+    var showClipping = false { didSet { Task { await updateClipping() } } }
+    var info: PhotoInfo?
+    var zoom100 = false { didSet { if zoom100 != oldValue { requestPreview() } } }
     var busy = false
     var status = ""
+    var undoCount = 0
+    var redoCount = 0
+
+    @ObservationIgnored private var undoStack: [[String: Double]] = []
+    @ObservationIgnored private var redoStack: [[String: Double]] = []
     @ObservationIgnored private var activeOps = Set<String>()
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var shown = 0
     @ObservationIgnored private var commitTask: Task<Void, Never>?
+    @ObservationIgnored private var lastData: Data?
 
     init(photo: Photo, engine: Engine, library: LibraryModel) {
         self.photo = photo
@@ -25,10 +39,24 @@ final class EditorModel {
         self.image = photo.thumbnail
     }
 
+    /// What the viewer shows: the edit, or the original while comparing.
+    var displayed: NSImage? { showBefore ? (before ?? image) : image }
+
+    // MARK: - loading
+
     func load() async {
+        await reloadFromHistory()
+        if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
+           let json = try? r.decodeJSON() as? [String: Any] {
+            info = PhotoInfo.parse(json)
+        }
+    }
+
+    /// Read the sliders back from the image's history (after a preset, a paste or a reset).
+    func reloadFromHistory() async {
         if let r = try? await engine.call("get_history", ["imgid": photo.id]),
            let history = try? r.decodeJSON() as? [[String: Any]] {
-            values = Basic.values(fromHistory: history)
+            values = Develop.values(fromHistory: history)
             activeOps = Set(history.compactMap {
                 ($0["enabled"] as? Bool == true && ($0["multi_priority"] as? Int ?? 0) == 0)
                     ? $0["operation"] as? String : nil })
@@ -37,27 +65,75 @@ final class EditorModel {
         requestPreview()
     }
 
+    // MARK: - editing
+
+    /// Remember the values before a change, so Undo can come back to them.
+    func checkpoint() {
+        if undoStack.last != values { undoStack.append(values); if undoStack.count > 200 { undoStack.removeFirst() } }
+        redoStack.removeAll()
+        sync()
+    }
+
+    private func sync() { undoCount = undoStack.count; redoCount = redoStack.count }
+
     func set(_ key: String, to value: Double) {
         values[key] = value
         guard loaded else { return }
+        changed()
+    }
+
+    func reset(_ section: DevSection) {
+        checkpoint()
+        for p in section.params { values[p.key] = p.neutral }
+        changed()
+    }
+
+    func resetAll() {
+        checkpoint()
+        values = Develop.neutralValues()
+        changed()
+    }
+
+    func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        redoStack.append(values); values = prev; sync(); changed()
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(values); values = next; sync(); changed()
+    }
+
+    private func changed() {
         requestPreview()
         scheduleCommit()
     }
 
-    func resetAll() {
-        for key in values.keys { values[key] = 0 }
-        requestPreview()
-        scheduleCommit()
+    /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
+    func crop(toAspect ratio: Double?) {
+        checkpoint()
+        let full = Double(info?.width ?? 0) / max(Double(info?.height ?? 1), 1)
+        let frame = full > 0 ? full : (image.map { $0.size.width / max($0.size.height, 1) } ?? 1.5)
+        var l = 0.0, t = 0.0, r = 100.0, b = 100.0
+        if let ratio {
+            if ratio > frame { let h = frame / ratio * 100; t = (100 - h) / 2; b = t + h }
+            else { let w = ratio / frame * 100; l = (100 - w) / 2; r = l + w }
+        }
+        values["crop.cx"] = l; values["crop.cy"] = t; values["crop.cw"] = r; values["crop.ch"] = b
+        changed()
     }
+
+    // MARK: - preview
 
     private func requestPreview() {
         seq += 1
         let mine = seq
-        let stack = Basic.stack(for: values, activeOps: activeOps)
+        let stack = Develop.stack(for: values, activeOps: activeOps)
+        let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
         busy = true
         Task {
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": 1600, "stack": stack]) }
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "stack": stack]) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription
@@ -70,11 +146,30 @@ final class EditorModel {
                 shown = mine
                 image = img
                 status = ""
+                lastData = data
+                histogram = await Task.detached { Histogram.from(imageData: data) }.value
+                if showClipping { await updateClipping() }
             } else {
                 status = "could not show the preview"
             }
         }
     }
+
+    private func loadBefore() async {
+        guard before == nil else { return }
+        if let r = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 1600, "height": 1600,
+                                                      "history_end": 0]),
+           let data = r.imageData { before = NSImage(data: data) }
+    }
+
+    private func updateClipping() async {
+        guard showClipping, let data = lastData else { clipping = nil; return }
+        if let cg = await Task.detached(operation: { Histogram.clippingOverlay(imageData: data) }).value {
+            clipping = NSImage(cgImage: cg, size: .zero)
+        }
+    }
+
+    // MARK: - saving
 
     private func scheduleCommit() {
         commitTask?.cancel()
@@ -87,11 +182,48 @@ final class EditorModel {
     /// Write the current sliders into the image's history.
     func commit() async {
         commitTask?.cancel()
-        let stack = Basic.stack(for: values, activeOps: activeOps)
+        let stack = Develop.stack(for: values, activeOps: activeOps)
         guard !stack.isEmpty else { return }
-        activeOps = activeOps.union(Basic.opsOn(stack)).subtracting(Basic.opsOff(stack))
+        activeOps = activeOps.union(Develop.opsOn(stack)).subtracting(Develop.opsOff(stack))
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
                                               "stack": stack])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
+    }
+
+    // MARK: - presets and copied settings
+
+    func apply(_ preset: Preset) async {
+        await commit()
+        await library.apply(preset, to: [photo])
+        checkpointAfterExternalChange()
+        await reloadFromHistory()
+    }
+
+    func saveAsPreset(_ name: String) async -> Bool {
+        await commit()
+        return await library.savePreset(named: name, from: photo)
+    }
+
+    func copySettings() async {
+        await commit()
+        await library.copySettings(from: photo)
+    }
+
+    func pasteSettings() async {
+        await commit()
+        await library.pasteSettings(to: [photo])
+        checkpointAfterExternalChange()
+        await reloadFromHistory()
+    }
+
+    func resetEverything() async {
+        await commit()
+        await library.resetEdits(of: [photo])
+        checkpointAfterExternalChange()
+        await reloadFromHistory()
+    }
+
+    private func checkpointAfterExternalChange() {
+        undoStack.append(values); redoStack.removeAll(); sync()
     }
 }

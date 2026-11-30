@@ -38,4 +38,32 @@ final class EngineTests: XCTestCase {
         for r in results { XCTAssertTrue(r.cancelled || r.imageData != nil) }
         XCTAssertTrue(results.contains { $0.imageData != nil })
     }
+
+    /// Every develop slider must name a real field, and its range, converted to
+    /// engine units, must sit inside the module's declared limits.
+    func testDevelopCatalogMatchesEngineSchemas() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let engineBin = env["LIGHTHOUSE_ENGINE"] else { throw XCTSkip("set LIGHTHOUSE_ENGINE to run") }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let engine = try await Engine(binary: URL(fileURLWithPath: engineBin), configDir: tmp)
+        defer { Task { await engine.close() } }
+        for op in Set(Develop.allParams.map(\.op)) {
+            let r = try await engine.call("module_schema", ["operation": op])
+            XCTAssertFalse(r.isError, "\(op): \(r.text)")
+            let schema = try r.decodeJSON() as! [String: Any]
+            let fields = schema["fields"] as! [[String: Any]]
+            for p in Develop.allParams where p.op == op {
+                guard let f = fields.first(where: { $0["name"] as? String == p.field }) else {
+                    XCTFail("\(p.key) is not a field of \(op)"); continue
+                }
+                let a = p.lo * p.factor, b = p.hi * p.factor
+                let lo = min(a, b), hi = max(a, b)
+                if let min = (f["min"] as? NSNumber)?.doubleValue, let max = (f["max"] as? NSNumber)?.doubleValue,
+                   max < 1e30 {
+                    XCTAssertGreaterThanOrEqual(lo, min - 1e-6, "\(p.key) goes below the engine minimum \(min)")
+                    XCTAssertLessThanOrEqual(hi, max + 1e-6, "\(p.key) goes above the engine maximum \(max)")
+                }
+            }
+        }
+    }
 }

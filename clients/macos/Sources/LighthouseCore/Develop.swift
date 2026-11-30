@@ -1,0 +1,234 @@
+import Foundation
+
+/// One develop slider and the engine module parameter it drives.
+///
+/// `value` (what the slider shows and holds) is in UI units; the engine field is
+/// `value * factor`. `neutral` is the UI value that means "no edit": a module
+/// whose sliders all sit at neutral is left out of the stack, or switched off if
+/// it was on before, so putting a slider back really removes its effect.
+public struct DevParam: Identifiable, Sendable {
+    public let label: String
+    public let op: String
+    public let field: String
+    public let lo: Double
+    public let hi: Double
+    public let step: Double
+    public let neutral: Double
+    public let factor: Double
+    public let unit: String
+    public let decimals: Int
+    public let signed: Bool
+
+    public var id: String { key }
+    public var key: String { "\(op).\(field)" }
+
+    public init(_ label: String, _ op: String, _ field: String, _ lo: Double, _ hi: Double,
+                step: Double = 1, neutral: Double = 0, factor: Double = 1,
+                unit: String = "", decimals: Int = 0, signed: Bool = true) {
+        self.label = label; self.op = op; self.field = field; self.lo = lo; self.hi = hi
+        self.step = step; self.neutral = neutral; self.factor = factor
+        self.unit = unit; self.decimals = decimals; self.signed = signed
+    }
+
+    public func show(_ value: Double) -> String {
+        String(format: signed ? "%+.\(decimals)f" : "%.\(decimals)f", value) + unit
+    }
+
+    public func isNeutral(_ value: Double) -> Bool { abs(value - neutral) <= (hi - lo) * 1e-6 }
+}
+
+public struct DevSection: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let symbol: String          // SF Symbol
+    public let groups: [DevGroup]
+    public var params: [DevParam] { groups.flatMap(\.params) }
+}
+
+/// A labelled run of sliders inside a section (e.g. Shadows / Midtones / Highlights).
+public struct DevGroup: Identifiable, Sendable {
+    public let title: String?
+    public let params: [DevParam]
+    public var id: String { (title ?? "") + (params.first?.key ?? "") }
+    public init(_ title: String? = nil, _ params: [DevParam]) { self.title = title; self.params = params }
+}
+
+public enum Develop {
+    private typealias P = DevParam
+
+    public static let sections: [DevSection] = [
+        DevSection(id: "basic", title: "Basic", symbol: "slider.horizontal.3", groups: [
+            DevGroup("White balance", [
+                P("Temp", "channelmixerrgb", "temperature", 2500, 12000, step: 50, neutral: 6500,
+                  unit: " K", signed: false),
+            ]),
+            DevGroup("Tone", [
+                P("Exposure", "exposure", "exposure", -5, 5, step: 0.05, unit: " EV", decimals: 2),
+                P("Contrast", "colorbalancergb", "contrast", -100, 100, factor: 0.01),
+                P("Highlights", "shadhi", "highlights", -100, 100),
+                P("Shadows", "shadhi", "shadows", -100, 100),
+                P("Whites", "toneequal", "whites", -100, 100, factor: 0.02),
+                P("Blacks", "exposure", "black", -100, 100, factor: -0.001),
+            ]),
+            DevGroup("Presence", [
+                P("Texture", "contrastntexture", "gain_fine", -100, 100, factor: 0.01),
+                P("Clarity", "contrastntexture", "gain_coarse", -100, 100, factor: 0.01),
+                P("Dehaze", "hazeremoval", "strength", -100, 100, factor: 0.01),
+                P("Vibrance", "colorbalancergb", "vibrance", -100, 100, factor: 0.01),
+                P("Saturation", "colorbalancergb", "saturation_global", -100, 100, factor: 0.01),
+            ]),
+        ]),
+        DevSection(id: "tone", title: "Tone Equalizer", symbol: "waveform", groups: [
+            DevGroup(nil, [
+                P("Deep blacks", "toneequal", "ultra_deep_blacks", -100, 100, factor: 0.02),
+                P("Blacks", "toneequal", "deep_blacks", -100, 100, factor: 0.02),
+                P("Dark", "toneequal", "blacks", -100, 100, factor: 0.02),
+                P("Shadows", "toneequal", "shadows", -100, 100, factor: 0.02),
+                P("Midtones", "toneequal", "midtones", -100, 100, factor: 0.02),
+                P("Highlights", "toneequal", "highlights", -100, 100, factor: 0.02),
+                P("Speculars", "toneequal", "speculars", -100, 100, factor: 0.02),
+            ]),
+        ]),
+        DevSection(id: "grading", title: "Color Grading", symbol: "circle.lefthalf.filled.righthalf.striped.horizontal", groups: [
+            DevGroup("Global", [
+                P("Hue", "colorbalancergb", "global_H", 0, 360, unit: "°", signed: false),
+                P("Amount", "colorbalancergb", "global_C", 0, 100, factor: 0.01, signed: false),
+            ]),
+            DevGroup("Shadows", [
+                P("Hue", "colorbalancergb", "shadows_H", 0, 360, unit: "°", signed: false),
+                P("Amount", "colorbalancergb", "shadows_C", 0, 100, factor: 0.01, signed: false),
+                P("Luminance", "colorbalancergb", "shadows_Y", -100, 100, factor: 0.01),
+            ]),
+            DevGroup("Midtones", [
+                P("Hue", "colorbalancergb", "midtones_H", 0, 360, unit: "°", signed: false),
+                P("Amount", "colorbalancergb", "midtones_C", 0, 100, factor: 0.01, signed: false),
+            ]),
+            DevGroup("Highlights", [
+                P("Hue", "colorbalancergb", "highlights_H", 0, 360, unit: "°", signed: false),
+                P("Amount", "colorbalancergb", "highlights_C", 0, 100, factor: 0.01, signed: false),
+            ]),
+            DevGroup("Overall", [
+                P("Hue shift", "colorbalancergb", "hue_angle", -180, 180, unit: "°"),
+                P("Chroma", "colorbalancergb", "chroma_global", -100, 100, factor: 0.01),
+                P("Brilliance", "colorbalancergb", "brilliance_global", -100, 100, factor: 0.01),
+            ]),
+        ]),
+        DevSection(id: "detail", title: "Detail", symbol: "scope", groups: [
+            DevGroup("Sharpening", [
+                P("Amount", "sharpen", "amount", 0, 150, factor: 0.01, signed: false),
+                P("Radius", "sharpen", "radius", 0.5, 10, step: 0.1, neutral: 2, decimals: 1, signed: false),
+            ]),
+            DevGroup("Noise reduction", [
+                P("Luminance", "nlmeans", "luma", 0, 100, factor: 0.01, signed: false),
+                P("Color", "nlmeans", "chroma", 0, 100, factor: 0.01, signed: false),
+            ]),
+        ]),
+        DevSection(id: "effects", title: "Effects", symbol: "sparkles", groups: [
+            DevGroup("Vignette", [
+                P("Amount", "vignette", "brightness", -100, 100, factor: 0.01),
+                P("Midpoint", "vignette", "scale", 0, 100, neutral: 80, signed: false),
+                P("Feather", "vignette", "falloff_scale", 0, 100, neutral: 50, signed: false),
+            ]),
+            DevGroup("Grain", [
+                P("Amount", "grain", "strength", 0, 100, signed: false),
+                P("Size", "grain", "scale", 1, 30, step: 0.5, neutral: 7.5, decimals: 1, signed: false),
+            ]),
+            DevGroup("Glow", [
+                P("Amount", "soften", "amount", 0, 100, signed: false),
+            ]),
+            DevGroup("Graduated filter", [
+                P("Density", "graduatednd", "density", -8, 8, step: 0.1, unit: " EV", decimals: 1),
+                P("Rotation", "graduatednd", "rotation", -180, 180, unit: "°"),
+                P("Position", "graduatednd", "offset", 0, 100, neutral: 50, signed: false),
+                P("Feather", "graduatednd", "hardness", 0, 100, signed: false),
+            ]),
+            DevGroup("Split toning", [
+                P("Shadow hue", "splittoning", "shadow_hue", 0, 100, factor: 0.01, signed: false),
+                P("Shadow saturation", "splittoning", "shadow_saturation", 0, 100, factor: 0.01, signed: false),
+                P("Highlight hue", "splittoning", "highlight_hue", 0, 100, neutral: 20, factor: 0.01, signed: false),
+                P("Highlight saturation", "splittoning", "highlight_saturation", 0, 100, factor: 0.01, signed: false),
+                P("Balance", "splittoning", "balance", 0, 100, neutral: 50, factor: 0.01, signed: false),
+            ]),
+        ]),
+        DevSection(id: "geometry", title: "Geometry", symbol: "crop.rotate", groups: [
+            DevGroup("Crop", [
+                P("Left", "crop", "cx", 0, 100, factor: 0.01, signed: false),
+                P("Top", "crop", "cy", 0, 100, factor: 0.01, signed: false),
+                P("Right", "crop", "cw", 0, 100, neutral: 100, factor: 0.01, signed: false),
+                P("Bottom", "crop", "ch", 0, 100, neutral: 100, factor: 0.01, signed: false),
+            ]),
+            DevGroup("Straighten", [
+                P("Angle", "ashift", "rotation", -45, 45, step: 0.1, unit: "°", decimals: 1),
+                P("Vertical", "ashift", "lensshift_v", -100, 100, factor: 0.01),
+                P("Horizontal", "ashift", "lensshift_h", -100, 100, factor: 0.01),
+            ]),
+        ]),
+    ]
+
+    /// Fields the engine needs besides the sliders, and that mark a module as ours
+    /// when reading history back (an auto-applied color calibration is not).
+    public static let fixed: [String: [String: String]] = [
+        "channelmixerrgb": ["illuminant": "DT_ILLUMINANT_D"],
+    ]
+
+    public static let allParams: [DevParam] = sections.flatMap(\.params)
+    private static let byKey: [String: DevParam] = Dictionary(uniqueKeysWithValues: allParams.map { ($0.key, $0) })
+    private static let ops: [String] = {
+        var seen = Set<String>(); return allParams.compactMap { seen.insert($0.op).inserted ? $0.op : nil }
+    }()
+
+    public static func param(_ key: String) -> DevParam? { byKey[key] }
+
+    public static func neutralValues() -> [String: Double] {
+        Dictionary(uniqueKeysWithValues: allParams.map { ($0.key, $0.neutral) })
+    }
+
+    /// Slider values from the engine's get_history output. The last entry of a
+    /// module wins; a module that is absent, disabled or not ours reads as neutral.
+    public static func values(fromHistory history: [[String: Any]]) -> [String: Double] {
+        var values = neutralValues()
+        var state: [String: [String: Any]] = [:]
+        for item in history where (item["multi_priority"] as? Int ?? 0) == 0 {
+            if let op = item["operation"] as? String { state[op] = item }
+        }
+        for p in allParams {
+            guard let item = state[p.op], item["enabled"] as? Bool == true,
+                  let fields = item["fields"] as? [String: Any] else { continue }
+            if let want = fixed[p.op], want.contains(where: { fields[$0.key] as? String != $0.value }) { continue }
+            guard let v = (fields[p.field] as? NSNumber)?.doubleValue else { continue }
+            values[p.key] = v / p.factor
+        }
+        return values
+    }
+
+    /// The stack that makes the image match `values`. A module with every slider
+    /// at neutral is left out, or switched off if it was on before (`activeOps`).
+    public static func stack(for values: [String: Double], activeOps: Set<String> = []) -> [[String: Any]] {
+        var stack: [[String: Any]] = []
+        for op in ops {
+            let mine = allParams.filter { $0.op == op }
+            let edited = mine.contains { !$0.isNeutral(values[$0.key] ?? $0.neutral) }
+            if edited {
+                var params: [String: Any] = [:]
+                for (k, v) in fixed[op] ?? [:] { params[k] = v }
+                for p in mine { params[p.field] = (values[p.key] ?? p.neutral) * p.factor }
+                stack.append(["operation": op, "params": params])
+            } else if activeOps.contains(op) {
+                stack.append(["operation": op, "enabled": false])
+            }
+        }
+        return stack
+    }
+
+    public static func isEdited(_ section: DevSection, _ values: [String: Double]) -> Bool {
+        section.params.contains { !$0.isNeutral(values[$0.key] ?? $0.neutral) }
+    }
+
+    /// Modules a stack leaves switched on / off.
+    public static func opsOn(_ stack: [[String: Any]]) -> Set<String> {
+        Set(stack.compactMap { ($0["enabled"] as? Bool ?? true) ? $0["operation"] as? String : nil })
+    }
+    public static func opsOff(_ stack: [[String: Any]]) -> Set<String> {
+        Set(stack.compactMap { ($0["enabled"] as? Bool ?? true) ? nil : $0["operation"] as? String })
+    }
+}

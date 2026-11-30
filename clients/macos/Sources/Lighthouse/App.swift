@@ -42,6 +42,41 @@ struct LighthouseApp: App {
                 Button("Import Folder…") { NotificationCenter.default.post(name: .importFolder, object: nil) }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
             }
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { NotificationCenter.default.post(name: .undoEdit, object: nil) }
+                    .keyboardShortcut("z", modifiers: .command)
+                Button("Redo") { NotificationCenter.default.post(name: .redoEdit, object: nil) }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            CommandMenu("Photo") {
+                let lib = LibraryModel.shared
+                Menu("Rating") {
+                    ForEach(0...5, id: \.self) { n in
+                        Button(n == 0 ? "No Stars (0)" : "\(n) Star\(n == 1 ? "" : "s") (\(n))") {
+                            lib.setRating(n, for: lib.contextPhotos)
+                        }
+                    }
+                }
+                Button("Reject (X)") { lib.toggleReject(for: lib.contextPhotos) }
+                Menu("Color Label") {
+                    ForEach(Array(labelColors.enumerated()), id: \.element) { i, c in
+                        Button(c.capitalized + (i < 4 ? " (\(6 + i))" : "")) { lib.toggleLabel(c, for: lib.contextPhotos) }
+                    }
+                    Divider()
+                    Button("None") { lib.clearLabels(for: lib.contextPhotos) }
+                }
+                Divider()
+                Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }
+                    .keyboardShortcut("v", modifiers: [.command, .shift])
+                Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
+                Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
+                Divider()
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
+                }
+            }
             CommandGroup(replacing: .textEditing) {
                 Button("Select All") { NotificationCenter.default.post(name: .selectAll, object: nil) }
                     .keyboardShortcut("a", modifiers: .command)
@@ -58,4 +93,5 @@ extension Notification.Name {
     static let importFolder = Notification.Name("LighthouseImportFolder")
     static let exportSelection = Notification.Name("LighthouseExportSelection")
     static let selectAll = Notification.Name("LighthouseSelectAll")
+    static let applyPreset = Notification.Name("LighthouseApplyPreset")
 }

@@ -1,15 +1,33 @@
 import AppKit
+import LighthouseCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum SidebarItem: Hashable {
+    case all, rejected, roll(FilmRoll), label(String), stars(Int)
+}
+
+struct ExportRequest: Identifiable {
+    let id = UUID()
+    let photos: [Photo]
+}
+
+struct PresetRequest: Identifiable {
+    let id = UUID()
+    let photos: [Photo]
+}
+
 struct ContentView: View {
     @Environment(LibraryModel.self) private var library
-    @State private var opened: Photo?
-    @State private var selection = Set<Int>()
-    @State private var anchor: Int?          // where a shift-click range starts
+    @State private var sidebarSelection: SidebarItem? = .all
     @State private var importing = false
+    @State private var dropping = false
     /// what the open sheet exports; carried in the item so the sheet cannot show a stale list
     @State private var exportRequest: ExportRequest?
+    @State private var presetRequest: PresetRequest?
+    @State private var resetTargets: [Photo]?
+    @State private var gridWidth: CGFloat = 900
+    @FocusState private var gridFocused: Bool
 
     var body: some View {
         @Bindable var library = library
@@ -28,12 +46,13 @@ struct ContentView: View {
                 } detail: {
                     NavigationStack {
                         grid
-                            .navigationDestination(item: $opened) { photo in
+                            .navigationDestination(item: $library.opened) { photo in
                                 if let engine = library.engine {
                                     EditorView(photo: photo, engine: engine,
                                                onExport: { exportRequest = ExportRequest(photos: [photo]) },
-                                               onClose: { opened = nil },
-                                               onNeighbor: { openNeighbor(of: photo, $0) })
+                                               onClose: { library.opened = nil },
+                                               onNeighbor: { openNeighbor(of: photo, $0) },
+                                               onOpen: { library.opened = $0 })
                                         .id(photo.id)   // a new photo is a new editor
                                 }
                             }
@@ -50,120 +69,327 @@ struct ContentView: View {
                 }
             }
         }
+        .dropDestination(for: URL.self, action: { urls, _ in
+            Task { await library.importItems(urls) }
+            return !urls.isEmpty
+        }, isTargeted: { dropping = $0 })
+        .overlay { if dropping { dropHint } }
         .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
+        .sheet(item: $presetRequest) { req in
+            VStack(spacing: 0) {
+                PresetsView(onApply: { await library.apply($0, to: req.photos) }, onSave: nil)
+                Divider()
+                HStack { Spacer(); Button("Done") { presetRequest = nil }.keyboardShortcut(.defaultAction) }.padding(10)
+            }
+        }
+        .confirmationDialog("Reset the edits of \(resetTargets?.count ?? 0) photo(s)?",
+                            isPresented: Binding(get: { resetTargets != nil }, set: { if !$0 { resetTargets = nil } })) {
+            Button("Reset edits", role: .destructive) {
+                if let t = resetTargets { Task { await library.resetEdits(of: t) } }
+                resetTargets = nil
+            }
+        } message: { Text("This removes every edit from their history.") }
         .alert("Something went wrong", isPresented: Binding(get: { library.alert != nil },
                                                            set: { if !$0 { library.alert = nil } })) {
             Button("OK") { library.alert = nil }
         } message: { Text(library.alert ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: .importFolder)) { _ in importing = true }
         .onReceive(NotificationCenter.default.publisher(for: .exportSelection)) { _ in
-            if library.photos.isEmpty == false { exportRequest = ExportRequest(photos: exportTargets) }
+            let t = library.opened.map { [$0] } ?? library.exportTargets
+            if !t.isEmpty { exportRequest = ExportRequest(photos: t) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .selectAll)) { _ in
-            guard opened == nil else { return }
-            selection = Set(library.photos.map(\.id))
+            guard library.opened == nil else { return }
+            library.selection = Set(library.photos.map(\.id))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .applyPreset)) { _ in
+            let t = library.opened == nil ? library.contextPhotos : []   // in the viewer, the toolbar's Presets button
+            if !t.isEmpty { presetRequest = PresetRequest(photos: t) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .copySettings)) { _ in
+            if library.opened == nil, let p = library.contextPhotos.first { Task { await library.copySettings(from: p) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .pasteSettings)) { _ in
+            if library.opened == nil { Task { await library.pasteSettings(to: library.contextPhotos) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in
+            if library.opened == nil, !library.contextPhotos.isEmpty { resetTargets = library.contextPhotos }
         }
         .overlay(alignment: .bottom) { toast }
     }
 
-    /// The selection, or every photo when nothing is selected.
-    private var exportTargets: [Photo] {
-        if let opened { return [opened] }
-        let picked = library.photos.filter { selection.contains($0.id) }
-        return picked.isEmpty ? library.photos : picked
+    private var dropHint: some View {
+        RoundedRectangle(cornerRadius: 18).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10]))
+            .background(.ultraThinMaterial.opacity(0.4))
+            .overlay { Label("Drop photos or folders to import", systemImage: "square.and.arrow.down")
+                .font(.title3.weight(.medium)).padding(18).lighthouseGlass(cornerRadius: 18) }
+            .padding(10).allowsHitTesting(false)
     }
 
     private func openNeighbor(of photo: Photo, _ delta: Int) {
-        guard let i = library.photos.firstIndex(of: photo) else { return }
-        let j = i + delta
-        if library.photos.indices.contains(j) { opened = library.photos[j] }
+        let shown = library.photos
+        guard let i = shown.firstIndex(of: photo), shown.indices.contains(i + delta) else { return }
+        library.opened = shown[i + delta]
     }
 
-    private func click(_ photo: Photo) {
-        let flags = NSEvent.modifierFlags
-        if flags.contains(.shift), let anchor,
-           let a = library.photos.firstIndex(where: { $0.id == anchor }),
-           let b = library.photos.firstIndex(of: photo) {
-            selection = Set(library.photos[min(a, b)...max(a, b)].map(\.id))
-        } else if flags.contains(.command) {
-            if selection.contains(photo.id) { selection.remove(photo.id) } else { selection.insert(photo.id) }
-            anchor = photo.id
-        } else {
-            selection = [photo.id]
-            anchor = photo.id
-        }
+    private func targets(for photo: Photo) -> [Photo] {
+        library.selection.contains(photo.id) ? library.selectedPhotos : [photo]
     }
+
+    // MARK: - sidebar
 
     private var sidebar: some View {
-        @Bindable var library = library
-        return List(selection: $library.selectedRoll) {
-            Label("All Photos", systemImage: "photo.on.rectangle")
-                .tag(FilmRoll?.none)
+        List(selection: $sidebarSelection) {
+            Section("Library") {
+                Label("All Photos", systemImage: "photo.on.rectangle").badge(library.allPhotos.count).tag(SidebarItem.all)
+                Label("Rejected", systemImage: "flag.slash").badge(library.rejectedCount).tag(SidebarItem.rejected)
+            }
             Section("Folders") {
                 ForEach(library.rolls) { roll in
-                    Label(roll.name, systemImage: "folder").badge(roll.images)
-                        .tag(Optional(roll))
+                    Label(roll.name, systemImage: "folder").badge(roll.images).tag(SidebarItem.roll(roll))
+                }
+            }
+            Section("Color labels") {
+                ForEach(labelColors, id: \.self) { c in
+                    Label { Text(c.capitalized) } icon: { Image(systemName: "circle.fill").foregroundStyle(labelColor(c)) }
+                        .badge(library.count(label: c)).tag(SidebarItem.label(c))
+                }
+            }
+            Section("Ratings") {
+                ForEach([5, 4, 3, 2, 1], id: \.self) { n in
+                    Label(String(repeating: "★", count: n) + (n < 5 ? " & up" : ""), systemImage: "star")
+                        .badge(library.count(rated: n)).tag(SidebarItem.stars(n))
                 }
             }
         }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 220)
-        .onChange(of: library.selectedRoll) { Task { await library.reload() } }
+        .navigationSplitViewColumnWidth(min: 190, ideal: 230)
+        .onChange(of: sidebarSelection) { _, item in selectSidebar(item) }
     }
 
+    private func selectSidebar(_ item: SidebarItem?) {
+        var f = LibraryFilter()
+        f.text = library.filter.text
+        var roll: FilmRoll?
+        switch item {
+        case .roll(let r): roll = r
+        case .label(let c): f.colors = [c]
+        case .stars(let n): f.minRating = n
+        case .rejected: f.rejects = .only
+        default: break
+        }
+        library.filter = f
+        library.selection = []
+        if library.selectedRoll != roll { library.selectedRoll = roll; Task { await library.reload() } }
+    }
+
+    // MARK: - grid
+
+    private var columns: Int { max(1, Int((gridWidth - 32 + 12) / (library.gridSize + 12))) }
+
     private var grid: some View {
-        let n = library.photos.count
-        return ScrollView {
-            if library.photos.isEmpty {
-                ContentUnavailableView("No photos yet", systemImage: "photo",
-                                       description: Text("Import a folder of photos to get started."))
-                    .padding(.top, 80)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 12)], spacing: 12) {
-                    ForEach(library.photos) { photo in
-                        PhotoCell(photo: photo, selected: selection.contains(photo.id))
-                            .onTapGesture(count: 2) { opened = photo }
-                            .onTapGesture { click(photo) }
+        @Bindable var library = library
+        let shown = library.photos
+        let n = shown.count
+        return GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if shown.isEmpty {
+                        ContentUnavailableView(library.allPhotos.isEmpty ? "No photos yet" : "No photos match",
+                                               systemImage: "photo",
+                                               description: Text(library.allPhotos.isEmpty
+                                                    ? "Import a folder of photos, or drop them here."
+                                                    : "Change or clear the filter."))
+                            .padding(.top, 80)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: library.gridSize, maximum: library.gridSize * 1.5),
+                                                     spacing: 12)], spacing: 12) {
+                            ForEach(shown) { photo in
+                                PhotoCell(photo: photo, selected: library.selection.contains(photo.id),
+                                          height: library.gridSize * 0.78)
+                                    .id(photo.id)
+                                    .onTapGesture(count: 2) { library.opened = photo }
+                                    .onTapGesture {
+                                        let f = NSEvent.modifierFlags
+                                        library.click(photo, shift: f.contains(.shift), command: f.contains(.command))
+                                        gridFocused = true
+                                    }
+                                    .contextMenu { photoMenu(photo) }
+                            }
+                        }
+                        .padding(16)
                     }
                 }
-                .padding(16)
+                .onChange(of: library.anchor) { _, id in if let id { withAnimation { proxy.scrollTo(id) } } }
             }
+            .onAppear { gridWidth = geo.size.width; gridFocused = true }
+            .onChange(of: geo.size.width) { _, w in gridWidth = w }
         }
-        .navigationTitle(library.selectedRoll?.name ?? "All Photos")
-        .navigationSubtitle(library.importing ? "Importing…" : "\(n) photo\(n == 1 ? "" : "s")")
+        .focusable()
+        .focusEffectDisabled()
+        .focused($gridFocused)
+        .onKeyPress(phases: .down) { press in handleGridKey(press) }
+        .safeAreaInset(edge: .top, spacing: 0) { FilterBar() }
+        .searchable(text: $library.filter.text, placement: .toolbar, prompt: "Search file names")
+        .navigationTitle(title)
+        .navigationSubtitle(library.importing ? "Importing…" : subtitle(n))
         .toolbar {
             ToolbarItemGroup {
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
-                    .help("Add photos from a folder")
-                Button { exportRequest = ExportRequest(photos: exportTargets) } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Export the selected photos (or all)")
-                    .disabled(library.photos.isEmpty)
+                    .help("Add photos from a folder (⇧⌘I)")
+                Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .help("Export the selected photos (or all shown)")
+                .disabled(library.photos.isEmpty)
             }
         }
+    }
+
+    private var title: String {
+        switch sidebarSelection {
+        case .roll(let r): return r.name
+        case .rejected: return "Rejected"
+        case .label(let c): return c.capitalized + " label"
+        case .stars(let n): return String(repeating: "★", count: n) + (n < 5 ? " & up" : "")
+        default: return "All Photos"
+        }
+    }
+
+    private func subtitle(_ n: Int) -> String {
+        let total = library.allPhotos.count
+        let sel = library.selection.count
+        var s = "\(n) photo\(n == 1 ? "" : "s")"
+        if n != total { s += " of \(total)" }
+        if sel > 0 { s += ", \(sel) selected" }
+        return s
+    }
+
+    private func handleGridKey(_ press: KeyPress) -> KeyPress.Result {
+        let extend = press.modifiers.contains(.shift)
+        switch press.key {
+        case .leftArrow: library.moveSelection(-1, extend: extend); return .handled
+        case .rightArrow: library.moveSelection(1, extend: extend); return .handled
+        case .upArrow: library.moveSelection(-columns, extend: extend); return .handled
+        case .downArrow: library.moveSelection(columns, extend: extend); return .handled
+        case .return:
+            if let p = library.selectedPhotos.first { library.opened = p; return .handled }
+            return .ignored
+        case .escape: library.selection = []; return .handled
+        default: break
+        }
+        guard press.modifiers.isEmpty else { return .ignored }
+        if press.characters == "e", let p = library.selectedPhotos.first { library.opened = p; return .handled }
+        return library.handleRatingKey(press.characters, for: library.selectedPhotos) ? .handled : .ignored
+    }
+
+    @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
+        let t = targets(for: photo)
+        Button("Open") { library.opened = photo }
+        Divider()
+        Menu("Rating") {
+            ForEach(0...5, id: \.self) { n in
+                Button(n == 0 ? "No stars" : String(repeating: "★", count: n)) { library.setRating(n, for: t) }
+            }
+        }
+        Menu("Color label") {
+            ForEach(labelColors, id: \.self) { c in Button(c.capitalized) { library.toggleLabel(c, for: t) } }
+            Divider()
+            Button("None") { library.clearLabels(for: t) }
+        }
+        Button(t.allSatisfy(\.rejected) ? "Remove reject" : "Reject") { library.toggleReject(for: t) }
+        Divider()
+        Button("Copy Settings") { Task { await library.copySettings(from: photo) } }
+        Button("Paste Settings") { Task { await library.pasteSettings(to: t) } }.disabled(library.clipboard == nil)
+        Button("Apply Preset…") { presetRequest = PresetRequest(photos: t) }
+        Button("Reset Edits…", role: .destructive) { resetTargets = t }
+        Divider()
+        Button("Export…") { exportRequest = ExportRequest(photos: t) }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(t.map(\.url)) }
     }
 
     @ViewBuilder private var toast: some View {
         if let m = library.message {
-            Text(m).padding(.horizontal, 16).padding(.vertical, 10)
-                .lighthouseGlass(cornerRadius: 20)
-                .padding(.bottom, 20)
-                .task(id: m) {
-                    try? await Task.sleep(for: .seconds(4))
-                    if library.message == m { library.message = nil }
+            HStack(spacing: 12) {
+                Text(m)
+                if m.hasPrefix("Exported"), let folder = library.lastExportFolder {
+                    Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.buttonStyle(.borderless)
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .lighthouseGlass(cornerRadius: 20)
+            .padding(.bottom, 20)
+            .task(id: m) {
+                try? await Task.sleep(for: .seconds(5))
+                if library.message == m { library.message = nil }
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
 
-struct ExportRequest: Identifiable {
-    let id = UUID()
-    let photos: [Photo]
+/// Filter, sort and grid size, under the toolbar.
+struct FilterBar: View {
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        @Bindable var library = library
+        HStack(spacing: 14) {
+            HStack(spacing: 2) {
+                Text("Rating").font(.caption).foregroundStyle(.secondary)
+                ForEach(1...5, id: \.self) { n in
+                    Button { library.filter.minRating = library.filter.minRating == n ? 0 : n } label: {
+                        Image(systemName: n <= library.filter.minRating ? "star.fill" : "star")
+                            .foregroundStyle(n <= library.filter.minRating ? Color.yellow : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .help("Show photos with at least this many stars")
+            HStack(spacing: 6) {
+                ForEach(labelColors, id: \.self) { c in
+                    let on = library.filter.colors.contains(c)
+                    Button {
+                        if on { library.filter.colors.remove(c) } else { library.filter.colors.insert(c) }
+                    } label: {
+                        Circle().fill(labelColor(c)).frame(width: 11, height: 11)
+                            .overlay(Circle().strokeBorder(.primary, lineWidth: on ? 2 : 0))
+                            .opacity(on || library.filter.colors.isEmpty ? 1 : 0.4)
+                    }
+                    .buttonStyle(.plain).help("\(c.capitalized) label")
+                }
+            }
+            Picker("Rejects", selection: $library.filter.rejects) {
+                ForEach(RejectFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden().fixedSize().controlSize(.small)
+            if library.filter.isActive {
+                Button("Clear") { library.filter = LibraryFilter() }.buttonStyle(.borderless).font(.caption)
+            }
+            Spacer()
+            Menu {
+                Picker("Sort by", selection: $library.sort) {
+                    ForEach(SortKey.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Divider()
+                Toggle("Ascending", isOn: $library.ascending)
+            } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
+                .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+            HStack(spacing: 4) {
+                Image(systemName: "square.grid.3x3").font(.caption).foregroundStyle(.secondary)
+                Slider(value: $library.gridSize, in: 110...360).frame(width: 110).controlSize(.small)
+            }
+            .help("Thumbnail size")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .background(.bar)
+    }
 }
 
 struct PhotoCell: View {
     @Environment(LibraryModel.self) private var library
     let photo: Photo
     let selected: Bool
+    let height: Double
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -172,8 +398,18 @@ struct PhotoCell: View {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
             }
             HStack(spacing: 6) {
-                Text(ratingText)
-                    .font(.caption2)
+                if photo.rejected {
+                    Text("rejected").font(.caption2)
+                } else {
+                    HStack(spacing: 1) {
+                        ForEach(1...5, id: \.self) { n in
+                            Button { library.setRating(n == photo.rating ? 0 : n, for: [photo]) } label: {
+                                Image(systemName: n <= photo.rating ? "star.fill" : "star").font(.system(size: 9))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 Spacer()
                 ForEach(photo.labels, id: \.self) { Circle().fill(labelColor($0)).frame(width: 9, height: 9) }
             }
@@ -181,26 +417,11 @@ struct PhotoCell: View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(.black.opacity(0.55))
         }
-        .frame(height: 150)
+        .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0))
+        .opacity(photo.rejected ? 0.5 : 1)
         .onAppear { library.loader.want(photo) }
         .onDisappear { library.loader.unwant(photo) }
-    }
-
-    private var ratingText: String {
-        photo.rejected ? "rejected"
-            : String(repeating: "★", count: min(photo.rating, 5)) + String(repeating: "☆", count: 5 - min(photo.rating, 5))
-    }
-
-    private func labelColor(_ name: String) -> Color {
-        switch name {
-        case "red": return .red
-        case "yellow": return .yellow
-        case "green": return .green
-        case "blue": return .blue
-        case "purple": return .purple
-        default: return .gray
-        }
     }
 }

@@ -19,8 +19,8 @@ and Apple conventions: system sidebar, unified toolbar, inspector, menu bar
 commands, SF font, system accent color. Read `doc/NATIVE_UI_PLAN.md` first.
 
 - `Sources/LighthouseCore`: engine connection (`Engine.swift`, async, many
-  requests outstanding) and the slider-to-module mapping (`Basic.swift`, a
-  port of `clients/linux/lighthouse_gtk/basic.py`; keep them in step).
+  requests outstanding) and the slider-to-module mapping (`Develop.swift`: the full
+  catalog of develop panels; `Basic` of the Linux client is a subset of it).
 - `Sources/Lighthouse`: the app. `Glass.swift` has `lighthouseGlass()`, which
   uses `glassEffect` on macOS 26 and a material before.
 - `Tests/LighthouseCoreTests`: unit tests; `EngineTests` runs against a real
@@ -87,11 +87,29 @@ for something you did not see working.
 - Keep user-visible text honest: do not claim Liquid Glass or anything else
   works until you have seen it.
 
-## Known gaps (same as the Linux client)
+## Beyond the Linux client
 
-No zoom or pan, no undo, no temperature/tint, no import preview, no engine
-restart after a crash, and each saved edit appends history entries. Not tested
-with raw files or large libraries.
+The Mac client goes further than `clients/linux`: filter bar (stars, color,
+rejects, file name), sort, grid size, sidebar quick filters, 0-5, X and 6-9
+keys, a Photo menu, context menu, drag-and-drop import, Show in Finder, a
+filmstrip, 100% zoom, before/after (`\`), clipping overlay (J), histogram,
+photo info, undo/redo, presets (darktable styles: apply, save, import),
+copy/paste settings, reset, and the Basic, Tone Equalizer, Color Grading,
+Detail, Effects and Geometry panels (crop aspect presets included).
+
+Seen on the Mac this session: rating, reject and labels by key with sidebar
+counts updating; Return opens the viewer; histogram, filmstrip and rating
+bar render; Exposure at +4.15 EV blows the picture out and updates the
+filmstrip thumbnail; Undo restores it. **Not yet looked at:** the other
+panels' effect on the picture, presets, copy/paste, 100% zoom, clipping
+overlay, drag-and-drop, filter bar behavior, light mode. `Develop.swift` is
+checked against the engine's module schemas by `EngineTests`.
+
+## Known gaps
+
+No import preview, no temperature tint (the engine has none), no crop by
+dragging on the picture, no engine restart after a crash, and each saved edit
+appends history entries. Not tested with raw files or large libraries.
 
 ## Seen on a real Mac (macOS 27.2, arm64, `swift run`, synthetic JPEGs)
 

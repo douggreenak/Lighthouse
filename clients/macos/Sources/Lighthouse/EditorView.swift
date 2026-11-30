@@ -2,93 +2,176 @@ import LighthouseCore
 import SwiftUI
 
 struct EditorView: View {
+    @Environment(LibraryModel.self) private var library
     let photo: Photo
     let onExport: () -> Void
     let onClose: () -> Void
     let onNeighbor: (Int) -> Void
+    let onOpen: (Photo) -> Void
     @State private var model: EditorModel
     @State private var showPanel = true
+    @State private var showPresets = false
+    @State private var confirmReset = false
     @FocusState private var focused: Bool
 
-    init(photo: Photo, engine: Engine, onExport: @escaping () -> Void,
-         onClose: @escaping () -> Void, onNeighbor: @escaping (Int) -> Void) {
+    init(photo: Photo, engine: Engine, onExport: @escaping () -> Void, onClose: @escaping () -> Void,
+         onNeighbor: @escaping (Int) -> Void, onOpen: @escaping (Photo) -> Void) {
         self.photo = photo
         self.onExport = onExport
         self.onClose = onClose
         self.onNeighbor = onNeighbor
+        self.onOpen = onOpen
         _model = State(initialValue: EditorModel(photo: photo, engine: engine, library: .shared))
     }
 
     var body: some View {
-        ZStack {
-            Color(nsColor: .underPageBackgroundColor)
-            if let img = model.image {
-                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).padding(12)
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                canvas
+                RatingBar(photo: photo).padding(.bottom, 14)
             }
-            if model.busy {
-                ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(16)
-            }
+            Filmstrip(current: photo, onOpen: onOpen)
         }
         .navigationTitle(photo.name)
         // keys a slider handles itself never reach these: Escape goes back, arrows move between photos
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onKeyPress(.escape) { onClose(); return .handled }
-        .onKeyPress(.leftArrow) { onNeighbor(-1); return .handled }
-        .onKeyPress(.rightArrow) { onNeighbor(1); return .handled }
+        .onKeyPress(phases: .down) { press in handleKey(press) }
         .inspector(isPresented: $showPanel) {
-            BasicPanel(model: model).inspectorColumnWidth(min: 260, ideal: 300, max: 380)
+            DevelopPanel(model: model).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
-        .toolbar {
-            ToolbarItem {
-                Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            ToolbarItemGroup {
-                Button { Task { await model.commit(); onExport() } } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
-                }
-                .help("Export this photo")
-                Button { showPanel.toggle() } label: { Label("Edit Panel", systemImage: "sidebar.trailing") }
-                    .help("Show or hide the edit panel")
-            }
-        }
+        .toolbar { toolbar }
+        .confirmationDialog("Reset all edits of \(photo.name)?", isPresented: $confirmReset) {
+            Button("Reset edits", role: .destructive) { Task { await model.resetEverything() } }
+        } message: { Text("This removes every edit from the photo's history.") }
         .task { await model.load(); focused = true }
+        .onAppear { library.opened = photo }
         .onDisappear { Task { await model.commit() } }   // an edit still waiting is not lost
+        .onReceive(NotificationCenter.default.publisher(for: .undoEdit)) { _ in model.undo() }
+        .onReceive(NotificationCenter.default.publisher(for: .redoEdit)) { _ in model.redo() }
+        .onReceive(NotificationCenter.default.publisher(for: .copySettings)) { _ in Task { await model.copySettings() } }
+        .onReceive(NotificationCenter.default.publisher(for: .pasteSettings)) { _ in Task { await model.pasteSettings() } }
+        .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in confirmReset = true }
+    }
+
+    // MARK: - picture
+
+    private var canvas: some View {
+        ZStack {
+            Color(nsColor: .underPageBackgroundColor)
+            if let img = model.displayed {
+                if model.zoom100 { zoomed(img) } else { fitted(img) }
+            }
+            if model.busy {
+                ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(16)
+            }
+            if model.showBefore {
+                Text("Before").font(.callout.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                    .lighthouseGlass(cornerRadius: 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(16)
+            }
+        }
+    }
+
+    private func fitted(_ img: NSImage) -> some View {
+        ZStack {
+            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+            if model.showClipping, let c = model.clipping, !model.showBefore {
+                Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
+            }
+        }
+        .padding(12)
+        .onTapGesture(count: 2) { model.zoom100 = true }
+    }
+
+    /// 1 image pixel to 1 screen pixel, scrollable.
+    private func zoomed(_ img: NSImage) -> some View {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let size = CGSize(width: img.size.width / scale, height: img.size.height / scale)
+        return ScrollView([.horizontal, .vertical]) {
+            ZStack {
+                Image(nsImage: img).resizable().frame(width: size.width, height: size.height)
+                if model.showClipping, let c = model.clipping, !model.showBefore {
+                    Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
+                }
+            }
+            .onTapGesture(count: 2) { model.zoom100 = false }
+        }
+    }
+
+    // MARK: - keys and toolbar
+
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        switch press.key {
+        case .escape: onClose(); return .handled
+        case .leftArrow: onNeighbor(-1); return .handled
+        case .rightArrow: onNeighbor(1); return .handled
+        default: break
+        }
+        guard press.modifiers.isEmpty else { return .ignored }
+        switch press.characters {
+        case "\\": model.showBefore.toggle(); return .handled
+        case "j", "J": model.showClipping.toggle(); return .handled
+        case "z", "Z": model.zoom100.toggle(); return .handled
+        default: return library.handleRatingKey(press.characters, for: [photo]) ? .handled : .ignored
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem {
+            Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        ToolbarItemGroup {
+            Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(model.undoCount == 0).help("Undo the last edit (⌘Z)")
+            Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
+        }
+        ToolbarItemGroup {
+            Toggle(isOn: $model.showBefore) { Label("Before", systemImage: "rectangle.lefthalf.inset.filled") }
+                .help("Show the original (\\)")
+            Toggle(isOn: $model.showClipping) { Label("Clipping", systemImage: "exclamationmark.triangle") }
+                .help("Show clipped shadows in blue and highlights in red (J)")
+            Picker("Zoom", selection: $model.zoom100) {
+                Text("Fit").tag(false)
+                Text("100%").tag(true)
+            }
+            .pickerStyle(.segmented).help("Fit or 100% (Z)")
+        }
+        ToolbarItemGroup {
+            Button { showPresets.toggle() } label: { Label("Presets", systemImage: "wand.and.stars") }
+                .help("Presets")
+                .popover(isPresented: $showPresets, arrowEdge: .bottom) {
+                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) })
+                }
+            Menu {
+                Button("Copy Settings") { Task { await model.copySettings() } }
+                Button("Paste Settings") { Task { await model.pasteSettings() } }
+                    .disabled(library.clipboard == nil)
+                Divider()
+                Button("Reset All Edits…", role: .destructive) { confirmReset = true }
+            } label: { Label("Settings", systemImage: "doc.on.clipboard") }
+                .help("Copy and paste settings, or reset")
+        }
+        ToolbarItemGroup {
+            Button { Task { await model.commit(); onExport() } } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+            .help("Export this photo")
+            Button { showPanel.toggle() } label: { Label("Develop Panel", systemImage: "sidebar.trailing") }
+                .help("Show or hide the develop panel")
+        }
     }
 }
 
-struct BasicPanel: View {
-    @Bindable var model: EditorModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Basic").font(.headline)
-                    Spacer()
-                    Button("Reset") { model.resetAll() }.buttonStyle(.borderless)
-                    .help("Set every slider back to zero")
-                }
-                ForEach(Basic.sliders) { s in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(s.label)
-                                .onTapGesture(count: 2) { model.set(s.key, to: 0) }   // double-click resets
-                                .help("Double-click to reset")
-                            Spacer()
-                            Text(s.show(model.values[s.key] ?? 0))
-                                .foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Slider(value: Binding(get: { model.values[s.key] ?? 0 },
-                                              set: { model.set(s.key, to: $0) }),
-                               in: s.lo...s.hi, step: s.step)
-                    }
-                }
-            }
-            .padding(16)
-        }
-    }
+extension Notification.Name {
+    static let undoEdit = Notification.Name("LighthouseUndoEdit")
+    static let redoEdit = Notification.Name("LighthouseRedoEdit")
+    static let copySettings = Notification.Name("LighthouseCopySettings")
+    static let pasteSettings = Notification.Name("LighthousePasteSettings")
+    static let resetEdits = Notification.Name("LighthouseResetEdits")
 }

@@ -13,6 +13,7 @@ final class Photo: Identifiable {
     @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
     @ObservationIgnored var queued = false
     var name: String { (path as NSString).lastPathComponent }
+    var url: URL { URL(fileURLWithPath: path) }
 
     init(id: Int, path: String, rating: Int, labels: [String], rejected: Bool = false) {
         self.id = id; self.path = path; self.rating = rating; self.labels = labels
@@ -31,30 +32,152 @@ struct FilmRoll: Identifiable, Hashable {
     let images: Int
 }
 
+let labelColors = ["red", "yellow", "green", "blue", "purple"]
+
+enum SortKey: String, CaseIterable, Identifiable {
+    case imported = "Import order", name = "File name", rating = "Rating", label = "Color label"
+    var id: String { rawValue }
+}
+
+enum RejectFilter: String, CaseIterable, Identifiable {
+    case all = "All photos", hide = "Hide rejected", only = "Rejected only"
+    var id: String { rawValue }
+}
+
+struct LibraryFilter: Equatable {
+    var text = ""
+    var minRating = 0
+    var colors = Set<String>()
+    var rejects = RejectFilter.all
+    var isActive: Bool { self != LibraryFilter() }
+}
+
 @MainActor @Observable
 final class LibraryModel {
     var engine: Engine?
     var rolls: [FilmRoll] = []
     var selectedRoll: FilmRoll?          // nil means all photos
-    var photos: [Photo] = []
+    var allPhotos: [Photo] = []
     var message: String?                 // a toast
     var alert: String?                   // an error dialog
     var importing = false
     var startupError: String?
+    var opened: Photo?                   // the photo in the viewer, if any
+    var selection = Set<Int>()
+    var anchor: Int?                     // where a shift-click range starts
+    var filter = LibraryFilter()
+    var sort: SortKey = .imported { didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort") } }
+    var ascending = true { didSet { UserDefaults.standard.set(ascending, forKey: "ascending") } }
+    var gridSize: Double = 190 { didSet { UserDefaults.standard.set(gridSize, forKey: "gridSize") } }
+    var presets: [Preset] = []
+    /// Settings copied from a photo, ready to paste (an engine stack).
+    var clipboard: [[String: Any]]?
+    var clipboardSource: String?
     @ObservationIgnored lazy var loader = ThumbnailLoader { [weak self] in self?.engine }
 
     static let shared = LibraryModel()
     let options = LaunchOptions.parse(CommandLine.arguments)
+
+    init() {
+        let d = UserDefaults.standard
+        if let s = d.string(forKey: "sort"), let k = SortKey(rawValue: s) { sort = k }
+        if d.object(forKey: "ascending") != nil { ascending = d.bool(forKey: "ascending") }
+        if d.object(forKey: "gridSize") != nil { gridSize = d.double(forKey: "gridSize") }
+    }
 
     var configDir: URL {
         options.configDir ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Lighthouse", isDirectory: true)
     }
 
+    // MARK: - what the grid shows
+
+    /// The photos after the filter and sort.
+    var photos: [Photo] {
+        var list = allPhotos.filter { p in
+            if !filter.text.isEmpty, !p.name.localizedCaseInsensitiveContains(filter.text) { return false }
+            if filter.minRating > 0, p.rating < filter.minRating || p.rejected { return false }
+            if !filter.colors.isEmpty, filter.colors.isDisjoint(with: p.labels) { return false }
+            switch filter.rejects {
+            case .all: break
+            case .hide: if p.rejected { return false }
+            case .only: if !p.rejected { return false }
+            }
+            return true
+        }
+        switch sort {
+        case .imported: list.sort { $0.id < $1.id }
+        case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .rating: list.sort { ($0.rejected ? -1 : $0.rating, $0.id) < ($1.rejected ? -1 : $1.rating, $1.id) }
+        case .label:
+            func rank(_ p: Photo) -> Int { p.labels.compactMap { labelColors.firstIndex(of: $0) }.min() ?? 99 }
+            list.sort { (rank($0), $0.id) < (rank($1), $1.id) }
+        }
+        return ascending ? list : list.reversed()
+    }
+
+    /// What a rating, label or copy command acts on: the open photo, else the selection.
+    var contextPhotos: [Photo] { opened.map { [$0] } ?? selectedPhotos }
+
+    /// The keys of Lightroom's library: 0-5 stars, X reject, 6-9 red to blue.
+    func handleRatingKey(_ characters: String, for photos: [Photo]) -> Bool {
+        guard !photos.isEmpty else { return false }
+        switch characters.lowercased() {
+        case "0", "1", "2", "3", "4", "5": setRating(Int(characters)!, for: photos)
+        case "x": toggleReject(for: photos)
+        case "6": toggleLabel("red", for: photos)
+        case "7": toggleLabel("yellow", for: photos)
+        case "8": toggleLabel("green", for: photos)
+        case "9": toggleLabel("blue", for: photos)
+        default: return false
+        }
+        return true
+    }
+
+    var selectedPhotos: [Photo] { photos.filter { selection.contains($0.id) } }
+
+    /// The selection, or every photo shown when nothing is selected.
+    var exportTargets: [Photo] { selectedPhotos.isEmpty ? photos : selectedPhotos }
+
+    func count(rated atLeast: Int) -> Int { allPhotos.filter { !$0.rejected && $0.rating >= atLeast }.count }
+    func count(label: String) -> Int { allPhotos.filter { $0.labels.contains(label) }.count }
+    var rejectedCount: Int { allPhotos.filter(\.rejected).count }
+
+    func click(_ photo: Photo, shift: Bool, command: Bool) {
+        let shown = photos
+        if shift, let anchor, let a = shown.firstIndex(where: { $0.id == anchor }),
+           let b = shown.firstIndex(of: photo) {
+            selection = Set(shown[min(a, b)...max(a, b)].map(\.id))
+        } else if command {
+            if selection.contains(photo.id) { selection.remove(photo.id) } else { selection.insert(photo.id) }
+            anchor = photo.id
+        } else {
+            selection = [photo.id]
+            anchor = photo.id
+        }
+    }
+
+    /// Move the selection by `delta` places (arrow keys), extending it when `extend`.
+    func moveSelection(_ delta: Int, extend: Bool = false) {
+        let shown = photos
+        guard !shown.isEmpty else { return }
+        let from = (anchor.flatMap { id in shown.firstIndex { $0.id == id } }) ?? (delta > 0 ? -1 : shown.count)
+        let to = min(max(from + delta, 0), shown.count - 1)
+        if extend, let a = anchor.flatMap({ id in shown.firstIndex { $0.id == id } }) {
+            selection = Set(shown[min(a, to)...max(a, to)].map(\.id))
+        } else {
+            selection = [shown[to].id]
+            anchor = shown[to].id
+        }
+    }
+
+    // MARK: - engine plumbing
+
     func start() async {
         do {
             engine = try await Engine(configDir: configDir)
             await reload()
+            await loadPresets()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
         } catch {
             startupError = error.localizedDescription
@@ -74,20 +197,34 @@ final class LibraryModel {
             if let roll = selectedRoll { args["film_roll"] = roll.id }
             let l = try await engine.call("list_images", args)
             if let arr = try l.decodeJSON() as? [[String: Any]] {
-                photos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
-                                         rating: $0["rating"] as? Int ?? 0,
-                                         labels: $0["color_labels"] as? [String] ?? [],
-                                         rejected: $0["rejected"] as? Bool ?? false) }
+                allPhotos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
+                                            rating: $0["rating"] as? Int ?? 0,
+                                            labels: $0["color_labels"] as? [String] ?? [],
+                                            rejected: $0["rejected"] as? Bool ?? false) }
+                selection.formIntersection(allPhotos.map(\.id))
             }
         } catch {
             alert = error.localizedDescription
         }
     }
 
-    func importFolder(_ url: URL) async {
+    func importFolder(_ url: URL) async { await importItems([url]) }
+
+    /// Folders are imported recursively; loose files by path. Used by the menu and by drag and drop.
+    func importItems(_ urls: [URL]) async {
         guard let engine else { return }
         importing = true
-        _ = try? await engine.call("import_images", ["folder": url.path, "recursive": true])
+        var files: [String] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+            if isDir.boolValue {
+                _ = try? await engine.call("import_images", ["folder": url.path, "recursive": true])
+            } else {
+                files.append(url.path)
+            }
+        }
+        if !files.isEmpty { _ = try? await engine.call("import_images", ["paths": files]) }
         importing = false
         await reload()
     }
@@ -99,6 +236,133 @@ final class LibraryModel {
         if photo.wanted { loader.want(photo) }
     }
 
+    // MARK: - rating and labels
+
+    private func tell(_ tool: String, _ args: [String: Any]) {
+        guard let engine else { return }
+        Task { [weak self] in
+            if let r = try? await engine.call(tool, args), r.isError { self?.message = r.text }
+        }
+    }
+
+    /// 0 to 5 stars. Setting stars also lifts a reject, as the engine does.
+    func setRating(_ stars: Int, for photos: [Photo]) {
+        guard !photos.isEmpty else { return }
+        for p in photos { p.rating = stars; p.rejected = false }
+        tell("set_rating", ["imgids": photos.map(\.id), "rating": stars])
+    }
+
+    /// Reject, or give a rejected photo back its stars.
+    func toggleReject(for photos: [Photo]) {
+        guard !photos.isEmpty else { return }
+        if photos.allSatisfy(\.rejected) {
+            for p in photos { p.rejected = false; tell("set_rating", ["imgids": [p.id], "rating": max(p.rating, 0)]) }
+        } else {
+            let todo = photos.filter { !$0.rejected }
+            for p in todo { p.rejected = true }
+            tell("set_rating", ["imgids": todo.map(\.id), "reject": true])
+        }
+    }
+
+    func toggleLabel(_ color: String, for photos: [Photo]) {
+        guard !photos.isEmpty else { return }
+        // like Lightroom: if every photo has it, take it off; otherwise put it on the ones without
+        let remove = photos.allSatisfy { $0.labels.contains(color) }
+        let todo = photos.filter { $0.labels.contains(color) == remove }
+        for p in todo {
+            if remove { p.labels.removeAll { $0 == color } } else { p.labels.append(color) }
+        }
+        tell("set_color_label", ["imgids": todo.map(\.id), "color": color, "toggle": true])
+    }
+
+    func clearLabels(for photos: [Photo]) {
+        for color in labelColors { let with = photos.filter { $0.labels.contains(color) }
+            if !with.isEmpty { toggleLabel(color, for: with) } }
+    }
+
+    // MARK: - presets and copied settings
+
+    func loadPresets() async {
+        guard let engine, let r = try? await engine.call("list_styles", ["limit": 2000]),
+              let obj = try? r.decodeJSON() as? [String: Any],
+              let styles = obj["styles"] as? [[String: Any]] else { return }
+        presets = styles.compactMap { ($0["name"] as? String).map(Preset.init(name:)) }
+    }
+
+    func apply(_ preset: Preset, to photos: [Photo]) async {
+        guard let engine, !photos.isEmpty else { return }
+        let r = try? await engine.call("apply_style", ["name": preset.name, "imgids": photos.map(\.id)])
+        if r?.isError == true { message = "Could not apply \(preset.title): \(r?.text ?? "")" }
+        else { message = "Applied \(preset.title) to \(photos.count) photo\(photos.count == 1 ? "" : "s")" }
+        photos.forEach(photoEdited)
+    }
+
+    func savePreset(named name: String, from photo: Photo) async -> Bool {
+        guard let engine else { return false }
+        let r = try? await engine.call("save_style", ["name": name, "description": "", "imgid": photo.id])
+        if r == nil || r!.isError { message = "Could not save the preset: \(r?.text ?? "engine error")"; return false }
+        await loadPresets()
+        message = "Saved preset \(name)"
+        return true
+    }
+
+    func importPreset(_ url: URL) async {
+        guard let engine else { return }
+        _ = url.startAccessingSecurityScopedResource()
+        defer { url.stopAccessingSecurityScopedResource() }
+        let r = try? await engine.call("import_style", ["path": url.path])
+        if r == nil || r!.isError { message = "Could not import \(url.lastPathComponent): \(r?.text ?? "")"; return }
+        await loadPresets()
+        message = "Imported \(url.lastPathComponent)"
+    }
+
+    /// Modules darktable adds on its own, or that belong to one photo; never copied.
+    private static let notCopied: Set<String> = ["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic",
+                                                 "highlights", "finalscale", "dither", "temperature", "lens", "mask_manager"]
+
+    /// Copy the edits of a photo as a stack, to paste onto others. Only simple
+    /// scalar settings are carried over; use a preset for a complete copy.
+    func copySettings(from photo: Photo) async {
+        guard let engine, let r = try? await engine.call("get_history", ["imgid": photo.id]),
+              let history = try? r.decodeJSON() as? [[String: Any]] else { return }
+        var last: [String: [String: Any]] = [:]
+        for item in history where (item["multi_priority"] as? Int ?? 0) == 0 {
+            guard let op = item["operation"] as? String, !Self.notCopied.contains(op) else { continue }
+            if (item["multi_name"] as? String)?.hasPrefix("_builtin") == true { continue }
+            last[op] = item
+        }
+        var stack: [[String: Any]] = []
+        for (op, item) in last.sorted(by: { $0.key < $1.key }) {
+            guard let fields = item["fields"] as? [String: Any],
+                  fields.values.allSatisfy({ $0 is NSNumber || $0 is String }) else { continue }
+            stack.append(["operation": op, "params": fields, "enabled": item["enabled"] as? Bool ?? true])
+        }
+        clipboard = stack
+        clipboardSource = photo.name
+        message = stack.isEmpty ? "\(photo.name) has no edits to copy"
+                                : "Copied \(stack.count) edit\(stack.count == 1 ? "" : "s") from \(photo.name)"
+    }
+
+    func pasteSettings(to photos: [Photo]) async {
+        guard let engine, let stack = clipboard, !stack.isEmpty, !photos.isEmpty else { return }
+        for p in photos {
+            _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
+            photoEdited(p)
+        }
+        message = "Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+    }
+
+    func resetEdits(of photos: [Photo]) async {
+        guard let engine else { return }
+        for p in photos {
+            _ = try? await engine.call("reset_history", ["imgid": p.id])
+            photoEdited(p)
+        }
+        message = "Reset the edits of \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+    }
+
+    // MARK: - export
+
     func export(_ photos: [Photo], options: ExportOptions) async {
         guard let engine else { return }
         let args = exportArguments(imgids: photos.map(\.id), folder: options.folder.path, format: options.format,
@@ -108,6 +372,7 @@ final class LibraryModel {
             let r = try await engine.call("export_images", args)
             if !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int {
                 message = "Exported \(n) photo\(n == 1 ? "" : "s") to \(options.folder.lastPathComponent)"
+                lastExportFolder = options.folder
             } else {
                 message = "Export failed: \(r.text)"
             }
@@ -115,6 +380,7 @@ final class LibraryModel {
             message = "Export failed: \(error.localizedDescription)"
         }
     }
+    var lastExportFolder: URL?
 }
 
 /// Fetches thumbnails one at a time, most recently shown first.
@@ -144,7 +410,7 @@ final class ThumbnailLoader {
         while let photo = stack.popLast() {
             photo.queued = false
             guard photo.wanted, photo.thumbnail == nil, let engine = engine() else { continue }
-            if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 256]),
+            if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 400]),
                let data = r.imageData, let image = NSImage(data: data) {
                 photo.thumbnail = image
             }
