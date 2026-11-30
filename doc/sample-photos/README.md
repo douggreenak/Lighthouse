@@ -12,4 +12,8 @@ Use these, and only these, for screenshots that go in this repository.
 Do not use desktop wallpapers, stock photos or anything else whose license
 you have not checked.
 
-    clients/linux/lighthouse-gtk --import-dir doc/sample-photos
+Import a copy, not this folder: Lighthouse writes its own edits and metadata
+into the sidecars next to the photos, which would show up as changes here.
+
+    cp -r doc/sample-photos /tmp/sample-photos
+    clients/linux/lighthouse-gtk --import-dir /tmp/sample-photos
