@@ -3,8 +3,9 @@
 
 For every photo in the catalog this writes "<photo>.<ext>.xmp" next to the
 file with the star rating, color label, reject flag and keywords, which
-Lighthouse (darktable) reads when the folder is imported. Develop settings
-are not converted. Existing sidecars are never overwritten.
+Lighthouse (darktable) reads when the folder is imported. Collections become tags under
+"Lightroom collections" (sets nest); smart collections are counted and left out. Develop
+settings are not converted here: see clients/linux/lr_develop.py. Existing sidecars are never overwritten.
 
 usage: lrcat2xmp.py catalog.lrcat [--dry-run] [--path-map OLD=NEW]
        lrcat2xmp.py --self-test
@@ -38,6 +39,15 @@ JOIN AgLibraryKeyword k ON k.id_local = ki.tag
 WHERE ki.image = ?
 """
 
+# collections a photo belongs to; sets (groups) hold collections through "parent".
+# older or trimmed catalogs may lack these tables, which is not an error.
+COLLECTIONS = """
+SELECT c.id_local, c.name, c.parent, c.creationId FROM AgLibraryCollection c
+"""
+COLLECTION_IMAGES = "SELECT collection, image FROM AgLibraryCollectionImage"
+SMART = "com.adobe.ag.library.smart_collection"
+COLLECTION_ROOT = "Lightroom collections"
+
 LABELS = {"red", "yellow", "green", "blue", "purple"}
 
 
@@ -60,8 +70,33 @@ def sidecar(rating, label, keywords):
         '</rdf:RDF></x:xmpmeta>\n' % (attrs, subject))
 
 
+def collection_tags(db):
+    """({image id: [tag path]}, number of smart collections left out)."""
+    try:
+        rows = db.execute(COLLECTIONS).fetchall()
+        members = db.execute(COLLECTION_IMAGES).fetchall()
+    except sqlite3.OperationalError:
+        return {}, 0
+    info = {r[0]: r for r in rows}
+
+    def path(cid):
+        parts, seen = [], set()
+        while cid in info and cid not in seen:
+            seen.add(cid)
+            parts.append(info[cid][1])
+            cid = info[cid][2]
+        return "|".join([COLLECTION_ROOT] + [p for p in reversed(parts) if p])
+
+    tags = {}
+    for cid, image in members:
+        if cid in info and info[cid][3] != SMART:
+            tags.setdefault(image, []).append(path(cid))
+    return tags, sum(1 for r in rows if r[3] == SMART)
+
+
 def convert(catalog, dry_run, path_map):
     db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
+    coll, smart = collection_tags(db)
     written = skipped = missing = 0
     for image_id, rating, labels, pick, root, rel, base, ext in db.execute(QUERY).fetchall():
         folder = (root or "") + (rel or "")
@@ -83,6 +118,7 @@ def convert(catalog, dry_run, path_map):
         label = (labels or "").strip().capitalize()
         label = label if label.lower() in LABELS else None
         keywords = [r[0] for r in db.execute(KEYWORDS, (image_id,)) if r[0]]
+        keywords += coll.get(image_id, [])
         if stars is None and not label and not keywords:
             continue
         if not dry_run:
@@ -91,6 +127,8 @@ def convert(catalog, dry_run, path_map):
         written += 1
     print("sidecars %s: %d, already present: %d, photo not found: %d"
           % ("to write" if dry_run else "written", written, skipped, missing))
+    if smart:
+        print("%d smart collection(s) not converted: their rules are not carried over" % smart)
 
 
 def self_test():
@@ -107,7 +145,14 @@ def self_test():
         CREATE TABLE Adobe_images(id_local INTEGER PRIMARY KEY, rating REAL, colorLabels TEXT, pick REAL, rootFile INT);
         CREATE TABLE AgLibraryKeyword(id_local INTEGER PRIMARY KEY, name TEXT);
         CREATE TABLE AgLibraryKeywordImage(id_local INTEGER PRIMARY KEY, image INT, tag INT);
+        CREATE TABLE AgLibraryCollection(id_local INTEGER PRIMARY KEY, name TEXT, parent INT, creationId TEXT);
+        CREATE TABLE AgLibraryCollectionImage(id_local INTEGER PRIMARY KEY, collection INT, image INT);
         """)
+        db.execute("INSERT INTO AgLibraryCollection VALUES (1, 'Trips', NULL, 'com.adobe.ag.library.group')")
+        db.execute("INSERT INTO AgLibraryCollection VALUES (2, 'Iceland', 1, 'com.adobe.ag.library.collection')")
+        db.execute("INSERT INTO AgLibraryCollection VALUES (3, '5 stars', NULL, 'com.adobe.ag.library.smart_collection')")
+        db.execute("INSERT INTO AgLibraryCollectionImage VALUES (1, 2, 1)")
+        db.execute("INSERT INTO AgLibraryCollectionImage VALUES (2, 3, 1)")
         db.execute("INSERT INTO AgLibraryRootFolder VALUES (1, ?)", (photos,))
         db.execute("INSERT INTO AgLibraryFolder VALUES (1, '', 1)")
         db.execute("INSERT INTO AgLibraryFile VALUES (1, 'a', 'jpg', 1)")
@@ -121,6 +166,8 @@ def self_test():
         import xml.dom.minidom
         xml.dom.minidom.parseString(text)
         assert 'xmp:Rating="4"' in text and 'xmp:Label="Red"' in text and "sea &amp; sky" in text, text
+        assert "<rdf:li>Lightroom collections|Trips|Iceland</rdf:li>" in text, text
+        assert "5 stars" not in text, "a smart collection is not a membership list"
         convert(cat, False, None)  # second run must not overwrite
     print("self-test ok")
 
