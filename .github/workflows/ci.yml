@@ -190,6 +190,7 @@ jobs:
           python3 "${SRC_DIR}/src/tests/mcp/thumbnail_cache.py" \
                   "${INSTALL_PREFIX}/bin/darktable-mcp" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
+          python3 "${SRC_DIR}/src/tests/golden/golden.py" "${INSTALL_PREFIX}/bin/lighthouse-engine"
           python3 "${SRC_DIR}/clients/linux/test_develop.py"
           python3 "${SRC_DIR}/clients/linux/test_histogram.py"
           python3 "${SRC_DIR}/clients/linux/test_filters.py"
