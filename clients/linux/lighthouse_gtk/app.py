@@ -16,6 +16,7 @@ from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
+from .lr_import import apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
 
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
@@ -152,6 +153,15 @@ class LibraryWindow(Adw.ApplicationWindow):
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
         export_btn.connect("clicked", self._on_export)
         header.pack_start(export_btn)
+        menu = Gio.Menu()
+        menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")
+        menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
+        header.pack_start(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
+                                         tooltip_text="Bring in Lightroom edits"))
+        for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder)):
+            act = Gio.SimpleAction.new(name, None)
+            act.connect("activate", handler)
+            self.add_action(act)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
         # icon names differ between themes (GNOME's newer one has funnel-symbolic); a
@@ -431,6 +441,45 @@ class LibraryWindow(Adw.ApplicationWindow):
         except GLib.Error:
             return
         self.import_folder(folder)
+
+    # -- Lightroom edits ------------------------------------------------
+    def _lr_catalog(self, *_a):
+        dlg = Gtk.FileDialog(title="Lightroom catalog (.lrcat)")
+        flt = Gtk.FileFilter(name="Lightroom catalogs")
+        flt.add_pattern("*.lrcat")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        dlg.set_filters(store)
+        dlg.open(self, None, lambda d, r: self._lr_chosen(d, r, False))
+
+    def _lr_folder(self, *_a):
+        dlg = Gtk.FileDialog(title="Folder with Lightroom sidecars (.xmp)")
+        dlg.select_folder(self, None, lambda d, r: self._lr_chosen(d, r, True))
+
+    def _lr_chosen(self, dlg, result, folder):
+        try:
+            f = dlg.select_folder_finish(result) if folder else dlg.open_finish(result)
+        except GLib.Error:
+            return
+        path = f.get_path()
+        self.toast("Applying Lightroom edits…")
+
+        def work():
+            try:
+                source = from_folder(path) if folder else from_catalog(path, None)
+                notes = []
+                done = apply_lightroom(self.engine, source, out=notes.append)
+                msg = "Lightroom edits: %d applied, %d already edited, %d not in the library" % (
+                    done["applied"], done["skipped"], done["not in library"])
+            except Exception as e:  # a bad catalog is the user's to hear about, not a crash
+                msg = "Could not read that: %s" % e
+            GLib.idle_add(self._lr_done, msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _lr_done(self, msg):
+        self.toast(msg)
+        self.refresh()
+        return GLib.SOURCE_REMOVE
 
     def import_folder(self, folder):
         self.count_label.set_text("Importing...")

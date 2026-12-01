@@ -59,7 +59,7 @@ finds `lighthouse-engine` in the same prefix. This is the base a Flatpak (#19) b
 
 ## Lightroom develop settings
 
-`lr_develop.py` copies Lightroom's edits onto photos already imported into Lighthouse, from
+In the app, the menu button next to Export has "Import Lightroom edits" for a catalog or a folder of sidecars. The same thing is available as a command: `lr_develop.py` copies Lightroom's edits onto photos already imported into Lighthouse, from
 Lightroom's XMP sidecars (`--folder`) or from a catalog (`--catalog`). Exposure, contrast,
 highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation,
 sharpening, noise reduction, vignette and grain carry over, because the sliders here use
