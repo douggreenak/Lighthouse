@@ -24,7 +24,7 @@ def find_engine():
     if env:
         return env
     here = os.path.dirname(os.path.abspath(__file__))
-    for rel in ("../../../build/bin", "../../bin", "../../../bin"):
+    for rel in ("../../../build/bin", "../../bin", "../../../bin", "../../../../bin"):
         cand = os.path.normpath(os.path.join(here, rel, "lighthouse-engine"))
         if os.access(cand, os.X_OK):
             return cand

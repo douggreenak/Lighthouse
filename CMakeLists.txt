@@ -454,6 +454,12 @@ include(data/supported_extensions.cmake) # this file needs to be included first 
 add_subdirectory(src "${DARKTABLE_BINDIR}") # directory needs to be there before data directory so that the correct CSS file gets installed
 add_subdirectory(data "${DARKTABLE_DATADIR}")
 add_subdirectory(doc)
+if(UNIX AND NOT APPLE)
+  option(INSTALL_LIGHTHOUSE_GTK "Install the native GTK 4 client (clients/linux)" ON)
+  if(INSTALL_LIGHTHOUSE_GTK)
+    add_subdirectory(clients/linux)
+  endif()
+endif()
 add_subdirectory(tools "${DARKTABLE_DATADIR}/tools")
 
 # This contains fixup_bundle

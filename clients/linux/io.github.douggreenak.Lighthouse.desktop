@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Lighthouse (native preview)
+GenericName=Photo Library and Raw Editor
+Comment=The new GTK 4 front end for Lighthouse
+Type=Application
+Categories=Graphics;Photography;GTK;
+Keywords=graphics;photography;raw;
+Exec=lighthouse-gtk
+Terminal=false
+StartupNotify=true
+Icon=darktable
+StartupWMClass=io.github.douggreenak.Lighthouse

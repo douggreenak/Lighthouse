@@ -49,3 +49,10 @@ separate from the classic app's, so the two never fight over a library lock.
 - The engine is not restarted if it crashes; requests fail with an error.
 - Headless machines without a session bus can stall for about 25 s at start on
   desktop-portal timeouts; run under `dbus-run-session` there.
+
+## Installing
+
+`cmake --install` on the main build also installs this client when the build is on Linux
+(turn it off with `-DINSTALL_LIGHTHOUSE_GTK=OFF`): the package goes to `share/lighthouse/gtk`,
+a `lighthouse-gtk` launcher to `bin`, and a desktop entry to `share/applications`. The launcher
+finds `lighthouse-engine` in the same prefix. This is the base a Flatpak (#19) builds on.
