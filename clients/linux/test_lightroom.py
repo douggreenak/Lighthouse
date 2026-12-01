@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Tests for the Lightroom settings converter (no display or engine needed)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lighthouse_gtk.develop import ALL  # noqa: E402
+from lighthouse_gtk.lightroom import parse_lua, parse_xmp, to_values  # noqa: E402
+
+TABLE = {s.key: s for s in ALL}
+
+XMP = '''<x:xmpmeta><rdf:Description crs:Version="15.0" crs:ProcessVersion="11.0"
+   crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Highlights2012="-35"
+   crs:Shadows2012="+15" crs:Whites2012="0" crs:Vibrance="+25" crs:Saturation="-10"
+   crs:Sharpness="40" crs:Temperature="5200" crs:Tint="+4" crs:Clarity2012="+12"
+   crs:HueAdjustmentRed="+10" crs:GrainAmount="20" crs:GrainSize="50"
+   crs:ToneCurvePV2012Red="x"/></x:xmpmeta>'''
+
+LUA = '''s = {
+  AutoLateralCA = 0,
+  Exposure2012 = -1.25,
+  Contrast2012 = 10,
+  ProcessVersion = "11.0",
+  ToneCurvePV2012 = { 0, 0, 128, 140, 255, 255, },
+  Shadows2012 = 40,
+  GradientBasedCorrections = { { CorrectionAmount = 1, LocalExposure2012 = 0.3, }, },
+  Dehaze = 12,
+}'''
+
+
+def main():
+    x = parse_xmp(XMP)
+    assert x["Exposure2012"] == "+0.50" and x["Temperature"] == "5200"
+    v, un = to_values(x, TABLE)
+    assert v["exposure.exposure"] == 0.5 and v["shadhi.highlights"] == -35
+    assert v["colorbalancergb.vibrance"] == 25 and v["sharpen.amount"] == 40
+    assert v["channelmixerrgb.temperature"] == 5200
+    assert abs(v["grain.scale"] - 15) < 1e-9, "Lightroom's 0-100 size is scaled to 1-30"
+    assert "toneequal.whites" not in v, "a neutral setting is no edit"
+    assert "Tint" in un and "HueAdjustmentRed" in un and "ToneCurvePV2012Red" in un
+    assert "Version" not in un and "ProcessVersion" not in un
+
+    l = parse_lua(LUA)
+    assert l["Exposure2012"] == "-1.25" and l["Shadows2012"] == "40" and l["Dehaze"] == "12"
+    assert l["ProcessVersion"] == "11.0" and l["ToneCurvePV2012"] == "{}"
+    assert l["GradientBasedCorrections"] == "{}" and "CorrectionAmount" not in l
+    v, un = to_values(l, TABLE)
+    assert v["exposure.exposure"] == -1.25 and v["hazeremoval.strength"] == 12
+    assert "ToneCurvePV2012" in un and "GradientBasedCorrections" in un
+
+    v, _ = to_values({"Exposure2012": "99", "Temperature": "0"}, TABLE)
+    assert v["exposure.exposure"] == 5, "clamped to the slider's range"
+    assert "channelmixerrgb.temperature" not in v
+    print("lightroom test ok")
+
+
+if __name__ == "__main__":
+    main()

@@ -56,3 +56,15 @@ separate from the classic app's, so the two never fight over a library lock.
 (turn it off with `-DINSTALL_LIGHTHOUSE_GTK=OFF`): the package goes to `share/lighthouse/gtk`,
 a `lighthouse-gtk` launcher to `bin`, and a desktop entry to `share/applications`. The launcher
 finds `lighthouse-engine` in the same prefix. This is the base a Flatpak (#19) builds on.
+
+## Lightroom develop settings
+
+`lr_develop.py` copies Lightroom's edits onto photos already imported into Lighthouse, from
+Lightroom's XMP sidecars (`--folder`) or from a catalog (`--catalog`). Exposure, contrast,
+highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation,
+sharpening, noise reduction, vignette and grain carry over, because the sliders here use
+Lightroom's ranges. Tone curves, HSL, split toning, calibration, crops and masks do not;
+each photo's list of what was left out is printed. Photos that already have edits are left
+alone unless `--force`. Tested on made-up sidecars and a made-up catalog only: the numbers
+match, but whether the picture looks the same as in Lightroom has not been checked against
+real Lightroom output.

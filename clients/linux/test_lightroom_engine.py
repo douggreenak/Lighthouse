@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Lightroom settings applied to a real library, from a sidecar and from a catalog.
+
+usage: test_lightroom_engine.py ENGINE_BINARY IMAGE
+"""
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lr_develop  # noqa: E402
+from lighthouse_gtk.develop import neutral_values, values_from_history  # noqa: E402
+from lighthouse_gtk.engine import Engine  # noqa: E402
+
+XMP = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description xmlns:crs="x" crs:Exposure2012="+0.70"'
+       ' crs:Vibrance="+30" crs:HueAdjustmentRed="+10"/></x:xmpmeta>')
+
+
+def edits(eng, imgid):
+    return values_from_history(eng.call("get_history", imgid=imgid).result(30).json)
+
+
+def main(binary, image):
+    with tempfile.TemporaryDirectory() as tmp:
+        photos = os.path.join(tmp, "p") + os.sep
+        os.makedirs(photos)
+        for n in ("a.jpg", "b.jpg", "c.jpg"):
+            shutil.copy(image, photos + n)
+        with open(photos + "a.xmp", "w") as f:        # Lightroom's sidecar for a.jpg
+            f.write(XMP)
+        cat = os.path.join(tmp, "t.lrcat")
+        db = sqlite3.connect(cat)
+        db.executescript("""
+        CREATE TABLE AgLibraryRootFolder(id_local INTEGER PRIMARY KEY, absolutePath TEXT);
+        CREATE TABLE AgLibraryFolder(id_local INTEGER PRIMARY KEY, pathFromRoot TEXT, rootFolder INT);
+        CREATE TABLE AgLibraryFile(id_local INTEGER PRIMARY KEY, baseName TEXT, extension TEXT, folder INT);
+        CREATE TABLE Adobe_images(id_local INTEGER PRIMARY KEY, rootFile INT);
+        CREATE TABLE Adobe_imageDevelopSettings(id_local INTEGER PRIMARY KEY, image INT, text TEXT);
+        """)
+        db.execute("INSERT INTO AgLibraryRootFolder VALUES (1, ?)", (photos,))
+        db.execute("INSERT INTO AgLibraryFolder VALUES (1, '', 1)")
+        db.execute("INSERT INTO AgLibraryFile VALUES (1, 'b', 'jpg', 1)")
+        db.execute("INSERT INTO AgLibraryFile VALUES (2, 'c', 'jpg', 1)")
+        db.execute("INSERT INTO Adobe_images VALUES (1, 1)")
+        db.execute("INSERT INTO Adobe_images VALUES (2, 2)")
+        db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (1, 1, ?)",
+                   ('s = { Exposure2012 = -0.5, Shadows2012 = 30, ToneCurvePV2012 = { 0, 0, }, }',))
+        db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (2, 2, ?)", ('s = { Contrast2012 = 0, }',))
+        db.commit()
+        db.close()
+
+        eng = Engine(os.path.join(tmp, "cfg"), binary)
+        try:
+            eng.call("import_images", folder=photos).result(120)
+            ids = {os.path.basename(i["path"]): i["imgid"]
+                   for i in eng.call("list_images").result(30).json}
+            log = []
+            r = lr_develop.apply(eng, lr_develop.from_folder(photos), out=log.append)
+            assert r["applied"] == 1, r
+            v = edits(eng, ids["a.jpg"])
+            assert abs(v["exposure.exposure"] - 0.7) < 0.01 and abs(v["colorbalancergb.vibrance"] - 30) < 0.6
+            assert any("HueAdjustmentRed" in l for l in log), log
+
+            r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
+            assert r["applied"] == 1 and r["nothing to apply"] == 1, r
+            v = edits(eng, ids["b.jpg"])
+            assert abs(v["exposure.exposure"] + 0.5) < 0.01 and abs(v["shadhi.shadows"] - 30) < 0.6
+            assert edits(eng, ids["c.jpg"]) == neutral_values()
+
+            # a second run must not touch photos that now have edits
+            r = lr_develop.apply(eng, lr_develop.from_folder(photos), out=log.append)
+            assert r["skipped"] == 1 and r["applied"] == 0, r
+        finally:
+            eng.close()
+    print("lightroom engine test ok")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

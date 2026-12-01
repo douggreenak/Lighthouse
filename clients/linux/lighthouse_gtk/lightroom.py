@@ -1,0 +1,120 @@
+"""Lightroom develop settings, as slider values.
+
+Lightroom stores a photo's edits as "crs" settings: attributes in an XMP
+sidecar (crs:Exposure2012="+0.50") or a Lua-style table in the catalog. The
+Basic, Detail and Effects sliders here use Lightroom's own ranges, so most of
+them carry over one to one. What has no counterpart (tone curves, HSL,
+masks, calibration) is returned by name instead of being dropped silently.
+"""
+import re
+
+# Lightroom setting -> (slider key, scale). Same units on both sides unless scaled.
+MAP = {
+    "Exposure2012": ("exposure.exposure", 1),
+    "Contrast2012": ("colorbalancergb.contrast", 1),
+    "Highlights2012": ("shadhi.highlights", 1),
+    "Shadows2012": ("shadhi.shadows", 1),
+    "Whites2012": ("toneequal.whites", 1),
+    "Blacks2012": ("exposure.black", 1),
+    "Texture": ("contrastntexture.gain_fine", 1),
+    "Clarity2012": ("contrastntexture.gain_coarse", 1),
+    "Dehaze": ("hazeremoval.strength", 1),
+    "Vibrance": ("colorbalancergb.vibrance", 1),
+    "Saturation": ("colorbalancergb.saturation_global", 1),
+    "Sharpness": ("sharpen.amount", 1),
+    "SharpenRadius": ("sharpen.radius", 1),
+    "LuminanceSmoothing": ("nlmeans.luma", 1),
+    "ColorNoiseReduction": ("nlmeans.chroma", 1),
+    "PostCropVignetteAmount": ("vignette.brightness", 1),
+    "PostCropVignetteMidpoint": ("vignette.scale", 1),
+    "PostCropVignetteFeather": ("vignette.falloff_scale", 1),
+    "GrainAmount": ("grain.strength", 1),
+    "GrainSize": ("grain.scale", 0.3),          # Lightroom 0-100, here 1-30
+    "Temperature": ("channelmixerrgb.temperature", 1),
+}
+# Settings that are present in every Lightroom edit and say nothing about it.
+BOOKKEEPING = {
+    "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
+    "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+    "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
+    "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
+    "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+}
+
+
+def parse_xmp(text):
+    """crs settings from an XMP sidecar: {name: string}."""
+    return {m.group(1): m.group(2)
+            for m in re.finditer(r'\bcrs:([A-Za-z0-9]+)="([^"]*)"', text)}
+
+
+def parse_lua(text):
+    """Top-level settings from the catalog's Lua-style table: {name: string}.
+
+    Nested tables (curves, masks) are skipped but reported as present.
+    """
+    out, depth, i = {}, 0, text.find("{")
+    if i < 0:
+        return out
+    pos = i + 1
+    token = re.compile(r'[\s,]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*|[\s,]*([{}])|[\s,]*"((?:[^"\\]|\\.)*)"|[\s,]*([^,{}\s]+)')
+    name = None
+    while pos < len(text):
+        m = token.match(text, pos)
+        if not m:
+            break
+        pos = m.end()
+        key, brace, string, atom = m.groups()
+        if key and depth == 0:
+            name = key
+        elif brace == "{":
+            if depth == 0 and name:
+                out[name] = "{}"
+                name = None
+            depth += 1
+        elif brace == "}":
+            depth -= 1
+            if depth < 0:
+                break
+        elif depth == 0 and name and (string is not None or atom is not None):
+            out[name] = string if string is not None else atom
+            name = None
+    return out
+
+
+def _number(s):
+    try:
+        return float(str(s).replace("+", ""))
+    except ValueError:
+        return None
+
+
+def to_values(crs, table):
+    """(values, unmapped) for a settings dict.
+
+    `table` maps slider keys to objects with lo, hi and neutral (the develop
+    table). Values are clamped to the slider's range; `unmapped` lists the
+    settings that change the picture in Lightroom and have no slider here.
+    """
+    values, unmapped = {}, []
+    for name, raw in crs.items():
+        if name in BOOKKEEPING or name.startswith(("Camera", "Lens", "Crop", "Orientation")):
+            continue
+        n = _number(raw)
+        if name in MAP and n is not None:
+            key, scale = MAP[name]
+            s = table.get(key)
+            if s is None:
+                unmapped.append(name)
+                continue
+            if name == "Temperature" and n < 2000:
+                unmapped.append(name)            # a relative value on a non-raw photo
+                continue
+            v = max(s.lo, min(s.hi, n * scale))
+            if v != s.neutral:
+                values[key] = v
+        elif raw not in ("0", "0.0", "+0", "", "{}") and n != 0:
+            unmapped.append(name)
+        elif raw == "{}":
+            unmapped.append(name)
+    return values, sorted(set(unmapped))

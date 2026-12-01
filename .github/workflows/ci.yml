@@ -195,6 +195,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_histogram.py"
           python3 "${SRC_DIR}/clients/linux/test_filters.py"
           python3 "${SRC_DIR}/clients/linux/test_presets.py"
+          python3 "${SRC_DIR}/clients/linux/test_lightroom.py"
           python3 "${SRC_DIR}/clients/linux/test_export.py"
           python3 "${SRC_DIR}/clients/linux/test_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
@@ -203,6 +204,9 @@ jobs:
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
           python3 "${SRC_DIR}/clients/linux/test_culling.py" \
+                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
+                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+          python3 "${SRC_DIR}/clients/linux/test_lightroom_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           python3 "${SRC_DIR}/clients/linux/test_presets_engine.py" \
