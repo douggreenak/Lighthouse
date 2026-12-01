@@ -24,11 +24,86 @@ Still true of v0.2.0:
 | Milestone | Focus | Status |
 |---|---|---|
 | [v0.3 Foundations](https://github.com/douggreenak/Lighthouse/milestone/1) | Engine API (thumbnails, live preview, events), CI and tests, install testing | in progress |
-| [v0.4 Linux native client](https://github.com/douggreenak/Lighthouse/milestone/2) | GTK 4 + libadwaita: library, viewer, Basic panel, export, Flatpak | in progress |
-| [v0.5 macOS native client](https://github.com/douggreenak/Lighthouse/milestone/3) | SwiftUI with Liquid Glass, same scope | in progress |
-| [v0.6 Windows native client](https://github.com/douggreenak/Lighthouse/milestone/4) | WinUI 3 with Mica, same scope | started |
+| [v0.4 Linux native client](https://github.com/douggreenak/Lighthouse/milestone/2) | GTK 4 + libadwaita: library, viewer, edit panels, export, Flatpak | client done, packaging left |
+| [v0.5 macOS native client](https://github.com/douggreenak/Lighthouse/milestone/3) | SwiftUI with Liquid Glass, same scope | client done, signing left |
+| [v0.6 Windows native client](https://github.com/douggreenak/Lighthouse/milestone/4) | WinUI 3 with Mica, same scope | started, never run |
 | [v0.7 Lightroom migration](https://github.com/douggreenak/Lighthouse/milestone/5) | Develop settings, collections, presets, virtual copies | planned |
 | [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, tether, sync | planned |
+
+## Next up, in order
+
+1. **Get the clients into people's hands.** Nothing native can be installed yet: Flatpak (#19), signed and notarized macOS build (#25), Windows installer (#30), and an install test of what CI already builds (#8). Until then v0.3 stays unreleased.
+2. **Make the Windows client real.** It compiles and its core is tested, but nobody has run it. First run on hardware, then viewer and Basic panel (#28, #29) to match the other two.
+3. **Preview speed (#46).** About 0.5 s at 512 px against a 100 ms goal. The cost is rebuilding the pixelpipe on every call; keeping one pipe per open photo and changing only the modules that moved is the way to get there.
+4. **Lightroom migration (#31 to #35).** The reason most people will try this. Develop settings first, because a catalog without its edits is not a migration.
+5. **Local adjustments and healing (#36, #38).** The largest functional gap in daily use. darktable has masks and retouch; the work is a native editing surface for them.
+
+## Ideas for making it better
+
+Grouped by what they buy. None of these is promised; the ones that earn an issue move up.
+
+### Speed, because Lightroom's weak spot is waiting
+
+- Keep a live pipe per open photo (above), and a smaller one for the neighbors so Left and Right arrows are instant.
+- Render previews from a half-size internal proxy while a slider moves, and the full-size result only when it settles. The Linux client already does this with two sizes; the engine could do it itself.
+- Pre-generate thumbnails and 1:1 previews during import, in the background, ordered by what is on screen.
+- Use the GPU (OpenCL) from the engine by default, with a clear fallback and a visible indicator of which path ran.
+- A benchmark in CI that fails when preview latency or import rate regresses, so speed is guarded like correctness.
+
+### The catalog, because that is what Lightroom Classic really is
+
+- Smart collections and saved searches that survive between sessions, with a query language that is also usable from the engine API.
+- Keyword hierarchies, synonyms and metadata presets applied at import.
+- Stacks, virtual copies and snapshots (#34), with a proper compare view.
+- Find duplicates and near-duplicates; flag bursts and suggest the sharpest frame.
+- Catalog health: a verify-and-repair command, scheduled backups of the library database, and a "photos whose files moved" screen with a one-click relink.
+- Plain files first: every edit and rating also lives in an XMP sidecar, so the catalog can be rebuilt from the photo folders. This is already how it behaves and should be stated as a promise.
+
+### Culling and review
+
+- Survey and compare views, side by side with synchronized zoom and pan.
+- A cull mode that shows only unrated photos and moves on after a decision.
+- Loupe overlays: focus peaking, highlight and shadow clipping, and a focus-check that jumps to the sharpest point.
+
+### Develop
+
+- Subject, sky and background masks from local models. The engine already ships an AI subsystem; expose it through the same API so all three clients get it at once.
+- Denoise and raw-quality improvements through the same route.
+- Before/after in split, side-by-side and swipe forms; snapshots to compare any two states.
+- A history panel with named, branchable edit states rather than a linear list.
+- Lens correction, perspective and crop with a proper on-image tool (#36 covers masks; these are separate).
+- Soft proofing and an out-of-gamut warning, with a visible display profile per monitor.
+- Auto-settings: one button that proposes exposure, contrast and white balance, always as ordinary slider moves you can undo.
+
+### Import and export
+
+- Ingest presets: rename, add keywords and a develop preset, copy to a second drive, all in one pass.
+- Detect a card or phone and offer to import only what is new.
+- Export presets with output sharpening, watermarks, size limits and per-destination naming; a queue that survives a restart.
+- Publish targets as plugins, not built in: folders, SFTP, and the services people actually use.
+
+### Beyond Lightroom Classic
+
+- **No subscription and no lock-in.** Open file formats (XMP, DNG, the library database) mean a user can leave at any time; that is a feature to say out loud.
+- **A headless engine with a stable API.** Batch jobs, scripted exports, a command line, and a server mode on a NAS are all possible because the engine is not tied to a window. A documented, versioned API (#44) turns this into a plugin story: scripts in any language.
+- **Linux as a first-class platform,** which Lightroom has never offered.
+- **Local-only AI.** Tagging, face grouping and masks that run on the user's machine and never upload photos.
+- **Optional sync** (#43) of the catalog and edits between machines through storage the user already owns, rather than a vendor cloud.
+
+### Trust and quality
+
+- Golden-image tests: a fixed set of photos and edits whose output is compared in CI, per platform, so a change that alters everyone's images cannot merge unseen.
+- Real-catalog tests for the Lightroom importer (#7); a synthetic catalog proves little.
+- Accessibility (#45): screen reader labels, keyboard-only operation, and high-contrast checks, built in rather than added at the end.
+- Translations through the existing catalogs; strings in the native clients should come from the same place.
+- Crash and data-loss safety: the app must never lose an edit; an autosave and an undo history that outlives a crash.
+- No telemetry by default. If usage data is ever wanted, it is opt-in and documented.
+
+### Project health
+
+- A short, honest contributor guide for the native clients, since the engine side has its own.
+- A public sample-photo set and an automated screenshot job, so docs never show an old UI.
+- A release checklist that includes install tests on a clean machine for each platform.
 
 ## Rules of the road
 
