@@ -45,3 +45,17 @@ def sections(presets, query=""):
     for g in sorted(groups):
         out.append((g or "Built in", groups[g][:limit]))
     return out
+
+
+def revert_call(n_before, stack):
+    """The engine call that drops what a preset added, as (tool, arguments).
+
+    History before the preset had `n_before` entries. Render with history_end
+    and a stack cuts the history back to that length; with an empty stack it
+    changes nothing, so an image that had no edits is reset instead, and one
+    with edits but nothing for the stack to say gets a neutral exposure entry.
+    """
+    if n_before <= 0:
+        return "reset_history", {}
+    stack = stack or [{"operation": "exposure", "enabled": True, "fields": {"exposure": 0.0}}]
+    return "render", {"width": 64, "height": 64, "history_end": n_before, "stack": stack}

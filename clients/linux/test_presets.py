@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lighthouse_gtk.presets import Preset, matching, parse_list, sections  # noqa: E402
+from lighthouse_gtk.presets import Preset, matching, parse_list, sections, revert_call  # noqa: E402
 
 BUILT = "_l10n_darktable|_l10n_camera styles|Canon|EOS 5D"
 
@@ -33,5 +33,13 @@ def test_built_in_limit():
     assert len(sections(many, "m")[0][1]) == 100
 
 
+def test_revert_call():
+    assert revert_call(0, [{"operation": "x"}]) == ("reset_history", {})
+    tool, args = revert_call(5, [{"operation": "exposure"}])
+    assert tool == "render" and args["history_end"] == 5 and args["stack"] == [{"operation": "exposure"}]
+    assert revert_call(5, [])[1]["stack"], "an empty stack would change nothing"
+
+
 if __name__ == "__main__":
-    test_parse(); test_search_and_sections(); test_built_in_limit(); print("presets test ok")
+    test_parse(); test_search_and_sections(); test_built_in_limit(); test_revert_call()
+    print("presets test ok")

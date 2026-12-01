@@ -15,7 +15,7 @@ from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa
                       stack_for, values_from_history)
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
-from .presets import parse_list, sections as preset_sections  # noqa: E402
+from .presets import parse_list, revert_call, sections as preset_sections  # noqa: E402
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
@@ -293,9 +293,24 @@ class EditorPage(Adw.NavigationPage):
     def _apply_preset(self, preset):
         self.preset_btn.get_popover().popdown()
         self._flush_commit()
-        self._checkpoint_now()
         self._loading = True
 
+        def counted(f):
+            try:
+                n = len(f.result().json)
+            except (EngineError, ValueError):
+                n = -1
+            GLib.idle_add(self._begin_preset, preset, n)
+        self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(counted)
+
+    def _begin_preset(self, preset, n_before):
+        # no length, no way to cut the history back: the step then undoes sliders only
+        tag = (preset.name, n_before) if n_before >= 0 else None
+        self._checkpoint_now(tag)
+        self._send_preset(preset.name, preset.title)
+        return GLib.SOURCE_REMOVE
+
+    def _send_preset(self, name, title):
         def done(f):
             try:
                 res = f.result()
@@ -303,12 +318,12 @@ class EditorPage(Adw.NavigationPage):
                 GLib.idle_add(self._preset_failed, str(e))
                 return
             if res.is_error:
-                GLib.idle_add(self._preset_failed, "Could not apply " + preset.title)
+                GLib.idle_add(self._preset_failed, "Could not apply " + (title or name))
                 return
             self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
                 lambda g: GLib.idle_add(self._history_loaded, g))
             GLib.idle_add(self.window.photo_edited, self.photo)
-        self.engine.call("apply_style", name=preset.name,
+        self.engine.call("apply_style", name=name,
                          imgids=[self.photo.imgid]).add_done_callback(done)
 
     def _preset_failed(self, text):
@@ -316,12 +331,12 @@ class EditorPage(Adw.NavigationPage):
         self.status.set_text(text)
         return GLib.SOURCE_REMOVE
 
-    def _checkpoint_now(self):
+    def _checkpoint_now(self, tag=None):
         """An undo step of its own, never merged with a slider move."""
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
-        self._undo.append(dict(self.values))
+        self._undo.append((dict(self.values), tag))
         del self._undo[:-UNDO_LIMIT]
         self._redo.clear()
         self._sync_undo()
@@ -386,7 +401,7 @@ class EditorPage(Adw.NavigationPage):
         if self._group_id:
             GLib.source_remove(self._group_id)
         else:
-            self._undo.append(dict(self.values))
+            self._undo.append((dict(self.values), None))
             del self._undo[:-UNDO_LIMIT]
             self._redo.clear()
             self._sync_undo()
@@ -402,15 +417,18 @@ class EditorPage(Adw.NavigationPage):
 
     def undo(self):
         if self._undo:
-            self._redo.append(dict(self.values))
-            self._restore(self._undo.pop())
+            values, tag = self._undo.pop()
+            self._redo.append((dict(self.values), tag))
+            self._restore(values, tag and ("revert", tag))
 
     def redo(self):
         if self._redo:
-            self._undo.append(dict(self.values))
-            self._restore(self._redo.pop())
+            values, tag = self._redo.pop()
+            self._undo.append((dict(self.values), tag))
+            self._restore(values, tag and ("again", tag))
 
-    def _restore(self, values):
+    def _restore(self, values, preset=None):
+        """Put the sliders back. `preset` is ("revert"|"again", (name, history length before))."""
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
@@ -422,8 +440,33 @@ class EditorPage(Adw.NavigationPage):
         self._loading = False
         self._update_dots()
         self._sync_undo()
+        if preset:
+            self._redo_preset(*preset)
+            return
         self._request_preview()
         self._schedule_commit()
+
+    def _redo_preset(self, how, tag):
+        """Undo a preset by cutting the history back, or redo it by applying it again."""
+        name, n_before = tag
+        if how == "again":
+            self._loading = True
+            self._send_preset(name, None)
+            return
+        self._flush_commit()
+        tool, args = revert_call(n_before, stack_for(self.values, self.active_ops))
+        if tool == "render":
+            args["input"] = {"imgid": self.photo.imgid}
+        else:
+            args["imgid"] = self.photo.imgid
+        self.engine.call(tool, **args).add_done_callback(
+            lambda _f: GLib.idle_add(self._after_revert))
+
+    def _after_revert(self):
+        self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
+            lambda g: GLib.idle_add(self._history_loaded, g))
+        self.window.photo_edited(self.photo)
+        return GLib.SOURCE_REMOVE
 
     def _update_dots(self):
         for sec in SECTIONS:

@@ -11,7 +11,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.develop import neutral_values, stack_for, values_from_history  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
-from lighthouse_gtk.presets import parse_list  # noqa: E402
+from lighthouse_gtk.presets import parse_list, revert_call  # noqa: E402
 
 
 def main(binary, image):
@@ -46,6 +46,22 @@ def main(binary, image):
             assert not res.is_error, res.text
             got = values_from_history(eng.call("get_history", imgid=b).result(30).json)
             assert abs(got["exposure.exposure"] - 1.0) < 0.01, got["exposure.exposure"]
+
+            # a built-in style adds modules that have no slider; reverting must remove them
+            n = len(eng.call("get_history", imgid=b).result(30).json)
+            built = next(p for p in presets if p.built_in)
+            assert not eng.call("apply_style", name=built.name, imgids=[b]).result(60).is_error
+            grown = len(eng.call("get_history", imgid=b).result(30).json)
+            assert grown > n, "the built-in style added nothing to test with"
+            stack = stack_for(got, {"exposure"})
+            tool, args = revert_call(n, stack)
+            args["input"] = {"imgid": b}
+            assert not eng.call(tool, **args).result(60).is_error
+            after = len(eng.call("get_history", imgid=b).result(30).json)
+            # the stack itself may be written back as an entry or two, so not exactly n
+            assert n <= after < grown, (n, grown, after, stack)
+            assert values_from_history(eng.call("get_history", imgid=b).result(30).json)[
+                "exposure.exposure"] > 0.9
         finally:
             eng.close()
     print("presets engine test ok")
