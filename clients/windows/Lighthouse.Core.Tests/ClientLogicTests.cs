@@ -1,0 +1,221 @@
+using System.Text.Json.Nodes;
+using Lighthouse.Core;
+using Xunit;
+
+namespace Lighthouse.Core.Tests;
+
+public class LightroomTests
+{
+    const string Xmp = """
+        <x:xmpmeta><rdf:Description crs:Version="15.0" crs:ProcessVersion="11.0"
+           crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Highlights2012="-35"
+           crs:Shadows2012="+15" crs:Whites2012="0" crs:Vibrance="+25" crs:Saturation="-10"
+           crs:Sharpness="40" crs:Temperature="5200" crs:Tint="+4" crs:Clarity2012="+12"
+           crs:HueAdjustmentRed="+10" crs:GrainAmount="20" crs:GrainSize="50"
+           crs:ToneCurvePV2012Red="x"/></x:xmpmeta>
+        """;
+
+    const string Lua = """
+        s = {
+          AutoLateralCA = 0,
+          Exposure2012 = -1.25,
+          Contrast2012 = 10,
+          ProcessVersion = "11.0",
+          ToneCurvePV2012 = { 0, 0, 128, 140, 255, 255, },
+          Shadows2012 = 40,
+          GradientBasedCorrections = { { CorrectionAmount = 1, LocalExposure2012 = 0.3, }, },
+          Dehaze = 12,
+        }
+        """;
+
+    [Fact]
+    public void SidecarSettingsBecomeSliderValues()
+    {
+        var x = Lightroom.ParseXmp(Xmp);
+        Assert.Equal("+0.50", x["Exposure2012"]);
+        var (v, un) = Lightroom.ToValues(x);
+        Assert.Equal(0.5, v["exposure.exposure"]);
+        Assert.Equal(-35, v["shadhi.highlights"]);
+        Assert.Equal(40, v["sharpen.amount"]);
+        Assert.Equal(5200, v["channelmixerrgb.temperature"]);
+        Assert.Equal(15, v["grain.scale"], 9);                 // Lightroom's 0-100 size is scaled to 1-30
+        Assert.DoesNotContain("toneequal.whites", v.Keys);     // a neutral setting is no edit
+        Assert.Contains("Tint", un);
+        Assert.Contains("HueAdjustmentRed", un);
+        Assert.DoesNotContain("ProcessVersion", un);
+    }
+
+    [Fact]
+    public void CatalogTableSurvivesNestedTables()
+    {
+        var l = Lightroom.ParseLua(Lua);
+        Assert.Equal("-1.25", l["Exposure2012"]);
+        Assert.Equal("40", l["Shadows2012"]);
+        Assert.Equal("12", l["Dehaze"]);                       // after a nested table
+        Assert.Equal("11.0", l["ProcessVersion"]);
+        Assert.Equal("{}", l["ToneCurvePV2012"]);
+        Assert.DoesNotContain("CorrectionAmount", l.Keys);
+        var (v, un) = Lightroom.ToValues(l);
+        Assert.Equal(-1.25, v["exposure.exposure"]);
+        Assert.Contains("GradientBasedCorrections", un);
+    }
+
+    [Fact]
+    public void ValuesAreClamped()
+    {
+        var (v, _) = Lightroom.ToValues(new Dictionary<string, string> { ["Exposure2012"] = "99", ["Temperature"] = "0" });
+        Assert.Equal(5, v["exposure.exposure"]);
+        Assert.DoesNotContain("channelmixerrgb.temperature", v.Keys);
+    }
+}
+
+public class CullingTests
+{
+    static PhotoState P(int id, int rating = 0, bool rejected = false, params string[] labels) => new(id, rating, rejected, labels);
+
+    [Theory]
+    [InlineData('3', 3)] [InlineData('0', 0)]
+    public void DigitsRate(char c, int stars) => Assert.Equal(new CullAction.Rating(stars), Culling.ActionFor(c));
+
+    [Fact]
+    public void KeysMapToActions()
+    {
+        Assert.IsType<CullAction.Reject>(Culling.ActionFor('x'));
+        Assert.Equal(new CullAction.Label("blue"), Culling.ActionFor('9'));
+        Assert.Null(Culling.ActionFor('q'));
+    }
+
+    [Fact]
+    public void RatingClearsTheRejectFlag()
+    {
+        var (calls, after) = Culling.Plan([P(1, 2, true), P(2)], new CullAction.Rating(4));
+        Assert.Single(calls);
+        Assert.Equal("set_rating", calls[0].Tool);
+        Assert.Equal(4, after[1].Rating);
+        Assert.False(after[1].Rejected);
+    }
+
+    [Fact]
+    public void RejectingTwiceGivesBackTheStars()
+    {
+        var (calls, _) = Culling.Plan([P(1, 3), P(2, 3)], new CullAction.Reject());
+        Assert.Equal(true, calls[0].Arguments["reject"]!.GetValue<bool>());
+        var (back, after) = Culling.Plan([P(1, 3, true), P(2, 5, true)], new CullAction.Reject());
+        Assert.Equal(2, back.Count);                           // one call per distinct stars
+        Assert.Equal(3, back[0].Arguments["rating"]!.GetValue<int>());
+        Assert.False(after[2].Rejected);
+        Assert.Equal(5, after[2].Rating);
+    }
+
+    [Fact]
+    public void LabelsToggle()
+    {
+        var (calls, after) = Culling.Plan([P(1, 0, false, "red"), P(2)], new CullAction.Label("red"));
+        Assert.True(calls[0].Arguments["toggle"]!.GetValue<bool>());
+        Assert.Empty(after[1].Labels);
+        Assert.Equal(["red"], after[2].Labels);
+    }
+}
+
+public class FilterTests
+{
+    static JsonNode Im(int id, string path, int rating, bool rej = false) =>
+        new JsonObject { ["imgid"] = id, ["path"] = path, ["rating"] = rating, ["rejected"] = rej };
+
+    [Fact]
+    public void QueryOnlyCarriesWhatIsSet()
+    {
+        Assert.Empty(new LibraryFilter().Query());
+        var q = new LibraryFilter(3, "red", true).Query(7);
+        Assert.Equal(7, q["film_roll"]!.GetValue<int>());
+        Assert.Equal(3, q["rating"]!.GetValue<int>());
+        Assert.Equal("red", q["color"]!.GetValue<string>());
+        Assert.True(q["rejected"]!.GetValue<bool>());
+        Assert.False(new LibraryFilter(Sort: "name").Active);
+        Assert.True(new LibraryFilter(1).Active);
+    }
+
+    [Fact]
+    public void Orders()
+    {
+        var images = new[] { Im(3, "/p/b.jpg", 5), Im(1, "/p/C.jpg", 2), Im(2, "/p/a.jpg", 5, true) };
+        Assert.Equal([1, 2, 3], new LibraryFilter().Order(images).Select(i => i["imgid"]!.GetValue<int>()));
+        Assert.Equal([2, 3, 1], new LibraryFilter(Sort: "name").Order(images).Select(i => i["imgid"]!.GetValue<int>()));
+        Assert.Equal([3, 1, 2], new LibraryFilter(Sort: "rating").Order(images).Select(i => i["imgid"]!.GetValue<int>()));
+    }
+}
+
+public class HistogramTests
+{
+    [Fact]
+    public void CountsAndClipping()
+    {
+        // two RGBA pixels: pure white, pure black
+        byte[] px = [255, 255, 255, 255, 0, 0, 0, 255];
+        var h = Histogram.Compute(px, 2, 1, 8, 4);
+        Assert.Equal(2, h.Pixels);
+        Assert.Equal(1, h.Red[255]);
+        Assert.Equal(1, h.Blue[0]);
+        Assert.Equal(1, h.ClippedHighlights);
+        Assert.Equal(1, h.ClippedShadows);
+        Assert.Equal(0.5, h.HighlightFraction);
+    }
+
+    [Fact]
+    public void BgraIsReadWithRedThird()
+    {
+        byte[] px = [0, 0, 200, 255];           // B G R A
+        var h = Histogram.Compute(px, 1, 1, 4, 4, redAt: 2);
+        Assert.Equal(1, h.Red[200]);
+        Assert.Equal(1, h.Blue[0]);
+    }
+}
+
+public class PresetTests
+{
+    [Fact]
+    public void NamesAreParsedAndGrouped()
+    {
+        var p = Preset.Parse("_l10n_darktable|_l10n_camera styles|Canon|EOS 5D");
+        Assert.True(p.BuiltIn);
+        Assert.Equal("EOS 5D", p.Title);
+        Assert.Equal("darktable / camera styles / Canon", p.Group);
+        Assert.False(Preset.Parse("My look").BuiltIn);
+    }
+
+    [Fact]
+    public void MineComeFirstAndBuiltInsAreCapped()
+    {
+        var list = new List<Preset> { Preset.Parse("Warm") };
+        for (var i = 0; i < 90; i++) list.Add(Preset.Parse($"_l10n_cam|Canon|M{i}"));
+        var sec = Preset.Sections(list);
+        Assert.Equal("My presets", sec[0].Heading);
+        Assert.Equal(Preset.BuiltInShown, sec[1].Items.Count);
+        Assert.Equal(90, Preset.Sections(list, "m")[1].Items.Count);
+    }
+
+    [Fact]
+    public void RevertCall()
+    {
+        Assert.Equal("reset_history", Preset.RevertCall(0, null).Tool);
+        var c = Preset.RevertCall(3, null);
+        Assert.Equal("render", c.Tool);
+        Assert.Equal(3, c.Arguments["history_end"]!.GetValue<int>());
+        Assert.NotEmpty(c.Arguments["stack"]!.AsArray());
+    }
+}
+
+public class ExportTests
+{
+    [Fact]
+    public void LongEdgeIsABoundingBox()
+    {
+        var a = ExportOptions.Arguments([1, 2], @"C:\out", "jpeg", 90, 1920);
+        Assert.Equal(1920, a["width"]!.GetValue<int>());
+        Assert.Equal(1920, a["height"]!.GetValue<int>());
+        Assert.Equal(90, a["quality"]!.GetValue<int>());
+        var b = ExportOptions.Arguments([1], @"C:\out", "png", null, 0);
+        Assert.False(b.ContainsKey("width"));
+        Assert.False(b.ContainsKey("quality"));
+    }
+}

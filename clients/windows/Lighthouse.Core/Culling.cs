@@ -1,0 +1,83 @@
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>What a photo says about its rating, as far as culling cares.</summary>
+public sealed record PhotoState(int ImgId, int Rating, bool Rejected, IReadOnlyList<string> Labels);
+
+/// <summary>An engine call: a tool and its arguments.</summary>
+public sealed record EngineCall(string Tool, JsonObject Arguments);
+
+public abstract record CullAction
+{
+    public sealed record Rating(int Stars) : CullAction;
+    public sealed record Reject : CullAction;
+    public sealed record Label(string Color) : CullAction;
+}
+
+/// <summary>
+/// Rating, rejecting and color labels: which key does what, and what to tell the engine.
+/// The engine's semantics: rejecting sets a flag and keeps the stars, doing it twice changes
+/// nothing, setting stars clears the flag, and a color label toggles per photo.
+/// Same rules as clients/linux/lighthouse_gtk/culling.py.
+/// </summary>
+public static class Culling
+{
+    public static readonly IReadOnlyDictionary<char, string> LabelKeys = new Dictionary<char, string>
+    {
+        ['6'] = "red", ['7'] = "yellow", ['8'] = "green", ['9'] = "blue",   // as in Lightroom
+    };
+
+    /// <summary>The action a typed character stands for, or null.</summary>
+    public static CullAction? ActionFor(char c)
+    {
+        if (c is >= '0' and <= '5') return new CullAction.Rating(c - '0');
+        if (c is 'x' or 'X') return new CullAction.Reject();
+        return LabelKeys.TryGetValue(c, out var color) ? new CullAction.Label(color) : null;
+    }
+
+    private static JsonArray Ids(IEnumerable<int> ids) => new(ids.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray());
+
+    /// <summary>
+    /// What to do for <paramref name="action"/> on <paramref name="photos"/>: the engine calls, and
+    /// what each photo looks like once they have run, so the grid can show it at once.
+    /// </summary>
+    public static (List<EngineCall> Calls, Dictionary<int, PhotoState> After) Plan(
+        IReadOnlyList<PhotoState> photos, CullAction action)
+    {
+        var calls = new List<EngineCall>();
+        var after = new Dictionary<int, PhotoState>();
+        switch (action)
+        {
+            case CullAction.Rating r:
+                calls.Add(new("set_rating", new() { ["imgids"] = Ids(photos.Select(p => p.ImgId)), ["rating"] = r.Stars }));
+                foreach (var p in photos) after[p.ImgId] = p with { Rating = r.Stars, Rejected = false };
+                break;
+            case CullAction.Reject:
+                if (photos.All(p => p.Rejected))
+                {
+                    // un-reject: the engine only does that by setting stars, so give each photo back the stars it kept
+                    foreach (var g in photos.GroupBy(p => p.Rating).OrderBy(g => g.Key))
+                        calls.Add(new("set_rating", new() { ["imgids"] = Ids(g.Select(p => p.ImgId)), ["rating"] = Math.Max(g.Key, 0) }));
+                    foreach (var p in photos) after[p.ImgId] = p with { Rejected = false };
+                }
+                else
+                {
+                    var todo = photos.Where(p => !p.Rejected).Select(p => p.ImgId);
+                    calls.Add(new("set_rating", new() { ["imgids"] = Ids(todo), ["reject"] = true }));
+                    foreach (var p in photos) after[p.ImgId] = p with { Rejected = true };
+                }
+                break;
+            case CullAction.Label l:
+                calls.Add(new("set_color_label", new() { ["imgids"] = Ids(photos.Select(p => p.ImgId)), ["color"] = l.Color, ["toggle"] = true }));
+                foreach (var p in photos)
+                {
+                    var labels = p.Labels.ToList();
+                    if (!labels.Remove(l.Color)) labels.Add(l.Color);
+                    after[p.ImgId] = p with { Labels = labels };
+                }
+                break;
+        }
+        return (calls, after);
+    }
+}

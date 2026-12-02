@@ -1,0 +1,212 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
+
+namespace Lighthouse.Core;
+
+/// <summary>
+/// Lightroom develop settings as slider values. Lightroom stores a photo's edits as "crs" settings:
+/// attributes in an XMP sidecar (crs:Exposure2012="+0.50") or a Lua-style table in the catalog. Same
+/// mapping as clients/linux/lighthouse_gtk/lightroom.py; what has no counterpart is reported by name.
+/// </summary>
+public static partial class Lightroom
+{
+    // Lightroom setting -> (slider key, scale)
+    public static readonly IReadOnlyDictionary<string, (string Key, double Scale)> Map = new Dictionary<string, (string, double)>
+    {
+        ["Exposure2012"] = ("exposure.exposure", 1),
+        ["Contrast2012"] = ("colorbalancergb.contrast", 1),
+        ["Highlights2012"] = ("shadhi.highlights", 1),
+        ["Shadows2012"] = ("shadhi.shadows", 1),
+        ["Whites2012"] = ("toneequal.whites", 1),
+        ["Blacks2012"] = ("exposure.black", 1),
+        ["Texture"] = ("contrastntexture.gain_fine", 1),
+        ["Clarity2012"] = ("contrastntexture.gain_coarse", 1),
+        ["Dehaze"] = ("hazeremoval.strength", 1),
+        ["Vibrance"] = ("colorbalancergb.vibrance", 1),
+        ["Saturation"] = ("colorbalancergb.saturation_global", 1),
+        ["Sharpness"] = ("sharpen.amount", 1),
+        ["SharpenRadius"] = ("sharpen.radius", 1),
+        ["LuminanceSmoothing"] = ("nlmeans.luma", 1),
+        ["ColorNoiseReduction"] = ("nlmeans.chroma", 1),
+        ["PostCropVignetteAmount"] = ("vignette.brightness", 1),
+        ["PostCropVignetteMidpoint"] = ("vignette.scale", 1),
+        ["PostCropVignetteFeather"] = ("vignette.falloff_scale", 1),
+        ["GrainAmount"] = ("grain.strength", 1),
+        ["GrainSize"] = ("grain.scale", 0.3),          // Lightroom 0-100, here 1-30
+        ["Temperature"] = ("channelmixerrgb.temperature", 1),
+    };
+
+    private static readonly HashSet<string> Bookkeeping =
+    [
+        "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
+        "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+        "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
+        "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
+        "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+    ];
+
+    [GeneratedRegex("""\bcrs:([A-Za-z0-9]+)="([^"]*)\"""")]
+    private static partial Regex XmpAttribute();
+
+    /// <summary>crs settings from an XMP sidecar.</summary>
+    public static Dictionary<string, string> ParseXmp(string text)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (Match m in XmpAttribute().Matches(text)) d[m.Groups[1].Value] = m.Groups[2].Value;
+        return d;
+    }
+
+    private static readonly Regex LuaToken = new(
+        """\G(?:[\s,]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*|[\s,]*([{}])|[\s,]*"((?:[^"\\]|\\.)*)"|[\s,]*([^,{}\s]+))""",
+        RegexOptions.Compiled);
+
+    /// <summary>Top-level settings from the catalog's Lua-style table. Nested tables (curves, masks) are reported as "{}".</summary>
+    public static Dictionary<string, string> ParseLua(string text)
+    {
+        var output = new Dictionary<string, string>();
+        var start = text.IndexOf('{');
+        if (start < 0) return output;
+        var pos = start + 1;
+        var depth = 0;
+        string? name = null;
+        while (pos < text.Length)
+        {
+            var m = LuaToken.Match(text, pos);
+            if (!m.Success || m.Length == 0) break;
+            pos = m.Index + m.Length;
+            var key = m.Groups[1].Success ? m.Groups[1].Value : null;
+            var brace = m.Groups[2].Success ? m.Groups[2].Value : null;
+            var str = m.Groups[3].Success ? m.Groups[3].Value : null;
+            var atom = m.Groups[4].Success ? m.Groups[4].Value : null;
+            if (key is not null && depth == 0) name = key;
+            else if (brace == "{")
+            {
+                if (depth == 0 && name is not null) { output[name] = "{}"; name = null; }
+                depth++;
+            }
+            else if (brace == "}") { depth--; if (depth < 0) break; }
+            else if (depth == 0 && name is not null && (str is not null || atom is not null))
+            {
+                output[name] = str ?? atom!;
+                name = null;
+            }
+        }
+        return output;
+    }
+
+    private static double? Number(string s) =>
+        double.TryParse(s.Replace("+", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    /// <summary>
+    /// Slider values (only those that differ from neutral) and the settings with no slider here.
+    /// Values are clamped to each slider's range.
+    /// </summary>
+    public static (Dictionary<string, double> Values, List<string> Unmapped) ToValues(IReadOnlyDictionary<string, string> crs)
+    {
+        var table = DevelopTable.All.ToDictionary(p => p.Key);
+        var values = new Dictionary<string, double>();
+        var unmapped = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (name, raw) in crs)
+        {
+            if (Bookkeeping.Contains(name) || name.StartsWith("Camera") || name.StartsWith("Lens")
+                || name.StartsWith("Crop") || name.StartsWith("Orientation")) continue;
+            var n = Number(raw);
+            if (Map.TryGetValue(name, out var target) && n is { } num)
+            {
+                if (!table.TryGetValue(target.Key, out var slider)) { unmapped.Add(name); continue; }
+                if (name == "Temperature" && num < 2000) { unmapped.Add(name); continue; }   // relative on a non-raw photo
+                var v = Math.Max(slider.Lo, Math.Min(slider.Hi, num * target.Scale));
+                if (v != slider.Neutral) values[target.Key] = v;
+            }
+            else if (raw == "{}") unmapped.Add(name);
+            else if (raw is not ("0" or "0.0" or "+0" or "") && n != 0) unmapped.Add(name);
+        }
+        return (values, unmapped.ToList());
+    }
+
+    private const string CatalogQuery = """
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text
+        FROM Adobe_imageDevelopSettings d
+        JOIN Adobe_images i ON i.id_local = d.image
+        JOIN AgLibraryFile f ON f.id_local = i.rootFile
+        JOIN AgLibraryFolder fo ON fo.id_local = f.folder
+        JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+        """;
+
+    /// <summary>Each Lightroom sidecar in a folder, with the photo it belongs to.</summary>
+    public static IEnumerable<(string Path, Dictionary<string, string> Crs)> FromFolder(string folder)
+    {
+        var files = Directory.GetFiles(folder).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        foreach (var xmp in files.Where(f => f.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase)))
+        {
+            var stem = Path.GetFileNameWithoutExtension(xmp);
+            if (Path.GetExtension(stem).Length > 0) continue;      // name.jpg.xmp is Lighthouse's own sidecar
+            var crs = ParseXmp(File.ReadAllText(xmp));
+            if (crs.Count == 0) continue;
+            var photo = files.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == stem
+                                                  && !f.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase));
+            if (photo is not null) yield return (photo, crs);
+        }
+    }
+
+    /// <summary>Each photo's settings from a Lightroom catalog; pathMap rewrites a moved folder prefix.</summary>
+    public static IEnumerable<(string Path, Dictionary<string, string> Crs)> FromCatalog(
+        string catalog, (string Old, string New)? pathMap = null)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = catalog, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = CatalogQuery;
+        using var rows = cmd.ExecuteReader();
+        var all = new List<(string, Dictionary<string, string>)>();
+        while (rows.Read())
+        {
+            var folder = (rows.IsDBNull(0) ? "" : rows.GetString(0)) + (rows.IsDBNull(1) ? "" : rows.GetString(1));
+            if (pathMap is { } map && folder.StartsWith(map.Old, StringComparison.Ordinal)) folder = map.New + folder[map.Old.Length..];
+            all.Add((Path.Combine(folder, $"{rows.GetString(2)}.{rows.GetString(3)}"),
+                     ParseLua(rows.IsDBNull(4) ? "" : rows.GetString(4))));
+        }
+        return all;
+    }
+
+    /// <summary>Apply each (path, settings) to its library photo. Returns a count by outcome.</summary>
+    public static async Task<Dictionary<string, int>> ApplyAsync(
+        EngineClient engine, IEnumerable<(string Path, Dictionary<string, string> Crs)> source,
+        bool dryRun = false, bool force = false, Action<string>? log = null)
+    {
+        var listed = (await engine.CallAsync("list_images")).Json as JsonArray ?? [];
+        var ids = new Dictionary<string, int>();
+        foreach (var i in listed) ids[Path.GetFullPath(i!["path"]!.GetValue<string>())] = i["imgid"]!.GetValue<int>();
+        var done = new Dictionary<string, int> { ["applied"] = 0, ["skipped"] = 0, ["not in library"] = 0, ["nothing to apply"] = 0 };
+        foreach (var (path, crs) in source)
+        {
+            if (!ids.TryGetValue(Path.GetFullPath(path), out var imgid))
+            {
+                done["not in library"]++; log?.Invoke("not in library: " + path); continue;
+            }
+            var (values, unmapped) = ToValues(crs);
+            var file = Path.GetFileName(path);
+            if (unmapped.Count > 0) log?.Invoke($"{file}: no equivalent for {string.Join(", ", unmapped)}");
+            if (values.Count == 0) { done["nothing to apply"]++; continue; }
+            if (!force && (await engine.CallAsync("get_history", new() { ["imgid"] = imgid })).Json is JsonArray { Count: > 0 })
+            {
+                done["skipped"]++; log?.Invoke("already edited, left alone: " + file); continue;
+            }
+            if (!dryRun)
+            {
+                var all = DevelopTable.NeutralValues();
+                foreach (var (k, v) in values) all[k] = v;
+                var res = await engine.CallAsync("render", new()
+                {
+                    ["input"] = new JsonObject { ["imgid"] = imgid }, ["width"] = 64, ["height"] = 64,
+                    ["stack"] = DevelopTable.StackFor(all),
+                });
+                if (res.IsError) { log?.Invoke($"could not apply to {file}: {res.Text}"); continue; }
+            }
+            done["applied"]++;
+        }
+        return done;
+    }
+}
