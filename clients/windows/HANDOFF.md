@@ -52,4 +52,27 @@ people's images: the repo is public.
 
 ## Seen on a real Windows machine
 
-Nothing yet.
+Run on 2026-12-02 on a Windows 11 PC (i7-6700, 16 GB) with the engine from the CI installer
+(`Lighthouse-*-win64.exe`, installed to `C:\Lighthouse`), driven from Linux over SSH.
+
+- The core tests pass there (48), including two against the real engine (set `LIGHTHOUSE_ENGINE` and
+  `LIGHTHOUSE_PHOTO`): Lightroom sidecar edits land in the history, and a viewer session saves a slider edit and
+  undoes a preset by cutting the history back.
+- The library window shows the sample photos with thumbnails, stars and color labels. The viewer shows the live
+  preview, the histogram with clip markers, 57 sliders in six sections, undo and redo, and 1:1 zoom. An edit is
+  written to the history and is there on the next launch. Applying a preset and then Undo returns the photo to its
+  look before.
+- **Found and fixed:** a fresh library took 94 s to start the engine, because OpenCL compiles every GPU program the
+  first time, and the client gave up after 60 s. All three clients now start the engine with `--disable-opencl`
+  (about 4 s); set `LIGHTHOUSE_OPENCL=1` to turn it back on.
+- **Not checked by eye yet:** light mode, the filter flyout, the Presets flyout, export, Lightroom import from the
+  menu, keyboard culling, and panning by drag. The code for them is written and the logic under them is tested;
+  nobody has clicked them.
+
+### Checking the UI without a screen
+
+The app takes `--screenshot FILE.png [--screenshot-delay S]`, which draws its own content to a PNG and quits, so
+no screen capture is needed. For driving it: `--open-first` opens the first photo, `--zoom`, `--set key=value`
+(for example `exposure.exposure=1.2`), `--preset NAME`, `--undo`. A GUI program started over SSH has no desktop,
+so start it through a scheduled task that runs in the logged-in user's session
+(`schtasks /Create ... /RU <user> /IT`, then `schtasks /Run`).

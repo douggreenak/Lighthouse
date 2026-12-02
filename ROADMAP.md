@@ -10,8 +10,8 @@ Released: v0.2.0. On `main` since then:
 
 - The engine has cached thumbnails, a live `preview` that skips stale requests, and refuses a second engine on one library. Preview is about 0.5 s at 512 px, short of the 100 ms goal (#46).
 - A GTK 4 + libadwaita client for Linux: library, viewer, six edit panels with 57 sliders, undo and redo, histogram, culling keys, filters, presets, 100% zoom and pan, export.
-- A SwiftUI client for macOS, run and driven on a real Mac: the same, plus filters, histogram and presets.
-- A WinUI 3 client for Windows that has a library window and import. It compiles in CI and has never been run.
+- A SwiftUI client for macOS, run and driven on a real Mac: the same, plus filters, histogram, presets with undo, and Lightroom import.
+- A WinUI 3 client for Windows with the same features as the other two (library, viewer with 57 sliders, histogram, undo, presets, zoom, culling keys, filters, export, Lightroom import). Run on a real Windows PC against the real engine; light mode and clicking through the menus are still unchecked.
 
 Still true of v0.2.0:
 
