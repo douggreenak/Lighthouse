@@ -61,6 +61,21 @@ public sealed partial class EditorView : UserControl
 
     public PhotoItem Photo { get; }
 
+    /// <summary>Move a slider as a hand would (for screenshots and tests of the real UI path).</summary>
+    public void MoveSlider(string key, double value)
+    {
+        if (_sliders.TryGetValue(key, out var s)) s.Slider.Value = value;
+    }
+
+    /// <summary>Apply the first preset whose title contains the text (for screenshots).</summary>
+    public async Task ApplyPresetByNameAsync(string text)
+    {
+        var r = await _engine.CallAsync("list_styles", new() { ["limit"] = 2000 });
+        var found = Preset.Matching(Preset.ParseList(r.IsError ? null : r.Json?["styles"]), text);
+        if (found.Count > 0) await _session.ApplyPresetAsync(found[0]);
+        else StatusText.Text = "no preset matches " + text;
+    }
+
     private void ShowRating() => RatingText.Text = Photo.Stars;
 
     // -- panel ----------------------------------------------------------

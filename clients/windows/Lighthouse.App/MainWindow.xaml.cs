@@ -25,6 +25,8 @@ public sealed partial class MainWindow : Window
     private double _screenshotDelay = 6;
     private bool _openFirst;
     private bool _zoomFirst;
+    private readonly List<(string Key, double Value)> _sets = [];
+    private string? _presetName;
     private LibraryFilter _filter = new();
     private int? _roll;
     private bool _syncingFilter;
@@ -64,6 +66,9 @@ public sealed partial class MainWindow : Window
                 case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
+                case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var num): _sets.Add((k, num)); break;   // for screenshots: move a slider
+                case "--preset" when next is not null: _presetName = next; break;                                  // for screenshots: apply a preset
             }
         }
     }
@@ -81,6 +86,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(1500);       // let the thumbnail arrive
                 OpenEditor(_photos[0]);
                 if (_zoomFirst) _editor?.SetZoom(true);
+                await Task.Delay(1500);
+                foreach (var (k, v) in _sets) _editor?.MoveSlider(k, v);
+                if (_presetName is not null && _editor is not null) await _editor.ApplyPresetByNameAsync(_presetName);
             }
         }
         catch (EngineException e)
