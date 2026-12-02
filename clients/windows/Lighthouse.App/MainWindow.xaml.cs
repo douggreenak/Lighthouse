@@ -42,6 +42,10 @@ public sealed partial class MainWindow : Window
         PhotoGrid.ItemsSource = _photos;
         BuildFilterControls();
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+        // a picture of the content has no Mica behind it, so give it a plain background of the theme's own
+        if (_screenshot is not null && Content is Grid root)
+            root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
         Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
         // an error dialog needs a loaded window, so start once the content is up
         ((FrameworkElement)Content).Loaded += (_, _) => _ = StartAsync();
