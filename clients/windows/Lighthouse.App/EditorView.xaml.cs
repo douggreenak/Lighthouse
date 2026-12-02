@@ -67,6 +67,8 @@ public sealed partial class EditorView : UserControl
         if (_sliders.TryGetValue(key, out var s)) s.Slider.Value = value;
     }
 
+    public Task UndoNowAsync() => _session.UndoAsync();
+
     /// <summary>Apply the first preset whose title contains the text (for screenshots).</summary>
     public async Task ApplyPresetByNameAsync(string text)
     {
