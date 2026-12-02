@@ -47,7 +47,7 @@ public static partial class Lightroom
         "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
     ];
 
-    [GeneratedRegex("""\bcrs:([A-Za-z0-9]+)="([^"]*)\"""")]
+    [GeneratedRegex(@"\bcrs:([A-Za-z0-9]+)=""([^""]*)""")]
     private static partial Regex XmpAttribute();
 
     /// <summary>crs settings from an XMP sidecar.</summary>
