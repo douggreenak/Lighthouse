@@ -1,0 +1,419 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Lighthouse.Core;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI;
+
+namespace Lighthouse;
+
+/// <summary>The single-photo viewer with the develop panels; the logic is in EditorSession.</summary>
+public sealed partial class EditorView : UserControl
+{
+    private const int HistogramWidth = 384;     // the picture is shrunk to this before it is counted
+    private const double ClipShown = 0.001;     // clip markers light up above this fraction of the pixels
+
+    private readonly MainWindow _host;
+    private readonly EngineClient _engine;
+    private readonly EditorSession _session;
+    private readonly Dictionary<string, (Slider Slider, TextBlock Value, DevParam Param)> _sliders = [];
+    private readonly Dictionary<string, TextBlock> _dots = [];
+    private bool _applying;
+    private bool _recenter;
+    private bool _panning;
+    private Windows.Foundation.Point _panFrom;
+    private (double H, double V) _panOffset;
+    private List<Preset>? _presets;
+    private Histogram? _hist;
+    private int _histSeq;
+    private int _pixelWidth;
+
+    public EditorView(MainWindow host, EngineClient engine, PhotoItem photo)
+    {
+        InitializeComponent();
+        _host = host;
+        _engine = engine;
+        Photo = photo;
+        _session = new EditorSession(engine, photo.ImgId);
+        BuildPanel();
+        if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
+
+        _session.PreviewReady += OnPreview;
+        _session.ValuesReset += OnValuesReset;
+        _session.Status += t => StatusText.Text = t;
+        _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
+        _session.Busy += () => Spinner.IsActive = true;
+        _session.Idle += () => Spinner.IsActive = false;
+        _session.Edited += () => host.PhotoEdited(photo);
+        photo.PropertyChanged += (_, _) => ShowRating();
+        ShowRating();
+        AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);
+        Loaded += (_, _) => { Focus(FocusState.Programmatic); _ = _session.LoadAsync(); };
+    }
+
+    public PhotoItem Photo { get; }
+
+    private void ShowRating() => RatingText.Text = Photo.Stars;
+
+    // -- panel ----------------------------------------------------------
+    private void BuildPanel()
+    {
+        foreach (var section in DevelopTable.Sections)
+        {
+            var inner = new StackPanel { Spacing = 12, Margin = new Thickness(0, 8, 0, 10) };
+            foreach (var group in section.Groups)
+            {
+                if (group.Title is not null)
+                    inner.Children.Add(new TextBlock
+                    {
+                        Text = group.Title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                    });
+                foreach (var p in group.Params) inner.Children.Add(SliderRow(p));
+            }
+            var dot = new TextBlock
+            {
+                Text = "●", Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"],
+            };
+            ToolTipService.SetToolTip(dot, "This section has edits");
+            _dots[section.Id] = dot;
+            var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            header.Children.Add(new TextBlock { Text = section.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 });
+            header.Children.Add(dot);
+            Sections.Children.Add(new Expander
+            {
+                Header = header, Content = inner, IsExpanded = section.Id == "basic",
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            });
+        }
+    }
+
+    private UIElement SliderRow(DevParam p)
+    {
+        var name = new TextBlock { Text = p.Label };
+        ToolTipService.SetToolTip(name, "Double-click to reset");
+        var value = new TextBlock { Text = p.Show(p.Neutral), HorizontalAlignment = HorizontalAlignment.Right,
+                                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        var head = new Grid();
+        head.Children.Add(name);
+        head.Children.Add(value);
+        var slider = new Slider
+        {
+            Minimum = p.Lo, Maximum = p.Hi, StepFrequency = p.Step, Value = p.Neutral,
+            IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        slider.ValueChanged += (_, e) =>
+        {
+            value.Text = p.Show(e.NewValue);
+            if (!_applying) _session.SetValue(p.Key, e.NewValue);
+            UpdateDots();
+        };
+        name.DoubleTapped += (_, _) => slider.Value = p.Neutral;
+        _sliders[p.Key] = (slider, value, p);
+        var row = new StackPanel { Spacing = 2 };
+        row.Children.Add(head);
+        row.Children.Add(slider);
+        return row;
+    }
+
+    private void OnValuesReset()
+    {
+        _applying = true;
+        foreach (var (key, (slider, label, p)) in _sliders)
+        {
+            slider.Value = _session.Values.GetValueOrDefault(key, p.Neutral);
+            label.Text = p.Show(slider.Value);
+        }
+        _applying = false;
+        UpdateDots();
+    }
+
+    private void UpdateDots()
+    {
+        // read the sliders, not the session: a drag moves them before the session hears of it
+        var now = _sliders.ToDictionary(kv => kv.Key, kv => kv.Value.Slider.Value);
+        foreach (var s in DevelopTable.Sections)
+            _dots[s.Id].Visibility = DevelopTable.IsEdited(s, now) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnResetAll(object sender, RoutedEventArgs e) => _session.ResetAll();
+
+    private void OnPanelToggle(object sender, RoutedEventArgs e)
+    {
+        PanelColumn.Width = PanelButton.IsChecked == true ? new GridLength(340) : new GridLength(0);
+        Panel.Visibility = PanelButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // -- toolbar --------------------------------------------------------
+    private async void OnBack(object sender, RoutedEventArgs e) => await CloseAsync();
+
+    public async Task CloseAsync()
+    {
+        await _session.FlushCommitAsync();     // leaving must not lose an edit still waiting for its delay
+        _host.CloseEditor();
+    }
+
+    private async void OnUndo(object sender, RoutedEventArgs e) => await _session.UndoAsync();
+    private async void OnRedo(object sender, RoutedEventArgs e) => await _session.RedoAsync();
+
+    private async void OnExport(object sender, RoutedEventArgs e)
+    {
+        await _session.FlushCommitAsync();     // an edit still waiting for its delay must be in the history first
+        await _host.ExportAsync([Photo]);
+    }
+
+    // -- presets --------------------------------------------------------
+    private async void OnPresetsOpening(object? sender, object e)
+    {
+        if (_presets is null)
+        {
+            try
+            {
+                var r = await _engine.CallAsync("list_styles", new() { ["limit"] = 2000 });
+                _presets = Preset.ParseList(r.IsError ? null : r.Json?["styles"]);
+            }
+            catch (EngineException) { _presets = []; }
+        }
+        FillPresets();
+    }
+
+    private void OnPresetSearch(object sender, TextChangedEventArgs e) => FillPresets();
+
+    private void FillPresets()
+    {
+        PresetList.Children.Clear();
+        var found = Preset.Sections(_presets ?? [], PresetSearch.Text);
+        if (found.Count == 0)
+            PresetList.Children.Add(new TextBlock { Text = "No presets", Margin = new Thickness(0, 12, 0, 0),
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        foreach (var (heading, items) in found)
+        {
+            PresetList.Children.Add(new TextBlock { Text = heading, Margin = new Thickness(4, 8, 0, 2),
+                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+            foreach (var preset in items)
+            {
+                var b = new Button
+                {
+                    Content = preset.Title, HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                };
+                b.Click += async (_, _) => { PresetsButton.Flyout.Hide(); await _session.ApplyPresetAsync(preset); };
+                PresetList.Children.Add(b);
+            }
+        }
+    }
+
+    private async void OnSavePreset(object sender, RoutedEventArgs e) => await SavePresetAsync();
+
+    private async void OnPresetNameKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter) await SavePresetAsync();
+    }
+
+    private async Task SavePresetAsync()
+    {
+        var name = PresetName.Text;
+        PresetName.Text = "";
+        PresetsButton.Flyout.Hide();
+        if (await _session.SavePresetAsync(name)) _presets = null;      // fetched again next time
+    }
+
+    // -- zoom and pan ---------------------------------------------------
+    private void OnZoomClick(object sender, RoutedEventArgs e) => SetZoom(ZoomButton.IsChecked == true);
+
+    public void SetZoom(bool on)
+    {
+        if (ZoomButton.IsChecked != on) ZoomButton.IsChecked = on;
+        _session.SetZoom(on);
+        var policy = on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        Scroller.HorizontalScrollBarVisibility = policy;
+        Scroller.VerticalScrollBarVisibility = policy;
+        _recenter = on;
+        ApplyFit();
+    }
+
+    /// <summary>Fit the window, or show the photo's pixels one to one.</summary>
+    private void ApplyFit()
+    {
+        if (_session.Zoomed && _pixelWidth > 0)
+        {
+            var scale = XamlRoot?.RasterizationScale ?? 1.0;
+            Picture.Stretch = Stretch.None;
+            Picture.Width = _pixelWidth / scale;
+            Picture.Height = double.NaN;
+        }
+        else
+        {
+            Picture.Stretch = Stretch.Uniform;
+            Picture.Width = double.NaN;
+            Picture.Height = double.NaN;
+        }
+    }
+
+    private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
+
+    private void OnPanBegin(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_session.Zoomed) return;
+        _panning = true;
+        _panFrom = e.GetCurrentPoint(Scroller).Position;
+        _panOffset = (Scroller.HorizontalOffset, Scroller.VerticalOffset);
+        Scroller.CapturePointer(e.Pointer);
+        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeAll);
+    }
+
+    private void OnPanMove(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panning) return;
+        var p = e.GetCurrentPoint(Scroller).Position;
+        Scroller.ChangeView(_panOffset.H - (p.X - _panFrom.X), _panOffset.V - (p.Y - _panFrom.Y), null, true);
+    }
+
+    private void OnPanEnd(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panning) return;
+        _panning = false;
+        Scroller.ReleasePointerCapture(e.Pointer);
+        ProtectedCursor = null;
+    }
+
+    // -- preview and histogram ------------------------------------------
+    private async void OnPreview(byte[] png)
+    {
+        try
+        {
+            var bmp = new BitmapImage();
+            using (var stream = new InMemoryRandomAccessStream())
+            {
+                await stream.WriteAsync(png.AsBuffer());
+                stream.Seek(0);
+                await bmp.SetSourceAsync(stream);
+            }
+            Picture.Source = bmp;
+            _pixelWidth = bmp.PixelWidth;
+            ApplyFit();
+            if (_recenter)
+            {
+                _recenter = false;
+                DispatcherQueue.TryEnqueue(() => Scroller.ChangeView(
+                    (Scroller.ExtentWidth - Scroller.ViewportWidth) / 2,
+                    (Scroller.ExtentHeight - Scroller.ViewportHeight) / 2, null, true));
+            }
+            _ = UpdateHistogramAsync(png);
+        }
+        catch (Exception)
+        {
+            StatusText.Text = "could not show the preview";
+        }
+    }
+
+    /// <summary>Count the preview's pixels; the newest picture wins.</summary>
+    private async Task UpdateHistogramAsync(byte[] png)
+    {
+        var mine = ++_histSeq;
+        try
+        {
+            using var stream = new InMemoryRandomAccessStream();
+            await stream.WriteAsync(png.AsBuffer());
+            stream.Seek(0);
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var w = (uint)Math.Min(decoder.PixelWidth, HistogramWidth);
+            var h = (uint)Math.Max(1, decoder.PixelHeight * w / decoder.PixelWidth);
+            var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+                new BitmapTransform { ScaledWidth = w, ScaledHeight = h }, ExifOrientationMode.IgnoreExif,
+                ColorManagementMode.DoNotColorManage);
+            var hist = await Task.Run(() => Histogram.Compute(data.DetachPixelData(), (int)w, (int)h, (int)w * 4, 4, redAt: 2));
+            if (mine != _histSeq) return;
+            _hist = hist;
+            ToolTipService.SetToolTip(HistogramCanvas, string.Format(
+                "{0:F1}% of the pixels are clipped to black, {1:F1}% to white",
+                hist.ShadowFraction * 100, hist.HighlightFraction * 100));
+            DrawHistogram();
+        }
+        catch (Exception) { /* the picture is still shown; only the histogram is missing */ }
+    }
+
+    private void OnHistogramSize(object sender, SizeChangedEventArgs e) => DrawHistogram();
+
+    private void DrawHistogram()
+    {
+        HistogramCanvas.Children.Clear();
+        if (_hist is not { } hist) return;
+        double width = HistogramCanvas.ActualWidth, height = HistogramCanvas.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        // a spike in the first or last bin (pure black or white) would flatten everything else
+        double peak = new[] { hist.Red, hist.Green, hist.Blue }.Max(c => c[1..255].Max());
+        if (peak <= 0) peak = hist.MaxCount;
+        foreach (var (counts, color) in new[]
+        {
+            (hist.Red, Color.FromArgb(150, 242, 51, 51)), (hist.Green, Color.FromArgb(150, 51, 204, 77)),
+            (hist.Blue, Color.FromArgb(150, 64, 102, 255)),
+        })
+        {
+            var points = new PointCollection { new Windows.Foundation.Point(0, height) };
+            for (var i = 0; i < 256; i++)
+                points.Add(new Windows.Foundation.Point(i * width / 255, height - Math.Min(1.0, counts[i] / peak) * (height - 4)));
+            points.Add(new Windows.Foundation.Point(width, height));
+            HistogramCanvas.Children.Add(new Polygon { Points = points, Fill = new SolidColorBrush(color) });
+        }
+        foreach (var (x, sign, fraction, color) in new[]
+        {
+            (4.0, 1, hist.ShadowFraction, Color.FromArgb(255, 77, 128, 255)),
+            (width - 4, -1, hist.HighlightFraction, Color.FromArgb(255, 255, 77, 77)),
+        })
+        {
+            if (fraction <= ClipShown) continue;
+            HistogramCanvas.Children.Add(new Polygon
+            {
+                Fill = new SolidColorBrush(color),
+                Points = [new(x, 4), new(x + sign * 10, 4), new(x, 14)],
+            });
+        }
+    }
+
+    // -- keys -----------------------------------------------------------
+    private async void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var focus = FocusManager.GetFocusedElement(XamlRoot);
+        if (focus is TextBox) return;
+        var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl)
+        {
+            if (e.Key == VirtualKey.Z) { e.Handled = true; await (shift ? _session.RedoAsync() : _session.UndoAsync()); }
+            else if (e.Key == VirtualKey.Y) { e.Handled = true; await _session.RedoAsync(); }
+            return;
+        }
+        // rating keys work with a slider focused too: it keeps the focus after a drag
+        var c = e.Key switch
+        {
+            >= VirtualKey.Number0 and <= VirtualKey.Number9 => (char)('0' + (e.Key - VirtualKey.Number0)),
+            >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => (char)('0' + (e.Key - VirtualKey.NumberPad0)),
+            VirtualKey.X => 'x',
+            _ => '\0',
+        };
+        if (c != '\0' && Culling.ActionFor(c) is { } action)
+        {
+            e.Handled = true;
+            await _host.CullAsync([Photo], action);
+            return;
+        }
+        if (focus is Slider) return;      // arrow keys and the rest belong to a focused slider
+        switch (e.Key)
+        {
+            case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
+            case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;
+            case VirtualKey.Left: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
+            case VirtualKey.Right: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;
+        }
+    }
+}

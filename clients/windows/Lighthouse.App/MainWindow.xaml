@@ -27,6 +27,31 @@
                 <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left"
                             Background="Transparent" IsOpen="False">
                     <AppBarButton Icon="Add" Label="Import" Click="OnImport" />
+                    <AppBarButton x:Name="FilterButton" Icon="Filter" Label="Filter">
+                        <AppBarButton.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedLeft">
+                                <StackPanel Width="260" Spacing="10">
+                                    <ComboBox x:Name="RatingBox" Header="Rating" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnFilterChanged" />
+                                    <ComboBox x:Name="ColorBox" Header="Color label" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnFilterChanged" />
+                                    <ToggleSwitch x:Name="RejectedSwitch" Header="Rejected only" Toggled="OnFilterChanged" />
+                                    <ComboBox x:Name="SortBox" Header="Sort by" HorizontalAlignment="Stretch"
+                                              SelectionChanged="OnFilterChanged" />
+                                    <Button Content="Clear filters" Click="OnClearFilters" />
+                                </StackPanel>
+                            </Flyout>
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
+                    <AppBarButton Icon="Share" Label="Export" Click="OnExportSelection" />
+                    <AppBarButton Icon="Download" Label="Lightroom">
+                        <AppBarButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="Import Lightroom edits from a catalog…" Click="OnLrCatalog" />
+                                <MenuFlyoutItem Text="Import Lightroom edits from a folder of sidecars…" Click="OnLrFolder" />
+                            </MenuFlyout>
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
                     <CommandBar.Content>
                         <TextBlock x:Name="CountText" VerticalAlignment="Center" Margin="12,0"
                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
@@ -34,7 +59,8 @@
                 </CommandBar>
 
                 <GridView x:Name="PhotoGrid" Grid.Row="1" Padding="16" SelectionMode="Extended"
-                          IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging">
+                          IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging"
+                          DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:PhotoItem">
                             <StackPanel Width="180" Spacing="4" Margin="4">
@@ -43,9 +69,9 @@
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" />
                                 </Border>
                                 <Grid>
-                                    <TextBlock Text="{x:Bind Stars}" FontSize="12"
+                                    <TextBlock Text="{x:Bind Stars, Mode=OneWay}" FontSize="12"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <ItemsControl ItemsSource="{x:Bind LabelBrushes}"
+                                    <ItemsControl ItemsSource="{x:Bind LabelBrushes, Mode=OneWay}"
                                                   HorizontalAlignment="Right">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -74,7 +100,12 @@
 
                 <ProgressRing x:Name="Busy" Grid.Row="1" IsActive="False" Width="48" Height="48"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+
+                <InfoBar x:Name="Toast" Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                         Margin="0,0,0,16" IsOpen="False" Severity="Informational" />
             </Grid>
         </NavigationView>
+        <ContentPresenter x:Name="EditorHost" Grid.Row="1" Visibility="Collapsed"
+                          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
     </Grid>
 </Window>

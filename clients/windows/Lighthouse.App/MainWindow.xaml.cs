@@ -1,10 +1,16 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using System.Text.Json.Nodes;
 using Lighthouse.Core;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.System;
 using WinRT.Interop;
 
 namespace Lighthouse;
@@ -14,6 +20,14 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<PhotoItem> _photos = [];
     private EngineClient? _engine;
     private string? _importDir;
+    private string? _screenshot;
+    private double _screenshotDelay = 6;
+    private bool _openFirst;
+    private bool _zoomFirst;
+    private LibraryFilter _filter = new();
+    private int? _roll;
+    private bool _syncingFilter;
+    private EditorView? _editor;
     private string _configDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lighthouse");
 
@@ -21,10 +35,11 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "Lighthouse";
-        SystemBackdrop = new MicaBackdrop();          // Windows 11; plain on 10
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();          // Windows 11; plain on 10
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         PhotoGrid.ItemsSource = _photos;
+        BuildFilterControls();
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
         Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
         // an error dialog needs a loaded window, so start once the content is up
@@ -33,10 +48,18 @@ public sealed partial class MainWindow : Window
 
     private void ParseArguments(string[] args)
     {
-        for (var i = 0; i + 1 < args.Length; i++)
+        for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--configdir") _configDir = args[i + 1];
-            else if (args[i] == "--import-dir") _importDir = args[i + 1];
+            var next = i + 1 < args.Length ? args[i + 1] : null;
+            switch (args[i])
+            {
+                case "--configdir" when next is not null: _configDir = next; break;
+                case "--import-dir" when next is not null: _importDir = next; break;
+                case "--screenshot" when next is not null: _screenshot = next; break;
+                case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;
+                case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
+                case "--zoom": _zoomFirst = true; break;
+            }
         }
     }
 
@@ -48,6 +71,12 @@ public sealed partial class MainWindow : Window
             _engine = await EngineClient.StartAsync(_configDir);
             await RefreshAsync();
             if (_importDir is not null) await ImportAsync(_importDir);
+            if (_openFirst && _photos.Count > 0)
+            {
+                await Task.Delay(1500);       // let the thumbnail arrive
+                OpenEditor(_photos[0]);
+                if (_zoomFirst) _editor?.SetZoom(true);
+            }
         }
         catch (EngineException e)
         {
@@ -57,8 +86,40 @@ public sealed partial class MainWindow : Window
         {
             Busy.IsActive = false;
         }
+        if (_screenshot is not null) _ = TakeScreenshotAsync(_screenshot, _screenshotDelay);
     }
 
+    // -- screenshot ------------------------------------------------------
+    /// <summary>Draw the window's content into a PNG and quit: UI can be checked without a screen capture.</summary>
+    private async Task TakeScreenshotAsync(string path, double delay)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(delay));
+        try
+        {
+            var target = new RenderTargetBitmap();
+            await target.RenderAsync(Content);
+            var pixels = await target.GetPixelsAsync();
+            var file = await StorageFile.GetFileFromPathAsync(await EnsureFileAsync(path));
+            using var stream = await file.OpenAsync(FileAccessMode.ReadWrite);
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                (uint)target.PixelWidth, (uint)target.PixelHeight, 96, 96, pixels.ToArray());
+            await encoder.FlushAsync();
+        }
+        catch (Exception e)
+        {
+            File.WriteAllText(path + ".error.txt", e.ToString());
+        }
+        Application.Current.Exit();
+    }
+
+    private static Task<string> EnsureFileAsync(string path)
+    {
+        File.WriteAllBytes(path, []);
+        return Task.FromResult(path);
+    }
+
+    // -- library ---------------------------------------------------------
     /// <summary>Reload the film rolls and select "All photos".</summary>
     private async Task RefreshAsync()
     {
@@ -82,17 +143,24 @@ public sealed partial class MainWindow : Window
 
     private async void OnRollSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (_engine is null || args.SelectedItem is not NavigationViewItem item) return;
-        var query = new JsonObject();
-        if (item.Tag is int roll) query["film_roll"] = roll;
+        if (args.SelectedItem is not NavigationViewItem item) return;
+        _roll = item.Tag as int?;
+        await LoadPhotosAsync();
+    }
+
+    /// <summary>List the current roll with the current filter, in the chosen order.</summary>
+    private async Task LoadPhotosAsync()
+    {
+        if (_engine is null) return;
         try
         {
-            var images = (await _engine.CallAsync("list_images", query)).Json as JsonArray ?? new JsonArray();
+            var images = (await _engine.CallAsync("list_images", _filter.Query(_roll))).Json as JsonArray ?? new JsonArray();
             _photos.Clear();
-            foreach (var im in images) _photos.Add(new PhotoItem(im!));
-            CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}";
+            foreach (var im in _filter.Order(images.Where(i => i is not null).Select(i => i!))) _photos.Add(new PhotoItem(im));
+            CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            FilterButton.Label = _filter.Active ? "Filter •" : "Filter";
         }
         catch (EngineException e)
         {
@@ -107,13 +175,134 @@ public sealed partial class MainWindow : Window
         _ = photo.LoadThumbnailAsync(_engine);
     }
 
+    // -- filter ----------------------------------------------------------
+    private void BuildFilterControls()
+    {
+        _syncingFilter = true;
+        RatingBox.ItemsSource = new[] { "Any" }.Concat(Enumerable.Range(1, 5).Select(n => $"{n} star{(n == 1 ? "" : "s")} or more")).ToList();
+        RatingBox.SelectedIndex = 0;
+        ColorBox.ItemsSource = new[] { "Any" }.Concat(LibraryFilter.Colors.Select(c => char.ToUpper(c[0]) + c[1..])).ToList();
+        ColorBox.SelectedIndex = 0;
+        SortBox.ItemsSource = LibraryFilter.Sorts.Select(s => s.Title).ToList();
+        SortBox.SelectedIndex = 0;
+        _syncingFilter = false;
+    }
+
+    private async void OnFilterChanged(object sender, object e)
+    {
+        if (_syncingFilter) return;
+        _filter = new LibraryFilter(
+            Math.Max(0, RatingBox.SelectedIndex),
+            ColorBox.SelectedIndex > 0 ? LibraryFilter.Colors[ColorBox.SelectedIndex - 1] : null,
+            RejectedSwitch.IsOn,
+            LibraryFilter.Sorts[Math.Max(0, SortBox.SelectedIndex)].Id);
+        await LoadPhotosAsync();
+    }
+
+    private void OnClearFilters(object sender, RoutedEventArgs e)
+    {
+        _syncingFilter = true;
+        RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; SortBox.SelectedIndex = 0;
+        _syncingFilter = false;
+        OnFilterChanged(this, e);
+    }
+
+    // -- culling ---------------------------------------------------------
+    private List<PhotoItem> SelectedPhotos() => PhotoGrid.SelectedItems.OfType<PhotoItem>().ToList();
+
+    private async void OnGridKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (_editor is not null) return;
+        var c = e.Key switch
+        {
+            >= VirtualKey.Number0 and <= VirtualKey.Number9 => (char)('0' + (e.Key - VirtualKey.Number0)),
+            >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => (char)('0' + (e.Key - VirtualKey.NumberPad0)),
+            VirtualKey.X => 'x',
+            _ => '\0',
+        };
+        if (c != '\0' && Culling.ActionFor(c) is { } action && SelectedPhotos() is { Count: > 0 } picked)
+        {
+            e.Handled = true;
+            await CullAsync(picked, action);
+        }
+        else if (e.Key == VirtualKey.Enter && SelectedPhotos() is [var one, ..])
+        {
+            e.Handled = true;
+            OpenEditor(one);
+        }
+    }
+
+    /// <summary>Do what a rating key says to these photos: show it at once, then tell the engine.</summary>
+    public async Task CullAsync(IReadOnlyList<PhotoItem> photos, CullAction action)
+    {
+        if (_engine is null || photos.Count == 0) return;
+        var (calls, after) = Culling.Plan(photos.Select(p => p.State).ToList(), action);
+        var before = photos.ToDictionary(p => p.ImgId, p => p.State);
+        foreach (var p in photos) p.Apply(after[p.ImgId]);
+        try
+        {
+            foreach (var call in calls)
+                if ((await _engine.CallAsync(call.Tool, call.Arguments)).IsError) throw new EngineException("the engine refused");
+        }
+        catch (EngineException e)
+        {
+            foreach (var p in photos) p.Apply(before[p.ImgId]);     // not saved: show what is really there
+            ShowToast("Could not change the rating: " + e.Message, InfoBarSeverity.Error);
+        }
+    }
+
+    // -- the viewer ------------------------------------------------------
+    private void OnGridDoubleTap(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (e.OriginalSource is FrameworkElement { DataContext: PhotoItem photo }) OpenEditor(photo);
+        else if (SelectedPhotos() is [var one, ..]) OpenEditor(one);
+    }
+
+    private void OpenEditor(PhotoItem photo)
+    {
+        if (_engine is null) return;
+        _editor = new EditorView(this, _engine, photo);
+        EditorHost.Content = _editor;
+        EditorHost.Visibility = Visibility.Visible;
+        _editor.Focus(FocusState.Programmatic);
+    }
+
+    public void CloseEditor()
+    {
+        EditorHost.Visibility = Visibility.Collapsed;
+        EditorHost.Content = null;
+        _editor = null;
+        PhotoGrid.Focus(FocusState.Programmatic);
+    }
+
+    public void OpenNeighbor(PhotoItem photo, int delta)
+    {
+        var i = _photos.IndexOf(photo) + delta;
+        if (i < 0 || i >= _photos.Count) return;
+        CloseEditor();
+        OpenEditor(_photos[i]);
+    }
+
+    /// <summary>An edit was saved: the cached thumbnail is out of date.</summary>
+    public void PhotoEdited(PhotoItem photo)
+    {
+        photo.Invalidate();
+        if (_engine is not null) _ = photo.LoadThumbnailAsync(_engine);
+    }
+
+    // -- import and export -----------------------------------------------
     private async void OnImport(object sender, RoutedEventArgs e)
+    {
+        var folder = await PickFolderAsync();
+        if (folder is not null) await ImportAsync(folder);
+    }
+
+    private async Task<string?> PickFolderAsync()
     {
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
         picker.FileTypeFilter.Add("*");
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is not null) await ImportAsync(folder.Path);
+        return (await picker.PickSingleFolderAsync())?.Path;
     }
 
     private async Task ImportAsync(string folder)
@@ -135,6 +324,116 @@ public sealed partial class MainWindow : Window
         {
             Busy.IsActive = false;
         }
+    }
+
+    private async void OnExportSelection(object sender, RoutedEventArgs e)
+    {
+        var picked = SelectedPhotos();
+        if (picked.Count == 0) { ShowToast("Select the photos to export first.", InfoBarSeverity.Informational); return; }
+        await ExportAsync(picked);
+    }
+
+    public async Task ExportAsync(IReadOnlyList<PhotoItem> photos)
+    {
+        if (_engine is null) return;
+        var format = new ComboBox { Header = "Format", HorizontalAlignment = HorizontalAlignment.Stretch,
+                                    ItemsSource = ExportOptions.Formats.Select(f => f.Title).ToList(), SelectedIndex = 0 };
+        var quality = new NumberBox { Header = "Quality", Minimum = 1, Maximum = 100, Value = 92,
+                                      SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+        var size = new ComboBox { Header = "Longest side", HorizontalAlignment = HorizontalAlignment.Stretch,
+                                  ItemsSource = ExportOptions.Sizes.Select(s => s.Title).ToList(), SelectedIndex = 0 };
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Lighthouse Exports");
+        var folderText = new TextBlock { Text = folder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var choose = new Button { Content = "Choose…" };
+        choose.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { folder = f; folderText.Text = f; } };
+        format.SelectionChanged += (_, _) => quality.Visibility = ExportOptions.Formats[format.SelectedIndex].Lossy ? Visibility.Visible : Visibility.Collapsed;
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        folderRow.Children.Add(folderText);
+        Grid.SetColumn(choose, 1);
+        folderRow.Children.Add(choose);
+        var panel = new StackPanel { Spacing = 12, Width = 380 };
+        panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with their edits.",
+                                           TextWrapping = TextWrapping.Wrap });
+        foreach (var c in new UIElement[] { format, quality, size, folderRow }) panel.Children.Add(c);
+        var dialog = new ContentDialog
+        {
+            Title = "Export", Content = panel, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var f = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)];
+        var args = ExportOptions.Arguments(photos.Select(p => p.ImgId), folder, f.Id,
+                                           f.Lossy ? (int)quality.Value : null, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
+        Busy.IsActive = true;
+        try
+        {
+            var res = await _engine.CallAsync("export_images", args);
+            var info = res.IsError ? null : res.Json;
+            ShowToast(info?["ok"]?.GetValue<bool>() == true
+                ? $"Exported {info["exported"]!.GetValue<int>()} photo{(info["exported"]!.GetValue<int>() == 1 ? "" : "s")} to {folder}"
+                : "Export failed: " + res.Text, info is null ? InfoBarSeverity.Error : InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Export failed: " + e.Message, InfoBarSeverity.Error); }
+        finally { Busy.IsActive = false; }
+    }
+
+    // -- Lightroom -------------------------------------------------------
+    private async void OnLrCatalog(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        picker.FileTypeFilter.Add(".lrcat");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        if ((await picker.PickSingleFileAsync())?.Path is { } path)
+            await ImportLightroomAsync(() => Lightroom.FromCatalog(path));
+    }
+
+    private async void OnLrFolder(object sender, RoutedEventArgs e)
+    {
+        if (await PickFolderAsync() is { } folder) await ImportLightroomAsync(() => Lightroom.FromFolder(folder));
+    }
+
+    private async Task ImportLightroomAsync(Func<IEnumerable<(string Path, Dictionary<string, string> Crs)>> read)
+    {
+        if (_engine is null) return;
+        Busy.IsActive = true;
+        var log = new StringBuilder();
+        try
+        {
+            var source = await Task.Run(() => read().ToList());
+            var done = await Lightroom.ApplyAsync(_engine, source, log: line => log.AppendLine(line));
+            var summary = string.Join(", ", done.Where(kv => kv.Value > 0).Select(kv => $"{kv.Value} {kv.Key}"));
+            await LoadPhotosAsync();
+            foreach (var p in _photos) PhotoEdited(p);
+            var dialog = new ContentDialog
+            {
+                Title = "Lightroom import", CloseButtonText = "OK", XamlRoot = Content.XamlRoot,
+                Content = new ScrollViewer { MaxHeight = 320, Content = new TextBlock
+                {
+                    Text = (summary.Length > 0 ? summary : "Nothing to import") + (log.Length > 0 ? "\n\n" + log : ""),
+                    IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap } },
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception e) when (e is EngineException or IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            await ShowErrorAsync("Could not read the Lightroom data: " + e.Message);
+        }
+        finally { Busy.IsActive = false; }
+    }
+
+    // -- messages --------------------------------------------------------
+    private void ShowToast(string message, InfoBarSeverity severity)
+    {
+        Toast.Message = message;
+        Toast.Severity = severity;
+        Toast.IsOpen = true;
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(5);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => Toast.IsOpen = false;
+        timer.Start();
     }
 
     private async Task ShowErrorAsync(string message)

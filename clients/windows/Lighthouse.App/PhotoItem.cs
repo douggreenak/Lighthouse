@@ -29,24 +29,43 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Path = info["path"]?.GetValue<string>() ?? "";
         Rating = info["rating"]?.GetValue<int>() ?? 0;
         Rejected = info["rejected"]?.GetValue<bool>() ?? false;
-        LabelBrushes = (info["color_labels"] as JsonArray ?? new JsonArray())
+        Labels = (info["color_labels"] as JsonArray ?? new JsonArray())
             .Select(l => l?.GetValue<string>()?.ToLowerInvariant() ?? "")
-            .Where(LabelColors.ContainsKey)
-            .Select(l => (Brush)new SolidColorBrush(LabelColors[l]))
-            .ToList();
+            .Where(LabelColors.ContainsKey).ToList();
     }
 
     public int ImgId { get; }
     public string Path { get; }
-    public int Rating { get; }
-    public bool Rejected { get; }
-    public IReadOnlyList<Brush> LabelBrushes { get; }
+    public int Rating { get; private set; }
+    public bool Rejected { get; private set; }
+    public IReadOnlyList<string> Labels { get; private set; }
+
+    public IReadOnlyList<Brush> LabelBrushes =>
+        Labels.Select(l => (Brush)new SolidColorBrush(LabelColors[l])).ToList();
+
+    /// <summary>What culling needs to know about this photo.</summary>
+    public PhotoState State => new(ImgId, Rating, Rejected, Labels);
+
+    /// <summary>Show a new rating, reject flag and labels at once, before the engine has been asked.</summary>
+    public void Apply(PhotoState state)
+    {
+        Rating = state.Rating;
+        Rejected = state.Rejected;
+        Labels = state.Labels.Where(LabelColors.ContainsKey).ToList();
+        foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Stars), nameof(LabelBrushes) })
+            PropertyChanged?.Invoke(this, new(n));
+    }
+
+    /// <summary>The picture changed: forget the thumbnail so the next scroll into view loads a new one.</summary>
+    public void Invalidate() => _requested = false;
 
     public string Name => System.IO.Path.GetFileName(Path);
 
     /// <summary>Five stars, or "rejected": the engine keeps the stars of a rejected photo.</summary>
     public string Stars => Rejected || Rating < 0 ? "rejected"
         : new string('★', Rating) + new string('☆', 5 - Rating);
+
+    public string CaptionTooltip => "Keys 0-5 rate, X rejects, 6-9 label";
 
     public ImageSource? Thumbnail
     {

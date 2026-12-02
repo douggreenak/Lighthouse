@@ -1,0 +1,100 @@
+<UserControl
+    x:Class="Lighthouse.EditorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="True" UseSystemFocusVisuals="False">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Margin="8,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button x:Name="BackButton" ToolTipService.ToolTip="Back to the library (Esc)" Click="OnBack">
+                    <SymbolIcon Symbol="Back" />
+                </Button>
+                <Button x:Name="UndoButton" ToolTipService.ToolTip="Undo (Ctrl+Z)" Click="OnUndo" IsEnabled="False">
+                    <SymbolIcon Symbol="Undo" />
+                </Button>
+                <Button x:Name="RedoButton" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
+                    <SymbolIcon Symbol="Redo" />
+                </Button>
+                <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
+                    <Button.Flyout>
+                        <Flyout Opening="OnPresetsOpening" Placement="BottomEdgeAlignedLeft">
+                            <StackPanel Width="320" Spacing="8">
+                                <TextBox x:Name="PresetSearch" PlaceholderText="Search presets"
+                                         TextChanged="OnPresetSearch" />
+                                <ScrollViewer Height="320">
+                                    <StackPanel x:Name="PresetList" />
+                                </ScrollViewer>
+                                <Grid ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="PresetName" PlaceholderText="Name" KeyDown="OnPresetNameKey" />
+                                    <Button Grid.Column="1" Content="Save current" Click="OnSavePreset"
+                                            ToolTipService.ToolTip="Keep this photo's edits as a preset" />
+                                </Grid>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+                <ToggleButton x:Name="ZoomButton" Content="1:1" Click="OnZoomClick"
+                              ToolTipService.ToolTip="Zoom to 100% (Z, or double-click)" />
+                <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
+            </StackPanel>
+            <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock x:Name="RatingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           ToolTipService.ToolTip="Keys 0-5 rate, X rejects, 6-9 label" />
+                <ToggleButton x:Name="PanelButton" IsChecked="True" Click="OnPanelToggle"
+                              ToolTipService.ToolTip="Show or hide the edit panel">
+                    <SymbolIcon Symbol="DockRight" />
+                </ToggleButton>
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="PanelColumn" Width="340" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+                <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
+                              PointerPressed="OnPanBegin" PointerMoved="OnPanMove"
+                              PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
+                              DoubleTapped="OnDoubleTap">
+                    <Image x:Name="Picture" Stretch="Uniform" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                </ScrollViewer>
+                <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+
+            <ScrollViewer x:Name="Panel" Grid.Column="1" Padding="16,8,16,16">
+                <StackPanel Spacing="6">
+                    <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            Height="100">
+                        <Canvas x:Name="HistogramCanvas" SizeChanged="OnHistogramSize"
+                                ToolTipService.ToolTip="Histogram" />
+                    </Border>
+                    <Button Content="Reset all" HorizontalAlignment="Right" Click="OnResetAll"
+                            ToolTipService.ToolTip="Put every slider back to no edit" />
+                    <StackPanel x:Name="Sections" Spacing="4" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>
