@@ -101,6 +101,9 @@ struct LighthouseApp: App {
                     .keyboardShortcut("a", modifiers: .command)
             }
             CommandGroup(after: .importExport) {
+                Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }
+                Button("Import Lightroom Edits from Sidecars…") { Task { await LibraryModel.shared.importLightroom(catalog: false) } }
+                Divider()
                 Button("Export…") { NotificationCenter.default.post(name: .exportSelection, object: nil) }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }

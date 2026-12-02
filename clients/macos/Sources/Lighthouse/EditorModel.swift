@@ -23,8 +23,11 @@ final class EditorModel {
     var undoCount = 0
     var redoCount = 0
 
-    @ObservationIgnored private var undoStack: [[String: Double]] = []
-    @ObservationIgnored private var redoStack: [[String: Double]] = []
+    /// One undo step: the slider values before it and, for a preset, which one and how long the history was.
+    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)? }
+
+    @ObservationIgnored private var undoStack: [UndoStep] = []
+    @ObservationIgnored private var redoStack: [UndoStep] = []
     @ObservationIgnored private var activeOps = Set<String>()
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var seq = 0
@@ -69,7 +72,10 @@ final class EditorModel {
 
     /// Remember the values before a change, so Undo can come back to them.
     func checkpoint() {
-        if undoStack.last != values { undoStack.append(values); if undoStack.count > 200 { undoStack.removeFirst() } }
+        if undoStack.last.map({ $0.preset != nil || $0.values != values }) ?? true {
+            undoStack.append(UndoStep(values: values, preset: nil))
+            if undoStack.count > 200 { undoStack.removeFirst() }
+        }
         redoStack.removeAll()
         sync()
     }
@@ -95,13 +101,33 @@ final class EditorModel {
     }
 
     func undo() {
-        guard let prev = undoStack.popLast() else { return }
-        redoStack.append(values); values = prev; sync(); changed()
+        guard let step = undoStack.popLast() else { return }
+        redoStack.append(UndoStep(values: values, preset: step.preset))
+        values = step.values; sync()
+        if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
     }
 
     func redo() {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(values); values = next; sync(); changed()
+        guard let step = redoStack.popLast() else { return }
+        undoStack.append(UndoStep(values: values, preset: step.preset))
+        values = step.values; sync()
+        if let preset = step.preset { Task { await reapplyPreset(preset.name) } } else { changed() }
+    }
+
+    /// Undo a preset by cutting the history back to its length before.
+    private func revertPreset(nBefore: Int) async {
+        await commit()
+        var call = Preset.revertCall(nBefore: nBefore, stack: Develop.stack(for: values, activeOps: activeOps))
+        if call.tool == "render" { call.arguments["input"] = ["imgid": photo.id] } else { call.arguments["imgid"] = photo.id }
+        _ = try? await engine.call(call.tool, call.arguments)
+        library.photoEdited(photo)
+        await reloadFromHistory()
+    }
+
+    /// Redo a preset by applying it again.
+    private func reapplyPreset(_ name: String) async {
+        await library.apply(Preset(name: name), to: [photo])
+        await reloadFromHistory()
     }
 
     private func changed() {
@@ -195,8 +221,13 @@ final class EditorModel {
 
     func apply(_ preset: Preset) async {
         await commit()
+        // the history length now is what Undo cuts back to; without it Undo can only restore sliders
+        var nBefore = -1
+        if let r = try? await engine.call("get_history", ["imgid": photo.id]),
+           let history = try? r.decodeJSON() as? [Any] { nBefore = history.count }
+        undoStack.append(UndoStep(values: values, preset: nBefore >= 0 ? (preset.name, nBefore) : nil))
+        redoStack.removeAll(); sync()
         await library.apply(preset, to: [photo])
-        checkpointAfterExternalChange()
         await reloadFromHistory()
     }
 
@@ -225,6 +256,6 @@ final class EditorModel {
     }
 
     private func checkpointAfterExternalChange() {
-        undoStack.append(values); redoStack.removeAll(); sync()
+        undoStack.append(UndoStep(values: values, preset: nil)); redoStack.removeAll(); sync()
     }
 }

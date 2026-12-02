@@ -19,3 +19,18 @@ public struct Preset: Identifiable, Hashable, Sendable {
         group = parts.dropLast().joined(separator: " / ")
     }
 }
+
+extension Preset {
+    /// The engine call that drops what a preset added, as (tool, arguments).
+    ///
+    /// History before the preset had `nBefore` entries. `render` with `history_end` and a stack cuts the
+    /// history back to that length; with an empty stack it changes nothing, so an image that had no edits is
+    /// reset instead, and one with edits but nothing for the stack to say gets a neutral exposure entry.
+    public static func revertCall(nBefore: Int, stack: [[String: Any]]) -> (tool: String, arguments: [String: Any]) {
+        if nBefore <= 0 { return ("reset_history", [:]) }
+        let entries = stack.isEmpty
+            ? [["operation": "exposure", "enabled": true, "fields": ["exposure": 0.0]] as [String: Any]]
+            : stack
+        return ("render", ["width": 64, "height": 64, "history_end": nBefore, "stack": entries])
+    }
+}

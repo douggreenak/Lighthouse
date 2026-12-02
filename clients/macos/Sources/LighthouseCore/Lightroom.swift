@@ -1,0 +1,204 @@
+import Foundation
+import SQLite3
+
+/// Lightroom develop settings as slider values. Lightroom stores a photo's edits as "crs" settings:
+/// attributes in an XMP sidecar (`crs:Exposure2012="+0.50"`) or a Lua-style table in the catalog. The same
+/// mapping as `clients/linux/lighthouse_gtk/lightroom.py`; what has no counterpart is reported by name.
+public enum Lightroom {
+    /// Lightroom setting -> (slider key, scale). Same units on both sides unless scaled.
+    public static let map: [String: (key: String, scale: Double)] = [
+        "Exposure2012": ("exposure.exposure", 1),
+        "Contrast2012": ("colorbalancergb.contrast", 1),
+        "Highlights2012": ("shadhi.highlights", 1),
+        "Shadows2012": ("shadhi.shadows", 1),
+        "Whites2012": ("toneequal.whites", 1),
+        "Blacks2012": ("exposure.black", 1),
+        "Texture": ("contrastntexture.gain_fine", 1),
+        "Clarity2012": ("contrastntexture.gain_coarse", 1),
+        "Dehaze": ("hazeremoval.strength", 1),
+        "Vibrance": ("colorbalancergb.vibrance", 1),
+        "Saturation": ("colorbalancergb.saturation_global", 1),
+        "Sharpness": ("sharpen.amount", 1),
+        "SharpenRadius": ("sharpen.radius", 1),
+        "LuminanceSmoothing": ("nlmeans.luma", 1),
+        "ColorNoiseReduction": ("nlmeans.chroma", 1),
+        "PostCropVignetteAmount": ("vignette.brightness", 1),
+        "PostCropVignetteMidpoint": ("vignette.scale", 1),
+        "PostCropVignetteFeather": ("vignette.falloff_scale", 1),
+        "GrainAmount": ("grain.strength", 1),
+        "GrainSize": ("grain.scale", 0.3),          // Lightroom 0-100, here 1-30
+        "Temperature": ("channelmixerrgb.temperature", 1),
+    ]
+
+    /// Settings present in every Lightroom edit that say nothing about it.
+    private static let bookkeeping: Set<String> = [
+        "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
+        "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+        "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
+        "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
+        "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+    ]
+
+    /// crs settings from an XMP sidecar.
+    public static func parseXMP(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        guard let re = try? NSRegularExpression(pattern: #"\bcrs:([A-Za-z0-9]+)="([^"]*)""#) else { return out }
+        let ns = text as NSString
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out[ns.substring(with: m.range(at: 1))] = ns.substring(with: m.range(at: 2))
+        }
+        return out
+    }
+
+    /// Top-level settings from the catalog's Lua-style table. Nested tables (curves, masks) are reported as "{}".
+    public static func parseLua(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        guard let open = text.firstIndex(of: "{") else { return out }
+        let chars = Array(text[text.index(after: open)...])
+        var i = 0, depth = 0
+        var name: String?
+        func skipSeparators() { while i < chars.count, chars[i].isWhitespace || chars[i] == "," { i += 1 } }
+        func isAtomEnd(_ c: Character) -> Bool { c.isWhitespace || c == "," || c == "{" || c == "}" }
+        while true {
+            skipSeparators()
+            guard i < chars.count else { break }
+            let c = chars[i]
+            if c == "{" {
+                if depth == 0, let n = name { out[n] = "{}"; name = nil }
+                depth += 1; i += 1
+            } else if c == "}" {
+                depth -= 1; i += 1
+                if depth < 0 { break }
+            } else if c == "\"" {
+                var s = ""
+                i += 1
+                while i < chars.count, chars[i] != "\"" {
+                    if chars[i] == "\\", i + 1 < chars.count { i += 1 }
+                    s.append(chars[i]); i += 1
+                }
+                i += 1
+                if depth == 0, let n = name { out[n] = s; name = nil }
+            } else {
+                var word = ""
+                while i < chars.count, !isAtomEnd(chars[i]), chars[i] != "=" { word.append(chars[i]); i += 1 }
+                var j = i
+                while j < chars.count, chars[j].isWhitespace { j += 1 }
+                let isKey = j < chars.count && chars[j] == "=" && !word.isEmpty
+                    && (word.first!.isLetter || word.first == "_")
+                if isKey {
+                    i = j + 1
+                    if depth == 0 { name = word }
+                } else {
+                    if word.isEmpty { i += 1; continue }       // a stray "=": step over it
+                    if depth == 0, let n = name { out[n] = word; name = nil }
+                }
+            }
+        }
+        return out
+    }
+
+    private static func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: "+", with: "")) }
+
+    /// Slider values (only those that differ from neutral) and the settings with no slider here.
+    /// Values are clamped to each slider's range.
+    public static func toValues(_ crs: [String: String]) -> (values: [String: Double], unmapped: [String]) {
+        var values: [String: Double] = [:]
+        var unmapped = Set<String>()
+        for (name, raw) in crs {
+            if bookkeeping.contains(name) || ["Camera", "Lens", "Crop", "Orientation"].contains(where: name.hasPrefix) { continue }
+            let n = number(raw)
+            if let target = map[name], let num = n {
+                guard let slider = Develop.param(target.key) else { unmapped.insert(name); continue }
+                if name == "Temperature", num < 2000 { unmapped.insert(name); continue }   // relative on a non-raw photo
+                let v = max(slider.lo, min(slider.hi, num * target.scale))
+                if v != slider.neutral { values[target.key] = v }
+            } else if raw == "{}" {
+                unmapped.insert(name)
+            } else if !["0", "0.0", "+0", ""].contains(raw), n != 0 {
+                unmapped.insert(name)
+            }
+        }
+        return (values, unmapped.sorted())
+    }
+
+    public struct Entry: Sendable { public let path: String; public let crs: [String: String] }
+
+    /// Each Lightroom sidecar in a folder, with the photo it belongs to.
+    public static func fromFolder(_ folder: String) -> [Entry] {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted()
+        var out: [Entry] = []
+        for name in names where name.lowercased().hasSuffix(".xmp") {
+            let stem = (name as NSString).deletingPathExtension
+            if !(stem as NSString).pathExtension.isEmpty { continue }     // name.jpg.xmp is Lighthouse's own sidecar
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let crs = parseXMP(text)
+            if crs.isEmpty { continue }
+            if let photo = names.first(where: { ($0 as NSString).deletingPathExtension == stem && !$0.lowercased().hasSuffix(".xmp") }) {
+                out.append(Entry(path: (folder as NSString).appendingPathComponent(photo), crs: crs))
+            }
+        }
+        return out
+    }
+
+    private static let catalogQuery = """
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text
+        FROM Adobe_imageDevelopSettings d
+        JOIN Adobe_images i ON i.id_local = d.image
+        JOIN AgLibraryFile f ON f.id_local = i.rootFile
+        JOIN AgLibraryFolder fo ON fo.id_local = f.folder
+        JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+        """
+
+    /// Each photo's settings from a Lightroom catalog; `pathMap` rewrites a moved folder prefix.
+    public static func fromCatalog(_ catalog: String, pathMap: (old: String, new: String)? = nil) -> [Entry] {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(catalog, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, catalogQuery, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        func text(_ col: Int32) -> String { sqlite3_column_text(stmt, col).map { String(cString: $0) } ?? "" }
+        var out: [Entry] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            var folder = text(0) + text(1)
+            if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
+            out.append(Entry(path: folder + text(2) + "." + text(3), crs: parseLua(text(4))))
+        }
+        return out
+    }
+
+    /// Apply each entry to its library photo. Returns a count by outcome, and the lines worth showing.
+    public static func apply(_ entries: [Entry], using engine: Engine, dryRun: Bool = false, force: Bool = false)
+        async -> (counts: [String: Int], log: [String]) {
+        var counts = ["applied": 0, "skipped": 0, "not in library": 0, "nothing to apply": 0]
+        var log: [String] = []
+        var ids: [String: Int] = [:]
+        if let r = try? await engine.call("list_images", [:]), let list = try? r.decodeJSON() as? [[String: Any]] {
+            for im in list { if let p = im["path"] as? String, let id = im["imgid"] as? Int { ids[URL(fileURLWithPath: p).standardizedFileURL.path] = id } }
+        }
+        for e in entries {
+            let file = (e.path as NSString).lastPathComponent
+            guard let id = ids[URL(fileURLWithPath: e.path).standardizedFileURL.path] else {
+                counts["not in library"]! += 1; log.append("not in library: " + e.path); continue
+            }
+            let (values, unmapped) = toValues(e.crs)
+            if !unmapped.isEmpty { log.append("\(file): no equivalent for \(unmapped.joined(separator: ", "))") }
+            if values.isEmpty { counts["nothing to apply"]! += 1; continue }
+            if !force, let r = try? await engine.call("get_history", ["imgid": id]),
+               let h = try? r.decodeJSON() as? [Any], !h.isEmpty {
+                counts["skipped"]! += 1; log.append("already edited, left alone: " + file); continue
+            }
+            if !dryRun {
+                var all = Develop.neutralValues()
+                for (k, v) in values { all[k] = v }
+                let r = try? await engine.call("render", ["input": ["imgid": id], "width": 64, "height": 64,
+                                                          "stack": Develop.stack(for: all)])
+                if r == nil || r!.isError { log.append("could not apply to \(file): \(r?.text ?? "engine error")"); continue }
+            }
+            counts["applied"]! += 1
+        }
+        return (counts, log)
+    }
+}

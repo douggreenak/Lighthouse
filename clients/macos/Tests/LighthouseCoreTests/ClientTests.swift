@@ -76,4 +76,70 @@ final class InfoAndPresetTests: XCTestCase {
         XCTAssertEqual(h.clippedShadows, 1)
         XCTAssertEqual(h.clippedHighlights, 1)
     }
+
+    func testRevertCutsHistoryBackOrResets() {
+        XCTAssertEqual(Preset.revertCall(nBefore: 0, stack: []).tool, "reset_history")
+        let cut = Preset.revertCall(nBefore: 3, stack: [])
+        XCTAssertEqual(cut.tool, "render")
+        XCTAssertEqual(cut.arguments["history_end"] as? Int, 3)
+        XCTAssertEqual((cut.arguments["stack"] as? [[String: Any]])?.count, 1)   // a neutral entry, so it is not a no-op
+    }
+}
+
+final class LightroomTests: XCTestCase {
+    let xmp = """
+        <x:xmpmeta><rdf:Description crs:Version="15.0" crs:ProcessVersion="11.0"
+           crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Highlights2012="-35"
+           crs:Shadows2012="+15" crs:Whites2012="0" crs:Vibrance="+25" crs:Saturation="-10"
+           crs:Sharpness="40" crs:Temperature="5200" crs:Tint="+4" crs:Clarity2012="+12"
+           crs:HueAdjustmentRed="+10" crs:GrainAmount="20" crs:GrainSize="50"
+           crs:ToneCurvePV2012Red="x"/></x:xmpmeta>
+        """
+    let lua = """
+        s = {
+          AutoLateralCA = 0,
+          Exposure2012 = -1.25,
+          Contrast2012 = 10,
+          ProcessVersion = "11.0",
+          ToneCurvePV2012 = { 0, 0, 128, 140, 255, 255, },
+          Shadows2012 = 40,
+          GradientBasedCorrections = { { CorrectionAmount = 1, LocalExposure2012 = 0.3, }, },
+          Dehaze = 12,
+        }
+        """
+
+    func testSidecarSettingsBecomeSliderValues() {
+        let x = Lightroom.parseXMP(xmp)
+        XCTAssertEqual(x["Exposure2012"], "+0.50")
+        let (v, un) = Lightroom.toValues(x)
+        XCTAssertEqual(v["exposure.exposure"], 0.5)
+        XCTAssertEqual(v["shadhi.highlights"], -35)
+        XCTAssertEqual(v["sharpen.amount"], 40)
+        XCTAssertEqual(v["channelmixerrgb.temperature"], 5200)
+        XCTAssertEqual(v["grain.scale"]!, 15, accuracy: 1e-9)       // 0-100 scaled to 1-30
+        XCTAssertNil(v["toneequal.whites"])                          // neutral is no edit
+        XCTAssertTrue(un.contains("Tint") && un.contains("HueAdjustmentRed") && un.contains("ToneCurvePV2012Red"))
+        XCTAssertFalse(un.contains("ProcessVersion"))
+    }
+
+    func testCatalogTableSurvivesNestedTables() {
+        let l = Lightroom.parseLua(lua)
+        XCTAssertEqual(l["Exposure2012"], "-1.25")
+        XCTAssertEqual(l["Shadows2012"], "40")
+        XCTAssertEqual(l["Dehaze"], "12")                            // after a nested table
+        XCTAssertEqual(l["ProcessVersion"], "11.0")
+        XCTAssertEqual(l["ToneCurvePV2012"], "{}")
+        XCTAssertEqual(l["GradientBasedCorrections"], "{}")
+        XCTAssertNil(l["CorrectionAmount"])
+        let (v, un) = Lightroom.toValues(l)
+        XCTAssertEqual(v["exposure.exposure"], -1.25)
+        XCTAssertEqual(v["hazeremoval.strength"], 12)
+        XCTAssertTrue(un.contains("GradientBasedCorrections"))
+    }
+
+    func testValuesAreClamped() {
+        let (v, _) = Lightroom.toValues(["Exposure2012": "99", "Temperature": "0"])
+        XCTAssertEqual(v["exposure.exposure"], 5)
+        XCTAssertNil(v["channelmixerrgb.temperature"])
+    }
 }

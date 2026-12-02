@@ -1,6 +1,7 @@
 import AppKit
 import LighthouseCore
 import Observation
+import UniformTypeIdentifiers
 
 @Observable
 final class Photo: Identifiable {
@@ -234,6 +235,30 @@ final class LibraryModel {
         photo.thumbnail = nil
         photo.queued = false
         if photo.wanted { loader.want(photo) }
+    }
+
+    // MARK: - Lightroom
+
+    /// Copy Lightroom's develop settings onto photos already in the library, from a catalog or a folder of sidecars.
+    func importLightroom(catalog: Bool) async {
+        guard let engine else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = catalog
+        panel.canChooseDirectories = !catalog
+        panel.allowsMultipleSelection = false
+        panel.message = catalog ? "Choose a Lightroom catalog (.lrcat)" : "Choose a folder with Lightroom's XMP sidecars"
+        if catalog, let t = UTType(filenameExtension: "lrcat") { panel.allowedContentTypes = [t] }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let path = url.path
+        let entries = await Task.detached { catalog ? Lightroom.fromCatalog(path) : Lightroom.fromFolder(path) }.value
+        let (counts, log) = await Lightroom.apply(entries, using: engine)
+        for p in photos { photoEdited(p) }
+        let summary = counts.filter { $0.value > 0 }.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+        let alert = NSAlert()
+        alert.messageText = "Lightroom import"
+        alert.informativeText = (summary.isEmpty ? "Nothing to import" : summary)
+            + (log.isEmpty ? "" : "\n\n" + log.prefix(12).joined(separator: "\n") + (log.count > 12 ? "\n… and \(log.count - 12) more" : ""))
+        alert.runModal()
     }
 
     // MARK: - rating and labels
