@@ -63,12 +63,12 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         _reader = Task.Run(ReadLoop);
     }
 
-    /// <summary>$LIGHTHOUSE_ENGINE, then next to the app, then an engine folder beside it.</summary>
+    /// <summary>$LIGHTHOUSE_ENGINE, then next to the app, then an engine folder (or an install tree's bin) beside it.</summary>
     public static string? FindEngine(string appDir)
     {
         var env = Environment.GetEnvironmentVariable("LIGHTHOUSE_ENGINE");
         if (!string.IsNullOrEmpty(env)) return env;
-        foreach (var rel in new[] { ".", "engine", Path.Combine("..", "engine") })
+        foreach (var rel in new[] { ".", "engine", Path.Combine("engine", "bin"), Path.Combine("..", "engine") })
             foreach (var name in new[] { "lighthouse-engine.exe", "lighthouse-engine" })
             {
                 var path = Path.GetFullPath(Path.Combine(appDir, rel, name));
