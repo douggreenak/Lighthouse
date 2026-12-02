@@ -9,6 +9,12 @@ namespace Lighthouse.Core;
 /// <summary>The engine reported an error or could not be reached.</summary>
 public sealed class EngineException(string message) : Exception(message);
 
+/// <summary>What the viewer needs of an engine: lets tests stand in for the process.</summary>
+public interface IEngine
+{
+    Task<ToolResult> CallAsync(string tool, JsonObject? arguments = null);
+}
+
 /// <summary>One tool result: JSON text, or an image.</summary>
 public sealed class ToolResult
 {
@@ -39,7 +45,7 @@ public sealed class ToolResult
 /// stdio). The engine answers in order, but a client may queue many requests, so every
 /// call returns a Task and a reader loop matches replies to them by id.
 /// </summary>
-public sealed class EngineClient : IAsyncDisposable
+public sealed class EngineClient : IAsyncDisposable, IEngine
 {
     private readonly Process _proc;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonNode?>> _pending = new();

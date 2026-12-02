@@ -1,0 +1,169 @@
+using System.Text.Json.Nodes;
+using Lighthouse.Core;
+using Xunit;
+
+namespace Lighthouse.Core.Tests;
+
+/// <summary>An engine that records calls and answers from a script, so the viewer logic runs with no process.</summary>
+sealed class StubEngine : IEngine
+{
+    public List<(string Tool, JsonObject Args)> Calls { get; } = [];
+    public JsonArray History { get; set; } = [];
+    public bool FailStyle { get; set; }
+    private readonly object _lock = new();
+
+    private static ToolResult Text(string text, bool error = false) =>
+        new(new JsonObject { ["isError"] = error, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) });
+    private static ToolResult Png() =>
+        new(new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "image", ["data"] = Convert.ToBase64String([1, 2, 3]) }) });
+
+    public Task<ToolResult> CallAsync(string tool, JsonObject? arguments = null)
+    {
+        lock (_lock) Calls.Add((tool, (JsonObject)(arguments?.DeepClone() ?? new JsonObject())));
+        return Task.FromResult(tool switch
+        {
+            "get_metadata" => Text("""{"dimensions":{"width":6000,"height":4000}}"""),
+            "get_history" => Text(History.ToJsonString()),
+            "preview" => Png(),
+            "apply_style" => FailStyle ? Text("nope", true) : Text("""{"ok":true}"""),
+            _ => Text("""{"ok":true}"""),
+        });
+    }
+
+    public int Count(string tool) { lock (_lock) return Calls.Count(c => c.Tool == tool); }
+    public (string Tool, JsonObject Args) Last(string tool) { lock (_lock) return Calls.Last(c => c.Tool == tool); }
+}
+
+public class EditorSessionTests
+{
+    private static EditorSession Make(StubEngine e) => new(e, 5, settleMs: 40, commitMs: 120, groupMs: 60);
+
+    [Fact]
+    public async Task LoadReadsSizeAndHistoryAndAsksForAPreview()
+    {
+        var e = new StubEngine();
+        e.History = (JsonArray)JsonNode.Parse("""[{"operation":"exposure","enabled":true,"multi_priority":0,"fields":{"exposure":0.5}}]""")!;
+        var s = Make(e);
+        byte[]? png = null;
+        s.PreviewReady += b => png = b;
+        await s.LoadAsync();
+        await Task.Delay(100);
+        Assert.Equal(6000, s.LongEdge);
+        Assert.Equal(0.5, s.Values["exposure.exposure"]);
+        Assert.Contains("exposure", s.ActiveOps);
+        Assert.Equal([1, 2, 3], png);
+        Assert.Equal(EditorSession.PreviewSize, e.Last("preview").Args["size"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task ADragUsesTheSmallPreviewThenSettlesAndCommitsOnce()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        await s.LoadAsync();
+        await Task.Delay(60);
+        e.Calls.Clear();
+        for (var i = 1; i <= 5; i++) { s.SetValue("exposure.exposure", i * 0.1); await Task.Delay(5); }
+        Assert.Equal(EditorSession.DragSize, e.Calls.First(c => c.Tool == "preview").Args["size"]!.GetValue<int>());
+        await Task.Delay(500);
+        Assert.Equal(EditorSession.PreviewSize, e.Last("preview").Args["size"]!.GetValue<int>());
+        Assert.Equal(1, e.Count("render"));
+        var stack = e.Last("render").Args["stack"]!.AsArray();
+        Assert.Equal("exposure", stack[0]!["operation"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ADragIsOneUndoStepAndUndoRestores()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        await s.LoadAsync();
+        s.SetValue("exposure.exposure", 0.2);
+        s.SetValue("exposure.exposure", 0.4);       // within the group window
+        Assert.True(s.CanUndo);
+        await s.UndoAsync();
+        Assert.Equal(0, s.Values["exposure.exposure"]);
+        Assert.False(s.CanUndo);
+        Assert.True(s.CanRedo);
+        await s.RedoAsync();
+        Assert.Equal(0.4, s.Values["exposure.exposure"]);
+    }
+
+    [Fact]
+    public async Task EchoedValuesAreNotEdits()
+    {
+        var s = Make(new StubEngine());
+        await s.LoadAsync();
+        s.SetValue("exposure.exposure", 0.0);
+        Assert.False(s.CanUndo);
+    }
+
+    [Fact]
+    public async Task ApplyingAPresetIsUndoneByCuttingTheHistoryBack()
+    {
+        var e = new StubEngine();
+        e.History = (JsonArray)JsonNode.Parse("""[{"operation":"exposure","enabled":true,"multi_priority":0,"fields":{"exposure":0.5}},{"operation":"x"}]""")!;
+        var s = Make(e);
+        await s.LoadAsync();
+        await s.ApplyPresetAsync(Preset.Parse("Warm"));
+        Assert.Equal("Warm", e.Last("apply_style").Args["name"]!.GetValue<string>());
+        Assert.True(s.CanUndo);
+        await s.UndoAsync();
+        var render = e.Last("render").Args;
+        Assert.Equal(2, render["history_end"]!.GetValue<int>());     // the length before the preset
+        await s.RedoAsync();
+        Assert.Equal(2, e.Count("apply_style"));                     // redo applies it again
+    }
+
+    [Fact]
+    public async Task UndoingAPresetOnAnUneditedPhotoResetsHistory()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        await s.LoadAsync();
+        await s.ApplyPresetAsync(Preset.Parse("Warm"));
+        await s.UndoAsync();
+        Assert.Equal(5, e.Last("reset_history").Args["imgid"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task AFailedPresetSaysSoAndLeavesSlidersEditable()
+    {
+        var e = new StubEngine { FailStyle = true };
+        var s = Make(e);
+        string? said = null;
+        s.Status += t => said = t;
+        await s.LoadAsync();
+        await s.ApplyPresetAsync(Preset.Parse("Warm"));
+        Assert.Equal("Could not apply Warm", said);
+        s.SetValue("exposure.exposure", 0.3);
+        Assert.Equal(0.3, s.Values["exposure.exposure"]);
+    }
+
+    [Fact]
+    public async Task FlushSavesAtOnceAndZoomAsksForTheFullSize()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        await s.LoadAsync();
+        s.SetValue("exposure.exposure", 0.3);
+        await s.FlushCommitAsync();
+        Assert.Equal(1, e.Count("render"));
+        s.SetZoom(true);
+        await Task.Delay(50);
+        Assert.Equal(6000, e.Last("preview").Args["size"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task ResetAllPutsEverythingBackAndCanBeUndone()
+    {
+        var s = Make(new StubEngine());
+        await s.LoadAsync();
+        s.SetValue("exposure.exposure", 1.0);
+        await Task.Delay(100);        // close the group
+        s.ResetAll();
+        Assert.Equal(0, s.Values["exposure.exposure"]);
+        await s.UndoAsync();
+        Assert.Equal(1.0, s.Values["exposure.exposure"]);
+    }
+}

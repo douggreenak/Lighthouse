@@ -1,0 +1,326 @@
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>One undo step: the slider values before it, and for a preset the history length before it.</summary>
+public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset);
+
+/// <summary>
+/// The state of one open photo in the viewer: slider values, undo, live preview, saving. No UI in
+/// here; the view binds to the events. Mirrors clients/linux/lighthouse_gtk/editor.py. Create it on the
+/// UI thread: its timers resume on the creating context, so events arrive there too.
+/// </summary>
+public sealed class EditorSession
+{
+    public const int PreviewSize = 1600;     // the sharp picture, shown once the slider stops
+    public const int DragSize = 640;         // while a slider moves: about 3x quicker from the engine
+    public const int ZoomMin = 2400, ZoomMax = 6000;
+    public const int UndoLimit = 100;
+
+    private readonly IEngine _engine;
+    private readonly int _settleMs, _commitMs, _groupMs;
+    private CancellationTokenSource? _settle, _commit, _group;
+    private int _seq, _shown;
+    private bool _loading;
+    private readonly List<UndoStep> _undo = [], _redo = [];
+
+    public EditorSession(IEngine engine, int imgId, int settleMs = 350, int commitMs = 1200, int groupMs = 800)
+    {
+        _engine = engine;
+        ImgId = imgId;
+        (_settleMs, _commitMs, _groupMs) = (settleMs, commitMs, groupMs);
+    }
+
+    public int ImgId { get; }
+    public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
+    public HashSet<string> ActiveOps { get; private set; } = [];
+    public bool Zoomed { get; private set; }
+    public int LongEdge { get; private set; }
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+    public int FullSize => Math.Min(Math.Max(LongEdge, ZoomMin), ZoomMax);
+
+    /// <summary>A preview picture (PNG bytes) is ready to show.</summary>
+    public event Action<byte[]>? PreviewReady;
+    /// <summary>The values changed from outside the sliders (load, undo, reset): move the sliders to them.</summary>
+    public event Action? ValuesReset;
+    public event Action<string>? Status;
+    public event Action? UndoChanged;
+    public event Action? Busy;
+    public event Action? Idle;
+    /// <summary>The edit was saved to the library, so the grid's thumbnail is stale.</summary>
+    public event Action? Edited;
+
+    // -- loading --------------------------------------------------------
+    public async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var meta = await _engine.CallAsync("get_metadata", new() { ["imgid"] = ImgId });
+            if (!meta.IsError && meta.Json?["dimensions"] is JsonObject d)
+                LongEdge = Math.Max(d["width"]?.GetValue<int>() ?? 0, d["height"]?.GetValue<int>() ?? 0);
+        }
+        catch (EngineException) { }
+        await ReloadHistoryAsync();
+    }
+
+    /// <summary>Read the sliders back from the image's history (after a preset, a revert or a reset).</summary>
+    public async Task ReloadHistoryAsync()
+    {
+        JsonNode? history = null;
+        try
+        {
+            var r = await _engine.CallAsync("get_history", new() { ["imgid"] = ImgId });
+            if (!r.IsError) history = r.Json;
+        }
+        catch (EngineException) { }
+        Values = DevelopTable.ValuesFromHistory(history);
+        ActiveOps = (history as JsonArray ?? []).Select(i => i!)
+            .Where(i => (i["enabled"]?.GetValue<bool>() ?? false) && (i["multi_priority"]?.GetValue<int>() ?? 0) == 0)
+            .Select(i => i["operation"]!.GetValue<string>()).ToHashSet();
+        _loading = false;
+        ValuesReset?.Invoke();
+        RequestPreview();
+    }
+
+    // -- editing --------------------------------------------------------
+    public void SetValue(string key, double value)
+    {
+        if (_loading || (Values.TryGetValue(key, out var current) && current == value)) return;   // a slider echoing a value back
+        Checkpoint();
+        Values[key] = value;
+        RequestPreview(DragSize);
+        ScheduleSettle();
+        ScheduleCommit();
+    }
+
+    public void ResetAll()
+    {
+        foreach (var p in DevelopTable.All)
+            if (!p.IsNeutral(Values.GetValueOrDefault(p.Key, p.Neutral))) { Checkpoint(); break; }
+        Values = DevelopTable.NeutralValues();
+        ValuesReset?.Invoke();
+        RequestPreview();
+        ScheduleCommit();
+    }
+
+    // -- undo -----------------------------------------------------------
+    /// <summary>Remember the values as they are, unless this change joins an open step.</summary>
+    private void Checkpoint()
+    {
+        var open = _group is not null;
+        _group?.Cancel();
+        if (!open) Push(null);
+        var cts = _group = new CancellationTokenSource();
+        _ = CloseGroupAsync(cts);
+    }
+
+    private async Task CloseGroupAsync(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(_groupMs, cts.Token); } catch (OperationCanceledException) { return; }
+        if (_group == cts) _group = null;
+    }
+
+    private void Push((string Name, int NBefore)? preset)
+    {
+        _undo.Add(new UndoStep(new(Values), preset));
+        if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+        _redo.Clear();
+        UndoChanged?.Invoke();
+    }
+
+    /// <summary>An undo step of its own, never merged with a slider move.</summary>
+    private void CheckpointNow((string Name, int NBefore)? preset)
+    {
+        _group?.Cancel();
+        _group = null;
+        Push(preset);
+    }
+
+    public Task UndoAsync()
+    {
+        if (_undo.Count == 0) return Task.CompletedTask;
+        var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
+        _redo.Add(new UndoStep(new(Values), step.Preset));
+        return RestoreAsync(step, again: false);
+    }
+
+    public Task RedoAsync()
+    {
+        if (_redo.Count == 0) return Task.CompletedTask;
+        var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        _undo.Add(new UndoStep(new(Values), step.Preset));
+        return RestoreAsync(step, again: true);
+    }
+
+    private async Task RestoreAsync(UndoStep step, bool again)
+    {
+        _group?.Cancel();
+        _group = null;
+        _loading = true;
+        Values = new(step.Values);
+        _loading = false;
+        ValuesReset?.Invoke();
+        UndoChanged?.Invoke();
+        if (step.Preset is { } preset)
+        {
+            if (again) { _loading = true; await SendPresetAsync(preset.Name, null); }
+            else await RevertPresetAsync(preset.NBefore);
+            return;
+        }
+        RequestPreview();
+        ScheduleCommit();
+    }
+
+    /// <summary>Undo a preset by cutting the history back to its length before.</summary>
+    private async Task RevertPresetAsync(int nBefore)
+    {
+        await FlushCommitAsync();
+        var call = Preset.RevertCall(nBefore, DevelopTable.StackFor(Values, ActiveOps));
+        var args = call.Arguments;
+        if (call.Tool == "render") args["input"] = new JsonObject { ["imgid"] = ImgId };
+        else args["imgid"] = ImgId;
+        try { await _engine.CallAsync(call.Tool, args); } catch (EngineException e) { Status?.Invoke(e.Message); }
+        await ReloadHistoryAsync();
+        Edited?.Invoke();
+    }
+
+    // -- presets --------------------------------------------------------
+    public async Task ApplyPresetAsync(Preset preset)
+    {
+        await FlushCommitAsync();
+        _loading = true;
+        var n = -1;
+        try
+        {
+            var h = await _engine.CallAsync("get_history", new() { ["imgid"] = ImgId });
+            if (!h.IsError && h.Json is JsonArray a) n = a.Count;
+        }
+        catch (EngineException) { }
+        // no length, no way to cut the history back: the step then undoes sliders only
+        CheckpointNow(n >= 0 ? (preset.Name, n) : null);
+        await SendPresetAsync(preset.Name, preset.Title);
+    }
+
+    private async Task SendPresetAsync(string name, string? title)
+    {
+        try
+        {
+            var r = await _engine.CallAsync("apply_style", new()
+            {
+                ["name"] = name, ["imgids"] = new JsonArray(JsonValue.Create(ImgId)),
+            });
+            if (r.IsError) { _loading = false; Status?.Invoke("Could not apply " + (title ?? name)); return; }
+        }
+        catch (EngineException e) { _loading = false; Status?.Invoke(e.Message); return; }
+        await ReloadHistoryAsync();
+        Edited?.Invoke();
+    }
+
+    /// <summary>Keep this photo's edits as a preset. True when it was saved.</summary>
+    public async Task<bool> SavePresetAsync(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return false;
+        await FlushCommitAsync();
+        try
+        {
+            var r = await _engine.CallAsync("save_style", new() { ["name"] = name, ["description"] = "", ["imgid"] = ImgId });
+            Status?.Invoke(r.IsError ? "Could not save the preset" : "Saved preset " + name);
+            return !r.IsError;
+        }
+        catch (EngineException) { Status?.Invoke("Could not save the preset"); return false; }
+    }
+
+    // -- zoom -----------------------------------------------------------
+    public void SetZoom(bool on)
+    {
+        if (on == Zoomed) return;
+        Zoomed = on;
+        RequestPreview();
+    }
+
+    // -- previews -------------------------------------------------------
+    private void ScheduleSettle()
+    {
+        _settle?.Cancel();
+        var cts = _settle = new CancellationTokenSource();
+        _ = SettleAsync(cts);
+    }
+
+    private async Task SettleAsync(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(_settleMs, cts.Token); } catch (OperationCanceledException) { return; }
+        RequestPreview(PreviewSize);
+    }
+
+    public void RequestPreview(int size = PreviewSize) => _ = PreviewAsync(size);
+
+    private async Task PreviewAsync(int size)
+    {
+        if (Zoomed) size = FullSize;       // a smaller picture would shrink the view under the reader
+        var seq = ++_seq;
+        Busy?.Invoke();
+        ToolResult res;
+        try
+        {
+            res = await _engine.CallAsync("preview", new()
+            {
+                ["imgid"] = ImgId, ["size"] = size, ["stack"] = DevelopTable.StackFor(Values, ActiveOps),
+            });
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }
+        if (res.Cancelled || seq < _shown) return;     // a newer request is on its way or already shown
+        if (res.IsError) Status?.Invoke(res.Text);
+        else if (res.ImageBytes is { } png)
+        {
+            _shown = seq;
+            Status?.Invoke("");
+            PreviewReady?.Invoke(png);
+        }
+        if (seq == _seq) Idle?.Invoke();
+    }
+
+    // -- saving ---------------------------------------------------------
+    private void ScheduleCommit()
+    {
+        _commit?.Cancel();
+        var cts = _commit = new CancellationTokenSource();
+        _ = CommitLaterAsync(cts);
+    }
+
+    private async Task CommitLaterAsync(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(_commitMs, cts.Token); } catch (OperationCanceledException) { return; }
+        if (_commit == cts) _commit = null;
+        await CommitAsync();
+    }
+
+    /// <summary>Save now what is still waiting for its delay; call before export, preset save or leaving.</summary>
+    public async Task FlushCommitAsync()
+    {
+        if (_commit is null) return;
+        _commit.Cancel();
+        _commit = null;
+        await CommitAsync();
+    }
+
+    private async Task CommitAsync()
+    {
+        var stack = DevelopTable.StackFor(Values, ActiveOps);
+        if (stack.Count == 0) return;
+        var on = DevelopTable.OpsOn(stack);
+        var off = DevelopTable.OpsOff(stack);
+        ActiveOps = ActiveOps.Union(on).Except(off).ToHashSet();
+        try
+        {
+            await _engine.CallAsync("render", new()
+            {
+                ["input"] = new JsonObject { ["imgid"] = ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack,
+            });
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); return; }
+        Edited?.Invoke();
+    }
+}
