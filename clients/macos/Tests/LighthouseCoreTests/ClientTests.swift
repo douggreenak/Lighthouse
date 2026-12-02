@@ -29,6 +29,10 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(o.importDir, "/tmp/p")
         XCTAssertTrue(o.showVersion)
         XCTAssertEqual(LaunchOptions.parse(["lighthouse"]), LaunchOptions())
+        let shot = LaunchOptions.parse(["lighthouse", "--screenshot", "/tmp/a.png", "--screenshot-delay=2.5"])
+        XCTAssertEqual(shot.screenshot, "/tmp/a.png")
+        XCTAssertEqual(shot.screenshotDelay, 2.5)
+        XCTAssertNil(LaunchOptions.parse(["lighthouse"]).screenshot)
     }
 }
 

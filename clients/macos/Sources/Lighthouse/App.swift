@@ -20,6 +20,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
+        if let path = LibraryModel.shared.options.screenshot {
+            let delay = LibraryModel.shared.options.screenshotDelay
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.saveScreenshot(path) }
+        }
+    }
+
+    /// Draw the window's own views into a PNG; this needs no Screen Recording permission.
+    @MainActor private static func saveScreenshot(_ path: String) {
+        guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView?.superview,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            FileHandle.standardError.write(Data("screenshot: no window\n".utf8)); exit(1)
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]),
+              (try? png.write(to: URL(fileURLWithPath: path))) != nil else {
+            FileHandle.standardError.write(Data("screenshot: cannot write \(path)\n".utf8)); exit(1)
+        }
+        print("screenshot: \(path)")
+        exit(0)
     }
 }
 
