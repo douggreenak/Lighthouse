@@ -89,4 +89,28 @@ public class RealEngineTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    [Fact]
+    public async Task ExportWritesAResizedFile()
+    {
+        if (Setup() is not { } s) return;
+        var dir = Path.Combine(Path.GetTempPath(), "lh-" + Guid.NewGuid().ToString("N")[..8]);
+        var photos = Path.Combine(dir, "photos");
+        var outDir = Path.Combine(dir, "out");
+        Directory.CreateDirectory(photos);
+        File.Copy(s.Photo, Path.Combine(photos, "shot.jpg"));
+        try
+        {
+            await using var engine = await EngineClient.StartAsync(Path.Combine(dir, "cfg"), s.Engine);
+            await engine.CallAsync("import_images", new() { ["folder"] = photos });
+            var id = (await engine.CallAsync("list_images")).Json![0]!["imgid"]!.GetValue<int>();
+            var args = ExportOptions.Arguments([id], outDir, "jpeg", 80, 640);
+            var res = await engine.CallAsync("export_images", args);
+            Assert.False(res.IsError, res.Text);
+            Assert.Equal(1, res.Json!["exported"]!.GetValue<int>());
+            var file = Directory.GetFiles(outDir, "*.jpg").Single();
+            Assert.True(new FileInfo(file).Length > 1000);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }
