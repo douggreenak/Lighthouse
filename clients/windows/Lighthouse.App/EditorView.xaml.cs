@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using Lighthouse.Core;
+using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -329,7 +330,7 @@ public sealed partial class EditorView : UserControl
             var w = (uint)Math.Min(decoder.PixelWidth, HistogramWidth);
             var h = (uint)Math.Max(1, decoder.PixelHeight * w / decoder.PixelWidth);
             var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                new BitmapTransform { ScaledWidth = w, ScaledHeight = h }, ExifOrientationMode.IgnoreExif,
+                new BitmapTransform { ScaledWidth = w, ScaledHeight = h }, ExifOrientationMode.IgnoreExifOrientation,
                 ColorManagementMode.DoNotColorManage);
             var hist = await Task.Run(() => Histogram.Compute(data.DetachPixelData(), (int)w, (int)h, (int)w * 4, 4, redAt: 2));
             if (mine != _histSeq) return;
