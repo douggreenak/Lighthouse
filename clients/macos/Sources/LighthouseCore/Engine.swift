@@ -65,6 +65,9 @@ public actor Engine {
         process.executableURL = exe
         process.arguments = ["--core", "--configdir", configDir.path,
                              "--cachedir", configDir.appendingPathComponent("cache").path]
+        // OpenCL compiles every GPU program on the first start of a library (94 s measured on a Windows PC),
+        // and the previews are not GPU bound, so it stays off unless asked for.
+        if ProcessInfo.processInfo.environment["LIGHTHOUSE_OPENCL"] != "1" { process.arguments! += ["--disable-opencl"] }
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice

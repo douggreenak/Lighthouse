@@ -86,6 +86,9 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         var psi = new ProcessStartInfo(binary);
         foreach (var a in new[] { "--core", "--configdir", configDir, "--cachedir", Path.Combine(configDir, "cache") })
             psi.ArgumentList.Add(a);
+        // OpenCL compiles every GPU program on the first start of a library (94 s measured on this
+        // client's first Windows PC), and the previews are not GPU bound, so it stays off unless asked for.
+        if (Environment.GetEnvironmentVariable("LIGHTHOUSE_OPENCL") != "1") psi.ArgumentList.Add("--disable-opencl");
         return StartAsync(psi);
     }
 
