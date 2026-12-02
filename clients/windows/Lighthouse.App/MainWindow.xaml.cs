@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly List<(string Key, double Value)> _sets = [];
     private string? _presetName;
     private bool _undoAfter;
-    private string? _theme, _cullKeys;
+    private string? _cullKeys;
     private int _filterRating;
     private bool _filterRejected;
     private LibraryFilter _filter = new();
@@ -72,7 +72,6 @@ public sealed partial class MainWindow : Window
                 case "--zoom": _zoomFirst = true; break;
                 case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var num): _sets.Add((k, num)); break;   // for screenshots: move a slider
-                case "--theme" when next is not null: _theme = next; break;                                      // for screenshots: light or dark
                 case "--cull" when next is not null: _cullKeys = next; break;                                    // for screenshots: keys typed on the first photo
                 case "--filter-rating" when next is not null && int.TryParse(next, out var fr): _filterRating = fr; break;
                 case "--filter-rejected": _filterRejected = true; break;
@@ -90,7 +89,7 @@ public sealed partial class MainWindow : Window
             _engine = await EngineClient.StartAsync(_configDir);
             await RefreshAsync();
             if (_importDir is not null) await ImportAsync(_importDir);
-            if (_theme is not null) ((FrameworkElement)Content).RequestedTheme = _theme == "light" ? ElementTheme.Light : ElementTheme.Dark;
+            await Task.Delay(2500);       // the roll's own list is still loading; a key typed now would land on a photo that is replaced
             if (_cullKeys is not null && _photos.Count > 0)
                 foreach (var c in _cullKeys)
                     if (Culling.ActionFor(c) is { } action) await CullAsync([_photos[0]], action);
