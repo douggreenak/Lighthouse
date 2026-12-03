@@ -28,12 +28,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Draw the window's own views into a PNG; this needs no Screen Recording permission.
     @MainActor private static func saveScreenshot(_ path: String) {
-        guard let view = NSApp.windows.first(where: { $0.isVisible })?.contentView?.superview,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        guard let window = NSApp.windows.first(where: { $0.isVisible }),
+              let view = window.contentView?.superview else {
             FileHandle.standardError.write(Data("screenshot: no window\n".utf8)); exit(1)
         }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]),
+        // Metal- and layer-backed SwiftUI content is blank in cacheDisplay; the window server's own
+        // copy of this window needs no Screen Recording permission, so prefer it.
+        var png: Data?
+        if let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                            [.boundsIgnoreFraming, .bestResolution]), cg.width > 1 {
+            png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+        }
+        if png == nil, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            png = rep.representation(using: .png, properties: [:])
+        }
+        guard let png,
               (try? png.write(to: URL(fileURLWithPath: path))) != nil else {
             FileHandle.standardError.write(Data("screenshot: cannot write \(path)\n".utf8)); exit(1)
         }
