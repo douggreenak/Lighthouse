@@ -52,7 +52,7 @@ Lightroom is a room. A lighthouse is bigger than a room: it stands on its own, c
 
 Lighthouse looks like a native app on each system. The engine runs as its own process, `lighthouse-engine`, and each platform has a native front end on top of it. See [doc/NATIVE_UI_PLAN.md](doc/NATIVE_UI_PLAN.md).
 
-All three clients do the same things: a library grid with ratings, color labels, filters and sorting; a viewer with the Basic panel (81 sliders in seven panels), a live histogram, undo and redo, 100% zoom, before and after; presets with undo; culling by keyboard; export; and import of Lightroom develop settings from XMP sidecars or a catalog. Each one has been run against the real engine on its own system (GNOME on Linux, an Intel Mac, a Windows 11 PC). None is packaged for installation yet, and the macOS and Windows ones are not signed. They are not a replacement for the full darktable editor below, which is still the one to use for masks, healing and curves.
+All three clients do the same things: a library grid with ratings, color labels, filters and sorting; a viewer with the Basic panel (81 sliders in seven panels), a live histogram, undo and redo, 100% zoom, before and after; presets with undo; copy and paste settings between photos; culling by keyboard; export; and import of Lightroom develop settings from XMP sidecars or a catalog. Each one has been run against the real engine on its own system (GNOME on Linux, an Intel Mac, a Windows 11 PC). None is packaged for installation yet, and the macOS and Windows ones are not signed. They are not a replacement for the full darktable editor below, which is still the one to use for masks, healing and curves.
 
 **Linux, GTK 4 + libadwaita** ([clients/linux](clients/linux/README.md))
 
