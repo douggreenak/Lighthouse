@@ -722,6 +722,7 @@ class LighthouseApp(Adw.Application):
             return
         win = LibraryWindow(self, engine)
         win.present()
+        engine.call("backup_library", if_older_than_hours=24, keep=10)   # a daily copy of the library database
         if self.import_dir:
             win.import_folder(self.import_dir)
 

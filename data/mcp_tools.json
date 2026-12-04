@@ -189,6 +189,18 @@
     }
   },
   {
+    "name": "backup_library",
+    "description": "Copy the library database to a backups folder beside it (a consistent snapshot, safe while the engine runs) and keep only the newest `keep` copies. With `if_older_than_hours` it does nothing when the newest backup is that recent, so a client can call it on every start. Returns the backup's path, whether a new one was made, and how many are kept.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "if_older_than_hours": { "type": "number", "description": "skip when the newest backup is younger than this; 0 or omitted always copies" },
+        "keep": { "type": "integer", "description": "how many backups to keep, default 10" }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_images",
     "description": "List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.",
     "inputSchema": {

@@ -179,6 +179,7 @@ final class LibraryModel {
     func start() async {
         do {
             engine = try await Engine(configDir: configDir)
+            _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await reload()
             await loadPresets()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }

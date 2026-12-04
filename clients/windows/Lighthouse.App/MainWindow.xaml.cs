@@ -88,6 +88,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _engine = await EngineClient.StartAsync(_configDir);
+            _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
             if (_importDir is not null) await ImportAsync(_importDir);
             await Task.Delay(2500);       // the roll's own list is still loading; a key typed now would land on a photo that is replaced

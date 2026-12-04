@@ -1763,6 +1763,102 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 }
 
 
+static gint _strcmp_ptr(gconstpointer a, gconstpointer b)
+{
+  return g_strcmp0(*(gchar *const *)a, *(gchar *const *)b);
+}
+
+// a consistent copy of the library database in <dir of the library>/backups, newest kept
+// `keep` of; skipped when the newest backup is younger than `if_older_than_hours` (0 always copies)
+char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char **err)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  const gchar *dbpath = dt_database_get_path(darktable.db);
+  if(!db || !dbpath || !*dbpath || !strcmp(dbpath, ":memory:"))
+  {
+    _seterr(err, "backup_library: the library is not a file");
+    return NULL;
+  }
+  if(keep < 1) keep = 10;
+  gchar *parent = g_path_get_dirname(dbpath);
+  gchar *dir = g_build_filename(parent, "backups", NULL);
+  g_free(parent);
+  g_mkdir_with_parents(dir, 0700);
+
+  // existing backups, oldest first (the names sort by time)
+  GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+  GDir *d = g_dir_open(dir, 0, NULL);
+  const gchar *n;
+  while(d && (n = g_dir_read_name(d)))
+    if(g_str_has_prefix(n, "library-") && g_str_has_suffix(n, ".db")) g_ptr_array_add(names, g_strdup(n));
+  if(d) g_dir_close(d);
+  g_ptr_array_sort(names, (GCompareFunc)_strcmp_ptr);
+
+  gboolean made = FALSE;
+  gchar *target = NULL;
+  if(if_older_than_hours > 0.0 && names->len > 0)
+  {
+    gchar *newest = g_build_filename(dir, g_ptr_array_index(names, names->len - 1), NULL);
+    GStatBuf sb;
+    if(!g_stat(newest, &sb) && difftime(time(NULL), sb.st_mtime) < if_older_than_hours * 3600.0)
+      target = g_strdup(newest);
+    g_free(newest);
+  }
+  if(!target)
+  {
+    GDateTime *now = g_date_time_new_now_local();
+    gchar *stamp = g_date_time_format(now, "%Y%m%d-%H%M%S");
+    g_date_time_unref(now);
+    gchar *file = g_strdup_printf("library-%s.db", stamp);
+    target = g_build_filename(dir, file, NULL);
+    g_free(file);
+    g_free(stamp);
+    sqlite3 *dest = NULL;
+    gboolean ok = sqlite3_open(target, &dest) == SQLITE_OK;
+    if(ok)
+    {
+      sqlite3_backup *bk = sqlite3_backup_init(dest, "main", db, "main");
+      ok = bk && sqlite3_backup_step(bk, -1) == SQLITE_DONE;
+      if(bk) sqlite3_backup_finish(bk);
+    }
+    sqlite3_close(dest);
+    if(!ok)
+    {
+      g_unlink(target);
+      _seterr(err, "backup_library: could not write %s", target);
+      g_free(target);
+      g_free(dir);
+      g_ptr_array_free(names, TRUE);
+      return NULL;
+    }
+    made = TRUE;
+    g_ptr_array_add(names, g_path_get_basename(target));
+  }
+  // drop the oldest beyond `keep`
+  while(names->len > (guint)keep)
+  {
+    gchar *old = g_build_filename(dir, g_ptr_array_index(names, 0), NULL);
+    g_unlink(old);
+    g_free(old);
+    g_ptr_array_remove_index(names, 0);
+  }
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "path");
+  json_builder_add_string_value(b, target);
+  json_builder_set_member_name(b, "made");
+  json_builder_add_boolean_value(b, made);
+  json_builder_set_member_name(b, "kept");
+  json_builder_add_int_value(b, names->len);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  g_free(target);
+  g_free(dir);
+  g_ptr_array_free(names, TRUE);
+  return out;
+}
+
 // a new version (virtual copy) of a photo: the same file with its own, empty edit history
 char *dt_bridge_duplicate_image_json(int imgid, char **err)
 {

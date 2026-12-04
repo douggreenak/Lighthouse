@@ -89,6 +89,7 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
 char *dt_bridge_check_library_json(void);
+char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char **err);
 char *dt_bridge_duplicate_image_json(int imgid, char **err);
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 

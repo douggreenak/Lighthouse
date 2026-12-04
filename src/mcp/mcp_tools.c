@@ -389,6 +389,16 @@ static JsonNode *_tool_duplicate_image(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_backup_library(JsonObject *args)
+{
+  char *err = NULL;
+  double hours = 0.0;
+  if(json_object_has_member(args, "if_older_than_hours"))
+    hours = json_object_get_double_member(args, "if_older_than_hours");
+  char *json = dt_bridge_backup_library_json(hours, _arg_int(args, "keep", 10), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_check_library(JsonObject *args)
 {
   return _json_text_or_err(dt_bridge_check_library_json(), NULL);
@@ -589,6 +599,7 @@ static const mcp_handler_t _handlers[] = {
   { "reset_history",    _tool_reset_history },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
+  { "backup_library",   _tool_backup_library },
   { "duplicate_image",  _tool_duplicate_image },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },

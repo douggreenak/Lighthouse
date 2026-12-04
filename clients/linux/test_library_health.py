@@ -5,6 +5,7 @@ usage: test_library_health.py ENGINE_BINARY IMAGE
 """
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 
@@ -40,6 +41,21 @@ def main(binary, image):
             assert healed["missing"] == [], healed
             rolls = eng.call("list_film_rolls").result(30).json
             assert rolls[0]["folder"] == moved, rolls
+
+            # backups: a consistent copy, skipped when recent, pruned to `keep`
+            first = eng.call("backup_library").result(60).json
+            assert first["made"] and os.path.getsize(first["path"]) > 0, first
+            again = eng.call("backup_library", if_older_than_hours=24).result(60).json
+            assert not again["made"] and again["path"] == first["path"], again
+            import time
+            for _ in range(3):
+                time.sleep(1.1)
+                eng.call("backup_library", keep=2).result(60)
+            last = eng.call("backup_library", keep=2, if_older_than_hours=24).result(60).json
+            assert last["kept"] == 2, last
+            db = sqlite3.connect(last["path"])
+            assert db.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 2
+            db.close()
         finally:
             eng.close()
     print("library health test ok")
