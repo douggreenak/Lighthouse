@@ -131,6 +131,7 @@ public sealed partial class EditorView : UserControl
             Minimum = p.Lo, Maximum = p.Hi, StepFrequency = p.Step, Value = p.Neutral,
             IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
         slider.ValueChanged += (_, e) =>
         {
             value.Text = p.Show(e.NewValue);

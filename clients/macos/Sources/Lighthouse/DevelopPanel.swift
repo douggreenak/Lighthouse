@@ -78,6 +78,7 @@ struct SectionView: View {
                 if edited {
                     Button { model.reset(section) } label: { Image(systemName: "arrow.counterclockwise") }
                         .buttonStyle(.borderless).help("Reset \(section.title)")
+                        .accessibilityLabel("Reset \(section.title)")
                 }
             }
             .contentShape(Rectangle())
@@ -108,6 +109,8 @@ struct DevSlider: View {
                    in: param.lo...param.hi, step: param.step) { editing in
                 if editing { model.checkpoint() }
             }
+            .accessibilityLabel(param.label)
+            .accessibilityValue(param.show(value))
         }
     }
 }
@@ -135,7 +138,7 @@ struct HistogramView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+            RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35)).accessibilityHidden(true)
             if let h = histogram {
                 Canvas { ctx, size in
                     let top = Double(h.maxCount)
@@ -158,6 +161,7 @@ struct HistogramView: View {
                     ctx.fill(path(h.blue), with: .color(.blue.opacity(0.75)))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel("Histogram of the photo")
                 HStack {
                     Image(systemName: "triangle.fill").rotationEffect(.degrees(180)).font(.system(size: 7))
                         .foregroundStyle(h.shadowFraction > 0.001 ? Color.blue : Color.secondary.opacity(0.4))

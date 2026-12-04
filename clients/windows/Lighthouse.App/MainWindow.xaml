@@ -78,7 +78,7 @@
                             <StackPanel Width="180" Spacing="4" Margin="4">
                                 <Border Height="140" CornerRadius="6"
                                         Background="{ThemeResource LayerFillColorDefaultBrush}">
-                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" />
+                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" />
                                 </Border>
                                 <Grid>
                                     <TextBlock Text="{x:Bind Stars, Mode=OneWay}" FontSize="12"

@@ -17,13 +17,13 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="4">
-                <Button x:Name="BackButton" ToolTipService.ToolTip="Back to the library (Esc)" Click="OnBack">
+                <Button x:Name="BackButton" AutomationProperties.Name="Back to the library" ToolTipService.ToolTip="Back to the library (Esc)" Click="OnBack">
                     <SymbolIcon Symbol="Back" />
                 </Button>
-                <Button x:Name="UndoButton" ToolTipService.ToolTip="Undo (Ctrl+Z)" Click="OnUndo" IsEnabled="False">
+                <Button x:Name="UndoButton" AutomationProperties.Name="Undo" ToolTipService.ToolTip="Undo (Ctrl+Z)" Click="OnUndo" IsEnabled="False">
                     <SymbolIcon Symbol="Undo" />
                 </Button>
-                <Button x:Name="RedoButton" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
+                <Button x:Name="RedoButton" AutomationProperties.Name="Redo" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
                     <SymbolIcon Symbol="Redo" />
                 </Button>
                 <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
@@ -57,7 +57,7 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <TextBlock x:Name="RatingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            ToolTipService.ToolTip="Keys 0-5 rate, X rejects, 6-9 label" />
-                <ToggleButton x:Name="PanelButton" IsChecked="True" Click="OnPanelToggle"
+                <ToggleButton x:Name="PanelButton" AutomationProperties.Name="Show or hide the edit panel" IsChecked="True" Click="OnPanelToggle"
                               ToolTipService.ToolTip="Show or hide the edit panel">
                     <SymbolIcon Symbol="DockRight" />
                 </ToggleButton>
@@ -76,7 +76,7 @@
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
                               DoubleTapped="OnDoubleTap">
-                    <Image x:Name="Picture" Stretch="Uniform" HorizontalAlignment="Center"
+                    <Image x:Name="Picture" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
                            VerticalAlignment="Center" />
                 </ScrollViewer>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
@@ -87,7 +87,7 @@
                 <StackPanel Spacing="6">
                     <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             Height="100">
-                        <Canvas x:Name="HistogramCanvas" SizeChanged="OnHistogramSize"
+                        <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize"
                                 ToolTipService.ToolTip="Histogram" />
                     </Border>
                     <Button Content="Reset all" HorizontalAlignment="Right" Click="OnResetAll"

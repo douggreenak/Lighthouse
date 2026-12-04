@@ -80,6 +80,7 @@ struct EditorView: View {
     private func fitted(_ img: NSImage) -> some View {
         ZStack {
             Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+                .accessibilityLabel(model.photo.name)
             if model.showClipping, let c = model.clipping, !model.showBefore {
                 Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
             }

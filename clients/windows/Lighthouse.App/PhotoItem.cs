@@ -52,7 +52,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Rating = state.Rating;
         Rejected = state.Rejected;
         Labels = state.Labels.Where(LabelColors.ContainsKey).ToList();
-        foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Stars), nameof(LabelBrushes) })
+        foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Stars), nameof(LabelBrushes), nameof(AccessibleName) })
             PropertyChanged?.Invoke(this, new(n));
     }
 
@@ -64,6 +64,11 @@ public sealed class PhotoItem : INotifyPropertyChanged
     /// <summary>Five stars, or "rejected": the engine keeps the stars of a rejected photo.</summary>
     public string Stars => Rejected || Rating < 0 ? "rejected"
         : new string('★', Rating) + new string('☆', 5 - Rating);
+
+    /// <summary>What a screen reader says for the thumbnail: "name, 3 stars, red label".</summary>
+    public string AccessibleName =>
+        string.Join(", ", new[] { Name, Rejected || Rating < 0 ? "rejected" : Rating == 0 ? "no stars" : $"{Rating} star{(Rating == 1 ? "" : "s")}" }
+            .Concat(Labels.Select(l => l + " label")));
 
     public string CaptionTooltip => "Keys 0-5 rate, X rejects, 6-9 label";
 

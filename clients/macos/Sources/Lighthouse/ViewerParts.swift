@@ -18,6 +18,7 @@ struct RatingBar: View {
                             .foregroundStyle(photo.rejected ? Color.secondary : Color.yellow)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Rate \(n) star\(n == 1 ? "" : "s")")
                 }
             }
             Button { library.toggleReject(for: [photo]) } label: {
@@ -25,6 +26,7 @@ struct RatingBar: View {
                     .foregroundStyle(photo.rejected ? Color.red : Color.secondary)
             }
             .buttonStyle(.plain).help(photo.rejected ? "Remove the reject (X)" : "Reject (X)")
+            .accessibilityLabel(photo.rejected ? "Remove the reject" : "Reject")
             HStack(spacing: 6) {
                 ForEach(labelColors, id: \.self) { c in
                     Button { library.toggleLabel(c, for: [photo]) } label: {
@@ -86,7 +88,7 @@ struct FilmstripCell: View {
     var body: some View {
         ZStack {
             Rectangle().fill(.quaternary)
-            if let img = photo.thumbnail { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill) }
+            if let img = photo.thumbnail { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).accessibilityLabel(photo.name) }
         }
         .frame(width: 78, height: 60)
         .clipShape(RoundedRectangle(cornerRadius: 5))

@@ -346,6 +346,7 @@ struct FilterBar: View {
                             .foregroundStyle(n <= library.filter.minRating ? Color.yellow : Color.secondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(n) star\(n == 1 ? "" : "s") or more")
                 }
             }
             .help("Show photos with at least this many stars")
@@ -381,6 +382,7 @@ struct FilterBar: View {
             HStack(spacing: 4) {
                 Image(systemName: "square.grid.3x3").font(.caption).foregroundStyle(.secondary)
                 Slider(value: $library.gridSize, in: 110...360).frame(width: 110).controlSize(.small)
+                    .accessibilityLabel("Thumbnail size")
             }
             .help("Thumbnail size")
         }
@@ -400,6 +402,7 @@ struct PhotoCell: View {
             Rectangle().fill(.quaternary)
             if let img = photo.thumbnail {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+                    .accessibilityLabel(photo.name)
             }
             HStack(spacing: 6) {
                 if photo.rejected {
@@ -411,6 +414,7 @@ struct PhotoCell: View {
                                 Image(systemName: n <= photo.rating ? "star.fill" : "star").font(.system(size: 9))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Rate \(n) star\(n == 1 ? "" : "s")")
                         }
                     }
                 }
