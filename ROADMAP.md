@@ -6,7 +6,7 @@ Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/iss
 
 ## Where we are
 
-Released: v0.3.0 (native clients for Linux, macOS and Windows). Before that, v0.2.0 and v0.1.0.
+Released: v0.4.0 (HSL panel, copy and paste settings, library health, faster previews). Before that, v0.3.0 (native clients for Linux, macOS and Windows), v0.2.0 and v0.1.0.
 
 - The engine has cached thumbnails, a live `preview` that skips stale requests, and refuses a second engine on one library. Preview is about 0.5 s at 512 px, short of the 100 ms goal (#46).
 - A GTK 4 + libadwaita client for Linux: library, viewer, seven edit panels with 81 sliders, undo and redo, histogram, culling keys, filters, presets, 100% zoom and pan, export.
