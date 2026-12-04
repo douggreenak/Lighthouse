@@ -33,7 +33,7 @@ Still true of v0.2.0:
 ## Next up, in order
 
 1. **Get the clients into people's hands.** Nothing native can be installed yet: Flatpak (#19), signed and notarized macOS build (#25), Windows installer (#30), and an install test of what CI already builds (#8). Until then v0.3 stays unreleased.
-2. **Make the Windows client real.** It compiles and its core is tested, but nobody has run it. First run on hardware, then viewer and Basic panel (#28, #29) to match the other two.
+2. **Finish the native clients.** Windows and macOS are run on real machines against the real engine (issues #26 to #29 closed). Left: light mode and menu flyouts on Windows, signing and installers (#25, #30), and a macOS build for Intel as well as arm64.
 3. **Preview speed (#46).** About 0.5 s at 512 px against a 100 ms goal. The cost is rebuilding the pixelpipe on every call; keeping one pipe per open photo and changing only the modules that moved is the way to get there.
 4. **Lightroom migration (#31 to #35).** The reason most people will try this. Develop settings first, because a catalog without its edits is not a migration.
 5. **Local adjustments and healing (#36, #38).** The largest functional gap in daily use. darktable has masks and retouch; the work is a native editing surface for them.
