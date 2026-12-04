@@ -102,6 +102,35 @@ static const dt_colorspaces_color_profile_t *_get_profile
    const char *filename,
    dt_colorspaces_profile_direction_t direction);
 
+// building the tone curve tables of a matrix profile costs about 10 ms, and every pipe built for
+// the same profile asks for them again (an engine preview does so on each call). Remember the last
+// few results; a profile is identified by its address plus a fingerprint of its colorants and
+// curves, so an address reused by another profile misses
+#define MATRIX_CACHE_SIZE 8
+typedef struct _matrix_cache_t
+{
+  cmsHPROFILE prof;
+  int input, lutsize;
+  double fp[13];
+  dt_colormatrix_t matrix;
+  float *lut[3];
+} _matrix_cache_t;
+static _matrix_cache_t _matrix_cache[MATRIX_CACHE_SIZE];
+static int _matrix_cache_next = 0;
+static dt_pthread_mutex_t _matrix_cache_mutex = { 0 };
+static gsize _matrix_cache_once = 0;
+
+static void _matrix_fingerprint(double fp[13], const dt_colormatrix_t m, cmsToneCurve *r,
+                                cmsToneCurve *g, cmsToneCurve *b)
+{
+  for(int i = 0; i < 3; i++)
+    for(int j = 0; j < 3; j++) fp[3 * i + j] = m[i][j];
+  fp[9] = cmsEvalToneCurveFloat(r, 0.37f);
+  fp[10] = cmsEvalToneCurveFloat(g, 0.37f);
+  fp[11] = cmsEvalToneCurveFloat(b, 0.37f);
+  fp[12] = cmsEvalToneCurveFloat(r, 0.81f) + cmsEvalToneCurveFloat(b, 0.12f);
+}
+
 static int _colorspaces_get_matrix_from_profile(cmsHPROFILE prof,
                                                 dt_colormatrix_t matrix,
                                                 float *lutr,
@@ -159,6 +188,34 @@ static int _colorspaces_get_matrix_from_profile(cmsHPROFILE prof,
     for(int k2 = 0; k2 < 3; k2++)
       sum += matrix_tmp[k1][k2];
   if(sum == 0.0f) return 3;
+
+  const gboolean cacheable = lutr && lutg && lutb && lutsize > 0 && matrix;
+  double fp[13];
+  if(cacheable)
+  {
+    if(g_once_init_enter(&_matrix_cache_once))
+    {
+      dt_pthread_mutex_init(&_matrix_cache_mutex);
+      g_once_init_leave(&_matrix_cache_once, 1);
+    }
+    _matrix_fingerprint(fp, matrix_tmp, red_curve, green_curve, blue_curve);
+    dt_pthread_mutex_lock(&_matrix_cache_mutex);
+    for(int i = 0; i < MATRIX_CACHE_SIZE; i++)
+    {
+      const _matrix_cache_t *c = &_matrix_cache[i];
+      if(c->prof == prof && c->input == input && c->lutsize == lutsize && c->lut[0]
+         && !memcmp(c->fp, fp, sizeof(fp)))
+      {
+        memcpy(matrix, c->matrix, sizeof(dt_colormatrix_t));
+        memcpy(lutr, c->lut[0], sizeof(float) * lutsize);
+        memcpy(lutg, c->lut[1], sizeof(float) * lutsize);
+        memcpy(lutb, c->lut[2], sizeof(float) * lutsize);
+        dt_pthread_mutex_unlock(&_matrix_cache_mutex);
+        return 0;
+      }
+    }
+    dt_pthread_mutex_unlock(&_matrix_cache_mutex);
+  }
 
   if(input && lutr && lutg && lutb)
   {
@@ -225,6 +282,33 @@ static int _colorspaces_get_matrix_from_profile(cmsHPROFILE prof,
 
   if(matrix)
     memcpy(matrix, matrix_tmp, sizeof(dt_colormatrix_t));
+
+  if(cacheable)
+  {
+    dt_pthread_mutex_lock(&_matrix_cache_mutex);
+    _matrix_cache_t *c = &_matrix_cache[_matrix_cache_next];
+    _matrix_cache_next = (_matrix_cache_next + 1) % MATRIX_CACHE_SIZE;
+    for(int k = 0; k < 3; k++) { g_free(c->lut[k]); c->lut[k] = NULL; }
+    float *src[3] = { lutr, lutg, lutb };
+    gboolean ok = TRUE;
+    for(int k = 0; k < 3; k++)
+    {
+      c->lut[k] = g_try_malloc(sizeof(float) * lutsize);
+      if(!c->lut[k]) ok = FALSE;
+    }
+    if(ok)
+    {
+      for(int k = 0; k < 3; k++) memcpy(c->lut[k], src[k], sizeof(float) * lutsize);
+      c->prof = prof;
+      c->input = input;
+      c->lutsize = lutsize;
+      memcpy(c->fp, fp, sizeof(fp));
+      memcpy(c->matrix, matrix_tmp, sizeof(dt_colormatrix_t));
+    }
+    else
+      for(int k = 0; k < 3; k++) { g_free(c->lut[k]); c->lut[k] = NULL; }
+    dt_pthread_mutex_unlock(&_matrix_cache_mutex);
+  }
 
   return 0;
 }
