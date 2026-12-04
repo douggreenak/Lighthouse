@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
                 case "--import-dir" when next is not null: _importDir = next; break;
                 case "--screenshot" when next is not null: _screenshot = next; break;
                 case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;
+                case "--section" when next is not null: EditorView.InitialSection = next; break;                 // for screenshots: the panel to open
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
                 case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,

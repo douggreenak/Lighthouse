@@ -34,4 +34,4 @@ publishes the app self-contained and puts an engine install tree (`bin`, `lib`, 
 folder beside it. Unzip anywhere and run `Lighthouse.exe`. Signing and an installer are issue #30.
 
 Screenshot options for checking the UI without a screen: `--screenshot FILE.png`, `--open-first`, `--zoom`,
-`--set key=value`, `--preset NAME`, `--undo`, `--cull KEYS`, `--filter-rating N`, `--filter-rejected`.
+`--set key=value`, `--section ID` (the panel to open, such as `hsl`), `--preset NAME`, `--undo`, `--cull KEYS`, `--filter-rating N`, `--filter-rejected`.

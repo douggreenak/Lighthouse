@@ -37,7 +37,7 @@ def main():
     assert v["channelmixerrgb.temperature"] == 5200
     assert abs(v["grain.scale"] - 15) < 1e-9, "Lightroom's 0-100 size is scaled to 1-30"
     assert "toneequal.whites" not in v, "a neutral setting is no edit"
-    assert "Tint" in un and "HueAdjustmentRed" in un and "ToneCurvePV2012Red" in un
+    assert "Tint" in un and "ToneCurvePV2012Red" in un
     assert "Version" not in un and "ProcessVersion" not in un
 
     l = parse_lua(LUA)

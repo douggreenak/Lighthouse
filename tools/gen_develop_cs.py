@@ -50,10 +50,10 @@ def generate():
             out.append("            new(%s, new DevParam[]" % title)
             out.append("            {")
             for s in g.sliders:
-                out.append("                new(%s, %s, %s, %s, %s, %s, %s, %s, %s, %d, %s)," % (
+                out.append("                new(%s, %s, %s, %s, %s, %s, %s, %s, %s, %d, %s, %s)," % (
                     string(s.label), string(s.op), string(s.field), num(s.lo), num(s.hi),
                     num(s.step), num(s.neutral), num(s.factor), string(s.unit), s.decimals,
-                    "true" if s.signed else "false"))
+                    "true" if s.signed else "false", num(s.offset)))
             out.append("            }),")
         out.append("        }),")
     out += ["    };", "",

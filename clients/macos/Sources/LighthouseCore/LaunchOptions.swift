@@ -5,7 +5,7 @@ public let lighthouseVersion = "0.1.0"
 /// Command-line options, the same as `lighthouse-gtk`:
 /// `--configdir DIR`, `--import-dir FOLDER`, `--version`, and
 /// `--screenshot FILE.png [--screenshot-delay SECONDS]`, and the driving options
-/// `--import-lightroom PATH --cull KEYS --open-first --zoom --set KEY=VALUE --save-preset NAME --reset --preset NAME --undo`.
+/// `--import-lightroom PATH --cull KEYS --open-first --zoom --set KEY=VALUE --section ID --save-preset NAME --reset --preset NAME --undo`.
 public struct SliderSetting: Equatable, Sendable { public var key: String; public var value: Double }
 
 public struct LaunchOptions: Equatable, Sendable {
@@ -25,10 +25,11 @@ public struct LaunchOptions: Equatable, Sendable {
     public var preset: String?
     public var undo = false
     public var reset = false
+    public var section: String?             // the develop panel to open (basic, tone, hsl, ...)
     public var savePreset: String?
 
     /// Any of the options that act for a person; the screenshot then waits for them instead of a fixed time.
-    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset }
+    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || section != nil }
 
     public init() {}
 
@@ -56,6 +57,7 @@ public struct LaunchOptions: Equatable, Sendable {
             else if a == "--open-first" { o.openFirst = true }
             else if a == "--zoom" { o.zoom = true }
             else if a == "--reset" { o.reset = true }
+            else if let v = value(a, "--section") { o.section = v }
             else if let v = value(a, "--save-preset") { o.savePreset = v }
             else if a == "--undo" { o.undo = true }
             else if a == "--version" { o.showVersion = true }

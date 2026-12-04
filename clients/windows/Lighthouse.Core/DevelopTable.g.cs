@@ -12,129 +12,165 @@ public static partial class DevelopTable
         {
             new("White balance", new DevParam[]
             {
-                new("Temp", "channelmixerrgb", "temperature", 2500.0, 12000.0, 50.0, 6500.0, 1.0, " K", 0, false),
+                new("Temp", "channelmixerrgb", "temperature", 2500.0, 12000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
             }),
             new("Tone", new DevParam[]
             {
-                new("Exposure", "exposure", "exposure", -5.0, 5.0, 0.05, 0.0, 1.0, " EV", 2, true),
-                new("Contrast", "colorbalancergb", "contrast", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Highlights", "shadhi", "highlights", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true),
-                new("Shadows", "shadhi", "shadows", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true),
-                new("Whites", "toneequal", "whites", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Blacks", "exposure", "black", -100.0, 100.0, 1.0, 0.0, -0.001, "", 0, true),
+                new("Exposure", "exposure", "exposure", -5.0, 5.0, 0.05, 0.0, 1.0, " EV", 2, true, 0.0),
+                new("Contrast", "colorbalancergb", "contrast", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Highlights", "shadhi", "highlights", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
+                new("Shadows", "shadhi", "shadows", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
+                new("Whites", "toneequal", "whites", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Blacks", "exposure", "black", -100.0, 100.0, 1.0, 0.0, -0.001, "", 0, true, 0.0),
             }),
             new("Presence", new DevParam[]
             {
-                new("Texture", "contrastntexture", "gain_fine", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Clarity", "contrastntexture", "gain_coarse", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Dehaze", "hazeremoval", "strength", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Vibrance", "colorbalancergb", "vibrance", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Saturation", "colorbalancergb", "saturation_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
+                new("Texture", "contrastntexture", "gain_fine", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Clarity", "contrastntexture", "gain_coarse", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Dehaze", "hazeremoval", "strength", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Vibrance", "colorbalancergb", "vibrance", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Saturation", "colorbalancergb", "saturation_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
             }),
         }),
         new("tone", "Tone Equalizer", new DevGroup[]
         {
             new(null, new DevParam[]
             {
-                new("Deep blacks", "toneequal", "ultra_deep_blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Blacks", "toneequal", "deep_blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Dark", "toneequal", "blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Shadows", "toneequal", "shadows", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Midtones", "toneequal", "midtones", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Highlights", "toneequal", "highlights", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
-                new("Speculars", "toneequal", "speculars", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true),
+                new("Deep blacks", "toneequal", "ultra_deep_blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Blacks", "toneequal", "deep_blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Dark", "toneequal", "blacks", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Shadows", "toneequal", "shadows", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Midtones", "toneequal", "midtones", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Highlights", "toneequal", "highlights", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+                new("Speculars", "toneequal", "speculars", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
+            }),
+        }),
+        new("hsl", "HSL", new DevGroup[]
+        {
+            new("Hue", new DevParam[]
+            {
+                new("Red", "colorequal", "hue_red", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Orange", "colorequal", "hue_orange", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Yellow", "colorequal", "hue_yellow", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Green", "colorequal", "hue_green", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Aqua", "colorequal", "hue_cyan", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Blue", "colorequal", "hue_blue", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Purple", "colorequal", "hue_lavender", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+                new("Magenta", "colorequal", "hue_magenta", -100.0, 100.0, 1.0, 0.0, 0.5, "", 0, true, 0.0),
+            }),
+            new("Saturation", new DevParam[]
+            {
+                new("Red", "colorequal", "sat_red", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Orange", "colorequal", "sat_orange", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Yellow", "colorequal", "sat_yellow", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Green", "colorequal", "sat_green", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Aqua", "colorequal", "sat_cyan", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Blue", "colorequal", "sat_blue", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Purple", "colorequal", "sat_lavender", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Magenta", "colorequal", "sat_magenta", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+            }),
+            new("Luminance", new DevParam[]
+            {
+                new("Red", "colorequal", "bright_red", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Orange", "colorequal", "bright_orange", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Yellow", "colorequal", "bright_yellow", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Green", "colorequal", "bright_green", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Aqua", "colorequal", "bright_cyan", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Blue", "colorequal", "bright_blue", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Purple", "colorequal", "bright_lavender", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Magenta", "colorequal", "bright_magenta", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
             }),
         }),
         new("grading", "Color Grading", new DevGroup[]
         {
             new("Global", new DevParam[]
             {
-                new("Hue", "colorbalancergb", "global_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false),
-                new("Amount", "colorbalancergb", "global_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
+                new("Hue", "colorbalancergb", "global_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false, 0.0),
+                new("Amount", "colorbalancergb", "global_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
             }),
             new("Shadows", new DevParam[]
             {
-                new("Hue", "colorbalancergb", "shadows_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false),
-                new("Amount", "colorbalancergb", "shadows_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Luminance", "colorbalancergb", "shadows_Y", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
+                new("Hue", "colorbalancergb", "shadows_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false, 0.0),
+                new("Amount", "colorbalancergb", "shadows_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Luminance", "colorbalancergb", "shadows_Y", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
             }),
             new("Midtones", new DevParam[]
             {
-                new("Hue", "colorbalancergb", "midtones_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false),
-                new("Amount", "colorbalancergb", "midtones_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
+                new("Hue", "colorbalancergb", "midtones_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false, 0.0),
+                new("Amount", "colorbalancergb", "midtones_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
             }),
             new("Highlights", new DevParam[]
             {
-                new("Hue", "colorbalancergb", "highlights_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false),
-                new("Amount", "colorbalancergb", "highlights_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
+                new("Hue", "colorbalancergb", "highlights_H", 0.0, 360.0, 1.0, 0.0, 1.0, "\u00b0", 0, false, 0.0),
+                new("Amount", "colorbalancergb", "highlights_C", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
             }),
             new("Overall", new DevParam[]
             {
-                new("Hue shift", "colorbalancergb", "hue_angle", -180.0, 180.0, 1.0, 0.0, 1.0, "\u00b0", 0, true),
-                new("Chroma", "colorbalancergb", "chroma_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Brilliance", "colorbalancergb", "brilliance_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
+                new("Hue shift", "colorbalancergb", "hue_angle", -180.0, 180.0, 1.0, 0.0, 1.0, "\u00b0", 0, true, 0.0),
+                new("Chroma", "colorbalancergb", "chroma_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Brilliance", "colorbalancergb", "brilliance_global", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
             }),
         }),
         new("detail", "Detail", new DevGroup[]
         {
             new("Sharpening", new DevParam[]
             {
-                new("Amount", "sharpen", "amount", 0.0, 150.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Radius", "sharpen", "radius", 0.5, 10.0, 0.1, 2.0, 1.0, "", 1, false),
+                new("Amount", "sharpen", "amount", 0.0, 150.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Radius", "sharpen", "radius", 0.5, 10.0, 0.1, 2.0, 1.0, "", 1, false, 0.0),
             }),
             new("Noise reduction", new DevParam[]
             {
-                new("Luminance", "nlmeans", "luma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Color", "nlmeans", "chroma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
+                new("Luminance", "nlmeans", "luma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Color", "nlmeans", "chroma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
             }),
         }),
         new("effects", "Effects", new DevGroup[]
         {
             new("Vignette", new DevParam[]
             {
-                new("Amount", "vignette", "brightness", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Midpoint", "vignette", "scale", 0.0, 100.0, 1.0, 80.0, 1.0, "", 0, false),
-                new("Feather", "vignette", "falloff_scale", 0.0, 100.0, 1.0, 50.0, 1.0, "", 0, false),
+                new("Amount", "vignette", "brightness", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Midpoint", "vignette", "scale", 0.0, 100.0, 1.0, 80.0, 1.0, "", 0, false, 0.0),
+                new("Feather", "vignette", "falloff_scale", 0.0, 100.0, 1.0, 50.0, 1.0, "", 0, false, 0.0),
             }),
             new("Grain", new DevParam[]
             {
-                new("Amount", "grain", "strength", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false),
-                new("Size", "grain", "scale", 1.0, 30.0, 0.5, 7.5, 1.0, "", 1, false),
+                new("Amount", "grain", "strength", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false, 0.0),
+                new("Size", "grain", "scale", 1.0, 30.0, 0.5, 7.5, 1.0, "", 1, false, 0.0),
             }),
             new("Glow", new DevParam[]
             {
-                new("Amount", "soften", "amount", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false),
+                new("Amount", "soften", "amount", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false, 0.0),
             }),
             new("Graduated filter", new DevParam[]
             {
-                new("Density", "graduatednd", "density", -8.0, 8.0, 0.1, 0.0, 1.0, " EV", 1, true),
-                new("Rotation", "graduatednd", "rotation", -180.0, 180.0, 1.0, 0.0, 1.0, "\u00b0", 0, true),
-                new("Position", "graduatednd", "offset", 0.0, 100.0, 1.0, 50.0, 1.0, "", 0, false),
-                new("Feather", "graduatednd", "hardness", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false),
+                new("Density", "graduatednd", "density", -8.0, 8.0, 0.1, 0.0, 1.0, " EV", 1, true, 0.0),
+                new("Rotation", "graduatednd", "rotation", -180.0, 180.0, 1.0, 0.0, 1.0, "\u00b0", 0, true, 0.0),
+                new("Position", "graduatednd", "offset", 0.0, 100.0, 1.0, 50.0, 1.0, "", 0, false, 0.0),
+                new("Feather", "graduatednd", "hardness", 0.0, 100.0, 1.0, 0.0, 1.0, "", 0, false, 0.0),
             }),
             new("Split toning", new DevParam[]
             {
-                new("Shadow hue", "splittoning", "shadow_hue", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Shadow saturation", "splittoning", "shadow_saturation", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Highlight hue", "splittoning", "highlight_hue", 0.0, 100.0, 1.0, 20.0, 0.01, "", 0, false),
-                new("Highlight saturation", "splittoning", "highlight_saturation", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Balance", "splittoning", "balance", 0.0, 100.0, 1.0, 50.0, 0.01, "", 0, false),
+                new("Shadow hue", "splittoning", "shadow_hue", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Shadow saturation", "splittoning", "shadow_saturation", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Highlight hue", "splittoning", "highlight_hue", 0.0, 100.0, 1.0, 20.0, 0.01, "", 0, false, 0.0),
+                new("Highlight saturation", "splittoning", "highlight_saturation", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Balance", "splittoning", "balance", 0.0, 100.0, 1.0, 50.0, 0.01, "", 0, false, 0.0),
             }),
         }),
         new("geometry", "Geometry", new DevGroup[]
         {
             new("Crop", new DevParam[]
             {
-                new("Left", "crop", "cx", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Top", "crop", "cy", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false),
-                new("Right", "crop", "cw", 0.0, 100.0, 1.0, 100.0, 0.01, "", 0, false),
-                new("Bottom", "crop", "ch", 0.0, 100.0, 1.0, 100.0, 0.01, "", 0, false),
+                new("Left", "crop", "cx", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Top", "crop", "cy", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Right", "crop", "cw", 0.0, 100.0, 1.0, 100.0, 0.01, "", 0, false, 0.0),
+                new("Bottom", "crop", "ch", 0.0, 100.0, 1.0, 100.0, 0.01, "", 0, false, 0.0),
             }),
             new("Straighten", new DevParam[]
             {
-                new("Angle", "ashift", "rotation", -45.0, 45.0, 0.1, 0.0, 1.0, "\u00b0", 1, true),
-                new("Vertical", "ashift", "lensshift_v", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
-                new("Horizontal", "ashift", "lensshift_h", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true),
+                new("Angle", "ashift", "rotation", -45.0, 45.0, 0.1, 0.0, 1.0, "\u00b0", 1, true, 0.0),
+                new("Vertical", "ashift", "lensshift_v", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
+                new("Horizontal", "ashift", "lensshift_h", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
             }),
         }),
     };

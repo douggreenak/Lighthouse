@@ -18,16 +18,17 @@ public struct DevParam: Identifiable, Sendable {
     public let unit: String
     public let decimals: Int
     public let signed: Bool
+    public let offset: Double          // engine value = value * factor + offset
 
     public var id: String { key }
     public var key: String { "\(op).\(field)" }
 
     public init(_ label: String, _ op: String, _ field: String, _ lo: Double, _ hi: Double,
                 step: Double = 1, neutral: Double = 0, factor: Double = 1,
-                unit: String = "", decimals: Int = 0, signed: Bool = true) {
+                unit: String = "", decimals: Int = 0, signed: Bool = true, offset: Double = 0) {
         self.label = label; self.op = op; self.field = field; self.lo = lo; self.hi = hi
         self.step = step; self.neutral = neutral; self.factor = factor
-        self.unit = unit; self.decimals = decimals; self.signed = signed
+        self.unit = unit; self.decimals = decimals; self.signed = signed; self.offset = offset
     }
 
     public func show(_ value: Double) -> String {
@@ -90,6 +91,38 @@ public enum Develop {
                 P("Midtones", "toneequal", "midtones", -100, 100, factor: 0.02),
                 P("Highlights", "toneequal", "highlights", -100, 100, factor: 0.02),
                 P("Speculars", "toneequal", "speculars", -100, 100, factor: 0.02),
+            ]),
+        ]),
+        DevSection(id: "hsl", title: "HSL", symbol: "paintpalette", groups: [
+            DevGroup("Hue", [
+                P("Red", "colorequal", "hue_red", -100, 100, factor: 0.5),
+                P("Orange", "colorequal", "hue_orange", -100, 100, factor: 0.5),
+                P("Yellow", "colorequal", "hue_yellow", -100, 100, factor: 0.5),
+                P("Green", "colorequal", "hue_green", -100, 100, factor: 0.5),
+                P("Aqua", "colorequal", "hue_cyan", -100, 100, factor: 0.5),
+                P("Blue", "colorequal", "hue_blue", -100, 100, factor: 0.5),
+                P("Purple", "colorequal", "hue_lavender", -100, 100, factor: 0.5),
+                P("Magenta", "colorequal", "hue_magenta", -100, 100, factor: 0.5),
+            ]),
+            DevGroup("Saturation", [
+                P("Red", "colorequal", "sat_red", -100, 100, factor: 0.01, offset: 1),
+                P("Orange", "colorequal", "sat_orange", -100, 100, factor: 0.01, offset: 1),
+                P("Yellow", "colorequal", "sat_yellow", -100, 100, factor: 0.01, offset: 1),
+                P("Green", "colorequal", "sat_green", -100, 100, factor: 0.01, offset: 1),
+                P("Aqua", "colorequal", "sat_cyan", -100, 100, factor: 0.01, offset: 1),
+                P("Blue", "colorequal", "sat_blue", -100, 100, factor: 0.01, offset: 1),
+                P("Purple", "colorequal", "sat_lavender", -100, 100, factor: 0.01, offset: 1),
+                P("Magenta", "colorequal", "sat_magenta", -100, 100, factor: 0.01, offset: 1),
+            ]),
+            DevGroup("Luminance", [
+                P("Red", "colorequal", "bright_red", -100, 100, factor: 0.01, offset: 1),
+                P("Orange", "colorequal", "bright_orange", -100, 100, factor: 0.01, offset: 1),
+                P("Yellow", "colorequal", "bright_yellow", -100, 100, factor: 0.01, offset: 1),
+                P("Green", "colorequal", "bright_green", -100, 100, factor: 0.01, offset: 1),
+                P("Aqua", "colorequal", "bright_cyan", -100, 100, factor: 0.01, offset: 1),
+                P("Blue", "colorequal", "bright_blue", -100, 100, factor: 0.01, offset: 1),
+                P("Purple", "colorequal", "bright_lavender", -100, 100, factor: 0.01, offset: 1),
+                P("Magenta", "colorequal", "bright_magenta", -100, 100, factor: 0.01, offset: 1),
             ]),
         ]),
         DevSection(id: "grading", title: "Color Grading", symbol: "circle.lefthalf.filled.righthalf.striped.horizontal", groups: [
@@ -199,7 +232,7 @@ public enum Develop {
                   let fields = item["fields"] as? [String: Any] else { continue }
             if let want = fixed[p.op], want.contains(where: { fields[$0.key] as? String != $0.value }) { continue }
             guard let v = (fields[p.field] as? NSNumber)?.doubleValue else { continue }
-            values[p.key] = v / p.factor
+            values[p.key] = (v - p.offset) / p.factor
         }
         return values
     }
@@ -214,7 +247,7 @@ public enum Develop {
             if edited {
                 var params: [String: Any] = [:]
                 for (k, v) in fixed[op] ?? [:] { params[k] = v }
-                for p in mine { params[p.field] = (values[p.key] ?? p.neutral) * p.factor }
+                for p in mine { params[p.field] = (values[p.key] ?? p.neutral) * p.factor + p.offset }
                 stack.append(["operation": op, "params": params])
             } else if activeOps.contains(op) {
                 stack.append(["operation": op, "enabled": false])

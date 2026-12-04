@@ -42,7 +42,7 @@ Lighthouse writes sidecars next to the photos.
 ## Then
 
 The viewer and Basic panel are issue #29: the same layout as `clients/linux`
-(`editor.py`) and `clients/macos`, built from `DevelopTable` (57 sliders in six
+(`editor.py`) and `clients/macos`, built from `DevelopTable` (81 sliders in seven
 sections). Use `Develop.StackFor` and `ValuesFromHistory`; they are tested. Live
 preview: ask for a small `preview` while a slider moves and a large one after it
 stops (see `clients/linux/lighthouse_gtk/editor.py`).
@@ -59,7 +59,7 @@ Run on 2026-12-02 on a Windows 11 PC (i7-6700, 16 GB) with the engine from the C
   `LIGHTHOUSE_PHOTO`): Lightroom sidecar edits land in the history, and a viewer session saves a slider edit and
   undoes a preset by cutting the history back.
 - The library window shows the sample photos with thumbnails, stars and color labels. The viewer shows the live
-  preview, the histogram with clip markers, 57 sliders in six sections, undo and redo, and 1:1 zoom. An edit is
+  preview, the histogram with clip markers, 81 sliders in seven sections, undo and redo, and 1:1 zoom. An edit is
   written to the history and is there on the next launch. Applying a preset and then Undo returns the photo to its
   look before.
 - **Found and fixed:** a fresh library took 94 s to start the engine, because OpenCL compiles every GPU program the

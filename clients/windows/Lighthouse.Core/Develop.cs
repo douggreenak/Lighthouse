@@ -5,13 +5,13 @@ namespace Lighthouse.Core;
 
 /// <summary>
 /// One develop slider and the engine module parameter it drives. The value the slider
-/// shows is in UI units; the engine field is value * Factor. Neutral is the UI value
+/// shows is in UI units; the engine field is value * Factor + Offset. Neutral is the UI value
 /// that means "no edit": a module whose sliders all sit at neutral is left out of the
 /// stack, or switched off if it was on before.
 /// </summary>
 public sealed record DevParam(
     string Label, string Op, string Field, double Lo, double Hi, double Step,
-    double Neutral, double Factor, string Unit, int Decimals, bool Signed)
+    double Neutral, double Factor, string Unit, int Decimals, bool Signed, double Offset = 0.0)
 {
     public string Key => $"{Op}.{Field}";
 
@@ -71,7 +71,7 @@ public static partial class DevelopTable
                 want.Any(kv => !(fields[kv.Key] is JsonValue fv && fv.TryGetValue<string>(out var s) && s == kv.Value)))
                 continue;
             if (fields[p.Field] is JsonValue v && v.TryGetValue<double>(out var d))
-                values[p.Key] = d / p.Factor;
+                values[p.Key] = (d - p.Offset) / p.Factor;
         }
         return values;
     }
@@ -93,7 +93,7 @@ public static partial class DevelopTable
                 var ps = new JsonObject();
                 if (Fixed.TryGetValue(op, out var fixedFields))
                     foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
-                foreach (var p in mine) ps[p.Field] = Value(p) * p.Factor;
+                foreach (var p in mine) ps[p.Field] = Value(p) * p.Factor + p.Offset;
                 stack.Add(new JsonObject { ["operation"] = op, ["params"] = ps });
             }
             else if (activeOps?.Contains(op) == true)

@@ -81,6 +81,9 @@ public sealed partial class EditorView : UserControl
     private void ShowRating() => RatingText.Text = Photo.Stars;
 
     // -- panel ----------------------------------------------------------
+    /// <summary>The develop panel that starts open (the screenshot options pick another).</summary>
+    public static string InitialSection { get; set; } = "basic";
+
     private void BuildPanel()
     {
         foreach (var section in DevelopTable.Sections)
@@ -108,7 +111,7 @@ public sealed partial class EditorView : UserControl
             header.Children.Add(dot);
             Sections.Children.Add(new Expander
             {
-                Header = header, Content = inner, IsExpanded = section.Id == "basic",
+                Header = header, Content = inner, IsExpanded = section.Id == InitialSection,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
         }

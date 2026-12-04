@@ -23,6 +23,7 @@ class Slider:
     unit: str = ""
     decimals: int = 0
     signed: bool = True
+    offset: float = 0.0     # engine value = value * factor + offset
 
     @property
     def key(self):
@@ -86,6 +87,35 @@ SECTIONS = (
            S("Midtones", "toneequal", "midtones", -100, 100, factor=0.02),
            S("Highlights", "toneequal", "highlights", -100, 100, factor=0.02),
            S("Speculars", "toneequal", "speculars", -100, 100, factor=0.02)),
+    )),
+    Section("hsl", "HSL", "color-select-symbolic", (
+        _g("Hue",
+           S("Red", "colorequal", "hue_red", -100, 100, factor=0.5),
+           S("Orange", "colorequal", "hue_orange", -100, 100, factor=0.5),
+           S("Yellow", "colorequal", "hue_yellow", -100, 100, factor=0.5),
+           S("Green", "colorequal", "hue_green", -100, 100, factor=0.5),
+           S("Aqua", "colorequal", "hue_cyan", -100, 100, factor=0.5),
+           S("Blue", "colorequal", "hue_blue", -100, 100, factor=0.5),
+           S("Purple", "colorequal", "hue_lavender", -100, 100, factor=0.5),
+           S("Magenta", "colorequal", "hue_magenta", -100, 100, factor=0.5)),
+        _g("Saturation",
+           S("Red", "colorequal", "sat_red", -100, 100, factor=0.01, offset=1.0),
+           S("Orange", "colorequal", "sat_orange", -100, 100, factor=0.01, offset=1.0),
+           S("Yellow", "colorequal", "sat_yellow", -100, 100, factor=0.01, offset=1.0),
+           S("Green", "colorequal", "sat_green", -100, 100, factor=0.01, offset=1.0),
+           S("Aqua", "colorequal", "sat_cyan", -100, 100, factor=0.01, offset=1.0),
+           S("Blue", "colorequal", "sat_blue", -100, 100, factor=0.01, offset=1.0),
+           S("Purple", "colorequal", "sat_lavender", -100, 100, factor=0.01, offset=1.0),
+           S("Magenta", "colorequal", "sat_magenta", -100, 100, factor=0.01, offset=1.0)),
+        _g("Luminance",
+           S("Red", "colorequal", "bright_red", -100, 100, factor=0.01, offset=1.0),
+           S("Orange", "colorequal", "bright_orange", -100, 100, factor=0.01, offset=1.0),
+           S("Yellow", "colorequal", "bright_yellow", -100, 100, factor=0.01, offset=1.0),
+           S("Green", "colorequal", "bright_green", -100, 100, factor=0.01, offset=1.0),
+           S("Aqua", "colorequal", "bright_cyan", -100, 100, factor=0.01, offset=1.0),
+           S("Blue", "colorequal", "bright_blue", -100, 100, factor=0.01, offset=1.0),
+           S("Purple", "colorequal", "bright_lavender", -100, 100, factor=0.01, offset=1.0),
+           S("Magenta", "colorequal", "bright_magenta", -100, 100, factor=0.01, offset=1.0)),
     )),
     Section("grading", "Color Grading", "applications-graphics-symbolic", (
         _g("Global",
@@ -185,7 +215,7 @@ def values_from_history(history):
             continue
         v = fields.get(s.field)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
-            values[s.key] = float(v) / s.factor
+            values[s.key] = (float(v) - s.offset) / s.factor
     return values
 
 
@@ -201,7 +231,7 @@ def stack_for(values, active_ops=()):
         if any(not s.is_neutral(values.get(s.key, s.neutral)) for s in mine):
             params = dict(FIXED.get(op, {}))
             for s in mine:
-                params[s.field] = values.get(s.key, s.neutral) * s.factor
+                params[s.field] = values.get(s.key, s.neutral) * s.factor + s.offset
             stack.append({"operation": op, "params": params})
         elif op in active_ops:
             stack.append({"operation": op, "enabled": False})

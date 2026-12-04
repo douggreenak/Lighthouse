@@ -5,8 +5,8 @@ system dark mode, accent color and window controls. Written in Python
 (PyGObject); the engine is the C program `lighthouse-engine`.
 
 Status: usable. The library (film rolls, a thumbnail grid with ratings and
-color labels), folder import, a viewer with live preview, six edit panels (Basic,
-Tone Equalizer, Color Grading, Detail, Effects, Geometry, 57 sliders in all) and
+color labels), folder import, a viewer with live preview, seven edit panels (Basic,
+Tone Equalizer, HSL, Color Grading, Detail, Effects, Geometry, 81 sliders in all) and
 export. The slider table is shared in spirit with the macOS client
 (`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step. Z, the 1:1 button or a double-click zooms to 100% and a drag pans; the same again returns to fit. The Presets button applies a style (the camera styles, or your own) and saves the current edits as a new one; undo takes the whole preset back, including modules that have no slider, and redo applies it again.
 A live RGB histogram sits above the panels, with markers for clipped
@@ -41,7 +41,7 @@ separate from the classic app's, so the two never fight over a library lock.
   an engine, checks the plans against what it really does.
 - `test_develop.py`, `test_histogram.py`: the slider mapping and the histogram,
   no engine needed.
-- `test_develop_engine.py ENGINE PHOTO`: moves each of the 57 sliders through a
+- `test_develop_engine.py ENGINE PHOTO`: moves each of the 81 sliders through a
   real engine and checks the picture changes and the edit reads back.
 
 ## Known gaps

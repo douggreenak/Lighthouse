@@ -68,6 +68,16 @@ def main():
     assert r["channelmixerrgb.temperature"] == 6500, "not ours"
     assert len(r) == len(ALL)
 
+    # HSL sliders carry an offset: saturation 1.0 in the engine is 0 on the slider
+    hsl = values_from_history([{"operation": "colorequal", "enabled": True, "multi_priority": 0,
+                                "fields": {"sat_red": 1.4, "hue_blue": 15.0, "bright_green": 0.7}}])
+    assert abs(hsl["colorequal.sat_red"] - 40) < 1e-9 and abs(hsl["colorequal.hue_blue"] - 30) < 1e-9
+    assert abs(hsl["colorequal.bright_green"] + 30) < 1e-9
+    st = stack_for(dict(neutral_values(), **{"colorequal.sat_red": 40, "colorequal.hue_blue": 30}), set())
+    p = [e for e in st if e["operation"] == "colorequal"][0]["params"]
+    assert abs(p["sat_red"] - 1.4) < 1e-9 and abs(p["hue_blue"] - 15) < 1e-9
+    assert abs(p["sat_green"] - 1.0) < 1e-9, "a neutral slider is 1.0 in the engine"
+
     sec = {s.id: s for s in SECTIONS}
     assert not is_edited(sec["basic"], neutral_values())
     assert is_edited(sec["basic"], dict(neutral_values(), **{"exposure.exposure": 1}))

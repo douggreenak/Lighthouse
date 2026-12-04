@@ -61,7 +61,7 @@ def main(binary, image):
             assert r["applied"] == 1, r
             v = edits(eng, ids["a.jpg"])
             assert abs(v["exposure.exposure"] - 0.7) < 0.01 and abs(v["colorbalancergb.vibrance"] - 30) < 0.6
-            assert any("HueAdjustmentRed" in l for l in log), log
+            assert abs(v["colorequal.hue_red"] - 10) < 0.6, v
 
             r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
             assert r["applied"] == 1 and r["nothing to apply"] == 1, r

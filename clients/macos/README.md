@@ -33,6 +33,7 @@ taken after they have run, in this order. Write each as `--option=value`, and pu
     --reset                   reset its edits
     --zoom                    100% view
     --set=exposure.exposure=1.0   set a slider (op.field)
+    --section=hsl             open this develop panel (basic, tone, hsl, grading, detail, effects, geometry)
     --save-preset=NAME / --preset=NAME   save or apply a preset
     --undo                    undo the last step
 

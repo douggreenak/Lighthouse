@@ -205,6 +205,9 @@ final class LibraryModel {
         guard let first = photos.first else { return }
         if let keys = options.cull { for c in keys { _ = handleRatingKey(String(c), for: [first]) } }
         guard options.openFirst else { return }
+        if let id = options.section {      // the panels remember which are open; show only this one
+            for s in Develop.sections { UserDefaults.standard.set(s.id == id, forKey: "section.\(s.id)") }
+        }
         selection = [first.id]
         opened = first
         var waited = 0
