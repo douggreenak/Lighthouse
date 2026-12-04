@@ -180,3 +180,20 @@ final class LightroomTests: XCTestCase {
         XCTAssertNil(v["channelmixerrgb.temperature"])
     }
 }
+
+final class IngestTests: XCTestCase {
+    func testArguments() {
+        var o = IngestOptions()
+        o.source = "/card"; o.destination = "/photos"; o.backup = "/bak"; o.style = "Warm"
+        o.rename = " {name}.{ext} "; o.keywords = "trip, 2026 ,,"
+        let a = o.arguments()
+        XCTAssertEqual(a["rename"] as? String, "{name}.{ext}")
+        XCTAssertEqual(a["keywords"] as? [String], ["trip", "2026"])
+        XCTAssertEqual(a["backup"] as? String, "/bak")
+        XCTAssertEqual(a["style"] as? String, "Warm")
+        var b = IngestOptions(); b.source = "/c"; b.destination = "/p"; b.rename = ""
+        XCTAssertNil(b.arguments()["rename"])
+        XCTAssertEqual(IngestOptions.summary(["import": ["imported": 1], "already_in_destination": 2, "backed_up": 3]),
+                       "Imported 1 new photo, 2 already there, 3 backed up")
+    }
+}

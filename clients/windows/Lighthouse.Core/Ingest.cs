@@ -1,0 +1,32 @@
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>Import with options: copy from a card or folder, rename, keep a second copy, apply a preset and
+/// keywords. The engine's ingest_images does the work; the other clients build the same arguments.</summary>
+public static class Ingest
+{
+    public const string DefaultRename = "{date}/{date}_{seq}_{name}.{ext}";
+
+    /// <summary>The ingest_images arguments; keywords are comma separated.</summary>
+    public static JsonObject Arguments(string source, string destination, string rename, string backup, string style, string keywords)
+    {
+        var args = new JsonObject { ["folder"] = source, ["recursive"] = true, ["destination"] = destination };
+        if (rename.Trim().Length > 0) args["rename"] = rename.Trim();
+        if (backup.Length > 0) args["backup"] = backup;
+        if (style.Length > 0) args["style"] = style;
+        var words = keywords.Split(',').Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
+        if (words.Count > 0) args["keywords"] = new JsonArray(words.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray());
+        return args;
+    }
+
+    /// <summary>One line for the message after an ingest.</summary>
+    public static string Summary(JsonNode? result)
+    {
+        var imported = result?["import"]?["imported"]?.GetValue<int>() ?? 0;
+        var text = $"Imported {imported} new photo{(imported == 1 ? "" : "s")}";
+        if ((result?["already_in_destination"]?.GetValue<int>() ?? 0) is > 0 and var have) text += $", {have} already there";
+        if ((result?["backed_up"]?.GetValue<int>() ?? 0) is > 0 and var bak) text += $", {bak} backed up";
+        return text;
+    }
+}

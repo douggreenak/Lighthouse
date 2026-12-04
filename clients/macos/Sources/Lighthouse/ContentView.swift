@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var dropping = false
     /// what the open sheet exports; carried in the item so the sheet cannot show a stale list
     @State private var exportRequest: ExportRequest?
+    @State private var ingesting = false
     @State private var presetRequest: PresetRequest?
     @State private var resetTargets: [Photo]?
     @State private var gridWidth: CGFloat = 900
@@ -77,6 +78,8 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { library.survey != nil }, set: { if !$0 { library.survey = nil } })) {
             SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
         }
+        .sheet(isPresented: $ingesting) { IngestSheet().environment(library) }
+        .onReceive(NotificationCenter.default.publisher(for: .ingestPhotos)) { _ in ingesting = true }
         .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
         .sheet(item: $presetRequest) { req in
             VStack(spacing: 0) {

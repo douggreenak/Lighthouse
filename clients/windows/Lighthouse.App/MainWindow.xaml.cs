@@ -494,6 +494,58 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async void OnIngest(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null) return;
+        string source = "", destination = "", backup = "";
+        var presets = new List<string> { "None" };
+        try
+        {
+            var r = await _engine.CallAsync("list_styles", new() { ["limit"] = 2000 });
+            presets.AddRange(Presets.ParseList(r.Json?["styles"]).Select(p => p.Name));
+        }
+        catch (EngineException) { }
+        var panel = new StackPanel { Spacing = 10, Width = 440 };
+        TextBlock FolderRow(string title, Action<string> set)
+        {
+            var text = new TextBlock { Text = "Choose a folder…", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var button = new Button { Content = title };
+            button.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { set(f); text.Text = f; } };
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(150) });
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(button);
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            panel.Children.Add(row);
+            return text;
+        }
+        FolderRow("Copy from…", f => source = f);
+        FolderRow("Copy to…", f => destination = f);
+        FolderRow("Second copy (optional)…", f => backup = f);
+        var rename = new TextBox { Header = "Rename as ({name} {ext} {seq} {date} {year} {month} {day})", Text = Ingest.DefaultRename };
+        var keywords = new TextBox { Header = "Keywords (comma separated)" };
+        var style = new ComboBox { Header = "Develop preset", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = presets, SelectedIndex = 0 };
+        foreach (var c in new UIElement[] { rename, keywords, style }) panel.Children.Add(c);
+        var dialog = new ContentDialog
+        {
+            Title = "Import with options", Content = panel, PrimaryButtonText = "Import", CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (source.Length == 0 || destination.Length == 0) { ShowToast("Choose where to copy from and to.", InfoBarSeverity.Informational); return; }
+        var args = Ingest.Arguments(source, destination, rename.Text, backup, style.SelectedIndex > 0 ? presets[style.SelectedIndex] : "", keywords.Text);
+        Busy.IsActive = true;
+        try
+        {
+            var res = await _engine.CallAsync("ingest_images", args);
+            if (res.IsError) await ShowErrorAsync(res.Text); else ShowToast(Ingest.Summary(res.Json), InfoBarSeverity.Success);
+            await RefreshAsync();
+        }
+        catch (EngineException ex) { await ShowErrorAsync(ex.Message); }
+        finally { Busy.IsActive = false; }
+    }
+
     private async void OnExportSelection(object sender, RoutedEventArgs e)
     {
         var picked = SelectedPhotos();

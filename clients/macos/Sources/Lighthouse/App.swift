@@ -127,6 +127,7 @@ struct LighthouseApp: App {
             CommandGroup(after: .importExport) {
                 Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }
                 Button("Import Lightroom Edits from Sidecars…") { Task { await LibraryModel.shared.importLightroom(catalog: false) } }
+                Button("Import with Copy, Rename and Preset…") { NotificationCenter.default.post(name: .ingestPhotos, object: nil) }
                 Divider()
                 Button("Export…") { NotificationCenter.default.post(name: .exportSelection, object: nil) }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
@@ -138,6 +139,7 @@ struct LighthouseApp: App {
 extension Notification.Name {
     static let importFolder = Notification.Name("LighthouseImportFolder")
     static let exportSelection = Notification.Name("LighthouseExportSelection")
+    static let ingestPhotos = Notification.Name("LighthouseIngest")
     static let selectAll = Notification.Name("LighthouseSelectAll")
     static let applyPreset = Notification.Name("LighthouseApplyPreset")
 }

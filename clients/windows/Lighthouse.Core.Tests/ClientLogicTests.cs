@@ -269,3 +269,19 @@ public class LightroomPresetTests
         Assert.Equal(0.5, Lightroom.ToValues(c2).Values["exposure.exposure"], 6);
     }
 }
+
+public class IngestTests
+{
+    [Fact]
+    public void ArgumentsAndSummary()
+    {
+        var a = Ingest.Arguments("/card", "/photos", " {name}.{ext} ", "/bak", "Warm", "trip, 2026 ,,");
+        Assert.Equal("{name}.{ext}", a["rename"]!.GetValue<string>());
+        Assert.Equal(["trip", "2026"], a["keywords"]!.AsArray().Select(k => k!.GetValue<string>()).ToArray());
+        Assert.Equal("/bak", a["backup"]!.GetValue<string>());
+        Assert.Equal("Warm", a["style"]!.GetValue<string>());
+        Assert.False(Ingest.Arguments("/c", "/p", "", "", "", "").ContainsKey("rename"));
+        Assert.Equal("Imported 1 new photo, 2 already there, 3 backed up",
+            Ingest.Summary(JsonNode.Parse("{\"import\":{\"imported\":1},\"already_in_destination\":2,\"backed_up\":3}")));
+    }
+}

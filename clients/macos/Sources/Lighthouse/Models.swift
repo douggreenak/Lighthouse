@@ -274,6 +274,18 @@ final class LibraryModel {
         await reload()
     }
 
+    /// Copy a card or folder with the options of the import sheet, then import the copies.
+    func ingest(_ options: IngestOptions) async {
+        guard let engine else { return }
+        importing = true
+        defer { importing = false }
+        do {
+            let r = try await engine.call("ingest_images", options.arguments())
+            if r.isError { alert = r.text } else if let j = try r.decodeJSON() as? [String: Any] { message = IngestOptions.summary(j) }
+        } catch { alert = error.localizedDescription }
+        await reload()
+    }
+
     /// An edit was saved: the cached thumbnail is out of date.
     func photoEdited(_ photo: Photo) {
         photo.thumbnail = nil

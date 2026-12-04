@@ -60,6 +60,7 @@
                     <AppBarButton Icon="Download" Label="Lightroom">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
+                                <MenuFlyoutItem Text="Import with copy, rename and preset…" Click="OnIngest" />
                                 <MenuFlyoutItem Text="Import Lightroom edits from a catalog…" Click="OnLrCatalog" />
                                 <MenuFlyoutItem Text="Import Lightroom edits from a folder of sidecars…" Click="OnLrFolder" />
                             </MenuFlyout>
