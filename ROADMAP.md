@@ -6,7 +6,7 @@ Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/iss
 
 ## Where we are
 
-Released: v0.2.0. On `main` since then:
+Released: v0.3.0 (native clients for Linux, macOS and Windows). Before that, v0.2.0 and v0.1.0.
 
 - The engine has cached thumbnails, a live `preview` that skips stale requests, and refuses a second engine on one library. Preview is about 0.5 s at 512 px, short of the 100 ms goal (#46).
 - A GTK 4 + libadwaita client for Linux: library, viewer, six edit panels with 57 sliders, undo and redo, histogram, culling keys, filters, presets, 100% zoom and pan, export.
@@ -32,7 +32,7 @@ Still true of v0.2.0:
 
 ## Next up, in order
 
-1. **Get the clients into people's hands.** Nothing native can be installed yet: Flatpak (#19), signed and notarized macOS build (#25), Windows installer (#30), and an install test of what CI already builds (#8). Until then v0.3 stays unreleased.
+1. **Get the clients into people's hands.** Nothing native can be installed yet: Flatpak (#19), signed and notarized macOS build (#25), Windows installer (#30), and an install test of what CI already builds (#8).
 2. **Finish the native clients.** Windows and macOS are run on real machines against the real engine (issues #26 to #29 closed). Left: light mode and menu flyouts on Windows, signing and installers (#25, #30), and a macOS build for Intel as well as arm64.
 3. **Preview speed (#46).** About 0.5 s at 512 px against a 100 ms goal. The cost is rebuilding the pixelpipe on every call; keeping one pipe per open photo and changing only the modules that moved is the way to get there.
 4. **Lightroom migration (#31 to #35).** The reason most people will try this. Develop settings first, because a catalog without its edits is not a migration.
