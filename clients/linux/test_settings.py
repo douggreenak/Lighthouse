@@ -26,3 +26,11 @@ assert describe_photo("a.jpg", 1, False, []) == "a.jpg, 1 star"
 assert describe_photo("a.jpg", 0, False, None) == "a.jpg, no stars"
 assert describe_photo("a.jpg", 4, True, []) == "a.jpg, rejected"
 print("accessibility text ok")
+
+from lighthouse_gtk.develop import SECTIONS
+from lighthouse_gtk.settings import section_ops
+basic = next(s for s in SECTIONS if s.id == "basic")
+assert "exposure" in section_ops(basic)
+detail = next(s for s in SECTIONS if s.id == "detail")
+assert "sharpen" in section_ops(detail) and "exposure" not in section_ops(detail)
+print("section ops ok")

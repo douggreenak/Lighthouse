@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        BuildPasteOnlyMenu();
         Title = "Lighthouse";
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();          // Windows 11; plain on 10
         ExtendsContentIntoTitleBar = true;
@@ -275,10 +276,22 @@ public sealed partial class MainWindow : Window
         catch (EngineException e) { ShowToast("Could not read the edits: " + e.Message, InfoBarSeverity.Error); }
     }
 
-    private async Task PasteSettingsAsync()
+    private void BuildPasteOnlyMenu()
+    {
+        foreach (var sec in DevelopTable.Sections)
+        {
+            var item = new MenuFlyoutItem { Text = sec.Title };
+            item.Click += async (_, _) => await PasteSettingsAsync(Settings.SectionOps(sec));
+            PasteOnlyMenu.Items.Add(item);
+        }
+    }
+
+    private async Task PasteSettingsAsync(ISet<string>? only = null)
     {
         if (_engine is null) return;
         if (_clipboard is not { Count: > 0 }) { ShowToast("Copy settings from a photo first.", InfoBarSeverity.Informational); return; }
+        var stackToPaste = only is null ? _clipboard : Settings.Only(_clipboard, only);
+        if (stackToPaste.Count == 0) { ShowToast("The copied settings have nothing in that group.", InfoBarSeverity.Informational); return; }
         var photos = SelectedPhotos();
         if (photos.Count == 0) { ShowToast("Select photos to paste onto.", InfoBarSeverity.Informational); return; }
         try
@@ -288,7 +301,7 @@ public sealed partial class MainWindow : Window
                 var r = await _engine.CallAsync("render", new JsonObject
                 {
                     ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64,
-                    ["stack"] = _clipboard.DeepClone(),
+                    ["stack"] = stackToPaste.DeepClone(),
                 });
                 if (r.IsError) throw new EngineException(r.Text);
                 PhotoEdited(p);

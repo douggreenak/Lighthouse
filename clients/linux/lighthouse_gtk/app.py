@@ -17,8 +17,8 @@ from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
 from .survey import SurveyPage  # noqa: E402
-from .settings import describe, stack_from_history  # noqa: E402
-from .develop import neutral_values, stack_for  # noqa: E402
+from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
+from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
 from .lr_import import TABLE as LR_TABLE, apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
 
@@ -169,6 +169,13 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
+        only = Gio.Menu()
+        for sec in SECTIONS:
+            only.append(sec.title, "win.paste-%s" % sec.id)
+            act = Gio.SimpleAction.new("paste-%s" % sec.id, None)
+            act.connect("activate", lambda *_a, sec=sec: self.paste_settings(section_ops(sec)))
+            self.add_action(act)
+        photo_menu.append_submenu("Paste only…", only)
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check library for missing photos…", "win.check-library")
@@ -376,12 +383,18 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         self.engine.call("get_history", imgid=photo.imgid).add_done_callback(done)
 
-    def paste_settings(self):
+    def paste_settings(self, ops=None):
+        """Paste the copied settings onto the selection; `ops` limits it to some modules."""
         photos = self.picked_photos()
         stack = getattr(self, "clipboard", None)
         if not stack:
             self.toast("Copy settings from a photo first")
             return
+        if ops is not None:
+            stack = only_sections(stack, ops)
+            if not stack:
+                self.toast("The copied settings have nothing in that group")
+                return
         if not photos:
             self.toast("Select photos to paste onto")
             return

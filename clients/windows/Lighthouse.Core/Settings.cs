@@ -40,6 +40,17 @@ public static class Settings
         return stack;
     }
 
+    /// <summary>The engine modules whose sliders sit in a develop panel section. Pasting a section applies whole
+    /// modules, so a module that feeds sliders in two sections (color balance rgb) comes along with either.</summary>
+    public static HashSet<string> SectionOps(DevSection section) => section.Params.Select(p => p.Op).ToHashSet();
+
+    public static JsonArray Only(JsonArray stack, ISet<string> ops)
+    {
+        var kept = new JsonArray();
+        foreach (var e in stack) if (ops.Contains(e!["operation"]!.GetValue<string>())) kept.Add(e.DeepClone());
+        return kept;
+    }
+
     public static string Describe(int n, string name) =>
         n == 0 ? $"{name} has no edits to copy" : $"Copied {n} edit{(n == 1 ? "" : "s")} from {name}";
 }

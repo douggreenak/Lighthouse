@@ -40,3 +40,12 @@ def describe(n, name):
     if n == 0:
         return "%s has no edits to copy" % name
     return "Copied %d edit%s from %s" % (n, "" if n == 1 else "s", name)
+
+
+def section_ops(section):
+    """The engine modules whose sliders sit in a develop panel section.
+
+    Pasting a section applies whole modules, so a module that feeds sliders in two sections
+    (color balance rgb) comes along with either.
+    """
+    return {s.op for s in section.sliders}

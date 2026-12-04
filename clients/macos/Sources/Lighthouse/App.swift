@@ -105,6 +105,11 @@ struct LighthouseApp: App {
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
+                Menu("Paste Only") {
+                    ForEach(Develop.sections) { sec in
+                        Button(sec.title) { Task { await lib.pasteSettings(to: lib.contextPhotos, only: sec) } }
+                    }
+                }
                 Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
                 Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
                 Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }

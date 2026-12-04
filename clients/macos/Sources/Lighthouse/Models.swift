@@ -472,8 +472,14 @@ final class LibraryModel {
                                 : "Copied \(stack.count) edit\(stack.count == 1 ? "" : "s") from \(photo.name)"
     }
 
-    func pasteSettings(to photos: [Photo]) async {
-        guard let engine, let stack = clipboard, !stack.isEmpty, !photos.isEmpty else { return }
+    /// Paste the copied settings; `only` limits it to the modules of one develop section.
+    func pasteSettings(to photos: [Photo], only section: DevSection? = nil) async {
+        guard let engine, var stack = clipboard, !stack.isEmpty, !photos.isEmpty else { return }
+        if let section {
+            let ops = Set(section.params.map(\.op))
+            stack = stack.filter { ops.contains($0["operation"] as? String ?? "") }
+            if stack.isEmpty { message = "The copied settings have nothing in \(section.title)"; return }
+        }
         for p in photos {
             _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
             photoEdited(p)
