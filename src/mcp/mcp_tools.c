@@ -308,7 +308,8 @@ static JsonNode *_tool_list_images(JsonObject *args)
                                           _arg_int(args, "rating", -1),
                                           _arg_string(args, "color"),
                                           _arg_bool(args, "rejected", FALSE),
-                                          _arg_int(args, "film_roll", 0), &err);
+                                          _arg_int(args, "film_roll", 0),
+                                          _arg_string(args, "tag"), &err);
   return _json_text_or_err(json, err);
 }
 
@@ -385,6 +386,19 @@ static JsonNode *_tool_ingest_images(JsonObject *args)
                                             _arg_string(args, "destination"), _arg_string(args, "rename"),
                                             _arg_string(args, "backup"), _arg_string(args, "style"),
                                             _arg_array(args, "keywords"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_list_tags(JsonObject *args)
+{
+  return _json_text_or_err(dt_bridge_list_tags_json(), NULL);
+}
+
+static JsonNode *_tool_tag_images(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_tag_images_json(_arg_array(args, "imgids"), _arg_array(args, "tags"),
+                                         _arg_bool(args, "remove", FALSE), &err);
   return _json_text_or_err(json, err);
 }
 
@@ -612,6 +626,8 @@ static const mcp_handler_t _handlers[] = {
   { "check_library",    _tool_check_library },
   { "backup_library",   _tool_backup_library },
   { "ingest_images",    _tool_ingest_images },
+  { "list_tags",        _tool_list_tags },
+  { "tag_images",       _tool_tag_images },
   { "duplicate_image",  _tool_duplicate_image },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },

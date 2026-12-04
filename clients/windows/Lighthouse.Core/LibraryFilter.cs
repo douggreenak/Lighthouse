@@ -13,10 +13,11 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
     public bool Active => Rating > 0 || Color is not null || Rejected;
 
     /// <summary>Arguments for the engine's list_images.</summary>
-    public JsonObject Query(int? filmRoll = null)
+    public JsonObject Query(int? filmRoll = null, string? tag = null)
     {
         var q = new JsonObject();
         if (filmRoll is { } roll) q["film_roll"] = roll;
+        if (!string.IsNullOrEmpty(tag)) q["tag"] = tag;
         if (Rating > 0) q["rating"] = Rating;
         if (Color is not null) q["color"] = Color;
         if (Rejected) q["rejected"] = true;

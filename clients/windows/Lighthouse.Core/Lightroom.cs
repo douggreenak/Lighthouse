@@ -310,4 +310,80 @@ public static partial class Lightroom
         }
         return done;
     }
+
+    public const string CollectionTag = "Lightroom|Collections|";
+
+    /// <summary>The catalog's collections as collection path to photo paths, and the names of its smart collections
+    /// (saved searches Lightroom evaluates itself, so they cannot be copied). A collection in a set is "Set|Collection".</summary>
+    public static (Dictionary<string, List<string>> Collections, List<string> Smart) Collections(
+        string catalog, (string Old, string New)? pathMap = null)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = catalog, Mode = SqliteOpenMode.ReadOnly }.ToString());
+        db.Open();
+        var info = new Dictionary<long, (string Name, string Kind, long? Parent)>();
+        try
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT id_local, name, creationId, parent FROM AgLibraryCollection";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                info[r.GetInt64(0)] = (r.IsDBNull(1) ? "" : r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.IsDBNull(3) ? null : r.GetInt64(3));
+        }
+        catch (SqliteException) { return ([], []); }      // a catalog without collections
+        string PathOf(long id)
+        {
+            var names = new List<string>();
+            var seen = new HashSet<long>();
+            for (long? cur = id; cur is { } c && info.TryGetValue(c, out var rec) && seen.Add(c); cur = rec.Parent)
+                names.Add(rec.Name.Replace("|", "/"));
+            names.Reverse();
+            return string.Join("|", names);
+        }
+        var result = new Dictionary<string, List<string>>();
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT ci.collection, rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension FROM AgLibraryCollectionImage ci
+                JOIN Adobe_images i ON i.id_local = ci.image JOIN AgLibraryFile f ON f.id_local = i.rootFile
+                JOIN AgLibraryFolder fo ON fo.id_local = f.folder JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+                """;
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var id = r.GetInt64(0);
+                if (!info.TryGetValue(id, out var rec) || rec.Kind != "com.adobe.ag.library.collection") continue;
+                var folder = (r.IsDBNull(1) ? "" : r.GetString(1)) + (r.IsDBNull(2) ? "" : r.GetString(2));
+                if (pathMap is { } m && folder.StartsWith(m.Old, StringComparison.Ordinal)) folder = m.New + folder[m.Old.Length..];
+                var key = PathOf(id);
+                if (!result.TryGetValue(key, out var list)) result[key] = list = [];
+                list.Add(folder + r.GetString(3) + "." + r.GetString(4));
+            }
+        }
+        var smart = info.Values.Where(v => v.Kind.Contains("smart_collection")).Select(v => v.Name).Order(StringComparer.Ordinal).ToList();
+        return (result, smart);
+    }
+
+    /// <summary>Tag each collection's photos "Lightroom|Collections|path". Returns collections and photos tagged.</summary>
+    public static async Task<(int Collections, int Photos)> ApplyCollectionsAsync(
+        EngineClient engine, Dictionary<string, List<string>> collections, Action<string>? log = null)
+    {
+        var listed = (await engine.CallAsync("list_images")).Json as JsonArray ?? [];
+        var ids = new Dictionary<string, int>();
+        foreach (var i in listed)
+            if ((i!["version"]?.GetValue<int>() ?? 0) == 0) ids[Path.GetFullPath(i["path"]!.GetValue<string>())] = i["imgid"]!.GetValue<int>();
+        int done = 0, tagged = 0;
+        foreach (var (name, paths) in collections.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            var found = paths.Select(p => ids.TryGetValue(Path.GetFullPath(p), out var id) ? id : -1).Where(id => id > 0).Distinct().Order().ToList();
+            if (found.Count == 0) { log?.Invoke($"collection {name}: none of its photos are in the library"); continue; }
+            var res = await engine.CallAsync("tag_images", new JsonObject
+            {
+                ["imgids"] = new JsonArray(found.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                ["tags"] = new JsonArray(JsonValue.Create(CollectionTag + name)),
+            });
+            if (res.IsError) { log?.Invoke($"could not tag {name}"); continue; }
+            done++; tagged += found.Count;
+        }
+        return (done, tagged);
+    }
 }

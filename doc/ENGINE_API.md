@@ -150,6 +150,22 @@ Copy photos from a card or folder into a destination folder, then import the cop
 | `style` | string | no | a saved style (develop preset) to apply to new photos |
 | `keywords` | array of string | no | tags to attach to new photos |
 
+### `list_tags`
+
+The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' ("Lightroom|Collections|Trips"); darktable's own internal tags are left out.
+
+No arguments.
+
+### `tag_images`
+
+Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | the photos |
+| `tags` | array of string | yes | tag names |
+| `remove` | boolean | no | detach instead of attach |
+
 ### `duplicate_image`
 
 Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.
@@ -174,6 +190,7 @@ List images in the library with their rating and color labels, optionally filter
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `limit` | integer | no | maximum images to return; omit for all |
+| `tag` | string | no | only photos with this tag or one below it in its "\|" hierarchy |
 | `film_roll` | integer | no | exact film roll id from list_film_rolls |
 | `folder` | string | no | substring of the film roll's folder path, e.g. "2026-02"; use film_roll for an exact match |
 | `rating` | integer | no | minimum star rating, 0-5. omit for any |

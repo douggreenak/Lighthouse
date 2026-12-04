@@ -1,4 +1,5 @@
 import CoreGraphics
+import SQLite3
 import XCTest
 @testable import LighthouseCore
 
@@ -205,5 +206,36 @@ final class IngestTests: XCTestCase {
         XCTAssertNil(b.arguments()["rename"])
         XCTAssertEqual(IngestOptions.summary(["import": ["imported": 1], "already_in_destination": 2, "backed_up": 3]),
                        "Imported 1 new photo, 2 already there, 3 backed up")
+    }
+}
+
+final class LightroomCollectionTests: XCTestCase {
+    func testCollectionsAreReadWithTheirSetsAndSmartOnesListed() throws {
+        let path = NSTemporaryDirectory() + "collections-\(UUID().uuidString).lrcat"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
+        let sql = """
+        CREATE TABLE AgLibraryRootFolder(id_local INTEGER PRIMARY KEY, absolutePath TEXT);
+        CREATE TABLE AgLibraryFolder(id_local INTEGER PRIMARY KEY, pathFromRoot TEXT, rootFolder INT);
+        CREATE TABLE AgLibraryFile(id_local INTEGER PRIMARY KEY, baseName TEXT, extension TEXT, folder INT);
+        CREATE TABLE Adobe_images(id_local INTEGER PRIMARY KEY, rootFile INT);
+        CREATE TABLE AgLibraryCollection(id_local INTEGER PRIMARY KEY, name TEXT, creationId TEXT, parent INT);
+        CREATE TABLE AgLibraryCollectionImage(id_local INTEGER PRIMARY KEY, collection INT, image INT);
+        INSERT INTO AgLibraryRootFolder VALUES (1, '/photos/');
+        INSERT INTO AgLibraryFolder VALUES (1, '', 1);
+        INSERT INTO AgLibraryFile VALUES (1, 'a', 'jpg', 1);
+        INSERT INTO Adobe_images VALUES (1, 1);
+        INSERT INTO AgLibraryCollection VALUES (1, 'Trips', 'com.adobe.ag.library.group', NULL);
+        INSERT INTO AgLibraryCollection VALUES (2, 'Iceland', 'com.adobe.ag.library.collection', 1);
+        INSERT INTO AgLibraryCollection VALUES (3, 'Best', 'com.adobe.ag.library.smart_collection', NULL);
+        INSERT INTO AgLibraryCollectionImage VALUES (1, 2, 1);
+        INSERT INTO AgLibraryCollectionImage VALUES (2, 3, 1);
+        """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        let r = Lightroom.collections(inCatalog: path)
+        XCTAssertEqual(r.collections, ["Trips|Iceland": ["/photos/a.jpg"]])
+        XCTAssertEqual(r.smart, ["Best"])
     }
 }

@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private bool _filterRejected;
     private LibraryFilter _filter = new();
     private int? _roll;
+    private string? _tag;
     private bool _syncingFilter;
     private EditorView? _editor;
     private string _configDir = Path.Combine(
@@ -168,6 +169,20 @@ public sealed partial class MainWindow : Window
         foreach (var r in rolls)
             Nav.MenuItems.Add(RollItem(r!["name"]!.GetValue<string>(), r["film_roll"]!.GetValue<int>(),
                                        r["images"]?.GetValue<int>() ?? 0));
+        var tags = ((await _engine.CallAsync("list_tags")).Json as JsonArray ?? []).Where(t => (t?["count"]?.GetValue<int>() ?? 0) > 0).ToList();
+        if (tags.Count > 0)
+        {
+            Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Collections and keywords" });
+            foreach (var t in tags)
+            {
+                var name = t!["name"]!.GetValue<string>();
+                Nav.MenuItems.Add(new NavigationViewItem
+                {
+                    Content = name.Replace("|", " \u203A "), Tag = name, Icon = new SymbolIcon(Symbol.Tag),
+                    InfoBadge = new InfoBadge { Value = t["count"]!.GetValue<int>() },
+                });
+            }
+        }
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 
@@ -183,6 +198,7 @@ public sealed partial class MainWindow : Window
     {
         if (args.SelectedItem is not NavigationViewItem item) return;
         _roll = item.Tag as int?;
+        _tag = item.Tag as string;
         await LoadPhotosAsync();
     }
 
@@ -192,7 +208,7 @@ public sealed partial class MainWindow : Window
         if (_engine is null) return;
         try
         {
-            var images = (await _engine.CallAsync("list_images", _filter.Query(_roll))).Json as JsonArray ?? new JsonArray();
+            var images = (await _engine.CallAsync("list_images", _filter.Query(_roll, _tag))).Json as JsonArray ?? new JsonArray();
             _photos.Clear();
             foreach (var im in _filter.Order(images.Where(i => i is not null).Select(i => i!))) _photos.Add(new PhotoItem(im));
             CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
@@ -630,7 +646,7 @@ public sealed partial class MainWindow : Window
         picker.FileTypeFilter.Add(".lrcat");
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         if ((await picker.PickSingleFileAsync())?.Path is { } path)
-            await ImportLightroomAsync(() => Lightroom.FromCatalog(path));
+            await ImportLightroomAsync(() => Lightroom.FromCatalog(path), path);
     }
 
     private async void OnLrPreset(object sender, RoutedEventArgs e)
@@ -672,7 +688,7 @@ public sealed partial class MainWindow : Window
         if (await PickFolderAsync() is { } folder) await ImportLightroomAsync(() => Lightroom.FromFolder(folder));
     }
 
-    private async Task ImportLightroomAsync(Func<IEnumerable<Lightroom.Entry>> read)
+    private async Task ImportLightroomAsync(Func<IEnumerable<Lightroom.Entry>> read, string? catalog = null)
     {
         if (_engine is null) return;
         Busy.IsActive = true;
@@ -681,6 +697,14 @@ public sealed partial class MainWindow : Window
         {
             var source = await Task.Run(() => read().ToList());
             var done = await Lightroom.ApplyAsync(_engine, source, log: line => log.AppendLine(line));
+            if (catalog is not null)
+            {
+                var (collections, smart) = await Task.Run(() => Lightroom.Collections(catalog));
+                var (tagged, _) = await Lightroom.ApplyCollectionsAsync(_engine, collections, line => log.AppendLine(line));
+                if (tagged > 0) done["collections tagged"] = tagged;
+                if (smart.Count > 0) log.AppendLine("smart collections are saved searches and were not copied: " + string.Join(", ", smart));
+                await RefreshAsync();
+            }
             var summary = string.Join(", ", done.Where(kv => kv.Value > 0).Select(kv => $"{kv.Value} {kv.Key}"));
             await LoadPhotosAsync();
             foreach (var p in _photos) PhotoEdited(p);

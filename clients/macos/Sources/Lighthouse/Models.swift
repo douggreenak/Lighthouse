@@ -33,6 +33,14 @@ struct FilmRoll: Identifiable, Hashable {
     let images: Int
 }
 
+/// A tag (keyword or Lightroom collection) and how many photos carry it.
+struct TagCount: Identifiable, Hashable {
+    let name: String
+    let count: Int
+    var id: String { name }
+    var title: String { name.replacingOccurrences(of: "|", with: " › ") }
+}
+
 let labelColors = ["red", "yellow", "green", "blue", "purple"]
 
 enum SortKey: String, CaseIterable, Identifiable {
@@ -58,6 +66,8 @@ final class LibraryModel {
     var engine: Engine?
     var rolls: [FilmRoll] = []
     var selectedRoll: FilmRoll?          // nil means all photos
+    var tags: [TagCount] = []
+    var selectedTag: String?
     var allPhotos: [Photo] = []
     var message: String?                 // a toast
     var alert: String?                   // an error dialog
@@ -240,8 +250,15 @@ final class LibraryModel {
                                            name: $0["name"] as? String ?? "",
                                            images: $0["images"] as? Int ?? 0) }
             }
+            if let t = try await engine.call("list_tags").decodeJSON() as? [[String: Any]] {
+                tags = t.compactMap { d in
+                    guard let n = d["name"] as? String, let c = d["count"] as? Int, c > 0 else { return nil }
+                    return TagCount(name: n, count: c)
+                }
+            }
             var args: [String: Any] = [:]
             if let roll = selectedRoll { args["film_roll"] = roll.id }
+            if let tag = selectedTag { args["tag"] = tag }
             let l = try await engine.call("list_images", args)
             if let arr = try l.decodeJSON() as? [[String: Any]] {
                 allPhotos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
@@ -325,8 +342,16 @@ final class LibraryModel {
     func importLightroom(path: String, catalog: Bool, report: Bool) async {
         guard let engine else { return }
         let entries = await Task.detached { catalog ? Lightroom.fromCatalog(path) : Lightroom.fromFolder(path) }.value
-        let (counts, log) = await Lightroom.apply(entries, using: engine)
+        var (counts, log) = await Lightroom.apply(entries, using: engine)
         for p in photos { photoEdited(p) }
+        if catalog {
+            let found = await Task.detached { Lightroom.collections(inCatalog: path) }.value
+            let got = await Lightroom.applyCollections(found.collections, using: engine)
+            if got.collections > 0 { counts["collections tagged"] = got.collections }
+            if !found.smart.isEmpty { log.append("smart collections are saved searches and were not copied: " + found.smart.joined(separator: ", ")) }
+            log += got.log
+            await reload()
+        }
         let summary = counts.filter { $0.value > 0 }.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
         if !report { for l in log { FileHandle.standardError.write(Data("drive: lightroom: \(l)\n".utf8)) } }
         guard report else { message = "Lightroom: " + (summary.isEmpty ? "nothing to import" : summary); return }

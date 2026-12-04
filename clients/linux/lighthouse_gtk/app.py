@@ -20,7 +20,8 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
-from .lr_import import TABLE as LR_TABLE, apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
+from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
+                        collections_from_catalog, from_catalog, from_folder)
 
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
@@ -601,20 +602,38 @@ class LibraryWindow(Adw.ApplicationWindow):
                 (r["name"], r["images"], r["film_roll"]) for r in self.rolls]:
             row = Adw.ActionRow(title=label)
             row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
-            row.roll = roll
+            row.roll, row.tag = roll, None
             self.roll_list.append(row)
+        try:
+            tags = [t for t in self.engine.call("list_tags").result(30).json if t["count"] > 0]
+        except EngineError:
+            tags = []
+        if tags:
+            head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
+                label="Collections and keywords", xalign=0, css_classes=["heading", "dim-label"],
+                margin_top=12, margin_start=12, margin_bottom=4))
+            head.roll = head.tag = None
+            self.roll_list.append(head)
+            for t in tags:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")))
+                row.add_suffix(Gtk.Label(label=str(t["count"]), css_classes=["dim-label"]))
+                row.roll, row.tag = None, t["name"]
+                self.roll_list.append(row)
         self.roll_list.select_row(self.roll_list.get_row_at_index(0))
 
     def _on_roll_selected(self, _lb, row):
         if row is None:
             return
+        if not hasattr(row, "tag") or (row.roll is None and row.tag is None and not isinstance(row, Adw.ActionRow)):
+            return
         self._roll = row.roll
+        self._tag = row.tag
         self.reload()
 
     def reload(self):
         """List the current film roll through the filter, in the chosen order."""
         try:
-            images = self.engine.call("list_images", **self.filter.query(self._roll)).result(120).json
+            images = self.engine.call("list_images", **self.filter.query(self._roll, getattr(self, "_tag", None))).result(120).json
         except EngineError as e:
             self._error(str(e))
             return
@@ -717,6 +736,12 @@ class LibraryWindow(Adw.ApplicationWindow):
                 done = apply_lightroom(self.engine, source, out=notes.append)
                 msg = "Lightroom edits: %d applied, %d already edited, %d not in the library" % (
                     done["applied"], done["skipped"], done["not in library"])
+                if not folder:
+                    colls, smart = collections_from_catalog(path, None)
+                    got = apply_collections(self.engine, colls, out=notes.append)
+                    msg += "; %d collection%s tagged" % (got["collections"], "" if got["collections"] == 1 else "s")
+                    if smart:
+                        msg += " (%d smart collection%s not copied)" % (len(smart), "" if len(smart) == 1 else "s")
             except Exception as e:  # a bad catalog is the user's to hear about, not a crash
                 msg = "Could not read that: %s" % e
             GLib.idle_add(self._lr_done, msg)

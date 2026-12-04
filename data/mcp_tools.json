@@ -196,6 +196,25 @@
     }
   },
   {
+    "name": "list_tags",
+    "description": "The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' (\"Lightroom|Collections|Trips\"); darktable's own internal tags are left out.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  },
+  {
+    "name": "tag_images",
+    "description": "Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": { "type": "array", "items": { "type": "integer" }, "description": "the photos" },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "tag names" },
+        "remove": { "type": "boolean", "description": "detach instead of attach" }
+      },
+      "required": ["imgids", "tags"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "duplicate_image",
     "description": "Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.",
     "inputSchema": {
@@ -226,6 +245,7 @@
       "type": "object",
       "properties": {
         "limit": { "description": "maximum images to return; omit for all", "type": "integer" },
+        "tag": { "type": "string", "description": "only photos with this tag or one below it in its \"|\" hierarchy" },
         "film_roll": { "description": "exact film roll id from list_film_rolls", "type": "integer" },
         "folder": { "description": "substring of the film roll's folder path, e.g. \"2026-02\"; use film_roll for an exact match", "type": "string" },
         "rating": { "description": "minimum star rating, 0-5. omit for any", "type": "integer" },

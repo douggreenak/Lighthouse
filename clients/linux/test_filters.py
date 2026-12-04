@@ -23,6 +23,7 @@ def main():
     assert ids("import") == [1, 2, 3, 4]
     assert ids("name") == [2, 4, 3, 1], "case-insensitive, by file name not folder"
     assert ids("rating") == [1, 3, 4, 2], "best first, rejected last, ties by import order"
+    assert LibraryFilter().query(None, "Lightroom|Collections|Trips") == {"tag": "Lightroom|Collections|Trips"}
     print("filters test ok")
 
 

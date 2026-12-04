@@ -15,7 +15,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.engine import Engine  # noqa: E402
-from lighthouse_gtk.lr_import import apply, from_catalog, from_folder  # noqa: E402,F401
+from lighthouse_gtk.lr_import import (apply, apply_collections, collections_from_catalog,  # noqa: E402,F401
+                                      from_catalog, from_folder)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -34,6 +35,11 @@ def main():
     eng = Engine(a.configdir, a.engine)
     try:
         done = apply(eng, source, a.dry_run, a.force)
+        if a.catalog and not a.dry_run:
+            colls, smart = collections_from_catalog(a.catalog, pm)
+            done.update(apply_collections(eng, colls))
+            if smart:
+                print("smart collections are saved searches and were not copied: " + ", ".join(smart))
     finally:
         eng.close()
     print(", ".join("%s: %d" % (k, v) for k, v in done.items()))

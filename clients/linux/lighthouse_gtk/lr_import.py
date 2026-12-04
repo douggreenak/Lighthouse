@@ -107,3 +107,69 @@ def apply(eng, source, dry_run=False, force=False, out=print):
                 continue
         done["applied"] += 1
     return done
+
+
+COLLECTION_TAG = "Lightroom|Collections|"
+IMAGE_PATHS = """
+SELECT ci.collection, rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension
+FROM AgLibraryCollectionImage ci
+JOIN Adobe_images i ON i.id_local = ci.image
+JOIN AgLibraryFile f ON f.id_local = i.rootFile
+JOIN AgLibraryFolder fo ON fo.id_local = f.folder
+JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+"""
+
+
+def collections_from_catalog(catalog, path_map):
+    """(collections, smart): a dict of collection path -> photo paths, and the names of the smart
+    collections, which are saved searches Lightroom evaluates itself and so cannot be copied.
+    A collection inside a collection set is named "Set|Collection"."""
+    db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
+    try:
+        rows = db.execute("SELECT id_local, name, creationId, parent FROM AgLibraryCollection").fetchall()
+        members = db.execute(IMAGE_PATHS).fetchall()
+    except sqlite3.OperationalError:
+        return {}, []                     # a catalog without collections
+    finally:
+        db.close()
+    by_id = {r[0]: r for r in rows}
+
+    def path_of(cid):
+        names, seen = [], set()
+        while cid in by_id and cid not in seen:
+            seen.add(cid)
+            names.append((by_id[cid][1] or "").replace("|", "/"))
+            cid = by_id[cid][3]
+        return "|".join(reversed(names))
+
+    smart = sorted(r[1] for r in rows if "smart_collection" in (r[2] or ""))
+    plain = {r[0] for r in rows if (r[2] or "") in ("com.adobe.ag.library.collection",)}
+    out = {}
+    for cid, root, rel, base, ext in members:
+        if cid not in plain:
+            continue
+        folder = (root or "") + (rel or "")
+        if path_map and folder.startswith(path_map[0]):
+            folder = path_map[1] + folder[len(path_map[0]):]
+        out.setdefault(path_of(cid), []).append(os.path.join(folder, "%s.%s" % (base, ext)))
+    return out, smart
+
+
+def apply_collections(eng, collections, out=print):
+    """Tag each collection's photos "Lightroom|Collections|<path>". Returns the counts."""
+    listed = eng.call("list_images").result(60).json
+    ids = {os.path.realpath(i["path"]): i["imgid"] for i in listed if not i.get("version")}
+    done = {"collections": 0, "tagged": 0, "not in library": 0}
+    for name, paths in sorted(collections.items()):
+        found = sorted({ids[os.path.realpath(p)] for p in paths if os.path.realpath(p) in ids})
+        done["not in library"] += len(paths) - len(found)
+        if not found:
+            out("collection %s: none of its photos are in the library" % name)
+            continue
+        res = eng.call("tag_images", imgids=found, tags=[COLLECTION_TAG + name]).result(60)
+        if res.is_error:
+            out("could not tag %s: %s" % (name, res.text))
+            continue
+        done["collections"] += 1
+        done["tagged"] += len(found)
+    return done

@@ -302,4 +302,71 @@ public enum Lightroom {
         }
         return (counts, log)
     }
+
+    // MARK: - collections
+
+    public static let collectionTag = "Lightroom|Collections|"
+
+    /// The catalog's collections as collection path -> photo paths, and the names of its smart collections (saved
+    /// searches Lightroom evaluates itself, so they cannot be copied). A collection inside a set is "Set|Collection".
+    public static func collections(inCatalog catalog: String, pathMap: (old: String, new: String)? = nil)
+        -> (collections: [String: [String]], smart: [String]) {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(catalog, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return ([:], []) }
+        defer { sqlite3_close(db) }
+        func rows(_ sql: String, _ read: (OpaquePointer) -> Void) -> Bool {
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK, let stmt = st else { sqlite3_finalize(st); return false }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW { read(stmt) }
+            return true
+        }
+        func text(_ st: OpaquePointer, _ c: Int32) -> String { sqlite3_column_text(st, c).map { String(cString: $0) } ?? "" }
+        var info: [Int: (name: String, kind: String, parent: Int?)] = [:]
+        guard rows("SELECT id_local, name, creationId, parent FROM AgLibraryCollection", { st in
+            info[Int(sqlite3_column_int(st, 0))] = (text(st, 1), text(st, 2),
+                                                    sqlite3_column_type(st, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int(st, 3)))
+        }) else { return ([:], []) }
+        func path(_ id: Int) -> String {
+            var names: [String] = [], seen = Set<Int>(), cur: Int? = id
+            while let c = cur, let r = info[c], !seen.contains(c) { seen.insert(c); names.append(r.name.replacingOccurrences(of: "|", with: "/")); cur = r.parent }
+            return names.reversed().joined(separator: "|")
+        }
+        var out: [String: [String]] = [:]
+        _ = rows("""
+            SELECT ci.collection, rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension FROM AgLibraryCollectionImage ci
+            JOIN Adobe_images i ON i.id_local = ci.image JOIN AgLibraryFile f ON f.id_local = i.rootFile
+            JOIN AgLibraryFolder fo ON fo.id_local = f.folder JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+            """, { st in
+            let id = Int(sqlite3_column_int(st, 0))
+            guard info[id]?.kind == "com.adobe.ag.library.collection" else { return }
+            var folder = text(st, 1) + text(st, 2)
+            if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
+            out[path(id), default: []].append(folder + text(st, 3) + "." + text(st, 4))
+        })
+        let smart = info.values.filter { $0.kind.contains("smart_collection") }.map(\.name).sorted()
+        return (out, smart)
+    }
+
+    /// Tag each collection's photos "Lightroom|Collections|<path>". Returns how many collections and photos were tagged.
+    public static func applyCollections(_ collections: [String: [String]], using engine: Engine)
+        async -> (collections: Int, photos: Int, log: [String]) {
+        var ids: [String: Int] = [:]
+        if let r = try? await engine.call("list_images", [:]), let list = try? r.decodeJSON() as? [[String: Any]] {
+            for im in list where (im["version"] as? Int ?? 0) == 0 {
+                if let p = im["path"] as? String, let id = im["imgid"] as? Int { ids[URL(fileURLWithPath: p).standardizedFileURL.path] = id }
+            }
+        }
+        var done = 0, tagged = 0
+        var log: [String] = []
+        for (name, paths) in collections.sorted(by: { $0.key < $1.key }) {
+            let found = Set(paths.compactMap { ids[URL(fileURLWithPath: $0).standardizedFileURL.path] }).sorted()
+            if found.isEmpty { log.append("collection \(name): none of its photos are in the library"); continue }
+            guard let r = try? await engine.call("tag_images", ["imgids": found, "tags": [collectionTag + name]]), !r.isError else {
+                log.append("could not tag \(name)"); continue
+            }
+            done += 1; tagged += found.count
+        }
+        return (done, tagged, log)
+    }
 }

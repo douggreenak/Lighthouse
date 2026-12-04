@@ -21,11 +21,13 @@ class LibraryFilter:
         """True when some photos may be hidden; sorting alone hides nothing."""
         return bool(self.rating or self.color or self.rejected)
 
-    def query(self, film_roll=None):
+    def query(self, film_roll=None, tag=None):
         """Arguments for the engine's list_images."""
         args = {}
         if film_roll is not None:
             args["film_roll"] = film_roll
+        if tag:
+            args["tag"] = tag
         if self.rating:
             args["rating"] = self.rating
         if self.color:

@@ -1881,6 +1881,8 @@ char *dt_bridge_duplicate_image_json(int imgid, char **err)
   return g_strdup_printf("{\"imgid\":%d,\"version\":%d}", (int)dup, version);
 }
 
+static GList *_imgids_from_json(JsonArray *arr, char **err);
+
 static gint _cmp_strp(gconstpointer a, gconstpointer b)
 {
   return g_strcmp0(*(const char *const *)a, *(const char *const *)b);
@@ -2063,6 +2065,71 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   return out;
 }
 
+char *dt_bridge_list_tags_json(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  sqlite3_stmt *st = NULL;
+  const char *q = "SELECT t.name, COUNT(ti.imgid) FROM data.tags t"
+                  " LEFT JOIN main.tagged_images ti ON ti.tagid = t.id"
+                  " WHERE t.name NOT LIKE 'darktable|%' GROUP BY t.id ORDER BY t.name";
+  if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
+  {
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "name");
+      json_builder_add_string_value(b, (const char *)sqlite3_column_text(st, 0));
+      json_builder_set_member_name(b, "count");
+      json_builder_add_int_value(b, sqlite3_column_int(st, 1));
+      json_builder_end_object(b);
+    }
+  }
+  if(st) sqlite3_finalize(st);
+  json_builder_end_array(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+// attach (or detach) tags; a name with '|' is a hierarchy, and the parents need no tags of their own
+char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gboolean remove, char **err)
+{
+  if(_read_only) { _seterr(err, "server is --read-only: cannot tag images"); return NULL; }
+  JsonArray *tags = (JsonArray *)tags_jsonarray;
+  if(!tags || !json_array_get_length(tags)) { _seterr(err, "tag_images: need 'tags'"); return NULL; }
+  GList *ids = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!ids) return NULL;
+  int changed = 0;
+  for(guint k = 0; k < json_array_get_length(tags); k++)
+  {
+    const char *name = json_array_get_string_element(tags, k);
+    if(!name || !*name) continue;
+    guint tagid = 0;
+    if(remove)
+    {
+      if(!dt_tag_exists(name, &tagid)) continue;
+      for(GList *l = ids; l; l = g_list_next(l))
+      {
+        const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+        if(dt_is_tag_attached(tagid, id)) { dt_tag_detach(tagid, id, FALSE, FALSE); changed++; }
+      }
+    }
+    else
+    {
+      if(!dt_tag_new(name, &tagid)) continue;
+      for(GList *l = ids; l; l = g_list_next(l))
+      {
+        const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+        if(!dt_is_tag_attached(tagid, id) && dt_tag_attach(tagid, id, FALSE, FALSE)) changed++;
+      }
+    }
+  }
+  g_list_free(ids);
+  return g_strdup_printf("{\"changed\":%d}", changed);
+}
+
 // which photos the library lists but the disk no longer has, and whether the database itself is sound
 char *dt_bridge_check_library_json(void)
 {
@@ -2229,7 +2296,7 @@ static gchar *_sql_like_escape(const char *in)
 
 char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
                                  const char *color, gboolean rejected_only,
-                                 int film_roll, char **err)
+                                 int film_roll, const char *tag, char **err)
 {
   sqlite3 *db = dt_database_get(darktable.db);
   JsonBuilder *b = json_builder_new();
@@ -2251,6 +2318,10 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
   if(color && *color)
     g_string_append(q, " AND EXISTS (SELECT 1 FROM main.color_labels c"
                        "              WHERE c.imgid = i.id AND c.color = ?3)");
+  // a tag matches itself and everything below it in its hierarchy ("Lightroom" finds "Lightroom|Trips")
+  if(tag && *tag)
+    g_string_append(q, " AND EXISTS (SELECT 1 FROM main.tagged_images ti JOIN data.tags t ON t.id = ti.tagid"
+                       "              WHERE ti.imgid = i.id AND (t.name = ?5 OR substr(t.name, 1, length(?5) + 1) = ?5 || '|'))");
   g_string_append(q, " ORDER BY i.id");
 
   int color_idx = -1;
@@ -2281,6 +2352,7 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
     if(rating >= 0) sqlite3_bind_int(st, 2, rating);
     if(color && *color) sqlite3_bind_int(st, 3, color_idx);
     if(film_roll > 0) sqlite3_bind_int(st, 4, film_roll);
+    if(tag && *tag) sqlite3_bind_text(st, 5, tag, -1, SQLITE_TRANSIENT);
 
     int n = 0;
     while(sqlite3_step(st) == SQLITE_ROW && (limit <= 0 || n < limit))

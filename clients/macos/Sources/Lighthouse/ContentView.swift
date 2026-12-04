@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SidebarItem: Hashable {
-    case all, rejected, roll(FilmRoll), label(String), stars(Int)
+    case all, rejected, roll(FilmRoll), label(String), stars(Int), tag(String)
 }
 
 struct ExportRequest: Identifiable {
@@ -155,6 +155,13 @@ struct ContentView: View {
                     Label(roll.name, systemImage: "folder").badge(roll.images).tag(SidebarItem.roll(roll))
                 }
             }
+            if !library.tags.isEmpty {
+                Section("Collections and keywords") {
+                    ForEach(library.tags) { t in
+                        Label(t.title, systemImage: "tag").badge(t.count).tag(SidebarItem.tag(t.name))
+                    }
+                }
+            }
             Section("Color labels") {
                 ForEach(labelColors, id: \.self) { c in
                     Label { Text(c.capitalized) } icon: { Image(systemName: "circle.fill").foregroundStyle(labelColor(c)) }
@@ -176,8 +183,10 @@ struct ContentView: View {
         var f = LibraryFilter()
         f.text = library.filter.text
         var roll: FilmRoll?
+        var tag: String?
         switch item {
         case .roll(let r): roll = r
+        case .tag(let t): tag = t
         case .label(let c): f.colors = [c]
         case .stars(let n): f.minRating = n
         case .rejected: f.rejects = .only
@@ -185,7 +194,9 @@ struct ContentView: View {
         }
         library.filter = f
         library.selection = []
-        if library.selectedRoll != roll { library.selectedRoll = roll; Task { await library.reload() } }
+        if library.selectedRoll != roll || library.selectedTag != tag {
+            library.selectedRoll = roll; library.selectedTag = tag; Task { await library.reload() }
+        }
     }
 
     // MARK: - grid
@@ -255,6 +266,7 @@ struct ContentView: View {
         switch sidebarSelection {
         case .roll(let r): return r.name
         case .rejected: return "Rejected"
+        case .tag(let t): return t.replacingOccurrences(of: "|", with: " › ")
         case .label(let c): return c.capitalized + " label"
         case .stars(let n): return String(repeating: "★", count: n) + (n < 5 ? " & up" : "")
         default: return "All Photos"

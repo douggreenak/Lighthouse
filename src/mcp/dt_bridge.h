@@ -80,7 +80,7 @@ char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int 
 /** JSON array of { imgid, path } for images in the current library */
 char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
                                  const char *color, gboolean rejected_only,
-                                 int film_roll, char **err);
+                                 int film_roll, const char *tag, char **err);
 
 /** import files into the library: an explicit list, a folder, or both */
 char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
@@ -95,6 +95,10 @@ char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char *
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
                                    const char *destination, const char *pattern, const char *backup,
                                    const char *style, void *keywords_jsonarray, char **err);
+/** the user's tags with how many photos carry each */
+char *dt_bridge_list_tags_json(void);
+/** attach or detach tags (hierarchies use '|') on a list of photos */
+char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gboolean remove, char **err);
 char *dt_bridge_duplicate_image_json(int imgid, char **err);
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 

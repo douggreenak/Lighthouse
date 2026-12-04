@@ -50,6 +50,18 @@ def main(binary, image):
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (1, 1, ?)",
                    ('s = { Exposure2012 = -0.5, Shadows2012 = 30, ToneCurvePV2012 = { 0, 0, }, }',))
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (2, 2, ?)", ('s = { Contrast2012 = 0, }',))
+        db.executescript("""
+        CREATE TABLE AgLibraryCollection(id_local INTEGER PRIMARY KEY, name TEXT, creationId TEXT, parent INT);
+        CREATE TABLE AgLibraryCollectionImage(id_local INTEGER PRIMARY KEY, collection INT, image INT);
+        INSERT INTO AgLibraryCollection VALUES (1, 'Trips', 'com.adobe.ag.library.group', NULL);
+        INSERT INTO AgLibraryCollection VALUES (2, 'Iceland', 'com.adobe.ag.library.collection', 1);
+        INSERT INTO AgLibraryCollection VALUES (3, 'Best', 'com.adobe.ag.library.smart_collection', NULL);
+        INSERT INTO AgLibraryCollection VALUES (4, 'Family', 'com.adobe.ag.library.collection', NULL);
+        INSERT INTO AgLibraryCollectionImage VALUES (1, 2, 1);
+        INSERT INTO AgLibraryCollectionImage VALUES (2, 2, 2);
+        INSERT INTO AgLibraryCollectionImage VALUES (3, 4, 2);
+        INSERT INTO AgLibraryCollectionImage VALUES (4, 3, 1);
+        """)
         db.commit()
         db.close()
 
@@ -75,6 +87,13 @@ def main(binary, image):
             assert abs(edits(eng, copies[0]["imgid"])["exposure.exposure"] - 1.5) < 0.01
             r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
             assert r["virtual copies"] == 0, r       # a second import does not pile up copies
+
+            colls, smart = lr_develop.collections_from_catalog(cat, None)
+            assert sorted(colls) == ["Family", "Trips|Iceland"] and smart == ["Best"], (colls, smart)
+            r = lr_develop.apply_collections(eng, colls, out=log.append)
+            assert r == {"collections": 2, "tagged": 3, "not in library": 0}, r
+            tagged = eng.call("list_images", tag="Lightroom|Collections|Trips").result(30).json
+            assert sorted(os.path.basename(i["path"]) for i in tagged) == ["b.jpg", "c.jpg"], tagged
 
             # a second run must not touch photos that now have edits
             r = lr_develop.apply(eng, lr_develop.from_folder(photos), out=log.append)
