@@ -25,7 +25,7 @@ label to reset it.
 
 `--screenshot FILE.png` saves a picture of the window and quits (no Screen Recording
 permission is needed, so it works over SSH). With any of these options the picture is
-taken after they have run, in this order. Write each as `--option=value`:
+taken after they have run, in this order. Write each as `--option=value`, and put `--screenshot` and `--screenshot-delay` before the others (the window did not appear with them last):
 
     --import-lightroom=PATH   a folder of XMP sidecars, or a .lrcat catalog
     --cull=3x                 rating keys typed on the first photo
