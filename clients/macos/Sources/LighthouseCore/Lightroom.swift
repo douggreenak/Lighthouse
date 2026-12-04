@@ -57,7 +57,7 @@ public enum Lightroom {
     /// Settings present in every Lightroom edit that say nothing about it.
     private static let bookkeeping: Set<String> = [
         "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
-        "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+        "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
         "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
         "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
@@ -148,11 +148,23 @@ public enum Lightroom {
 
     private static func number(_ s: String) -> Double? { Double(s.replacingOccurrences(of: "+", with: "")) }
 
+    static let crop = ["CropLeft": "crop.cx", "CropTop": "crop.cy", "CropRight": "crop.cw", "CropBottom": "crop.ch"]
+
     /// Slider values (only those that differ from neutral) and the settings with no slider here.
     /// Values are clamped to each slider's range.
     public static func toValues(_ crs: [String: String]) -> (values: [String: Double], unmapped: [String]) {
         var values: [String: Double] = [:]
         var unmapped = Set<String>()
+        if crs["HasCrop"]?.lowercased() == "true" {
+            // Lightroom's crop edges are fractions of the frame; the crop sliders are percentages
+            for (name, key) in crop {
+                if let n = crs[name].flatMap(number), let slider = Develop.param(key) {
+                    let v = max(slider.lo, min(slider.hi, n * 100))
+                    if v != slider.neutral { values[key] = v }
+                }
+            }
+            if let a = crs["CropAngle"].flatMap(number), a != 0 { unmapped.insert("CropAngle") }
+        }
         for (name, raw) in crs {
             if bookkeeping.contains(name) || ["Camera", "Lens", "Crop", "Orientation"].contains(where: name.hasPrefix) { continue }
             let n = number(raw)

@@ -51,6 +51,12 @@ def main():
     v, _ = to_values({"Exposure2012": "99", "Temperature": "0"}, TABLE)
     assert v["exposure.exposure"] == 5, "clamped to the slider's range"
     assert "channelmixerrgb.temperature" not in v
+    v, un = to_values({"HasCrop": "True", "CropLeft": "0.1", "CropTop": "0", "CropRight": "0.9",
+                       "CropBottom": "1", "CropAngle": "2.5"}, TABLE)
+    assert abs(v["crop.cx"] - 10) < 1e-9 and abs(v["crop.cw"] - 90) < 1e-9, v
+    assert "crop.cy" not in v and "crop.ch" not in v and un == ["CropAngle"], (v, un)
+    v, _ = to_values({"HasCrop": "False", "CropLeft": "0.1"}, TABLE)
+    assert "crop.cx" not in v
     print("lightroom test ok")
 
 

@@ -97,6 +97,16 @@ final class InfoAndPresetTests: XCTestCase {
 }
 
 final class LightroomTests: XCTestCase {
+    func testCropEdgesBecomeCropPercentages() {
+        let (v, un) = Lightroom.toValues(["HasCrop": "True", "CropLeft": "0.1", "CropTop": "0", "CropRight": "0.9",
+                                          "CropBottom": "1", "CropAngle": "2.5"])
+        XCTAssertEqual(v["crop.cx"]!, 10, accuracy: 1e-9)
+        XCTAssertEqual(v["crop.cw"]!, 90, accuracy: 1e-9)
+        XCTAssertNil(v["crop.cy"])
+        XCTAssertEqual(un, ["CropAngle"])
+        XCTAssertNil(Lightroom.toValues(["HasCrop": "False", "CropLeft": "0.1"]).values["crop.cx"])
+    }
+
     func testLightroomPresets() {
         let lrt = "s = {\n\ttitle = \"Warm Pop\",\n\tvalue = {\n\t\tsettings = {\n\t\t\tExposure2012 = 0.5,\n\t\t\tToneCurvePV2012 = {\n\t\t\t\t{ 0, 0 }, { 255, 255 },\n\t\t\t},\n\t\t\tVibrance = 15,\n\t\t},\n\t},\n}\n"
         let (name, crs) = Lightroom.parsePreset(lrt, filename: "x.lrtemplate")

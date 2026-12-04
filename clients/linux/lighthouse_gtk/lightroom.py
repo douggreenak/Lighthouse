@@ -59,7 +59,7 @@ MAP = {
 # Settings that are present in every Lightroom edit and say nothing about it.
 BOOKKEEPING = {
     "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
-    "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+    "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
     "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
     "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
     "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
@@ -106,6 +106,9 @@ def parse_lua(text):
     return out
 
 
+CROP = {"CropLeft": "crop.cx", "CropTop": "crop.cy", "CropRight": "crop.cw", "CropBottom": "crop.ch"}
+
+
 def _number(s):
     try:
         return float(str(s).replace("+", ""))
@@ -121,6 +124,16 @@ def to_values(crs, table):
     settings that change the picture in Lightroom and have no slider here.
     """
     values, unmapped = {}, []
+    if str(crs.get("HasCrop", "")).lower() == "true":
+        # Lightroom's crop edges are fractions of the frame; the crop sliders are percentages
+        for name, key in CROP.items():
+            n, s = _number(crs.get(name)), table.get(key)
+            if n is not None and s is not None:
+                v = max(s.lo, min(s.hi, n * 100))
+                if v != s.neutral:
+                    values[key] = v
+        if (_number(crs.get("CropAngle")) or 0) != 0:
+            unmapped.append("CropAngle")
     for name, raw in crs.items():
         if name in BOOKKEEPING or name.startswith(("Camera", "Lens", "Crop", "Orientation")):
             continue

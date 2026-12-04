@@ -65,7 +65,7 @@ public static partial class Lightroom
     private static readonly HashSet<string> Bookkeeping =
     [
         "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
-        "AlreadyApplied", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
+        "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
         "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
         "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
@@ -147,6 +147,11 @@ public static partial class Lightroom
     private static double? Number(string s) =>
         double.TryParse(s.Replace("+", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null;
 
+    private static readonly Dictionary<string, string> CropKeys = new()
+    {
+        ["CropLeft"] = "crop.cx", ["CropTop"] = "crop.cy", ["CropRight"] = "crop.cw", ["CropBottom"] = "crop.ch",
+    };
+
     /// <summary>
     /// Slider values (only those that differ from neutral) and the settings with no slider here.
     /// Values are clamped to each slider's range.
@@ -156,6 +161,17 @@ public static partial class Lightroom
         var table = DevelopTable.All.ToDictionary(p => p.Key);
         var values = new Dictionary<string, double>();
         var unmapped = new SortedSet<string>(StringComparer.Ordinal);
+        if (crs.TryGetValue("HasCrop", out var has) && has.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            // Lightroom's crop edges are fractions of the frame; the crop sliders are percentages
+            foreach (var (name, key) in CropKeys)
+                if (crs.TryGetValue(name, out var rawEdge) && Number(rawEdge) is { } edge && table.TryGetValue(key, out var cs))
+                {
+                    var v = Math.Max(cs.Lo, Math.Min(cs.Hi, edge * 100));
+                    if (v != cs.Neutral) values[key] = v;
+                }
+            if (crs.TryGetValue("CropAngle", out var angle) && Number(angle) is { } a && a != 0) unmapped.Add("CropAngle");
+        }
         foreach (var (name, raw) in crs)
         {
             if (Bookkeeping.Contains(name) || name.StartsWith("Camera") || name.StartsWith("Lens")

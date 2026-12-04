@@ -38,6 +38,20 @@ public class LightroomTests
         """;
 
     [Fact]
+    public void CropEdgesBecomeCropPercentages()
+    {
+        var (v, un) = Lightroom.ToValues(new Dictionary<string, string>
+        {
+            ["HasCrop"] = "True", ["CropLeft"] = "0.1", ["CropTop"] = "0", ["CropRight"] = "0.9", ["CropBottom"] = "1", ["CropAngle"] = "2.5",
+        });
+        Assert.Equal(10, v["crop.cx"], 9);
+        Assert.Equal(90, v["crop.cw"], 9);
+        Assert.DoesNotContain("crop.cy", v.Keys);
+        Assert.Equal(["CropAngle"], un);
+        Assert.DoesNotContain("crop.cx", Lightroom.ToValues(new Dictionary<string, string> { ["HasCrop"] = "False", ["CropLeft"] = "0.1" }).Values.Keys);
+    }
+
+    [Fact]
     public void SidecarSettingsBecomeSliderValues()
     {
         var x = Lightroom.ParseXmp(Xmp);
