@@ -309,6 +309,36 @@ final class LibraryModel {
         alert.runModal()
     }
 
+    // MARK: - library health
+
+    /// Report photos whose files are gone, and offer to point their folder at where it moved.
+    func checkLibrary() async {
+        guard let engine, let r = try? await engine.call("check_library"),
+              let report = try? r.decodeJSON() as? [String: Any] else { message = "Could not check the library"; return }
+        let missing = report["missing"] as? [[String: Any]] ?? []
+        let database = report["database"] as? String ?? "unknown"
+        if database != "ok" { message = "The library database reports a problem: \(database)"; return }
+        guard let first = missing.first, let roll = first["film_roll"] as? Int else {
+            message = "The library is healthy: \(report["images"] as? Int ?? 0) photos, none missing"; return
+        }
+        let count = missing.filter { ($0["film_roll"] as? Int) == roll }.count
+        let folder = ((first["path"] as? String).map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }) ?? ""
+        let alert = NSAlert()
+        alert.messageText = "\(missing.count) photo\(missing.count == 1 ? "" : "s") missing"
+        alert.informativeText = "\(count) of them were in \(folder), which has moved or been deleted. If the folder moved, point Lighthouse at its new place."
+        alert.addButton(withTitle: "Find the Folder…")
+        alert.addButton(withTitle: "Close")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.message = "Where is the folder now?"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if let res = try? await engine.call("relink_film_roll", ["film_roll": roll, "folder": url.path]) {
+            if res.isError { message = res.text } else { message = "Relinked"; await reload() }
+        }
+    }
+
     // MARK: - rating and labels
 
     private func tell(_ tool: String, _ args: [String: Any]) {

@@ -50,6 +50,7 @@
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
+                                <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>

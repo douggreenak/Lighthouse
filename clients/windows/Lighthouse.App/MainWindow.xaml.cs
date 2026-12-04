@@ -288,6 +288,42 @@ public sealed partial class MainWindow : Window
         catch (EngineException e) { ShowToast("Could not paste: " + e.Message, InfoBarSeverity.Error); }
     }
 
+    private async void OnCheckLibrary(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null) return;
+        try
+        {
+            var report = (await _engine.CallAsync("check_library")).Json;
+            var missing = report?["missing"] as JsonArray ?? [];
+            var database = report?["database"]?.GetValue<string>() ?? "unknown";
+            if (database != "ok") { ShowToast("The library database reports a problem: " + database, InfoBarSeverity.Error); return; }
+            if (missing.Count == 0)
+            {
+                ShowToast($"The library is healthy: {report?["images"]?.GetValue<int>() ?? 0} photos, none missing.", InfoBarSeverity.Success);
+                return;
+            }
+            var roll = missing[0]!["film_roll"]!.GetValue<int>();
+            var count = missing.Count(m => m!["film_roll"]!.GetValue<int>() == roll);
+            var folder = System.IO.Path.GetDirectoryName(missing[0]!["path"]!.GetValue<string>());
+            var dialog = new ContentDialog
+            {
+                Title = $"{missing.Count} photo{(missing.Count == 1 ? "" : "s")} missing",
+                Content = $"{count} of them were in {folder}, which has moved or been deleted. If the folder moved, point Lighthouse at its new place.",
+                PrimaryButtonText = "Find the folder…", CloseButtonText = "Close",
+                DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+            picker.FileTypeFilter.Add("*");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            if (await picker.PickSingleFolderAsync() is not { } moved) return;
+            var res = await _engine.CallAsync("relink_film_roll", new JsonObject { ["film_roll"] = roll, ["folder"] = moved.Path });
+            if (res.IsError) ShowToast(res.Text, InfoBarSeverity.Error);
+            else { ShowToast("Relinked.", InfoBarSeverity.Success); await LoadPhotosAsync(); }
+        }
+        catch (EngineException ex) { ShowToast("Could not check the library: " + ex.Message, InfoBarSeverity.Error); }
+    }
+
     private async Task ResetEditsAsync()
     {
         if (_engine is null) return;
