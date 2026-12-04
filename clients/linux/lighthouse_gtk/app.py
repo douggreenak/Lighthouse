@@ -16,6 +16,7 @@ from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
+from .settings import describe, stack_from_history  # noqa: E402
 from .lr_import import apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
 
 APP_ID = "io.github.douggreenak.Lighthouse"
@@ -158,7 +159,16 @@ class LibraryWindow(Adw.ApplicationWindow):
         menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
         header.pack_start(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                                          tooltip_text="Bring in Lightroom edits"))
-        for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder)):
+        photo_menu = Gio.Menu()
+        photo_menu.append("Copy settings", "win.copy-settings")
+        photo_menu.append("Paste settings", "win.paste-settings")
+        photo_menu.append("Reset edits", "win.reset-edits")
+        header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
+                                         tooltip_text="Copy edits from one photo onto others"))
+        for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
+                              ("copy-settings", lambda *_a: self.copy_settings()),
+                              ("paste-settings", lambda *_a: self.paste_settings()),
+                              ("reset-edits", lambda *_a: self.reset_edits())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
             self.add_action(act)
@@ -271,7 +281,69 @@ class LibraryWindow(Adw.ApplicationWindow):
         return self.picked_photos() or [self.store.get_item(i)
                                         for i in range(self.store.get_n_items())]
 
+    # -- copy and paste settings -----------------------------------------
+    def copy_settings(self):
+        photos = self.picked_photos()
+        if len(photos) != 1:
+            self.toast("Select the one photo to copy from")
+            return
+        photo = photos[0]
+        name = os.path.basename(photo.path)
+
+        def done(f):
+            try:
+                history = f.result().json()
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(self.toast, "Could not read the edits: %s" % e)
+                return
+            self.clipboard = stack_from_history(history if isinstance(history, list) else [])
+            GLib.idle_add(self.toast, describe(len(self.clipboard), name))
+
+        self.engine.call("get_history", imgid=photo.imgid).add_done_callback(done)
+
+    def paste_settings(self):
+        photos = self.picked_photos()
+        stack = getattr(self, "clipboard", None)
+        if not stack:
+            self.toast("Copy settings from a photo first")
+            return
+        if not photos:
+            self.toast("Select photos to paste onto")
+            return
+        futures = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack)
+                   for p in photos]
+
+        def done(_f):
+            try:
+                [f.result() for f in futures]
+            except EngineError as e:
+                GLib.idle_add(self.toast, "Could not paste: %s" % e)
+                return
+            for p in photos:
+                GLib.idle_add(self.photo_edited, p)
+            GLib.idle_add(self.toast, "Pasted settings onto %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
+
+        futures[-1].add_done_callback(done)
+
+    def reset_edits(self):
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select photos first")
+            return
+        futures = [self.engine.call("reset_history", imgid=p.imgid) for p in photos]
+
+        def done(_f):
+            for p in photos:
+                GLib.idle_add(self.photo_edited, p)
+            GLib.idle_add(self.toast, "Reset the edits of %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
+
+        futures[-1].add_done_callback(done)
+
     def _on_grid_key(self, _ctl, keyval, _code, state):
+        ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_C, Gdk.KEY_c, Gdk.KEY_V, Gdk.KEY_v):
+            (self.copy_settings if keyval in (Gdk.KEY_C, Gdk.KEY_c) else self.paste_settings)()
+            return True
         if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
             return False
         char = chr(keyval) if 0 < keyval < 128 else ""

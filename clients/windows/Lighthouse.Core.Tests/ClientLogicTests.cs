@@ -228,3 +228,27 @@ public class ExportTests
         Assert.False(b.ContainsKey("quality"));
     }
 }
+
+public class SettingsTests
+{
+    [Fact]
+    public void CopiesTheLatestPlainSettingsOfEachModule()
+    {
+        var h = JsonNode.Parse("""
+        [
+          {"operation":"exposure","enabled":true,"multi_priority":0,"fields":{"exposure":0.3}},
+          {"operation":"exposure","enabled":true,"multi_priority":0,"fields":{"exposure":0.5}},
+          {"operation":"colorin","enabled":true,"multi_priority":0,"fields":{"x":1}},
+          {"operation":"sharpen","enabled":false,"multi_priority":1,"fields":{"radius":2}},
+          {"operation":"curve","enabled":true,"multi_priority":0,"fields":{"nodes":[1,2]}},
+          {"operation":"colorbalancergb","enabled":false,"multi_priority":0,"fields":{"saturation":2.0}}
+        ]
+        """);
+        var s = Settings.StackFromHistory(h);
+        Assert.Equal(["colorbalancergb", "exposure"], s.Select(e => e!["operation"]!.GetValue<string>()).ToArray());
+        Assert.Equal(0.5, s[1]!["params"]!["exposure"]!.GetValue<double>());
+        Assert.False(s[0]!["enabled"]!.GetValue<bool>());
+        Assert.Equal("a.jpg has no edits to copy", Settings.Describe(0, "a.jpg"));
+        Assert.Equal("Copied 1 edit from a.jpg", Settings.Describe(1, "a.jpg"));
+    }
+}

@@ -246,9 +246,76 @@ public sealed partial class MainWindow : Window
     // -- culling ---------------------------------------------------------
     private List<PhotoItem> SelectedPhotos() => PhotoGrid.SelectedItems.OfType<PhotoItem>().ToList();
 
+    private JsonArray? _clipboard;
+
+    private async void OnCopySettings(object sender, RoutedEventArgs e) => await CopySettingsAsync();
+    private async void OnPasteSettings(object sender, RoutedEventArgs e) => await PasteSettingsAsync();
+    private async void OnResetEdits(object sender, RoutedEventArgs e) => await ResetEditsAsync();
+
+    private async Task CopySettingsAsync()
+    {
+        if (_engine is null) return;
+        if (SelectedPhotos() is not [var photo]) { ShowToast("Select the one photo to copy from.", InfoBarSeverity.Informational); return; }
+        try
+        {
+            var res = await _engine.CallAsync("get_history", new JsonObject { ["imgid"] = photo.ImgId });
+            _clipboard = Settings.StackFromHistory(res.Json);
+            ShowToast(Settings.Describe(_clipboard.Count, photo.Name), InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Could not read the edits: " + e.Message, InfoBarSeverity.Error); }
+    }
+
+    private async Task PasteSettingsAsync()
+    {
+        if (_engine is null) return;
+        if (_clipboard is not { Count: > 0 }) { ShowToast("Copy settings from a photo first.", InfoBarSeverity.Informational); return; }
+        var photos = SelectedPhotos();
+        if (photos.Count == 0) { ShowToast("Select photos to paste onto.", InfoBarSeverity.Informational); return; }
+        try
+        {
+            foreach (var p in photos)
+            {
+                var r = await _engine.CallAsync("render", new JsonObject
+                {
+                    ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64,
+                    ["stack"] = _clipboard.DeepClone(),
+                });
+                if (r.IsError) throw new EngineException(r.Text);
+                PhotoEdited(p);
+            }
+            ShowToast($"Pasted settings onto {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Could not paste: " + e.Message, InfoBarSeverity.Error); }
+    }
+
+    private async Task ResetEditsAsync()
+    {
+        if (_engine is null) return;
+        var photos = SelectedPhotos();
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        try
+        {
+            foreach (var p in photos)
+            {
+                await _engine.CallAsync("reset_history", new JsonObject { ["imgid"] = p.ImgId });
+                PhotoEdited(p);
+            }
+            ShowToast($"Reset the edits of {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Could not reset: " + e.Message, InfoBarSeverity.Error); }
+    }
+
     private async void OnGridKey(object sender, KeyRoutedEventArgs e)
     {
         if (_editor is not null) return;
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && shift && e.Key is VirtualKey.C or VirtualKey.V)
+        {
+            e.Handled = true;
+            if (e.Key == VirtualKey.C) await CopySettingsAsync(); else await PasteSettingsAsync();
+            return;
+        }
         var c = e.Key switch
         {
             >= VirtualKey.Number0 and <= VirtualKey.Number9 => (char)('0' + (e.Key - VirtualKey.Number0)),

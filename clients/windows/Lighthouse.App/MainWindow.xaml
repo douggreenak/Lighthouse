@@ -44,6 +44,15 @@
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton Icon="Share" Label="Export" Click="OnExportSelection" />
+                    <AppBarButton Icon="Edit" Label="Photo">
+                        <AppBarButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
+                                <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
+                                <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
+                            </MenuFlyout>
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
                     <AppBarButton Icon="Download" Label="Lightroom">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
