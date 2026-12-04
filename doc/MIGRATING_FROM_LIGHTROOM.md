@@ -66,9 +66,6 @@ editor is still in the application.
 - Import works from a real catalog only as far as it has been tested: the catalog reader is checked
   against a catalog built to Lightroom's schema, and has not yet been run on a large real catalog
   (see issue #7). Try it on a copy of the catalog and report what breaks.
-- Imported photos are marked as edited, so Lighthouse will not run its own auto-adjustments over them.
-- Lightroom's "As Shot" white balance on raw files has no number in the sidecar; those photos open with
-  the camera's own white balance.
 
 ## Where things are
 
