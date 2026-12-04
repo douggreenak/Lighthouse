@@ -12,7 +12,7 @@ public class DevelopTests
     [Fact]
     public void TableIsConsistent()
     {
-        Assert.Equal(57, DevelopTable.All.Length);
+        Assert.Equal(81, DevelopTable.All.Length);
         Assert.Equal(DevelopTable.All.Length, DevelopTable.All.Select(p => p.Key).Distinct().Count());
         foreach (var p in DevelopTable.All)
             Assert.True(p.Lo < p.Hi && p.Lo <= p.Neutral && p.Neutral <= p.Hi, p.Key);
