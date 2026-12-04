@@ -163,12 +163,14 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
         photo_menu.append("Reset edits", "win.reset-edits")
+        photo_menu.append("Check library for missing photos…", "win.check-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
-                              ("reset-edits", lambda *_a: self.reset_edits())):
+                              ("reset-edits", lambda *_a: self.reset_edits()),
+                              ("check-library", lambda *_a: self.check_library())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
             self.add_action(act)
@@ -292,7 +294,7 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         def done(f):
             try:
-                history = f.result().json()
+                history = f.result().json
             except (EngineError, ValueError) as e:
                 GLib.idle_add(self.toast, "Could not read the edits: %s" % e)
                 return
@@ -338,6 +340,64 @@ class LibraryWindow(Adw.ApplicationWindow):
             GLib.idle_add(self.toast, "Reset the edits of %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
 
         futures[-1].add_done_callback(done)
+
+    # -- library health ---------------------------------------------------
+    def check_library(self):
+        def done(f):
+            try:
+                report = f.result().json
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(self.toast, "Could not check the library: %s" % e)
+                return
+            GLib.idle_add(self._health_report, report)
+
+        self.engine.call("check_library").add_done_callback(done)
+
+    def _health_report(self, report):
+        missing = report.get("missing", [])
+        if report.get("database") != "ok":
+            self.toast("The library database reports a problem: %s" % report.get("database"))
+        elif not missing:
+            self.toast("The library is healthy: %d photos, none missing" % report.get("images", 0))
+        else:
+            roll = missing[0]["film_roll"]
+            count = sum(1 for m in missing if m["film_roll"] == roll)
+            folder = os.path.dirname(missing[0]["path"])
+            dlg = Adw.AlertDialog(
+                heading="%d photo%s missing" % (len(missing), "" if len(missing) == 1 else "s"),
+                body="%d of them were in %s, which has moved or been deleted. "
+                     "If the folder moved, point Lighthouse at its new place." % (count, folder))
+            dlg.add_response("close", "Close")
+            dlg.add_response("find", "Find the folder…")
+            dlg.set_response_appearance("find", Adw.ResponseAppearance.SUGGESTED)
+            dlg.connect("response", lambda _d, r: r == "find" and self._relink(roll))
+            dlg.present(self)
+        return GLib.SOURCE_REMOVE
+
+    def _relink(self, roll):
+        picker = Gtk.FileDialog(title="Where is the folder now?")
+
+        def chosen(d, r):
+            try:
+                path = d.select_folder_finish(r).get_path()
+            except GLib.Error:
+                return
+
+            def done(f):
+                try:
+                    res = f.result()
+                except EngineError as e:
+                    GLib.idle_add(self.toast, "Could not relink: %s" % e)
+                    return
+                if res.is_error:
+                    GLib.idle_add(self.toast, res.text)
+                else:
+                    GLib.idle_add(self.toast, "Relinked: %d photos found there" % res.json["found"])
+                    GLib.idle_add(self.refresh)
+
+            self.engine.call("relink_film_roll", film_roll=roll, folder=path).add_done_callback(done)
+
+        picker.select_folder(self, None, chosen)
 
     def _on_grid_key(self, _ctl, keyval, _code, state):
         ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
