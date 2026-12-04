@@ -19,7 +19,7 @@ JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
 # What darktable puts in a history by itself the first time it opens a picture (a thumbnail is
 # enough): an image with only these has not been edited by anyone.
 AUTO_APPLIED = frozenset({"colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
-                          "temperature", "channelmixerrgb", "filmicrgb", "sigmoid", "exposure", "colorbalancergb"})
+                          "temperature", "channelmixerrgb", "filmicrgb", "sigmoid"})
 
 
 def is_edited(history):

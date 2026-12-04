@@ -176,7 +176,7 @@ public static partial class Lightroom
     private static readonly HashSet<string> AutoApplied = new()
     {
         "colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
-        "temperature", "channelmixerrgb", "filmicrgb", "sigmoid", "exposure", "colorbalancergb",
+        "temperature", "channelmixerrgb", "filmicrgb", "sigmoid",
     };
 
     /// True when the history holds a step beyond the modules darktable applies on its own.
