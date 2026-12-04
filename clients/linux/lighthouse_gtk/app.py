@@ -16,6 +16,7 @@ from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
+from .survey import SurveyPage  # noqa: E402
 from .settings import describe, stack_from_history  # noqa: E402
 from .lr_import import apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
 
@@ -31,6 +32,7 @@ CSS = b"""
               border-radius: 0 0 8px 8px; }
 .stars { letter-spacing: 1px; font-size: 0.85em; }
 .viewer-surface { background: @view_bg_color; }
+.survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
 """
 
@@ -160,6 +162,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
                                          tooltip_text="Bring in Lightroom edits"))
         photo_menu = Gio.Menu()
+        photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
         photo_menu.append("Reset edits", "win.reset-edits")
@@ -167,6 +170,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
+                              ("survey", lambda *_a: self.survey()),
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
@@ -282,6 +286,13 @@ class LibraryWindow(Adw.ApplicationWindow):
         """What export acts on: the selection, or everything when nothing is selected."""
         return self.picked_photos() or [self.store.get_item(i)
                                         for i in range(self.store.get_n_items())]
+
+    def survey(self):
+        photos = self.picked_photos()
+        if len(photos) < 2:
+            self.toast("Select two or more photos to survey")
+            return
+        self.nav.push(SurveyPage(self, photos))
 
     # -- copy and paste settings -----------------------------------------
     def copy_settings(self):
@@ -401,6 +412,9 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def _on_grid_key(self, _ctl, keyval, _code, state):
         ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        if keyval in (Gdk.KEY_n, Gdk.KEY_N) and not state & Gdk.ModifierType.CONTROL_MASK:
+            self.survey()
+            return True
         if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_C, Gdk.KEY_c, Gdk.KEY_V, Gdk.KEY_v):
             (self.copy_settings if keyval in (Gdk.KEY_C, Gdk.KEY_c) else self.paste_settings)()
             return True
