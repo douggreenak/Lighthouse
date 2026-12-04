@@ -74,6 +74,9 @@ struct ContentView: View {
             return !urls.isEmpty
         }, isTargeted: { dropping = $0 })
         .overlay { if dropping { dropHint } }
+        .sheet(isPresented: Binding(get: { library.survey != nil }, set: { if !$0 { library.survey = nil } })) {
+            SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
+        }
         .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
         .sheet(item: $presetRequest) { req in
             VStack(spacing: 0) {
@@ -279,6 +282,7 @@ struct ContentView: View {
         }
         guard press.modifiers.isEmpty else { return .ignored }
         if press.characters == "e", let p = library.selectedPhotos.first { library.opened = p; return .handled }
+        if press.characters == "n", library.selectedPhotos.count > 1 { library.survey = Array(library.selectedPhotos.prefix(8)); return .handled }
         return library.handleRatingKey(press.characters, for: library.selectedPhotos) ? .handled : .ignored
     }
 

@@ -108,6 +108,7 @@ struct LighthouseApp: App {
                 Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
                 Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
                 Divider()
+                Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
                 Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))

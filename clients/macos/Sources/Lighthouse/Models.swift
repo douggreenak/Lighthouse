@@ -64,6 +64,7 @@ final class LibraryModel {
     var importing = false
     var startupError: String?
     var opened: Photo?                   // the photo in the viewer, if any
+    var survey: [Photo]?                 // the photos being compared, if any
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
