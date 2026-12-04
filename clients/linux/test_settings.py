@@ -19,3 +19,10 @@ assert only_sections(s, {"exposure"}) == [s[1]]
 assert describe(0, "a.jpg") == "a.jpg has no edits to copy"
 assert describe(1, "a.jpg") == "Copied 1 edit from a.jpg"
 print("settings test ok")
+
+from lighthouse_gtk.app_text import describe_photo
+assert describe_photo("a.jpg", 3, False, ["red"]) == "a.jpg, 3 stars, red label"
+assert describe_photo("a.jpg", 1, False, []) == "a.jpg, 1 star"
+assert describe_photo("a.jpg", 0, False, None) == "a.jpg, no stars"
+assert describe_photo("a.jpg", 4, True, []) == "a.jpg, rejected"
+print("accessibility text ok")

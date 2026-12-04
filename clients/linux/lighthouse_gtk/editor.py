@@ -1,4 +1,5 @@
 """Single-image viewer with the develop panels."""
+import os
 import threading
 
 import cairo
@@ -66,6 +67,8 @@ class EditorPage(Adw.NavigationPage):
                                    tooltip_text="Undo (Ctrl+Z)")
         self.redo_btn = Gtk.Button(icon_name="edit-redo-symbolic", sensitive=False,
                                    tooltip_text="Redo (Ctrl+Shift+Z)")
+        for btn, label in ((self.undo_btn, "Undo"), (self.redo_btn, "Redo")):
+            btn.update_property([Gtk.AccessibleProperty.LABEL], [label])
         self.undo_btn.connect("clicked", lambda _b: self.undo())
         self.redo_btn.connect("clicked", lambda _b: self.redo())
         header.pack_start(self.undo_btn)
@@ -80,11 +83,13 @@ class EditorPage(Adw.NavigationPage):
         header.pack_start(self.zoom_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
+        panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
         header.pack_end(panel_btn)
 
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
                                    hexpand=True, vexpand=True)
         self.picture.set_paintable(photo.texture)   # the thumbnail, until the preview arrives
+        self.picture.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
         self.picture.add_css_class("viewer-surface")
         self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
         self.scroller = Gtk.ScrolledWindow(child=self.picture, hexpand=True, vexpand=True,
@@ -120,6 +125,7 @@ class EditorPage(Adw.NavigationPage):
                       margin_bottom=18, margin_start=16, margin_end=16)
         self.hist_area = Gtk.DrawingArea(content_height=96, hexpand=True, css_classes=["card"])
         self.hist_area.set_draw_func(self._draw_histogram)
+        self.hist_area.update_property([Gtk.AccessibleProperty.LABEL], ["Histogram of the photo"])
         box.append(self.hist_area)
         reset = Gtk.Button(label="Reset all", tooltip_text="Put every slider back to no edit",
                            halign=Gtk.Align.END)
@@ -141,6 +147,7 @@ class EditorPage(Adw.NavigationPage):
                 inner.append(self._slider_row(s))
         dot = Gtk.Label(label="\u25cf", css_classes=["accent"], visible=False,
                         tooltip_text="This section has edits")
+        dot.update_property([Gtk.AccessibleProperty.LABEL], ["This section has edits"])
         self._dots[sec.id] = dot
         head = Gtk.Box(spacing=8)
         head.append(Gtk.Image(icon_name=sec.icon))
@@ -161,6 +168,7 @@ class EditorPage(Adw.NavigationPage):
                           draw_value=False, hexpand=True,
                           has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
         scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
+        scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
         scale.connect("value-changed", self._on_slider, s, value)
         click = Gtk.GestureClick()
         click.connect("pressed", self._on_label_click, scale, s)

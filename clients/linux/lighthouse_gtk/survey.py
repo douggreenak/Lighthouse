@@ -48,6 +48,7 @@ class SurveyPage(Adw.NavigationPage):
         self.cells = []
         for i, photo in enumerate(self.photos):
             pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, hexpand=True, vexpand=True)
+            pic.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
             caption = Gtk.Label(xalign=0, ellipsize=3)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
             box.append(pic)

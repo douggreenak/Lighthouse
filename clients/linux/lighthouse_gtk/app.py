@@ -10,7 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
-from .app_text import rating_text  # noqa: E402
+from .app_text import describe_photo, rating_text  # noqa: E402
 from .culling import action_for, plan  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
@@ -161,8 +161,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")
         menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
-        header.pack_start(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                         tooltip_text="Bring in Lightroom edits"))
+        lr_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
+                                tooltip_text="Bring in Lightroom edits")
+        lr_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Bring in Lightroom edits"])
+        header.pack_start(lr_btn)
         photo_menu = Gio.Menu()
         photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Copy settings", "win.copy-settings")
@@ -195,6 +197,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.filter_btn.set_icon_name(icon)
         else:
             self.filter_btn.set_label("Filter")
+        self.filter_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Filter and sort"])
         header.pack_end(self.filter_btn)
 
         factory = Gtk.SignalListItemFactory()
@@ -262,6 +265,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                 dot.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
                 dots.append(dot)
             pic.set_opacity(0.45 if photo.rejected else 1.0)   # a rejected photo is dimmed
+            pic.update_property([Gtk.AccessibleProperty.LABEL],
+                                [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels)])
 
         render()
         # a key press can change the photo while the cell is on screen
