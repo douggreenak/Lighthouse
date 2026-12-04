@@ -169,6 +169,15 @@ public enum Lightroom {
         return out
     }
 
+    /// What darktable puts in a history by itself the first time it opens a picture (a thumbnail is enough).
+    static let autoApplied: Set<String> = ["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
+                                           "temperature", "channelmixerrgb", "filmicrgb", "sigmoid", "exposure", "colorbalancergb"]
+
+    /// True when the history holds a step beyond the modules darktable applies on its own.
+    public static func isEdited(_ history: [[String: Any]]) -> Bool {
+        history.contains { !autoApplied.contains($0["operation"] as? String ?? "") }
+    }
+
     /// Apply each entry to its library photo. Returns a count by outcome, and the lines worth showing.
     public static func apply(_ entries: [Entry], using engine: Engine, dryRun: Bool = false, force: Bool = false)
         async -> (counts: [String: Int], log: [String]) {
@@ -187,7 +196,7 @@ public enum Lightroom {
             if !unmapped.isEmpty { log.append("\(file): no equivalent for \(unmapped.joined(separator: ", "))") }
             if values.isEmpty { counts["nothing to apply"]! += 1; continue }
             if !force, let r = try? await engine.call("get_history", ["imgid": id]),
-               let h = try? r.decodeJSON() as? [Any], !h.isEmpty {
+               let h = try? r.decodeJSON() as? [[String: Any]], isEdited(h) {
                 counts["skipped"]! += 1; log.append("already edited, left alone: " + file); continue
             }
             if !dryRun {

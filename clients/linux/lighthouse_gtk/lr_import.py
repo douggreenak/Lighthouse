@@ -16,6 +16,17 @@ JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
 """
 
 
+# What darktable puts in a history by itself the first time it opens a picture (a thumbnail is
+# enough): an image with only these has not been edited by anyone.
+AUTO_APPLIED = frozenset({"colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
+                          "temperature", "channelmixerrgb", "filmicrgb", "sigmoid", "exposure", "colorbalancergb"})
+
+
+def is_edited(history):
+    """True when the history holds a step beyond the modules darktable applies on its own."""
+    return any(h.get("operation") not in AUTO_APPLIED for h in (history or []))
+
+
 def from_folder(folder):
     """Yield (photo path, settings) for each Lightroom sidecar in a folder."""
     for name in sorted(os.listdir(folder)):
@@ -57,7 +68,7 @@ def apply(eng, source, dry_run=False, force=False, out=print):
         if not values:
             done["nothing to apply"] += 1
             continue
-        if not force and eng.call("get_history", imgid=imgid).result(30).json:
+        if not force and is_edited(eng.call("get_history", imgid=imgid).result(30).json):
             done["skipped"] += 1
             out("already edited, left alone: " + os.path.basename(path))
             continue

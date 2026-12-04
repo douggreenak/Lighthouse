@@ -20,3 +20,21 @@ Cmd-Shift-I import, Cmd-Shift-E export, Cmd-A select all, click / Shift-click
 (range) / Cmd-click in the grid, double-click to open. In the viewer: Escape goes
 back, Left and Right move to the previous and next photo, double-click a slider
 label to reset it.
+
+## Driving it without a person (screenshots and checks against a real engine)
+
+`--screenshot FILE.png` saves a picture of the window and quits (no Screen Recording
+permission is needed, so it works over SSH). With any of these options the picture is
+taken after they have run, in this order. Write each as `--option=value`:
+
+    --import-lightroom=PATH   a folder of XMP sidecars, or a .lrcat catalog
+    --cull=3x                 rating keys typed on the first photo
+    --open-first              open the first photo in the viewer
+    --reset                   reset its edits
+    --zoom                    100% view
+    --set=exposure.exposure=1.0   set a slider (op.field)
+    --save-preset=NAME / --preset=NAME   save or apply a preset
+    --undo                    undo the last step
+
+Checked on the Intel Mac against a real engine: library, viewer, slider edit, preset
+apply and its undo, and Lightroom sidecar import (see the shared Lightroom notes in the root README).

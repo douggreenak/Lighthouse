@@ -23,6 +23,16 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(ExportFormat.allCases.filter(\.isLossy), [.jpeg, .webp])
     }
 
+    func testDrivingOptions() {
+        let o = LaunchOptions.parse(["lighthouse", "--open-first", "--zoom", "--undo", "--cull", "3x", "--preset=Warm",
+                                     "--set", "exposure=0.5", "--set", "bad", "--import-lightroom", "/tmp/lr"])
+        XCTAssertTrue(o.openFirst && o.zoom && o.undo)
+        XCTAssertEqual(o.cull, "3x")
+        XCTAssertEqual(o.preset, "Warm")
+        XCTAssertEqual(o.sets, [SliderSetting(key: "exposure", value: 0.5)])
+        XCTAssertEqual(o.importLightroom, "/tmp/lr")
+    }
+
     func testLaunchOptions() {
         let o = LaunchOptions.parse(["lighthouse", "--configdir", "/tmp/c", "--import-dir=/tmp/p", "--version"])
         XCTAssertEqual(o.configDir?.path, "/tmp/c")
@@ -87,6 +97,19 @@ final class InfoAndPresetTests: XCTestCase {
 }
 
 final class LightroomTests: XCTestCase {
+    func testSmallNegativeValuesReadAsZero() {
+        let p = try! XCTUnwrap(Develop.param("toneequal.deep_blacks"))
+        XCTAssertEqual(p.show(-0.2), "+0" + p.unit)
+        XCTAssertEqual(p.show(-3), "-3" + p.unit)
+    }
+
+    func testOnlyNonDefaultStepsCountAsEdited() {
+        let auto: [[String: Any]] = [["operation": "colorin"], ["operation": "colorout"], ["operation": "gamma"], ["operation": "flip"]]
+        XCTAssertFalse(Lightroom.isEdited([]))
+        XCTAssertFalse(Lightroom.isEdited(auto))
+        XCTAssertTrue(Lightroom.isEdited(auto + [["operation": "bilat"]]))
+    }
+
     let xmp = """
         <x:xmpmeta><rdf:Description crs:Version="15.0" crs:ProcessVersion="11.0"
            crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Highlights2012="-35"

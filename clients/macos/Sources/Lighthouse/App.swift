@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
     }
 
+    // AppKit offers each bare command-line word (the value of `--cull 3`) as a file to open; ignoring them keeps the window
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool { true }
+    func application(_ sender: NSApplication, openFiles filenames: [String]) { sender.reply(toOpenOrPrint: .success) }
+
     // the Linux client quits with its window, and closes the engine so it lets go of the library
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
@@ -21,16 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         if let path = LibraryModel.shared.options.screenshot {
-            let delay = LibraryModel.shared.options.screenshotDelay
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.saveScreenshot(path) }
+            let o = LibraryModel.shared.options
+            // when driving, the library model takes the picture as soon as it has finished
+            if !o.isDriving { DispatchQueue.main.asyncAfter(deadline: .now() + o.screenshotDelay) { Self.saveScreenshot(path) } }
         }
     }
 
     /// Draw the window's own views into a PNG; this needs no Screen Recording permission.
-    @MainActor private static func saveScreenshot(_ path: String) {
+    @MainActor static func saveScreenshot(_ path: String) {
         guard let window = NSApp.windows.first(where: { $0.isVisible }),
               let view = window.contentView?.superview else {
-            FileHandle.standardError.write(Data("screenshot: no window\n".utf8)); exit(1)
+            FileHandle.standardError.write(Data("screenshot: no window (\(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }))\n".utf8)); exit(1)
         }
         // Metal- and layer-backed SwiftUI content is blank in cacheDisplay; the window server's own
         // copy of this window needs no Screen Recording permission, so prefer it.
@@ -48,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FileHandle.standardError.write(Data("screenshot: cannot write \(path)\n".utf8)); exit(1)
         }
         print("screenshot: \(path)")
+        LibraryModel.shared.engine?.close()   // exit() skips applicationWillTerminate; the engine writes styles and settings on shutdown
         exit(0)
     }
 }

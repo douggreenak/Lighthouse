@@ -4,7 +4,10 @@ public let lighthouseVersion = "0.1.0"
 
 /// Command-line options, the same as `lighthouse-gtk`:
 /// `--configdir DIR`, `--import-dir FOLDER`, `--version`, and
-/// `--screenshot FILE.png [--screenshot-delay SECONDS]`.
+/// `--screenshot FILE.png [--screenshot-delay SECONDS]`, and the driving options
+/// `--import-lightroom PATH --cull KEYS --open-first --zoom --set KEY=VALUE --save-preset NAME --reset --preset NAME --undo`.
+public struct SliderSetting: Equatable, Sendable { public var key: String; public var value: Double }
+
 public struct LaunchOptions: Equatable, Sendable {
     public var configDir: URL?
     public var importDir: String?
@@ -13,6 +16,19 @@ public struct LaunchOptions: Equatable, Sendable {
     /// Screen Recording permission, which macOS will not give to a process started over SSH).
     public var screenshot: String?
     public var screenshotDelay = 6.0
+    /// Driving, for screenshots and tests of a real engine without a person at the keyboard; each runs in this order.
+    public var importLightroom: String?     // a folder of XMP sidecars, or a .lrcat catalog
+    public var cull: String?                // rating keys typed on the first photo, such as "3x7"
+    public var openFirst = false
+    public var zoom = false
+    public var sets: [SliderSetting] = []
+    public var preset: String?
+    public var undo = false
+    public var reset = false
+    public var savePreset: String?
+
+    /// Any of the options that act for a person; the screenshot then waits for them instead of a fixed time.
+    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset }
 
     public init() {}
 
@@ -30,6 +46,18 @@ public struct LaunchOptions: Equatable, Sendable {
             else if let v = value(a, "--import-dir") { o.importDir = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--screenshot") { o.screenshot = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--screenshot-delay") { o.screenshotDelay = Double(v) ?? o.screenshotDelay }
+            else if let v = value(a, "--import-lightroom") { o.importLightroom = (v as NSString).expandingTildeInPath }
+            else if let v = value(a, "--cull") { o.cull = v }
+            else if let v = value(a, "--set") {
+                let kv = v.split(separator: "=", maxSplits: 1).map(String.init)
+                if kv.count == 2, let d = Double(kv[1]) { o.sets.append(SliderSetting(key: kv[0], value: d)) }
+            }
+            else if let v = value(a, "--preset") { o.preset = v }
+            else if a == "--open-first" { o.openFirst = true }
+            else if a == "--zoom" { o.zoom = true }
+            else if a == "--reset" { o.reset = true }
+            else if let v = value(a, "--save-preset") { o.savePreset = v }
+            else if a == "--undo" { o.undo = true }
             else if a == "--version" { o.showVersion = true }
             i += 1
         }

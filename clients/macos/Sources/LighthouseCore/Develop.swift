@@ -31,7 +31,10 @@ public struct DevParam: Identifiable, Sendable {
     }
 
     public func show(_ value: Double) -> String {
-        String(format: signed ? "%+.\(decimals)f" : "%.\(decimals)f", value) + unit
+        // round first so a small negative value reads "+0", not "-0"
+        let scale = pow(10.0, Double(decimals))
+        let v = (value * scale).rounded() / scale + 0.0
+        return String(format: signed ? "%+.\(decimals)f" : "%.\(decimals)f", v) + unit
     }
 
     public func isNeutral(_ value: Double) -> Bool { abs(value - neutral) <= (hi - lo) * 1e-6 }

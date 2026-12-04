@@ -64,6 +64,7 @@ final class LibraryModel {
     var importing = false
     var startupError: String?
     var opened: Photo?                   // the photo in the viewer, if any
+    @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
     var filter = LibraryFilter()
@@ -180,9 +181,47 @@ final class LibraryModel {
             await reload()
             await loadPresets()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
+            await drive()
         } catch {
             startupError = error.localizedDescription
         }
+    }
+
+    /// The launch options that act for a person: import Lightroom edits, cull, open the first photo, edit, apply a preset, undo.
+    private func drive() async {
+        await driveSteps()
+        if let path = options.screenshot, options.isDriving {
+            try? await Task.sleep(nanoseconds: UInt64(min(options.screenshotDelay, 3) * 1_000_000_000))
+            AppDelegate.saveScreenshot(path)
+        }
+    }
+
+    private func driveSteps() async {
+        if let path = options.importLightroom {
+            await importLightroom(path: path, catalog: path.hasSuffix(".lrcat"), report: false)
+            await reload()
+            FileHandle.standardError.write(Data("drive: \(message ?? "no message")\n".utf8))
+        }
+        guard let first = photos.first else { return }
+        if let keys = options.cull { for c in keys { _ = handleRatingKey(String(c), for: [first]) } }
+        guard options.openFirst else { return }
+        selection = [first.id]
+        opened = first
+        var waited = 0
+        while (editor?.photo.id != first.id || !(editor?.isLoaded ?? false)) && waited < 300 { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        guard let editor else { return }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)   // let the viewer finish appearing
+        if options.reset { await editor.resetEverything(); await editor.settle() }
+        if options.zoom { editor.zoom100 = true }
+        for s in options.sets {
+            guard Develop.param(s.key) != nil else { FileHandle.standardError.write(Data("drive: unknown slider \(s.key) (use op.field, as in exposure.exposure)\n".utf8)); continue }
+            editor.checkpoint(); editor.set(s.key, to: s.value)
+        }
+        try? await Task.sleep(nanoseconds: 2_000_000_000)   // the edit reaches the engine before the next step
+        if let name = options.savePreset { await editor.settle(); let ok = await editor.saveAsPreset(name); FileHandle.standardError.write(Data("drive: save preset \(name) ok=\(ok) message=\(message ?? "-")\n".utf8)) }
+        if let name = options.preset { await editor.apply(Preset(name: name)) }
+        if options.undo { try? await Task.sleep(nanoseconds: 2_500_000_000); editor.undo() }
+        await editor.settle()
     }
 
     func reload() async {
@@ -249,11 +288,17 @@ final class LibraryModel {
         panel.message = catalog ? "Choose a Lightroom catalog (.lrcat)" : "Choose a folder with Lightroom's XMP sidecars"
         if catalog, let t = UTType(filenameExtension: "lrcat") { panel.allowedContentTypes = [t] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let path = url.path
+        await importLightroom(path: url.path, catalog: catalog, report: true)
+    }
+
+    func importLightroom(path: String, catalog: Bool, report: Bool) async {
+        guard let engine else { return }
         let entries = await Task.detached { catalog ? Lightroom.fromCatalog(path) : Lightroom.fromFolder(path) }.value
         let (counts, log) = await Lightroom.apply(entries, using: engine)
         for p in photos { photoEdited(p) }
         let summary = counts.filter { $0.value > 0 }.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+        if !report { for l in log { FileHandle.standardError.write(Data("drive: lightroom: \(l)\n".utf8)) } }
+        guard report else { message = "Lightroom: " + (summary.isEmpty ? "nothing to import" : summary); return }
         let alert = NSAlert()
         alert.messageText = "Lightroom import"
         alert.informativeText = (summary.isEmpty ? "Nothing to import" : summary)

@@ -47,7 +47,16 @@ final class EditorModel {
 
     // MARK: - loading
 
+    var isLoaded: Bool { loaded }
+
+    /// Wait for edits and any preset revert to reach the engine (the driving options screenshot after this).
+    func settle() async {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await commit()
+    }
+
     func load() async {
+        library.editor = self
         await reloadFromHistory()
         if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
            let json = try? r.decodeJSON() as? [String: Any] {

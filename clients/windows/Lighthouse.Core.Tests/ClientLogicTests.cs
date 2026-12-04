@@ -6,6 +6,15 @@ namespace Lighthouse.Core.Tests;
 
 public class LightroomTests
 {
+    [Fact]
+    public void OnlyNonDefaultStepsCountAsEdited()
+    {
+        var auto = JsonNode.Parse("[{\"operation\":\"colorin\"},{\"operation\":\"colorout\"},{\"operation\":\"gamma\"},{\"operation\":\"flip\"}]");
+        Assert.False(Lightroom.IsEdited(JsonNode.Parse("[]")));
+        Assert.False(Lightroom.IsEdited(auto));
+        Assert.True(Lightroom.IsEdited(JsonNode.Parse("[{\"operation\":\"colorin\"},{\"operation\":\"bilat\"}]")));
+    }
+
     const string Xmp = """
         <x:xmpmeta><rdf:Description crs:Version="15.0" crs:ProcessVersion="11.0"
            crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Highlights2012="-35"
