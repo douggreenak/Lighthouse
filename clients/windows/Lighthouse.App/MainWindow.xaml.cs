@@ -248,6 +248,15 @@ public sealed partial class MainWindow : Window
 
     private JsonArray? _clipboard;
 
+    private async void OnSurvey(object sender, RoutedEventArgs e) => await SurveyAsync();
+
+    private async Task SurveyAsync()
+    {
+        if (_engine is null) return;
+        if (SelectedPhotos() is not { Count: > 1 } picked) { ShowToast("Select two or more photos to survey.", InfoBarSeverity.Informational); return; }
+        await new SurveyDialog(this, _engine, picked).ShowAsync(Content.XamlRoot);
+    }
+
     private async void OnCopySettings(object sender, RoutedEventArgs e) => await CopySettingsAsync();
     private async void OnPasteSettings(object sender, RoutedEventArgs e) => await PasteSettingsAsync();
     private async void OnResetEdits(object sender, RoutedEventArgs e) => await ResetEditsAsync();
@@ -346,6 +355,12 @@ public sealed partial class MainWindow : Window
         if (_editor is not null) return;
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!ctrl && !shift && e.Key == VirtualKey.N)
+        {
+            e.Handled = true;
+            await SurveyAsync();
+            return;
+        }
         if (ctrl && shift && e.Key is VirtualKey.C or VirtualKey.V)
         {
             e.Handled = true;

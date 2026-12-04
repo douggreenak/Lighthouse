@@ -47,6 +47,7 @@
                     <AppBarButton Icon="Edit" Label="Photo">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
+                                <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
