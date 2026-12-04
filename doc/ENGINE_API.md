@@ -120,6 +120,21 @@ the library's film rolls: `name` as darktable displays it, the full `folder` pat
 
 No arguments.
 
+### `check_library`
+
+Check the library's health: lists the photos whose files are missing from disk (imgid, film_roll, expected path) and the result of the database's own quick check ('ok' when sound). Run it after moving or deleting folders, then use relink_film_roll for a folder that moved.
+
+No arguments.
+
+### `relink_film_roll`
+
+Point a film roll at the folder its photos moved to. Refuses unless the new folder holds at least one of the roll's files. Returns how many of the roll's photos were found there.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `film_roll` | integer | yes | film roll id from list_film_rolls |
+| `folder` | string | yes | the folder the photos are in now |
+
 ### `list_images`
 
 List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.

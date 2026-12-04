@@ -1762,6 +1762,120 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
   return out;
 }
 
+
+// which photos the library lists but the disk no longer has, and whether the database itself is sound
+char *dt_bridge_check_library_json(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+
+  int total = 0;
+  json_builder_set_member_name(b, "missing");
+  json_builder_begin_array(b);
+  sqlite3_stmt *st = NULL;
+  const char *q = "SELECT i.id, f.id, f.folder, i.filename FROM main.images i"
+                  " JOIN main.film_rolls f ON f.id = i.film_id ORDER BY f.folder, i.filename";
+  if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
+  {
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      total++;
+      const char *folder = (const char *)sqlite3_column_text(st, 2);
+      const char *name = (const char *)sqlite3_column_text(st, 3);
+      gchar *path = g_build_filename(folder ? folder : "", name ? name : "", NULL);
+      if(!g_file_test(path, G_FILE_TEST_EXISTS))
+      {
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "imgid");
+        json_builder_add_int_value(b, sqlite3_column_int(st, 0));
+        json_builder_set_member_name(b, "film_roll");
+        json_builder_add_int_value(b, sqlite3_column_int(st, 1));
+        json_builder_set_member_name(b, "path");
+        json_builder_add_string_value(b, path);
+        json_builder_end_object(b);
+      }
+      g_free(path);
+    }
+    sqlite3_finalize(st);
+  }
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "images");
+  json_builder_add_int_value(b, total);
+
+  gchar *verdict = g_strdup("unknown");
+  if(db && sqlite3_prepare_v2(db, "PRAGMA main.quick_check", -1, &st, NULL) == SQLITE_OK)
+  {
+    if(sqlite3_step(st) == SQLITE_ROW)
+    {
+      g_free(verdict);
+      verdict = g_strdup((const char *)sqlite3_column_text(st, 0));
+    }
+    sqlite3_finalize(st);
+  }
+  json_builder_set_member_name(b, "database");
+  json_builder_add_string_value(b, verdict);
+  g_free(verdict);
+
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+// point a film roll at the folder its photos moved to; refuses unless that folder
+// holds at least one of the roll's files, so a typo cannot orphan the whole roll
+char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(!db || film_roll <= 0 || !folder || !*folder)
+  {
+    _seterr(err, "relink_film_roll: film_roll and folder are required");
+    return NULL;
+  }
+  gchar *dir = g_strdup(folder);
+  for(size_t n = strlen(dir); n > 1 && dir[n - 1] == G_DIR_SEPARATOR; n--) dir[n - 1] = '\0';
+  if(!g_file_test(dir, G_FILE_TEST_IS_DIR))
+  {
+    _seterr(err, "relink_film_roll: '%s' is not a folder", dir);
+    g_free(dir);
+    return NULL;
+  }
+  int found = 0, files = 0;
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(db, "SELECT filename FROM main.images WHERE film_id = ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    files++;
+    gchar *p = g_build_filename(dir, (const char *)sqlite3_column_text(st, 0), NULL);
+    if(g_file_test(p, G_FILE_TEST_EXISTS)) found++;
+    g_free(p);
+  }
+  sqlite3_finalize(st);
+  if(files == 0 || found == 0)
+  {
+    _seterr(err, "relink_film_roll: none of the roll's %d photo(s) are in '%s'", files, dir);
+    g_free(dir);
+    return NULL;
+  }
+  sqlite3_prepare_v2(db, "UPDATE main.film_rolls SET folder = ?1 WHERE id = ?2", -1, &st, NULL);
+  sqlite3_bind_text(st, 1, dir, -1, SQLITE_TRANSIENT);
+  sqlite3_bind_int(st, 2, film_roll);
+  const gboolean ok = sqlite3_step(st) == SQLITE_DONE;
+  sqlite3_finalize(st);
+  if(!ok)
+  {
+    _seterr(err, "relink_film_roll: no film roll %d", film_roll);
+    g_free(dir);
+    return NULL;
+  }
+  char *out = g_strdup_printf("{\"film_roll\":%d,\"folder\":\"%s\",\"found\":%d,\"images\":%d}",
+                              film_roll, dir, found, files);
+  g_free(dir);
+  return out;
+}
+
 // one row per imported directory: what list_images can filter on
 char *dt_bridge_list_film_rolls_json(void)
 {

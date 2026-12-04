@@ -88,6 +88,8 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
+char *dt_bridge_check_library_json(void);
+char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 
 /** JSON array of the decoded edit-history stack of `imgid` */
 char *dt_bridge_get_history_json(int imgid, char **err);

@@ -216,6 +216,9 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_settings_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+          python3 "${SRC_DIR}/clients/linux/test_library_health.py" \
+                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
+                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           # every develop slider through the engine; needs a real photo
           python3 "${SRC_DIR}/clients/linux/test_develop_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \

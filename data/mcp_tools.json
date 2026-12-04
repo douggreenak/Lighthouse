@@ -155,6 +155,28 @@
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
+    "name": "check_library",
+    "description": "Check the library's health: lists the photos whose files are missing from disk (imgid, film_roll, expected path) and the result of the database's own quick check ('ok' when sound). Run it after moving or deleting folders, then use relink_film_roll for a folder that moved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "relink_film_roll",
+    "description": "Point a film roll at the folder its photos moved to. Refuses unless the new folder holds at least one of the roll's files. Returns how many of the roll's photos were found there.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "film_roll": { "type": "integer", "description": "film roll id from list_film_rolls" },
+        "folder": { "type": "string", "description": "the folder the photos are in now" }
+      },
+      "required": ["film_roll", "folder"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_images",
     "description": "List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.",
     "inputSchema": {
