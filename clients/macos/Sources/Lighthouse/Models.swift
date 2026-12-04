@@ -310,6 +310,30 @@ final class LibraryModel {
         alert.runModal()
     }
 
+    /// Apply a Lightroom preset (.xmp or .lrtemplate) to photos: the settings Lighthouse has sliders for.
+    func applyLightroomPreset(to photos: [Photo]) async {
+        guard let engine, !photos.isEmpty else { message = "Select the photos to apply the preset to"; return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose a Lightroom preset (.xmp or .lrtemplate)"
+        panel.allowedContentTypes = ["xmp", "lrtemplate"].compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK, let url = panel.url,
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let (name, crs) = Lightroom.parsePreset(text, filename: url.lastPathComponent)
+        let (values, unmapped) = Lightroom.toValues(crs)
+        guard !values.isEmpty else { message = "That preset changes nothing Lighthouse has a slider for"; return }
+        var merged = Develop.neutralValues()
+        merged.merge(values) { _, new in new }
+        let stack = Develop.stack(for: merged)
+        for p in photos {
+            _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
+            photoEdited(p)
+        }
+        message = "Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+            + (unmapped.isEmpty ? "" : " (\(unmapped.count) setting\(unmapped.count == 1 ? " has" : "s have") no slider here)")
+    }
+
     // MARK: - library health
 
     /// Report photos whose files are gone, and offer to point their folder at where it moved.

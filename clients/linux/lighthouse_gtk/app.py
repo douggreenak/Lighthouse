@@ -18,7 +18,9 @@ from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
 from .survey import SurveyPage  # noqa: E402
 from .settings import describe, stack_from_history  # noqa: E402
-from .lr_import import apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
+from .develop import neutral_values, stack_for  # noqa: E402
+from .lightroom import parse_preset, to_values  # noqa: E402
+from .lr_import import TABLE as LR_TABLE, apply as apply_lightroom, from_catalog, from_folder  # noqa: E402
 
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
@@ -165,11 +167,13 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
+        photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check library for missing photos…", "win.check-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
+                              ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
@@ -286,6 +290,59 @@ class LibraryWindow(Adw.ApplicationWindow):
         """What export acts on: the selection, or everything when nothing is selected."""
         return self.picked_photos() or [self.store.get_item(i)
                                         for i in range(self.store.get_n_items())]
+
+    def lr_preset(self):
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select the photos to apply the preset to")
+            return
+        dlg = Gtk.FileDialog(title="Lightroom preset (.xmp or .lrtemplate)")
+        flt = Gtk.FileFilter(name="Lightroom presets")
+        for pat in ("*.xmp", "*.lrtemplate"):
+            flt.add_pattern(pat)
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        dlg.set_filters(store)
+
+        def chosen(d, r):
+            try:
+                path = d.open_finish(r).get_path()
+            except GLib.Error:
+                return
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    name, crs = parse_preset(fh.read(), path)
+            except OSError as e:
+                self.toast("Could not read that: %s" % e)
+                return
+            values, unmapped = to_values(crs, LR_TABLE)
+            if not values:
+                self.toast("That preset changes nothing Lighthouse has a slider for")
+                return
+            merged = neutral_values()
+            merged.update(values)
+            stack = stack_for(merged, set())
+            self.clipboard_apply(photos, stack, "Applied %s to" % (name or os.path.basename(path)),
+                                 " (%d setting%s have no slider here)" % (len(unmapped), "" if len(unmapped) == 1 else "s")
+                                 if unmapped else "")
+
+        dlg.open(self, None, chosen)
+
+    def clipboard_apply(self, photos, stack, what, note=""):
+        futures = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack)
+                   for p in photos]
+
+        def done(_f):
+            try:
+                [f.result() for f in futures]
+            except EngineError as e:
+                GLib.idle_add(self.toast, "Could not apply: %s" % e)
+                return
+            for p in photos:
+                GLib.idle_add(self.photo_edited, p)
+            GLib.idle_add(self.toast, "%s %d photo%s%s" % (what, len(photos), "" if len(photos) == 1 else "s", note))
+
+        futures[-1].add_done_callback(done)
 
     def survey(self):
         photos = self.picked_photos()

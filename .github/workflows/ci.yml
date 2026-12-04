@@ -196,6 +196,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_filters.py"
           python3 "${SRC_DIR}/clients/linux/test_presets.py"
           python3 "${SRC_DIR}/clients/linux/test_settings.py"
+          python3 "${SRC_DIR}/clients/linux/test_lr_presets.py"
           python3 "${SRC_DIR}/clients/linux/test_lightroom.py"
           python3 "${SRC_DIR}/clients/linux/test_export.py"
           python3 "${SRC_DIR}/clients/linux/test_engine.py" \

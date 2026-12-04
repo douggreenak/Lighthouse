@@ -50,6 +50,7 @@
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
+                                <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
                                 <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
                             </MenuFlyout>

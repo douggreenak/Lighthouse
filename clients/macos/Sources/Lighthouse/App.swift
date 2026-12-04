@@ -106,6 +106,7 @@ struct LighthouseApp: App {
                 Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
                 Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
+                Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
                 Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
                 Divider()
                 Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }

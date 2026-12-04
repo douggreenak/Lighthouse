@@ -82,6 +82,30 @@ public static partial class Lightroom
         return d;
     }
 
+    /// <summary>The name and crs settings of a Lightroom preset: an .xmp preset (crs attributes, as in a sidecar)
+    /// or an .lrtemplate (a Lua table with the settings under value.settings).</summary>
+    public static (string Name, Dictionary<string, string> Crs) ParsePreset(string text, string filename = "")
+    {
+        if (filename.EndsWith(".lrtemplate", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(text, @"^\s*s\s*=\s*\{"))
+        {
+            var title = Regex.Match(text, "\\btitle\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            var name = title.Success ? title.Groups[1].Value : "";
+            var at = text.IndexOf("settings", StringComparison.Ordinal);
+            var open = at >= 0 ? text.IndexOf('{', at) : -1;
+            if (open < 0) return (name, []);
+            int depth = 0, end = text.Length;
+            for (var i = open; i < text.Length; i++)
+            {
+                if (text[i] == '{') depth++;
+                else if (text[i] == '}' && --depth == 0) { end = i + 1; break; }
+            }
+            return (name, ParseLua(text[open..end]));
+        }
+        var m = Regex.Match(text, "crs:Name=\"([^\"]*)\"");
+        if (!m.Success) m = Regex.Match(text, @"<crs:Name>\s*<rdf:Alt>\s*<rdf:li[^>]*>([^<]*)</rdf:li>");
+        return (m.Success ? m.Groups[1].Value : "", ParseXmp(text));
+    }
+
     private static readonly Regex LuaToken = new(
         """\G(?:[\s,]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*|[\s,]*([{}])|[\s,]*"((?:[^"\\]|\\.)*)"|[\s,]*([^,{}\s]+))""",
         RegexOptions.Compiled);

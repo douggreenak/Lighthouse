@@ -97,6 +97,19 @@ final class InfoAndPresetTests: XCTestCase {
 }
 
 final class LightroomTests: XCTestCase {
+    func testLightroomPresets() {
+        let lrt = "s = {\n\ttitle = \"Warm Pop\",\n\tvalue = {\n\t\tsettings = {\n\t\t\tExposure2012 = 0.5,\n\t\t\tToneCurvePV2012 = {\n\t\t\t\t{ 0, 0 }, { 255, 255 },\n\t\t\t},\n\t\t\tVibrance = 15,\n\t\t},\n\t},\n}\n"
+        let (name, crs) = Lightroom.parsePreset(lrt, filename: "x.lrtemplate")
+        XCTAssertEqual(name, "Warm Pop")
+        XCTAssertEqual(crs["Exposure2012"], "0.5")
+        XCTAssertEqual(crs["Vibrance"], "15")
+        XCTAssertEqual(Lightroom.toValues(crs).values["exposure.exposure"] ?? 0, 0.5, accuracy: 1e-6)
+        let xmp = "<x:xmpmeta><rdf:Description crs:PresetType=\"Normal\" crs:Exposure2012=\"+0.50\" crs:Name=\"Cool Fade\"/></x:xmpmeta>"
+        let (n2, c2) = Lightroom.parsePreset(xmp, filename: "p.xmp")
+        XCTAssertEqual(n2, "Cool Fade")
+        XCTAssertEqual(Lightroom.toValues(c2).values["exposure.exposure"] ?? 0, 0.5, accuracy: 1e-6)
+    }
+
     func testSmallNegativeValuesReadAsZero() {
         let p = try! XCTUnwrap(Develop.param("toneequal.deep_blacks"))
         XCTAssertEqual(p.show(-0.2), "+0" + p.unit)

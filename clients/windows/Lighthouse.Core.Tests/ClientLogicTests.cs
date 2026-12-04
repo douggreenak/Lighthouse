@@ -252,3 +252,20 @@ public class SettingsTests
         Assert.Equal("Copied 1 edit from a.jpg", Settings.Describe(1, "a.jpg"));
     }
 }
+
+public class LightroomPresetTests
+{
+    [Fact]
+    public void ReadsLrtemplateAndXmpPresets()
+    {
+        var lrt = "s = {\n\ttitle = \"Warm Pop\",\n\tvalue = {\n\t\tsettings = {\n\t\t\tExposure2012 = 0.5,\n\t\t\tToneCurvePV2012 = {\n\t\t\t\t{ 0, 0 }, { 255, 255 },\n\t\t\t},\n\t\t\tVibrance = 15,\n\t\t},\n\t},\n}\n";
+        var (name, crs) = Lightroom.ParsePreset(lrt, "x.lrtemplate");
+        Assert.Equal("Warm Pop", name);
+        Assert.Equal("0.5", crs["Exposure2012"]);
+        Assert.Equal("15", crs["Vibrance"]);
+        Assert.Equal(0.5, Lightroom.ToValues(crs).Values["exposure.exposure"], 6);
+        var (n2, c2) = Lightroom.ParsePreset("<x:xmpmeta><rdf:Description crs:PresetType=\"Normal\" crs:Exposure2012=\"+0.50\" crs:Name=\"Cool Fade\"/></x:xmpmeta>", "p.xmp");
+        Assert.Equal("Cool Fade", n2);
+        Assert.Equal(0.5, Lightroom.ToValues(c2).Values["exposure.exposure"], 6);
+    }
+}

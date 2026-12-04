@@ -142,3 +142,32 @@ def to_values(crs, table):
         elif raw == "{}":
             unmapped.append(name)
     return values, sorted(set(unmapped))
+
+
+def parse_preset(text, filename=""):
+    """(name, crs settings) from a Lightroom preset: an .xmp preset or a .lrtemplate.
+
+    An .lrtemplate is a Lua table with the settings nested under value.settings; an .xmp preset
+    carries them as crs: attributes like a sidecar does.
+    """
+    if filename.lower().endswith(".lrtemplate") or re.search(r"^\s*s\s*=\s*{", text):
+        m = re.search(r'\btitle\s*=\s*"((?:[^"\\]|\\.)*)"', text)
+        name = m.group(1) if m else ""
+        i = text.find("settings")
+        j = text.find("{", i) if i >= 0 else -1
+        if j < 0:
+            return name, {}
+        depth, k = 0, j
+        while k < len(text):
+            if text[k] == "{":
+                depth += 1
+            elif text[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        return name, parse_lua(text[j:k + 1])
+    crs = parse_xmp(text)
+    m = re.search(r'crs:Name="([^"]*)"', text) or re.search(
+        r'<crs:Name>\s*<rdf:Alt>\s*<rdf:li[^>]*>([^<]*)</rdf:li>', text)
+    return (m.group(1) if m else ""), crs

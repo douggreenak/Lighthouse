@@ -74,6 +74,31 @@ public enum Lightroom {
         return out
     }
 
+    /// The name and crs settings of a Lightroom preset: an .xmp preset (crs attributes, as in a sidecar) or an
+    /// .lrtemplate (a Lua table with the settings under value.settings).
+    public static func parsePreset(_ text: String, filename: String = "") -> (name: String, crs: [String: String]) {
+        let ns = text as NSString
+        func first(_ pattern: String) -> String? {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 else { return nil }
+            return ns.substring(with: m.range(at: 1))
+        }
+        if filename.lowercased().hasSuffix(".lrtemplate") || first(#"^\s*(s)\s*=\s*\{"#) != nil {
+            let name = first(#"\btitle\s*=\s*"((?:[^"\\]|\\.)*)""#) ?? ""
+            guard let settings = text.range(of: "settings"), let open = text[settings.upperBound...].firstIndex(of: "{") else { return (name, [:]) }
+            var depth = 0
+            var end = text.endIndex
+            var i = open
+            while i < text.endIndex {
+                if text[i] == "{" { depth += 1 } else if text[i] == "}" { depth -= 1; if depth == 0 { end = text.index(after: i); break } }
+                i = text.index(after: i)
+            }
+            return (name, parseLua(String(text[open..<end])))
+        }
+        let name = first(#"crs:Name="([^"]*)""#) ?? first(#"<crs:Name>\s*<rdf:Alt>\s*<rdf:li[^>]*>([^<]*)</rdf:li>"#) ?? ""
+        return (name, parseXMP(text))
+    }
+
     /// Top-level settings from the catalog's Lua-style table. Nested tables (curves, masks) are reported as "{}".
     public static func parseLua(_ text: String) -> [String: String] {
         var out: [String: String] = [:]

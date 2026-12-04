@@ -543,6 +543,40 @@ public sealed partial class MainWindow : Window
             await ImportLightroomAsync(() => Lightroom.FromCatalog(path));
     }
 
+    private async void OnLrPreset(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null) return;
+        var photos = SelectedPhotos();
+        if (photos.Count == 0) { ShowToast("Select the photos to apply the preset to.", InfoBarSeverity.Informational); return; }
+        var picker = new FileOpenPicker();
+        picker.FileTypeFilter.Add(".xmp");
+        picker.FileTypeFilter.Add(".lrtemplate");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        if ((await picker.PickSingleFileAsync())?.Path is not { } path) return;
+        try
+        {
+            var (name, crs) = Lightroom.ParsePreset(await File.ReadAllTextAsync(path), path);
+            var (values, unmapped) = Lightroom.ToValues(crs);
+            if (values.Count == 0) { ShowToast("That preset changes nothing Lighthouse has a slider for.", InfoBarSeverity.Informational); return; }
+            var merged = DevelopTable.NeutralValues();
+            foreach (var (k, v) in values) merged[k] = v;
+            var stack = DevelopTable.StackFor(merged);
+            foreach (var p in photos)
+            {
+                var r = await _engine.CallAsync("render", new JsonObject
+                {
+                    ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack.DeepClone(),
+                });
+                if (r.IsError) throw new EngineException(r.Text);
+                PhotoEdited(p);
+            }
+            ShowToast($"Applied {(name.Length > 0 ? name : System.IO.Path.GetFileName(path))} to {photos.Count} photo{(photos.Count == 1 ? "" : "s")}"
+                      + (unmapped.Count > 0 ? $" ({unmapped.Count} setting{(unmapped.Count == 1 ? " has" : "s have")} no slider here)." : "."),
+                      InfoBarSeverity.Success);
+        }
+        catch (Exception ex) when (ex is EngineException or IOException) { ShowToast("Could not apply the preset: " + ex.Message, InfoBarSeverity.Error); }
+    }
+
     private async void OnLrFolder(object sender, RoutedEventArgs e)
     {
         if (await PickFolderAsync() is { } folder) await ImportLightroomAsync(() => Lightroom.FromFolder(folder));
