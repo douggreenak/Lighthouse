@@ -88,7 +88,8 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
-char *dt_bridge_check_library_json(void);
+char *dt_bridge_check_library_json(gboolean deep);
+char *dt_bridge_list_library_backups_json(void);
 char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char **err);
 /** copy a card or folder to `destination` (renamed by `pattern`, optionally also to `backup`),
     import the copies, then apply a style and add keywords to the newly imported photos */

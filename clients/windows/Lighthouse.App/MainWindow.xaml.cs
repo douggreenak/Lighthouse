@@ -351,6 +351,49 @@ public sealed partial class MainWindow : Window
         catch (EngineException e) { ShowToast("Could not paste: " + e.Message, InfoBarSeverity.Error); }
     }
 
+    /// <summary>Pick a backup, then replace the library with it and exit; the app is opened again afterwards.</summary>
+    private async void OnRestoreLibrary(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null) return;
+        try
+        {
+            var info = (await _engine.CallAsync("list_library_backups")).Json;
+            var library = info?["library"]?.GetValue<string>() ?? "";
+            if ((info?["backups"] as JsonArray)?.FirstOrDefault()?["path"]?.GetValue<string>() is not { } newest)
+            {
+                ShowToast("There are no backups yet; one is made each day Lighthouse starts.", InfoBarSeverity.Informational);
+                return;
+            }
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeFilter.Add(".db");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            if ((await picker.PickSingleFileAsync())?.Path is not { } backup) return;
+            var count = LibraryRestore.Check(backup);
+            var ask = new ContentDialog
+            {
+                Title = "Restore this backup?", PrimaryButtonText = "Restore and exit", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot,
+                Content = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = $"The library will go back to how it was in this backup ({count} photos). Photos imported and edits made since then disappear from the catalog; the files themselves are not touched. The current library is kept beside the backups, and Lighthouse exits so you can open it again.",
+                },
+            };
+            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+            await _engine.DisposeAsync();
+            var kept = LibraryRestore.Restore(library, backup);
+            await new ContentDialog
+            {
+                Title = "Library restored", CloseButtonText = "Close", XamlRoot = Content.XamlRoot,
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"The library you had is kept as {kept}. Open Lighthouse again to use the restored one." },
+            }.ShowAsync();
+            Application.Current.Exit();
+        }
+        catch (Exception ex) when (ex is LibraryRestore.RestoreException or IOException or EngineException)
+        {
+            await ShowErrorAsync(ex.Message);
+        }
+    }
+
     private async void OnCheckLibrary(object sender, RoutedEventArgs e)
     {
         if (_engine is null) return;

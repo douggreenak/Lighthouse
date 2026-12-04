@@ -124,6 +124,14 @@ No arguments.
 
 Check the library's health: lists the photos whose files are missing from disk (imgid, film_roll, expected path) and the result of the database's own quick check ('ok' when sound). Run it after moving or deleting folders, then use relink_film_roll for a folder that moved.
 
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `deep` | boolean | no | run the database's full integrity_check instead of the quick one (slower on a big library) |
+
+### `list_library_backups`
+
+The library's backup snapshots (made by backup_library), newest first, with size and modification time, and the library file a restore would replace. Restoring is done by the client with the engine stopped: copy a snapshot over the library file, then start the engine again.
+
 No arguments.
 
 ### `relink_film_roll`

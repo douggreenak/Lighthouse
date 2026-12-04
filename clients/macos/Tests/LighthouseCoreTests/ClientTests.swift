@@ -239,3 +239,29 @@ final class LightroomCollectionTests: XCTestCase {
         XCTAssertEqual(r.smart, ["Best"])
     }
 }
+
+final class LibraryRestoreTests: XCTestCase {
+    private func make(_ path: String, _ n: Int) {
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
+        var sql = "CREATE TABLE images(id INTEGER);"
+        for i in 0..<n { sql += "INSERT INTO images VALUES (\(i));" }
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+    }
+
+    func testARestoreReplacesTheLibraryAndKeepsTheOldOne() throws {
+        let dir = NSTemporaryDirectory() + "restore-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let lib = dir + "/library.db", bak = dir + "/old.db", bad = dir + "/bad.db"
+        make(lib, 5); make(bak, 2)
+        try "not a database".write(toFile: bad, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try LibraryRestore.check(bak), 2)
+        XCTAssertThrowsError(try LibraryRestore.restore(library: lib, backup: bad))
+        XCTAssertEqual(try LibraryRestore.check(lib), 5)
+        let kept = try LibraryRestore.restore(library: lib, backup: bak)
+        XCTAssertEqual(try LibraryRestore.check(lib), 2)
+        XCTAssertEqual(try LibraryRestore.check(kept), 5)
+    }
+}

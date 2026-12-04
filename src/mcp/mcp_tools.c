@@ -424,9 +424,14 @@ static JsonNode *_tool_backup_library(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_list_library_backups(JsonObject *args)
+{
+  return _json_text_or_err(dt_bridge_list_library_backups_json(), NULL);
+}
+
 static JsonNode *_tool_check_library(JsonObject *args)
 {
-  return _json_text_or_err(dt_bridge_check_library_json(), NULL);
+  return _json_text_or_err(dt_bridge_check_library_json(_arg_bool(args, "deep", FALSE)), NULL);
 }
 
 static JsonNode *_tool_relink_film_roll(JsonObject *args)
@@ -624,6 +629,7 @@ static const mcp_handler_t _handlers[] = {
   { "reset_history",    _tool_reset_history },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
+  { "list_library_backups", _tool_list_library_backups },
   { "backup_library",   _tool_backup_library },
   { "ingest_images",    _tool_ingest_images },
   { "list_tags",        _tool_list_tags },

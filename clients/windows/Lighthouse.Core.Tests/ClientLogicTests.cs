@@ -343,3 +343,35 @@ public class LightroomCollectionTests
         }
     }
 }
+
+public class LibraryRestoreTests
+{
+    private static void Make(string path, int n)
+    {
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "CREATE TABLE images(id INTEGER);" + string.Concat(Enumerable.Range(0, n).Select(i => $"INSERT INTO images VALUES ({i});"));
+        cmd.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public void ARestoreReplacesTheLibraryAndKeepsTheOldOne()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "restore-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string lib = Path.Combine(dir, "library.db"), bak = Path.Combine(dir, "old.db"), bad = Path.Combine(dir, "bad.db");
+            Make(lib, 5); Make(bak, 2);
+            File.WriteAllText(bad, "not a database");
+            Assert.Equal(2, LibraryRestore.Check(bak));
+            Assert.Throws<LibraryRestore.RestoreException>(() => LibraryRestore.Restore(lib, bad));
+            Assert.Equal(5, LibraryRestore.Check(lib));
+            var kept = LibraryRestore.Restore(lib, bak);
+            Assert.Equal(2, LibraryRestore.Check(lib));
+            Assert.Equal(5, LibraryRestore.Check(kept));
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(dir, true); }
+    }
+}

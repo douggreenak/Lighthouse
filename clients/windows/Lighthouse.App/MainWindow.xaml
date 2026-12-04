@@ -55,6 +55,7 @@
                                 <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
                                 <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
+                                <MenuFlyoutItem Text="Restore library from a backup…" Click="OnRestoreLibrary" />
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>

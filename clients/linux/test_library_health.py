@@ -53,6 +53,10 @@ def main(binary, image):
                 eng.call("backup_library", keep=2).result(60)
             last = eng.call("backup_library", keep=2, if_older_than_hours=24).result(60).json
             assert last["kept"] == 2, last
+            listed = eng.call("list_library_backups").result(30).json
+            assert [b["path"] for b in listed["backups"]][0] == last["path"] and len(listed["backups"]) == 2, listed
+            assert listed["library"].endswith("library.db"), listed
+            assert eng.call("check_library", deep=True).result(60).json["database"] == "ok"
             db = sqlite3.connect(last["path"])
             assert db.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 2
             db.close()

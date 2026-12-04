@@ -117,6 +117,7 @@ struct LighthouseApp: App {
                 Divider()
                 Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
                 Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
+                Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
                 }

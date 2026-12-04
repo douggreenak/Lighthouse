@@ -1862,6 +1862,55 @@ char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char *
   return out;
 }
 
+// the backups folder's snapshots, newest first, and the library file they would replace
+char *dt_bridge_list_library_backups_json(void)
+{
+  const gchar *dbpath = dt_database_get_path(darktable.db);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "library");
+  json_builder_add_string_value(b, dbpath ? dbpath : "");
+  json_builder_set_member_name(b, "backups");
+  json_builder_begin_array(b);
+  if(dbpath && *dbpath && strcmp(dbpath, ":memory:"))
+  {
+    gchar *parent = g_path_get_dirname(dbpath);
+    gchar *dir = g_build_filename(parent, "backups", NULL);
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    GDir *d = g_dir_open(dir, 0, NULL);
+    const gchar *n;
+    while(d && (n = g_dir_read_name(d)))
+      if(g_str_has_prefix(n, "library-") && g_str_has_suffix(n, ".db")) g_ptr_array_add(names, g_strdup(n));
+    if(d) g_dir_close(d);
+    g_ptr_array_sort(names, (GCompareFunc)_strcmp_ptr);
+    for(int i = (int)names->len - 1; i >= 0; i--)
+    {
+      gchar *full = g_build_filename(dir, g_ptr_array_index(names, i), NULL);
+      GStatBuf sb;
+      if(!g_stat(full, &sb))
+      {
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "path");
+        json_builder_add_string_value(b, full);
+        json_builder_set_member_name(b, "bytes");
+        json_builder_add_int_value(b, (gint64)sb.st_size);
+        json_builder_set_member_name(b, "modified");
+        json_builder_add_int_value(b, (gint64)sb.st_mtime);
+        json_builder_end_object(b);
+      }
+      g_free(full);
+    }
+    g_ptr_array_free(names, TRUE);
+    g_free(dir);
+    g_free(parent);
+  }
+  json_builder_end_array(b);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 // a new version (virtual copy) of a photo: the same file with its own, empty edit history
 char *dt_bridge_duplicate_image_json(int imgid, char **err)
 {
@@ -2131,7 +2180,7 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
 }
 
 // which photos the library lists but the disk no longer has, and whether the database itself is sound
-char *dt_bridge_check_library_json(void)
+char *dt_bridge_check_library_json(gboolean deep)
 {
   sqlite3 *db = dt_database_get(darktable.db);
   JsonBuilder *b = json_builder_new();
@@ -2171,7 +2220,7 @@ char *dt_bridge_check_library_json(void)
   json_builder_add_int_value(b, total);
 
   gchar *verdict = g_strdup("unknown");
-  if(db && sqlite3_prepare_v2(db, "PRAGMA main.quick_check", -1, &st, NULL) == SQLITE_OK)
+  if(db && sqlite3_prepare_v2(db, deep ? "PRAGMA main.integrity_check" : "PRAGMA main.quick_check", -1, &st, NULL) == SQLITE_OK)
   {
     if(sqlite3_step(st) == SQLITE_ROW)
     {

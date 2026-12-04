@@ -20,6 +20,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
+from .restore import RestoreError, check_backup, restore  # noqa: E402
 from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
                         collections_from_catalog, from_catalog, from_folder)
 
@@ -182,6 +183,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check library for missing photos…", "win.check-library")
+        photo_menu.append("Restore library from a backup…", "win.restore-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
@@ -190,6 +192,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
+                              ("restore-library", lambda *_a: self.restore_library()),
                               ("check-library", lambda *_a: self.check_library())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
@@ -464,6 +467,65 @@ class LibraryWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._health_report, report)
 
         self.engine.call("check_library").add_done_callback(done)
+
+    def restore_library(self):
+        """Pick a backup, then replace the library with it and close; the app is opened again afterwards."""
+        def listed(f):
+            try:
+                info = f.result().json
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(self.toast, "Could not list the backups: %s" % e)
+                return
+            GLib.idle_add(self._pick_backup, info)
+
+        self.engine.call("list_library_backups").add_done_callback(listed)
+
+    def _pick_backup(self, info):
+        if not info.get("backups"):
+            self.toast("There are no backups yet; one is made each day Lighthouse starts")
+            return
+        dlg = Gtk.FileDialog(title="Choose a library backup")
+        dlg.set_initial_folder(Gio.File.new_for_path(os.path.dirname(info["backups"][0]["path"])))
+
+        def chosen(d, r):
+            try:
+                path = d.open_finish(r).get_path()
+            except GLib.Error:
+                return
+            self._confirm_restore(info["library"], path)
+        dlg.open(self, None, chosen)
+
+    def _confirm_restore(self, library, backup):
+        try:
+            n = check_backup(backup)
+        except RestoreError as e:
+            self.toast(str(e))
+            return
+        ask = Adw.AlertDialog(heading="Restore this backup?", body=(
+            "The library will go back to how it was in this backup (%d photos). Photos imported and edits made "
+            "since then disappear from the catalog; the files themselves are not touched. The current library "
+            "is kept beside the backups, and Lighthouse closes so you can open it again." % n))
+        ask.add_response("cancel", "Cancel")
+        ask.add_response("restore", "Restore and close")
+        ask.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(_d, response):
+            if response != "restore":
+                return
+            self.loader.stop()
+            self.engine.close()
+            try:
+                kept = restore(library, backup)
+            except (RestoreError, OSError) as e:
+                Adw.AlertDialog(heading="Could not restore", body=str(e)).present(self)
+                return
+            done = Adw.AlertDialog(heading="Library restored", body="The library you had is kept as %s. "
+                                                                  "Open Lighthouse again to use the restored one." % kept)
+            done.add_response("ok", "Close")
+            done.connect("response", lambda *_a: self.get_application().quit())
+            done.present(self)
+        ask.connect("response", answered)
+        ask.present(self)
 
     def _health_report(self, report):
         missing = report.get("missing", [])

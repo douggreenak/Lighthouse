@@ -389,6 +389,37 @@ final class LibraryModel {
     // MARK: - library health
 
     /// Report photos whose files are gone, and offer to point their folder at where it moved.
+    /// Pick a backup, then replace the library with it and quit; the app is opened again afterwards.
+    func restoreLibrary() async {
+        guard let engine, let r = try? await engine.call("list_library_backups"),
+              let info = try? r.decodeJSON() as? [String: Any], let library = info["library"] as? String,
+              let backups = info["backups"] as? [[String: Any]], let newest = backups.first?["path"] as? String else {
+            message = "There are no backups yet; one is made each day Lighthouse starts"; return
+        }
+        let panel = NSOpenPanel()
+        panel.message = "Choose a library backup"
+        panel.directoryURL = URL(fileURLWithPath: (newest as NSString).deletingLastPathComponent)
+        panel.allowedContentTypes = [UTType(filenameExtension: "db")].compactMap { $0 }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let count: Int
+        do { count = try LibraryRestore.check(url.path) } catch { alert = error.localizedDescription; return }
+        let ask = NSAlert()
+        ask.messageText = "Restore this backup?"
+        ask.informativeText = "The library will go back to how it was in this backup (\(count) photos). Photos imported and edits made since then disappear from the catalog; the files themselves are not touched. The current library is kept beside the backups, and Lighthouse quits so you can open it again."
+        ask.addButton(withTitle: "Restore and Quit")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        engine.close()
+        do {
+            let kept = try LibraryRestore.restore(library: library, backup: url.path)
+            let done = NSAlert()
+            done.messageText = "Library restored"
+            done.informativeText = "The library you had is kept as \(kept). Open Lighthouse again to use the restored one."
+            done.runModal()
+            NSApp.terminate(nil)
+        } catch { alert = error.localizedDescription }
+    }
+
     func checkLibrary() async {
         guard let engine, let r = try? await engine.call("check_library"),
               let report = try? r.decodeJSON() as? [String: Any] else { message = "Could not check the library"; return }
