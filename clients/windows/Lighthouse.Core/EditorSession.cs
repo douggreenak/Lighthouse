@@ -32,6 +32,11 @@ public sealed class EditorSession
     }
 
     public int ImgId { get; }
+
+    /// <summary>Auto sync: the other photos that follow this one's edits, and what to do once they have.</summary>
+    public Func<IReadOnlyList<int>>? SyncTargets { get; set; }
+    public Action<int>? SyncedTo;
+    private readonly HashSet<string> _dirtyOps = [];
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
     public bool Zoomed { get; private set; }
@@ -90,6 +95,7 @@ public sealed class EditorSession
         if (_loading || (Values.TryGetValue(key, out var current) && current == value)) return;   // a slider echoing a value back
         Checkpoint();
         Values[key] = value;
+        _dirtyOps.Add(key.Split('.')[0]);
         RequestPreview(DragSize);
         ScheduleSettle();
         ScheduleCommit();
@@ -322,5 +328,27 @@ public sealed class EditorSession
         }
         catch (EngineException e) { Status?.Invoke(e.Message); return; }
         Edited?.Invoke();
+        await SyncAsync(stack);
+    }
+
+    /// <summary>Copy the modules changed since the last save onto the synced photos.</summary>
+    private async Task SyncAsync(JsonArray stack)
+    {
+        var changed = new JsonArray(stack.Where(e => _dirtyOps.Contains(e?["operation"]?.GetValue<string>() ?? ""))
+                                         .Select(e => e!.DeepClone()).ToArray());
+        _dirtyOps.Clear();
+        if (changed.Count == 0 || SyncTargets?.Invoke() is not { Count: > 0 } targets) return;
+        foreach (var id in targets)
+        {
+            try
+            {
+                await _engine.CallAsync("render", new()
+                {
+                    ["input"] = new JsonObject { ["imgid"] = id }, ["width"] = 64, ["height"] = 64, ["stack"] = changed.DeepClone(),
+                });
+            }
+            catch (EngineException) { continue; }
+            SyncedTo?.Invoke(id);
+        }
     }
 }

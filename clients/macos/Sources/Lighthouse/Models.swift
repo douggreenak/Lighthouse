@@ -64,6 +64,8 @@ final class LibraryModel {
     var importing = false
     var startupError: String?
     var opened: Photo?                   // the photo in the viewer, if any
+    /// Auto sync: edits to any photo of this group are applied to the others.
+    var syncGroup: [Photo] = []
     var survey: [Photo]?                 // the photos being compared, if any
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
@@ -284,6 +286,18 @@ final class LibraryModel {
             if r.isError { alert = r.text } else if let j = try r.decodeJSON() as? [String: Any] { message = IngestOptions.summary(j) }
         } catch { alert = error.localizedDescription }
         await reload()
+    }
+
+    func toggleAutoSync() {
+        if !syncGroup.isEmpty { syncGroup = []; message = "Auto sync is off"; return }
+        let picked = selectedPhotos
+        guard picked.count > 1 else { message = "Select two or more photos to sync"; return }
+        syncGroup = picked
+        message = "Auto sync: edits to any of these \(picked.count) photos are applied to the others"
+    }
+
+    func syncTargets(for photo: Photo) -> [Photo] {
+        syncGroup.contains(where: { $0.id == photo.id }) ? syncGroup.filter { $0.id != photo.id } : []
     }
 
     /// An edit was saved: the cached thumbnail is out of date.

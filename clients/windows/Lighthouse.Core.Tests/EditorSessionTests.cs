@@ -36,6 +36,26 @@ sealed class StubEngine : IEngine
 
 public class EditorSessionTests
 {
+    [Fact]
+    public async Task AutoSyncSendsOnlyTheChangedModulesToTheOtherPhotos()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        var synced = new List<int>();
+        s.SyncTargets = () => [7, 8];
+        s.SyncedTo = synced.Add;
+        await s.LoadAsync();
+        s.SetValue("exposure.exposure", 0.5);
+        await Task.Delay(400);
+        var renders = e.Calls.Where(c => c.Tool == "render").ToList();
+        Assert.Equal(3, renders.Count);
+        Assert.Equal([5, 7, 8], renders.Select(c => c.Args["input"]!["imgid"]!.GetValue<int>()).ToArray());
+        var stack = renders[1].Args["stack"]!.AsArray();
+        Assert.Single(stack);
+        Assert.Equal("exposure", stack[0]!["operation"]!.GetValue<string>());
+        Assert.Equal([7, 8], synced);
+    }
+
     private static EditorSession Make(StubEngine e) => new(e, 5, settleMs: 40, commitMs: 120, groupMs: 60);
 
     [Fact]

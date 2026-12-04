@@ -33,6 +33,7 @@ final class EditorModel {
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var shown = 0
     @ObservationIgnored private var commitTask: Task<Void, Never>?
+    @ObservationIgnored private var dirtyOps: Set<String> = []   // modules changed since the last save, for auto sync
     @ObservationIgnored private var lastData: Data?
 
     init(photo: Photo, engine: Engine, library: LibraryModel) {
@@ -93,6 +94,7 @@ final class EditorModel {
 
     func set(_ key: String, to value: Double) {
         values[key] = value
+        if loaded { dirtyOps.insert(String(key.prefix { $0 != "." })) }
         guard loaded else { return }
         changed()
     }
@@ -224,6 +226,15 @@ final class EditorModel {
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
                                               "stack": stack])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
+        // auto sync: the modules changed here follow onto the rest of the synced group
+        let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }
+        dirtyOps = []
+        if !changed.isEmpty {
+            for other in library.syncTargets(for: photo) {
+                _ = try? await engine.call("render", ["input": ["imgid": other.id], "width": 64, "height": 64, "stack": changed])
+                library.photoEdited(other)
+            }
+        }
     }
 
     // MARK: - presets and copied settings

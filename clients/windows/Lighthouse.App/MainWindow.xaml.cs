@@ -249,6 +249,30 @@ public sealed partial class MainWindow : Window
     private List<PhotoItem> SelectedPhotos() => PhotoGrid.SelectedItems.OfType<PhotoItem>().ToList();
 
     private JsonArray? _clipboard;
+    private List<PhotoItem> _syncGroup = [];
+
+    /// <summary>Auto sync: edits to any photo of the selection at this moment follow onto the others.</summary>
+    private void OnAutoSync(object sender, RoutedEventArgs e)
+    {
+        if (!AutoSyncItem.IsChecked) { _syncGroup = []; ShowToast("Auto sync is off.", InfoBarSeverity.Informational); return; }
+        var picked = SelectedPhotos();
+        if (picked.Count < 2)
+        {
+            AutoSyncItem.IsChecked = false;
+            ShowToast("Select two or more photos to sync.", InfoBarSeverity.Informational);
+            return;
+        }
+        _syncGroup = picked;
+        ShowToast($"Auto sync: edits to any of these {picked.Count} photos are applied to the others.", InfoBarSeverity.Success);
+    }
+
+    public IReadOnlyList<int> SyncTargetsFor(PhotoItem photo) =>
+        _syncGroup.Any(p => p.ImgId == photo.ImgId) ? _syncGroup.Where(p => p.ImgId != photo.ImgId).Select(p => p.ImgId).ToList() : [];
+
+    public void PhotoSynced(int imgId)
+    {
+        if (_photos.FirstOrDefault(p => p.ImgId == imgId) is { } p) PhotoEdited(p);
+    }
 
     private async void OnSurvey(object sender, RoutedEventArgs e) => await SurveyAsync();
 

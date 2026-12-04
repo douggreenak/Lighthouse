@@ -53,6 +53,8 @@ public sealed partial class EditorView : UserControl
         _session.Busy += () => Spinner.IsActive = true;
         _session.Idle += () => Spinner.IsActive = false;
         _session.Edited += () => host.PhotoEdited(photo);
+        _session.SyncTargets = () => host.SyncTargetsFor(photo);
+        _session.SyncedTo = host.PhotoSynced;
         photo.PropertyChanged += (_, _) => ShowRating();
         ShowRating();
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);

@@ -170,6 +170,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
+        photo_menu.append("Auto sync the selected photos", "win.auto-sync")
         only = Gio.Menu()
         for sec in SECTIONS:
             only.append(sec.title, "win.paste-%s" % sec.id)
@@ -192,6 +193,10 @@ class LibraryWindow(Adw.ApplicationWindow):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
             self.add_action(act)
+        self.sync_group = []
+        sync = Gio.SimpleAction.new_stateful("auto-sync", None, GLib.Variant.new_boolean(False))
+        sync.connect("activate", lambda act, _p: self.toggle_auto_sync(act))
+        self.add_action(sync)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
         # icon names differ between themes (GNOME's newer one has funnel-symbolic); a
@@ -413,6 +418,25 @@ class LibraryWindow(Adw.ApplicationWindow):
             GLib.idle_add(self.toast, "Pasted settings onto %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
 
         futures[-1].add_done_callback(done)
+
+    def toggle_auto_sync(self, action, _value=None):
+        """Auto sync: edits made to any photo of the selection at this moment follow onto the others."""
+        if action.get_state().get_boolean():
+            self.sync_group = []
+            action.set_state(GLib.Variant.new_boolean(False))
+            self.toast("Auto sync is off")
+            return
+        photos = self.picked_photos()
+        if len(photos) < 2:
+            self.toast("Select two or more photos to sync")
+            return
+        self.sync_group = photos
+        action.set_state(GLib.Variant.new_boolean(True))
+        self.toast("Auto sync: edits to any of these %d photos are applied to the others" % len(photos))
+
+    def sync_targets(self, photo):
+        group = getattr(self, "sync_group", [])
+        return [p for p in group if p.imgid != photo.imgid] if any(p.imgid == photo.imgid for p in group) else []
 
     def reset_edits(self):
         photos = self.picked_photos()

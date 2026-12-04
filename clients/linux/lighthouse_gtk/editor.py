@@ -38,6 +38,7 @@ class EditorPage(Adw.NavigationPage):
         self.photo = photo
         self.values = neutral_values()
         self.active_ops = set()      # modules switched on in the image's history
+        self._dirty_ops = set()      # modules changed since the last save, for auto sync
         self._loading = True
         self._settle_id = 0
         self._seq = 0                # newest preview asked for
@@ -394,6 +395,7 @@ class EditorPage(Adw.NavigationPage):
             return
         self._checkpoint()
         self.values[s.key] = v
+        self._dirty_ops.add(s.op)
         self._update_dots()
         self._request_preview(DRAG_SIZE)
         self._schedule_settle()
@@ -643,7 +645,19 @@ class EditorPage(Adw.NavigationPage):
         on, off = ops_in_stack(stack), {e["operation"] for e in stack if not e.get("enabled", True)}
         self.active_ops = (self.active_ops | on) - off
         fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo))
+        self._auto_sync(stack)
+        self._dirty_ops = set()
         return GLib.SOURCE_REMOVE
+
+    def _auto_sync(self, stack):
+        """With auto sync on, the modules changed here are copied to the rest of the synced group."""
+        others = self.window.sync_targets(self.photo)
+        changed = [e for e in stack if e["operation"] in self._dirty_ops]
+        for other in others:
+            if changed:
+                self.engine.call("render", input={"imgid": other.imgid}, width=64, height=64,
+                                 stack=changed).add_done_callback(
+                    lambda _f, p=other: GLib.idle_add(self.window.photo_edited, p))
 
     def _on_hidden(self, *_a):
         for h in self._photo_handlers:
