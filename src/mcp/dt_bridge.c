@@ -43,7 +43,10 @@
 
 #include <cairo/cairo.h>
 #include <json-glib/json-glib.h>
+#include <glib/gstdio.h>
 #include <limits.h>
+#include <time.h>
+#include <utime.h>
 #include <sqlite3.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1876,6 +1879,188 @@ char *dt_bridge_duplicate_image_json(int imgid, char **err)
   const int version = img ? img->version : 1;
   if(img) dt_image_cache_read_release(img);
   return g_strdup_printf("{\"imgid\":%d,\"version\":%d}", (int)dup, version);
+}
+
+static gint _cmp_strp(gconstpointer a, gconstpointer b)
+{
+  return g_strcmp0(*(const char *const *)a, *(const char *const *)b);
+}
+
+// expand {name} {ext} {seq} {date} {year} {month} {day} in an ingest rename pattern; the date is the
+// file's modification time, which is the shooting time for files straight off a card
+static gchar *_ingest_name(const char *pattern, const char *src, int seq)
+{
+  gchar *base = g_path_get_basename(src);
+  const char *dot = strrchr(base, '.');
+  gchar *stem = dot ? g_strndup(base, dot - base) : g_strdup(base);
+  gchar *ext = g_ascii_strdown(dot ? dot + 1 : "", -1);
+  GStatBuf st;
+  time_t t = 0;
+  if(!g_stat(src, &st)) t = st.st_mtime;
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  gchar *seqs = g_strdup_printf("%04d", seq);
+  gchar *year = g_strdup_printf("%04d", tmv.tm_year + 1900);
+  gchar *mon = g_strdup_printf("%02d", tmv.tm_mon + 1);
+  gchar *day = g_strdup_printf("%02d", tmv.tm_mday);
+  gchar *date = g_strdup_printf("%s-%s-%s", year, mon, day);
+  const char *keys[] = { "{name}", "{ext}", "{seq}", "{date}", "{year}", "{month}", "{day}" };
+  const char *vals[] = { stem, ext, seqs, date, year, mon, day };
+  GString *out = g_string_new(NULL);
+  for(const char *p = pattern; *p;)
+  {
+    gboolean hit = FALSE;
+    for(int k = 0; k < 7 && !hit; k++)
+    {
+      const size_t n = strlen(keys[k]);
+      if(!strncmp(p, keys[k], n)) { g_string_append(out, vals[k]); p += n; hit = TRUE; }
+    }
+    if(!hit) g_string_append_c(out, *p++);
+  }
+  g_free(base); g_free(stem); g_free(ext); g_free(seqs); g_free(year); g_free(mon); g_free(day); g_free(date);
+  return g_string_free(out, FALSE);
+}
+
+// copy `src` to <dest>/<name>, keeping the modification time; an existing file is left alone
+static gchar *_ingest_copy(const char *src, const char *dest, const char *name, gboolean *copied, char **err)
+{
+  gchar *to = g_build_filename(dest, name, NULL);
+  *copied = FALSE;
+  if(g_file_test(to, G_FILE_TEST_EXISTS)) return to;
+  gchar *dir = g_path_get_dirname(to);
+  g_mkdir_with_parents(dir, 0755);
+  g_free(dir);
+  GFile *a = g_file_new_for_path(src), *b = g_file_new_for_path(to);
+  GError *e = NULL;
+  if(g_file_copy(a, b, G_FILE_COPY_NONE, NULL, NULL, NULL, &e))
+  {
+    *copied = TRUE;
+    GStatBuf st;
+    if(!g_stat(src, &st))
+    {
+      struct utimbuf u = { st.st_atime, st.st_mtime };
+      utime(to, &u);
+    }
+  }
+  else
+  {
+    _seterr(err, "ingest_images: copying %s: %s", src, e->message);
+    g_error_free(e);
+    g_free(to);
+    to = NULL;
+  }
+  g_object_unref(a);
+  g_object_unref(b);
+  return to;
+}
+
+char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
+                                   const char *destination, const char *pattern, const char *backup,
+                                   const char *style, void *keywords_jsonarray, char **err)
+{
+  if(_read_only) { _seterr(err, "server is --read-only: cannot ingest"); return NULL; }
+  JsonArray *paths = (JsonArray *)paths_jsonarray;
+  if(!(folder && *folder) && !(paths && json_array_get_length(paths)))
+  { _seterr(err, "ingest_images: need 'folder' or 'paths'"); return NULL; }
+  if(!destination || !*destination) { _seterr(err, "ingest_images: need 'destination'"); return NULL; }
+  if(!pattern || !*pattern) pattern = "{name}.{ext}";
+  if(g_strstr_len(pattern, -1, "..") || g_path_is_absolute(pattern))
+  { _seterr(err, "ingest_images: the rename pattern must stay inside the destination"); return NULL; }
+
+  GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+  if(paths)
+    for(guint i = 0; i < json_array_get_length(paths); i++)
+    {
+      const char *p = json_array_get_string_element(paths, i);
+      if(p) g_ptr_array_add(files, g_strdup(p));
+    }
+  if(folder && *folder)
+  {
+    if(!g_file_test(folder, G_FILE_TEST_IS_DIR))
+    { _seterr(err, "ingest_images: '%s' is not a directory", folder); g_ptr_array_free(files, TRUE); return NULL; }
+    _collect_folder(folder, recursive, files);
+  }
+  // card order is capture order: sort so {seq} follows the files, not the directory listing
+  g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
+
+  JsonArray *copies = json_array_new();
+  int n_copied = 0, n_have = 0, n_backup = 0;
+  for(guint i = 0; i < files->len; i++)
+  {
+    const char *src = g_ptr_array_index(files, i);
+    gchar *name = _ingest_name(pattern, src, (int)i + 1);
+    gboolean copied = FALSE;
+    gchar *to = _ingest_copy(src, destination, name, &copied, err);
+    if(!to) { g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); return NULL; }
+    if(copied) n_copied++; else n_have++;
+    if(backup && *backup)
+    {
+      gboolean bc = FALSE;
+      gchar *bt = _ingest_copy(src, backup, name, &bc, err);
+      if(!bt) { g_free(to); g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); return NULL; }
+      if(bc) n_backup++;
+      g_free(bt);
+    }
+    json_array_add_string_element(copies, to);
+    g_free(to);
+    g_free(name);
+  }
+  g_ptr_array_free(files, TRUE);
+
+  char *imported = dt_bridge_import_images_json(copies, NULL, FALSE, err);
+  json_array_unref(copies);
+  if(!imported) return NULL;
+
+  JsonParser *parser = json_parser_new();
+  JsonObject *res = NULL;
+  JsonArray *ids = json_array_new();
+  if(json_parser_load_from_data(parser, imported, -1, NULL))
+  {
+    res = json_node_get_object(json_parser_get_root(parser));
+    JsonArray *imgs = res ? json_object_get_array_member(res, "images") : NULL;
+    for(guint i = 0; imgs && i < json_array_get_length(imgs); i++)
+    {
+      JsonObject *o = json_array_get_object_element(imgs, i);
+      if(o && json_object_has_member(o, "imgid") && !g_strcmp0(json_object_get_string_member(o, "status"), "imported"))
+        json_array_add_int_element(ids, json_object_get_int_member(o, "imgid"));
+    }
+  }
+
+  // develop preset and keywords go on the newly imported photos only
+  gboolean styled = FALSE;
+  int n_tagged = 0;
+  if(style && *style && json_array_get_length(ids))
+  {
+    if(!dt_bridge_apply_style(style, 0, FALSE, ids, err))
+    { json_array_unref(ids); g_object_unref(parser); g_free(imported); return NULL; }
+    styled = TRUE;
+  }
+  JsonArray *kw = (JsonArray *)keywords_jsonarray;
+  for(guint k = 0; kw && k < json_array_get_length(kw); k++)
+  {
+    const char *word = json_array_get_string_element(kw, k);
+    guint tagid = 0;
+    if(!word || !*word || !dt_tag_new(word, &tagid)) continue;
+    for(guint i = 0; i < json_array_get_length(ids); i++)
+      if(dt_tag_attach(tagid, (dt_imgid_t)json_array_get_int_element(ids, i), FALSE, FALSE)) n_tagged++;
+  }
+
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "copied"); json_builder_add_int_value(b, n_copied);
+  json_builder_set_member_name(b, "already_in_destination"); json_builder_add_int_value(b, n_have);
+  json_builder_set_member_name(b, "backed_up"); json_builder_add_int_value(b, n_backup);
+  json_builder_set_member_name(b, "style_applied"); json_builder_add_boolean_value(b, styled);
+  json_builder_set_member_name(b, "tags_attached"); json_builder_add_int_value(b, n_tagged);
+  json_builder_set_member_name(b, "import");
+  json_builder_add_value(b, json_node_copy(json_parser_get_root(parser)));
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  json_array_unref(ids);
+  g_object_unref(parser);
+  g_free(imported);
+  return out;
 }
 
 // which photos the library lists but the disk no longer has, and whether the database itself is sound

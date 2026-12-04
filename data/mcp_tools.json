@@ -177,6 +177,25 @@
     }
   },
   {
+    "name": "ingest_images",
+    "description": "Copy photos from a card or folder into a destination folder, then import the copies: the ingest step of a Lightroom-style workflow. `rename` is a pattern using {name} {ext} {seq} {date} {year} {month} {day} and may contain folders, e.g. \"{date}/{date}_{seq}_{name}.{ext}\" (the date is the file's modification time; {seq} counts from 1 in file-name order). Files already in the destination are not copied again, so running it twice on the same card only ingests what is new. `backup` copies each file to a second folder too. `style` (a saved style name) and `keywords` apply to the newly imported photos only. Returns what was copied and the import result.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folder": { "type": "string", "description": "the card or folder to read" },
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "or an explicit list of files" },
+        "recursive": { "type": "boolean", "description": "with 'folder', descend into subfolders (cards keep files in DCIM/NNN folders)" },
+        "destination": { "type": "string", "description": "the folder to copy into" },
+        "rename": { "type": "string", "description": "rename pattern, default {name}.{ext}" },
+        "backup": { "type": "string", "description": "a second folder that gets the same copies" },
+        "style": { "type": "string", "description": "a saved style (develop preset) to apply to new photos" },
+        "keywords": { "type": "array", "items": { "type": "string" }, "description": "tags to attach to new photos" }
+      },
+      "required": ["destination"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "duplicate_image",
     "description": "Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.",
     "inputSchema": {

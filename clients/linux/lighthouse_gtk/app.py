@@ -159,6 +159,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         export_btn.connect("clicked", self._on_export)
         header.pack_start(export_btn)
         menu = Gio.Menu()
+        menu.append("Import with copy, rename and preset…", "win.ingest")
         menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")
         menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
         lr_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
@@ -181,7 +182,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Check library for missing photos…", "win.check-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
-        for name, handler in (("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
+        for name, handler in (("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
                               ("copy-settings", lambda *_a: self.copy_settings()),
@@ -698,6 +699,15 @@ class LibraryWindow(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _lr_done(self, msg):
+        self.toast(msg)
+        self.refresh()
+        return GLib.SOURCE_REMOVE
+
+    def _ingest(self, *_a):
+        from .ingest import IngestDialog
+        IngestDialog(self).present(self)
+
+    def ingest_done(self, msg):
         self.toast(msg)
         self.refresh()
         return GLib.SOURCE_REMOVE

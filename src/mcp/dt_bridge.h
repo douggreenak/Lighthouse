@@ -90,6 +90,11 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 char *dt_bridge_list_film_rolls_json(void);
 char *dt_bridge_check_library_json(void);
 char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char **err);
+/** copy a card or folder to `destination` (renamed by `pattern`, optionally also to `backup`),
+    import the copies, then apply a style and add keywords to the newly imported photos */
+char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
+                                   const char *destination, const char *pattern, const char *backup,
+                                   const char *style, void *keywords_jsonarray, char **err);
 char *dt_bridge_duplicate_image_json(int imgid, char **err);
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 

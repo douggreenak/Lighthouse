@@ -135,6 +135,21 @@ Point a film roll at the folder its photos moved to. Refuses unless the new fold
 | `film_roll` | integer | yes | film roll id from list_film_rolls |
 | `folder` | string | yes | the folder the photos are in now |
 
+### `ingest_images`
+
+Copy photos from a card or folder into a destination folder, then import the copies: the ingest step of a Lightroom-style workflow. `rename` is a pattern using {name} {ext} {seq} {date} {year} {month} {day} and may contain folders, e.g. "{date}/{date}_{seq}_{name}.{ext}" (the date is the file's modification time; {seq} counts from 1 in file-name order). Files already in the destination are not copied again, so running it twice on the same card only ingests what is new. `backup` copies each file to a second folder too. `style` (a saved style name) and `keywords` apply to the newly imported photos only. Returns what was copied and the import result.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string | no | the card or folder to read |
+| `paths` | array of string | no | or an explicit list of files |
+| `recursive` | boolean | no | with 'folder', descend into subfolders (cards keep files in DCIM/NNN folders) |
+| `destination` | string | yes | the folder to copy into |
+| `rename` | string | no | rename pattern, default {name}.{ext} |
+| `backup` | string | no | a second folder that gets the same copies |
+| `style` | string | no | a saved style (develop preset) to apply to new photos |
+| `keywords` | array of string | no | tags to attach to new photos |
+
 ### `duplicate_image`
 
 Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.

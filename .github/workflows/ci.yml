@@ -220,6 +220,9 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_library_health.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+          python3 "${SRC_DIR}/clients/linux/test_ingest_engine.py" \
+                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
+                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           # speed is guarded like correctness: fails when a preview or an import gets several times slower
           python3 "${SRC_DIR}/src/tests/bench/bench.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" "${SRC_DIR}/doc/sample-photos"

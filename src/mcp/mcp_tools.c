@@ -377,6 +377,17 @@ static JsonNode *_tool_import_images(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_ingest_images(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_ingest_images_json(_arg_string(args, "folder"), _arg_array(args, "paths"),
+                                            _arg_bool(args, "recursive", FALSE),
+                                            _arg_string(args, "destination"), _arg_string(args, "rename"),
+                                            _arg_string(args, "backup"), _arg_string(args, "style"),
+                                            _arg_array(args, "keywords"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_list_film_rolls(JsonObject *args)
 {
   return _json_text_or_err(dt_bridge_list_film_rolls_json(), NULL);
@@ -600,6 +611,7 @@ static const mcp_handler_t _handlers[] = {
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
   { "backup_library",   _tool_backup_library },
+  { "ingest_images",    _tool_ingest_images },
   { "duplicate_image",  _tool_duplicate_image },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },
