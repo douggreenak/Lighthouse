@@ -382,6 +382,13 @@ static JsonNode *_tool_list_film_rolls(JsonObject *args)
   return _json_text_or_err(dt_bridge_list_film_rolls_json(), NULL);
 }
 
+static JsonNode *_tool_duplicate_image(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_duplicate_image_json(_arg_int(args, "imgid", 0), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_check_library(JsonObject *args)
 {
   return _json_text_or_err(dt_bridge_check_library_json(), NULL);
@@ -582,6 +589,7 @@ static const mcp_handler_t _handlers[] = {
   { "reset_history",    _tool_reset_history },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
+  { "duplicate_image",  _tool_duplicate_image },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },

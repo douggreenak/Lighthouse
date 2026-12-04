@@ -1763,6 +1763,25 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 }
 
 
+// a new version (virtual copy) of a photo: the same file with its own, empty edit history
+char *dt_bridge_duplicate_image_json(int imgid, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "duplicate_image: imgid is required"); return NULL; }
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+  const dt_imgid_t dup = dt_image_duplicate(imgid);
+  _xmp_unmute(&mute);
+  if(!dt_is_valid_imgid(dup))
+  {
+    _seterr(err, "duplicate_image: image %d not found", imgid);
+    return NULL;
+  }
+  const dt_image_t *img = dt_image_cache_get(dup, 'r');
+  const int version = img ? img->version : 1;
+  if(img) dt_image_cache_read_release(img);
+  return g_strdup_printf("{\"imgid\":%d,\"version\":%d}", (int)dup, version);
+}
+
 // which photos the library lists but the disk no longer has, and whether the database itself is sound
 char *dt_bridge_check_library_json(void)
 {
@@ -1939,7 +1958,8 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
   // separately, so a rejected image still holds whatever stars it had
   GString *q = g_string_new(
     "SELECT i.id, f.folder, i.filename, i.flags & 7, i.flags & 8,"
-    "       (SELECT group_concat(c.color) FROM main.color_labels c WHERE c.imgid = i.id)"
+    "       (SELECT group_concat(c.color) FROM main.color_labels c WHERE c.imgid = i.id),"
+    "       i.version"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -1999,6 +2019,12 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       json_builder_add_string_value(b, path);
       json_builder_set_member_name(b, "rating");
       json_builder_add_int_value(b, stars);
+      // 0 is the photo itself; a duplicate (virtual copy) of it has a higher version
+      if(sqlite3_column_int(st, 6) > 0)
+      {
+        json_builder_set_member_name(b, "version");
+        json_builder_add_int_value(b, sqlite3_column_int(st, 6));
+      }
       if(rej)
       {
         json_builder_set_member_name(b, "rejected");

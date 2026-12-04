@@ -108,7 +108,7 @@ Press `h` over the image to see the active keyboard shortcuts. Ratings are `1` t
 
 See the [migration guide](doc/MIGRATING_FROM_LIGHTROOM.md) for the whole path: steps, what comes across and what does not.
 
-`tools/lrcat2xmp.py catalog.lrcat` reads a Lightroom Classic catalog and writes an XMP sidecar next to each photo with its star rating, color label, reject flag and keywords. Import the folders into Lighthouse afterwards and the sidecars are picked up. Use `--dry-run` to see what would be written and `--path-map OLD=NEW` if the photos moved. It never overwrites an existing sidecar and opens the catalog read-only. Develop settings, collections and virtual copies are not converted.
+`tools/lrcat2xmp.py catalog.lrcat` reads a Lightroom Classic catalog and writes an XMP sidecar next to each photo with its star rating, color label, reject flag and keywords. Import the folders into Lighthouse afterwards and the sidecars are picked up. Use `--dry-run` to see what would be written and `--path-map OLD=NEW` if the photos moved. It never overwrites an existing sidecar and opens the catalog read-only. Develop settings and virtual copies are brought in by the clients' Lightroom import; collections are not converted.
 
 I tested this against a synthetic catalog, and confirmed that Lighthouse imports the resulting rating, label and keyword. It has not been tried on a real Lightroom catalog.
 

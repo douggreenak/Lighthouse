@@ -177,6 +177,18 @@
     }
   },
   {
+    "name": "duplicate_image",
+    "description": "Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer", "description": "the photo to copy" }
+      },
+      "required": ["imgid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_images",
     "description": "List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.",
     "inputSchema": {

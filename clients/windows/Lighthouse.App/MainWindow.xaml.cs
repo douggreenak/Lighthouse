@@ -582,7 +582,7 @@ public sealed partial class MainWindow : Window
         if (await PickFolderAsync() is { } folder) await ImportLightroomAsync(() => Lightroom.FromFolder(folder));
     }
 
-    private async Task ImportLightroomAsync(Func<IEnumerable<(string Path, Dictionary<string, string> Crs)>> read)
+    private async Task ImportLightroomAsync(Func<IEnumerable<Lightroom.Entry>> read)
     {
         if (_engine is null) return;
         Busy.IsActive = true;

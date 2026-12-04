@@ -36,15 +36,17 @@ def main(binary, image):
         CREATE TABLE AgLibraryRootFolder(id_local INTEGER PRIMARY KEY, absolutePath TEXT);
         CREATE TABLE AgLibraryFolder(id_local INTEGER PRIMARY KEY, pathFromRoot TEXT, rootFolder INT);
         CREATE TABLE AgLibraryFile(id_local INTEGER PRIMARY KEY, baseName TEXT, extension TEXT, folder INT);
-        CREATE TABLE Adobe_images(id_local INTEGER PRIMARY KEY, rootFile INT);
+        CREATE TABLE Adobe_images(id_local INTEGER PRIMARY KEY, rootFile INT, masterImage INT, copyName TEXT);
         CREATE TABLE Adobe_imageDevelopSettings(id_local INTEGER PRIMARY KEY, image INT, text TEXT);
         """)
         db.execute("INSERT INTO AgLibraryRootFolder VALUES (1, ?)", (photos,))
         db.execute("INSERT INTO AgLibraryFolder VALUES (1, '', 1)")
         db.execute("INSERT INTO AgLibraryFile VALUES (1, 'b', 'jpg', 1)")
         db.execute("INSERT INTO AgLibraryFile VALUES (2, 'c', 'jpg', 1)")
-        db.execute("INSERT INTO Adobe_images VALUES (1, 1)")
-        db.execute("INSERT INTO Adobe_images VALUES (2, 2)")
+        db.execute("INSERT INTO Adobe_images VALUES (1, 1, NULL, NULL)")
+        db.execute("INSERT INTO Adobe_images VALUES (2, 2, NULL, NULL)")
+        db.execute("INSERT INTO Adobe_images VALUES (3, 1, 1, 'Copy 1')")
+        db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (3, 3, ?)", ('s = { Exposure2012 = 1.5, }',))
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (1, 1, ?)",
                    ('s = { Exposure2012 = -0.5, Shadows2012 = 30, ToneCurvePV2012 = { 0, 0, }, }',))
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (2, 2, ?)", ('s = { Contrast2012 = 0, }',))
@@ -64,10 +66,15 @@ def main(binary, image):
             assert abs(v["colorequal.hue_red"] - 10) < 0.6, v
 
             r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
-            assert r["applied"] == 1 and r["nothing to apply"] == 1, r
+            assert r["applied"] == 2 and r["nothing to apply"] == 1 and r["virtual copies"] == 1, r
             v = edits(eng, ids["b.jpg"])
             assert abs(v["exposure.exposure"] + 0.5) < 0.01 and abs(v["shadhi.shadows"] - 30) < 0.6
             assert edits(eng, ids["c.jpg"]) == neutral_values()
+            copies = [i for i in eng.call("list_images").result(30).json if i.get("version")]
+            assert len(copies) == 1 and copies[0]["path"].endswith("b.jpg"), copies
+            assert abs(edits(eng, copies[0]["imgid"])["exposure.exposure"] - 1.5) < 0.01
+            r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
+            assert r["virtual copies"] == 0, r       # a second import does not pile up copies
 
             # a second run must not touch photos that now have edits
             r = lr_develop.apply(eng, lr_develop.from_folder(photos), out=log.append)

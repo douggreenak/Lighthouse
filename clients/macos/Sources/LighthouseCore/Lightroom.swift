@@ -170,7 +170,13 @@ public enum Lightroom {
         return (values, unmapped.sorted())
     }
 
-    public struct Entry: Sendable { public let path: String; public let crs: [String: String] }
+    /// One photo's settings. `copy` is nil for the photo itself, and a virtual copy's name for a virtual copy.
+    public struct Entry: Sendable {
+        public let path: String
+        public let crs: [String: String]
+        public let copy: String?
+        public init(path: String, crs: [String: String], copy: String? = nil) { self.path = path; self.crs = crs; self.copy = copy }
+    }
 
     /// Each Lightroom sidecar in a folder, with the photo it belongs to.
     public static func fromFolder(_ folder: String) -> [Entry] {
@@ -192,7 +198,7 @@ public enum Lightroom {
     }
 
     private static let catalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %@
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -205,15 +211,24 @@ public enum Lightroom {
         var db: OpaquePointer?
         guard sqlite3_open_v2(catalog, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
         defer { sqlite3_close(db) }
+        var cols = Set<String>()
+        var info: OpaquePointer?
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(Adobe_images)", -1, &info, nil) == SQLITE_OK {
+            while sqlite3_step(info) == SQLITE_ROW { if let n = sqlite3_column_text(info, 1) { cols.insert(String(cString: n)) } }
+        }
+        sqlite3_finalize(info)
+        let copyColumn = cols.isSuperset(of: ["masterImage", "copyName"])
+            ? "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END" : "NULL"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, catalogQuery, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, String(format: catalogQuery, copyColumn), -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
         func text(_ col: Int32) -> String { sqlite3_column_text(stmt, col).map { String(cString: $0) } ?? "" }
         var out: [Entry] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             var folder = text(0) + text(1)
             if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
-            out.append(Entry(path: folder + text(2) + "." + text(3), crs: parseLua(text(4))))
+            let copy: String? = sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : text(5)
+            out.append(Entry(path: folder + text(2) + "." + text(3), crs: parseLua(text(4)), copy: copy))
         }
         return out
     }
@@ -230,21 +245,37 @@ public enum Lightroom {
     /// Apply each entry to its library photo. Returns a count by outcome, and the lines worth showing.
     public static func apply(_ entries: [Entry], using engine: Engine, dryRun: Bool = false, force: Bool = false)
         async -> (counts: [String: Int], log: [String]) {
-        var counts = ["applied": 0, "skipped": 0, "not in library": 0, "nothing to apply": 0]
+        var counts = ["applied": 0, "skipped": 0, "not in library": 0, "nothing to apply": 0, "virtual copies": 0]
         var log: [String] = []
         var ids: [String: Int] = [:]
+        var hasCopies = Set<String>()
         if let r = try? await engine.call("list_images", [:]), let list = try? r.decodeJSON() as? [[String: Any]] {
-            for im in list { if let p = im["path"] as? String, let id = im["imgid"] as? Int { ids[URL(fileURLWithPath: p).standardizedFileURL.path] = id } }
+            for im in list {
+                guard let p = im["path"] as? String, let id = im["imgid"] as? Int else { continue }
+                let key = URL(fileURLWithPath: p).standardizedFileURL.path
+                if (im["version"] as? Int ?? 0) > 0 { hasCopies.insert(key) } else { ids[key] = id }
+            }
         }
         for e in entries {
             let file = (e.path as NSString).lastPathComponent
-            guard let id = ids[URL(fileURLWithPath: e.path).standardizedFileURL.path] else {
+            let key = URL(fileURLWithPath: e.path).standardizedFileURL.path
+            guard var id = ids[key] else {
                 counts["not in library"]! += 1; log.append("not in library: " + e.path); continue
             }
             let (values, unmapped) = toValues(e.crs)
             if !unmapped.isEmpty { log.append("\(file): no equivalent for \(unmapped.joined(separator: ", "))") }
             if values.isEmpty { counts["nothing to apply"]! += 1; continue }
-            if !force, let r = try? await engine.call("get_history", ["imgid": id]),
+            if e.copy != nil {
+                if hasCopies.contains(key) { counts["skipped"]! += 1; log.append("already has virtual copies, left alone: " + file); continue }
+                if dryRun { counts["virtual copies"]! += 1; continue }
+                guard let made = try? await engine.call("duplicate_image", ["imgid": id]), !made.isError,
+                      let info = try? made.decodeJSON() as? [String: Any], let copyId = info["imgid"] as? Int else {
+                    log.append("could not make a virtual copy of \(file)"); continue
+                }
+                id = copyId
+                counts["virtual copies"]! += 1
+            }
+            if !force, e.copy == nil, let r = try? await engine.call("get_history", ["imgid": id]),
                let h = try? r.decodeJSON() as? [[String: Any]], isEdited(h) {
                 counts["skipped"]! += 1; log.append("already edited, left alone: " + file); continue
             }

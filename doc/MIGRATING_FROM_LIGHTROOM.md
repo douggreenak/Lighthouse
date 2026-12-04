@@ -18,6 +18,8 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 2. **Bring the edits across.** In the library window choose *Import Lightroom edits from a catalog…*
    (pick the `.lrcat`) or *from sidecars…* (pick the folder). Photos are matched by their path.
    - Photos that already have edits in Lighthouse are skipped, so an import never overwrites your work.
+   - A virtual copy in the catalog becomes a new version of the photo in Lighthouse with that copy's
+     settings. A photo that already has versions is left alone, so importing twice does not pile up copies.
    - A summary reports how many were applied, how many were already edited, and how many catalog
      entries are not in the library.
    - If the photos live somewhere else than the catalog says (a new drive, a new machine), the Python
@@ -35,6 +37,7 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 |---|---|
 | Star rating, color label, reject flag | Same, as sidecars or from the catalog |
 | Keywords | Tags (sidecar import) |
+| Virtual copies (catalog import) | Versions of the photo, each with its own edits |
 | Exposure, Contrast, Highlights, Shadows, Whites, Blacks | Basic panel sliders, same ranges |
 | Texture, Clarity, Dehaze, Vibrance, Saturation | Basic panel sliders |
 | Temperature | White balance (raw files; a relative value on a JPEG is reported, not applied) |
@@ -54,7 +57,7 @@ These are reported by name in the import summary rather than dropped silently.
 - **Masks and local adjustments** (brushes, gradients, radial filters, AI masks), healing and spot removal.
 - **Tone curves** (parametric and point curves), color grading wheels, calibration, split toning.
 - **Crop and rotation**, lens corrections and transform/upright.
-- **Collections, smart collections, virtual copies and stacks**, and the catalog's folder structure.
+- **Collections, smart collections and stacks**, and the catalog's folder structure.
 - **Snapshots, history steps and soft proofing.**
 - **Develop presets with these features** apply only the part that maps.
 

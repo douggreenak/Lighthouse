@@ -135,6 +135,14 @@ Point a film roll at the folder its photos moved to. Refuses unless the new fold
 | `film_roll` | integer | yes | film roll id from list_film_rolls |
 | `folder` | string | yes | the folder the photos are in now |
 
+### `duplicate_image`
+
+Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes | the photo to copy |
+
 ### `list_images`
 
 List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.

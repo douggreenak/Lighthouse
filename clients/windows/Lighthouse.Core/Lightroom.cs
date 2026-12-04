@@ -174,8 +174,11 @@ public static partial class Lightroom
         return (values, unmapped.ToList());
     }
 
+    /// <summary>One photo's settings. <c>Copy</c> is null for the photo itself, and a virtual copy's name for a virtual copy.</summary>
+    public sealed record Entry(string Path, Dictionary<string, string> Crs, string? Copy = null);
+
     private const string CatalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, {0}
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -184,7 +187,7 @@ public static partial class Lightroom
         """;
 
     /// <summary>Each Lightroom sidecar in a folder, with the photo it belongs to.</summary>
-    public static IEnumerable<(string Path, Dictionary<string, string> Crs)> FromFolder(string folder)
+    public static IEnumerable<Entry> FromFolder(string folder)
     {
         var files = Directory.GetFiles(folder).OrderBy(f => f, StringComparer.Ordinal).ToList();
         foreach (var xmp in files.Where(f => f.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase)))
@@ -195,26 +198,35 @@ public static partial class Lightroom
             if (crs.Count == 0) continue;
             var photo = files.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == stem
                                                   && !f.EndsWith(".xmp", StringComparison.OrdinalIgnoreCase));
-            if (photo is not null) yield return (photo, crs);
+            if (photo is not null) yield return new Entry(photo, crs);
         }
     }
 
     /// <summary>Each photo's settings from a Lightroom catalog; pathMap rewrites a moved folder prefix.</summary>
-    public static IEnumerable<(string Path, Dictionary<string, string> Crs)> FromCatalog(
+    public static IEnumerable<Entry> FromCatalog(
         string catalog, (string Old, string New)? pathMap = null)
     {
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = catalog, Mode = SqliteOpenMode.ReadOnly }.ToString());
         db.Open();
+        var cols = new HashSet<string>();
+        using (var info = db.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(Adobe_images)";
+            using var r = info.ExecuteReader();
+            while (r.Read()) cols.Add(r.GetString(1));
+        }
+        var copyColumn = cols.IsSupersetOf(["masterImage", "copyName"])
+            ? "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END" : "NULL";
         using var cmd = db.CreateCommand();
-        cmd.CommandText = CatalogQuery;
+        cmd.CommandText = string.Format(CatalogQuery, copyColumn);
         using var rows = cmd.ExecuteReader();
-        var all = new List<(string, Dictionary<string, string>)>();
+        var all = new List<Entry>();
         while (rows.Read())
         {
             var folder = (rows.IsDBNull(0) ? "" : rows.GetString(0)) + (rows.IsDBNull(1) ? "" : rows.GetString(1));
             if (pathMap is { } map && folder.StartsWith(map.Old, StringComparison.Ordinal)) folder = map.New + folder[map.Old.Length..];
-            all.Add((Path.Combine(folder, $"{rows.GetString(2)}.{rows.GetString(3)}"),
-                     ParseLua(rows.IsDBNull(4) ? "" : rows.GetString(4))));
+            all.Add(new Entry(Path.Combine(folder, $"{rows.GetString(2)}.{rows.GetString(3)}"),
+                              ParseLua(rows.IsDBNull(4) ? "" : rows.GetString(4)), rows.IsDBNull(5) ? null : rows.GetString(5)));
         }
         return all;
     }
@@ -232,14 +244,19 @@ public static partial class Lightroom
         history is JsonArray a && a.Any(h => !AutoApplied.Contains(h?["operation"]?.GetValue<string>() ?? ""));
 
     public static async Task<Dictionary<string, int>> ApplyAsync(
-        EngineClient engine, IEnumerable<(string Path, Dictionary<string, string> Crs)> source,
+        EngineClient engine, IEnumerable<Entry> source,
         bool dryRun = false, bool force = false, Action<string>? log = null)
     {
         var listed = (await engine.CallAsync("list_images")).Json as JsonArray ?? [];
         var ids = new Dictionary<string, int>();
-        foreach (var i in listed) ids[Path.GetFullPath(i!["path"]!.GetValue<string>())] = i["imgid"]!.GetValue<int>();
-        var done = new Dictionary<string, int> { ["applied"] = 0, ["skipped"] = 0, ["not in library"] = 0, ["nothing to apply"] = 0 };
-        foreach (var (path, crs) in source)
+        var hasCopies = new HashSet<string>();
+        foreach (var i in listed)
+        {
+            var key = Path.GetFullPath(i!["path"]!.GetValue<string>());
+            if ((i["version"]?.GetValue<int>() ?? 0) > 0) hasCopies.Add(key); else ids[key] = i["imgid"]!.GetValue<int>();
+        }
+        var done = new Dictionary<string, int> { ["applied"] = 0, ["skipped"] = 0, ["not in library"] = 0, ["nothing to apply"] = 0, ["virtual copies"] = 0 };
+        foreach (var (path, crs, copy) in source)
         {
             if (!ids.TryGetValue(Path.GetFullPath(path), out var imgid))
             {
@@ -249,7 +266,16 @@ public static partial class Lightroom
             var file = Path.GetFileName(path);
             if (unmapped.Count > 0) log?.Invoke($"{file}: no equivalent for {string.Join(", ", unmapped)}");
             if (values.Count == 0) { done["nothing to apply"]++; continue; }
-            if (!force && IsEdited((await engine.CallAsync("get_history", new() { ["imgid"] = imgid })).Json))
+            if (copy is not null)
+            {
+                if (hasCopies.Contains(Path.GetFullPath(path))) { done["skipped"]++; log?.Invoke("already has virtual copies, left alone: " + file); continue; }
+                if (dryRun) { done["virtual copies"]++; continue; }
+                var made = await engine.CallAsync("duplicate_image", new() { ["imgid"] = imgid });
+                if (made.IsError || made.Json?["imgid"] is not { } newId) { log?.Invoke($"could not make a virtual copy of {file}"); continue; }
+                imgid = newId.GetValue<int>();
+                done["virtual copies"]++;
+            }
+            if (!force && copy is null && IsEdited((await engine.CallAsync("get_history", new() { ["imgid"] = imgid })).Json))
             {
                 done["skipped"]++; log?.Invoke("already edited, left alone: " + file); continue;
             }

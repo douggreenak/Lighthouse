@@ -7,7 +7,7 @@ from .lightroom import parse_lua, parse_xmp, to_values
 
 TABLE = {s.key: s for s in ALL}
 CATALOG_QUERY = """
-SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text
+SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %s
 FROM Adobe_imageDevelopSettings d
 JOIN Adobe_images i ON i.id_local = d.image
 JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -38,37 +38,63 @@ def from_folder(folder):
             continue
         for other in sorted(os.listdir(folder)):
             if os.path.splitext(other)[0] == stem and not other.lower().endswith(".xmp"):
-                yield os.path.join(folder, other), crs
+                yield os.path.join(folder, other), crs, None
                 break
 
 
 def from_catalog(catalog, path_map):
+    """Yield (photo path, settings, copy) per catalog entry; `copy` is None for the photo itself and the
+    virtual copy's name (possibly "") for a virtual copy, which shares the master's file."""
     db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
-    for root, rel, base, ext, text in db.execute(CATALOG_QUERY):
+    cols = {r[1] for r in db.execute("PRAGMA table_info(Adobe_images)")}
+    if {"masterImage", "copyName"} <= cols:
+        copy = "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END"
+    else:
+        copy = "NULL"
+    for root, rel, base, ext, text, copy_name in db.execute(CATALOG_QUERY % copy):
         folder = (root or "") + (rel or "")
         if path_map and folder.startswith(path_map[0]):
             folder = path_map[1] + folder[len(path_map[0]):]
-        yield os.path.join(folder, "%s.%s" % (base, ext)), parse_lua(text or "")
+        yield os.path.join(folder, "%s.%s" % (base, ext)), parse_lua(text or ""), copy_name
 
 
 def apply(eng, source, dry_run=False, force=False, out=print):
     """Apply each (path, settings) to its library photo. Returns a count by outcome."""
-    ids = {os.path.realpath(i["path"]): i["imgid"]
-           for i in eng.call("list_images").result(60).json}
-    done = {"applied": 0, "skipped": 0, "not in library": 0, "nothing to apply": 0}
-    for path, crs in source:
-        imgid = ids.get(os.path.realpath(path))
+    listed = eng.call("list_images").result(60).json
+    ids = {os.path.realpath(i["path"]): i["imgid"] for i in listed if not i.get("version")}
+    has_copies = {os.path.realpath(i["path"]) for i in listed if i.get("version")}
+    done = {"applied": 0, "skipped": 0, "not in library": 0, "nothing to apply": 0, "virtual copies": 0}
+    for path, crs, copy in source:
+        real = os.path.realpath(path)
+        imgid = ids.get(real)
         if imgid is None:
             done["not in library"] += 1
             out("not in library: " + path)
             continue
+        if copy is not None:
+            if real in has_copies:
+                done["skipped"] += 1
+                out("already has virtual copies, left alone: " + os.path.basename(path))
+                continue
+            values, _unmapped = to_values(crs, TABLE)
+            if not values:
+                continue
+            if dry_run:
+                done["virtual copies"] += 1
+                continue
+            made = eng.call("duplicate_image", imgid=imgid).result(30)
+            if made.is_error:
+                out("could not make a virtual copy of %s: %s" % (os.path.basename(path), made.text))
+                continue
+            imgid = made.json["imgid"]
+            done["virtual copies"] += 1
         values, unmapped = to_values(crs, TABLE)
         if unmapped:
             out("%s: no equivalent for %s" % (os.path.basename(path), ", ".join(unmapped)))
         if not values:
             done["nothing to apply"] += 1
             continue
-        if not force and is_edited(eng.call("get_history", imgid=imgid).result(30).json):
+        if not force and copy is None and is_edited(eng.call("get_history", imgid=imgid).result(30).json):
             done["skipped"] += 1
             out("already edited, left alone: " + os.path.basename(path))
             continue
