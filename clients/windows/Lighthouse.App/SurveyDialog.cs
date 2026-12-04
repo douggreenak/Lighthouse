@@ -24,6 +24,9 @@ public sealed class SurveyDialog
     private readonly Dictionary<int, ImageSource> _images = new();
     private ContentDialog _dialog = null!;
     private int _current;
+    private double _zoom = 1;
+    private bool _big, _syncing;
+    private readonly List<(ScrollViewer Scroll, Image Image)> _views = new();
 
     public SurveyDialog(MainWindow window, EngineClient engine, IEnumerable<PhotoItem> photos)
     {
@@ -36,7 +39,7 @@ public sealed class SurveyDialog
     {
         var hint = new TextBlock
         {
-            Text = "Click a photo, then 1-5 rate, X reject, 6-9 label, Delete drops it, Esc closes",
+            Text = "Click a photo, then 1-5 rate, X reject, 6-9 label, Delete drops it, + - zoom all, F fit, Esc closes",
             Opacity = 0.7, Margin = new Thickness(0, 0, 0, 8),
         };
         var panel = new StackPanel { MinWidth = 1000, MinHeight = 520 };
@@ -53,6 +56,7 @@ public sealed class SurveyDialog
     {
         _row.Children.Clear();
         _row.ColumnDefinitions.Clear();
+        _views.Clear();
         for (var i = 0; i < _photos.Count; i++)
         {
             var photo = _photos[i];
@@ -60,9 +64,16 @@ public sealed class SurveyDialog
             var image = new Image { Stretch = Stretch.Uniform, Height = 460 };
             if (_images.TryGetValue(photo.ImgId, out var src)) image.Source = src;
             else _ = LoadAsync(photo, image);
+            var scroll = new ScrollViewer
+            {
+                Height = 460, Content = image, ZoomMode = ZoomMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            scroll.ViewChanged += OnPanned;
+            _views.Add((scroll, image));
             var caption = new TextBlock { Text = $"{photo.Name}   {photo.Stars}", TextTrimming = TextTrimming.CharacterEllipsis };
             var stack = new StackPanel { Spacing = 4 };
-            stack.Children.Add(image);
+            stack.Children.Add(scroll);
             stack.Children.Add(caption);
             var cell = new Border
             {
@@ -74,6 +85,38 @@ public sealed class SurveyDialog
             cell.Tapped += (_, _) => { _current = index; Refresh(); };
             Grid.SetColumn(cell, i);
             _row.Children.Add(cell);
+        }
+    }
+
+    /// <summary>Move the other photos to the same relative position as the one just panned.</summary>
+    private void OnPanned(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (_syncing || sender is not ScrollViewer src) return;
+        _syncing = true;
+        try
+        {
+            double fx = src.ScrollableWidth > 0 ? src.HorizontalOffset / src.ScrollableWidth : 0;
+            double fy = src.ScrollableHeight > 0 ? src.VerticalOffset / src.ScrollableHeight : 0;
+            foreach (var (sv, _) in _views)
+                if (!ReferenceEquals(sv, src)) sv.ChangeView(fx * sv.ScrollableWidth, fy * sv.ScrollableHeight, null, true);
+        }
+        finally { _syncing = false; }
+    }
+
+    private void SetZoom(double z)
+    {
+        _zoom = Math.Clamp(z, 1, 4);
+        foreach (var (_, image) in _views)
+        {
+            image.Height = 460 * _zoom;
+            image.Width = _zoom == 1 ? double.NaN : (_row.ActualWidth / Math.Max(_photos.Count, 1) - 30) * _zoom;
+        }
+        if (_zoom > 1 && !_big)
+        {
+            _big = true;
+            _images.Clear();
+            Build();
+            SetZoom(_zoom);
         }
     }
 
@@ -91,7 +134,7 @@ public sealed class SurveyDialog
     {
         try
         {
-            var r = await _engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = Size });
+            var r = await _engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = _big ? 2400 : Size });
             if (r.IsError || r.ImageBytes is not { } bytes) return;
             var bmp = new BitmapImage();
             using var stream = new InMemoryRandomAccessStream();
@@ -110,6 +153,9 @@ public sealed class SurveyDialog
         {
             case VirtualKey.Left: _current = Math.Max(_current - 1, 0); Refresh(); e.Handled = true; return;
             case VirtualKey.Right: _current = Math.Min(_current + 1, _photos.Count - 1); Refresh(); e.Handled = true; return;
+            case VirtualKey.Add or (VirtualKey)187: SetZoom(_zoom * 1.5); e.Handled = true; return;
+            case VirtualKey.Subtract or (VirtualKey)189: SetZoom(_zoom / 1.5); e.Handled = true; return;
+            case VirtualKey.F: SetZoom(1); e.Handled = true; return;
             case VirtualKey.Delete or VirtualKey.Back:
                 e.Handled = true;
                 if (_photos.Count > 1) { _photos.RemoveAt(_current); _current = Math.Min(_current, _photos.Count - 1); Build(); }

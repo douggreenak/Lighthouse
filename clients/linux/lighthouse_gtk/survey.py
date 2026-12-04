@@ -12,6 +12,8 @@ from .culling import action_for, plan  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 SURVEY_SIZE = 900
+ZOOM_SIZE = 2400   # the preview fetched once the photos are zoomed in
+ZOOM_STEPS = (1.0, 1.5, 2.0, 3.0, 4.0)
 MAX_PHOTOS = 8
 
 
@@ -25,10 +27,12 @@ class SurveyPage(Adw.NavigationPage):
         self.photos = list(photos[:MAX_PHOTOS])
         self.current = 0
         self.cells = []
+        self.zoom_index = 0
+        self._syncing = False
         self.row = Gtk.Box(spacing=8, homogeneous=True, margin_start=8, margin_end=8, margin_bottom=8)
         header = Adw.HeaderBar()
         self.hint = Gtk.Label(css_classes=["dim-label"],
-                              label="Click a photo, then 1-5 rate, X reject, 6-9 label, Delete drops it")
+                              label="Click a photo, then 1-5 rate, X reject, 6-9 label, Delete drops it, + - zoom all, F fit")
         header.set_title_widget(self.hint)
         view = Adw.ToolbarView(content=self.row)
         view.add_top_bar(header)
@@ -51,18 +55,66 @@ class SurveyPage(Adw.NavigationPage):
             pic.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
             caption = Gtk.Label(xalign=0, ellipsize=3)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
-            box.append(pic)
+            scroll = Gtk.ScrolledWindow(hexpand=True, vexpand=True, hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                        vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
+            scroll.set_child(pic)
+            for adj in (scroll.get_hadjustment(), scroll.get_vadjustment()):
+                adj.connect("value-changed", self._on_scrolled, adj)
+            box.append(scroll)
             box.append(caption)
             click = Gtk.GestureClick()
             click.connect("pressed", lambda *_a, i=i: self._select(i))
             box.add_controller(click)
             self.row.append(box)
-            self.cells.append((box, pic, caption))
+            self.cells.append((box, pic, caption, scroll))
             self._load(photo, pic)
         self.current = min(self.current, max(len(self.photos) - 1, 0))
+        self._big = False
         self._refresh()
+        if self.zoom_index:
+            GLib.idle_add(lambda: self._apply_zoom() or GLib.SOURCE_REMOVE)
 
-    def _load(self, photo, pic):
+    @property
+    def zoom(self):
+        return ZOOM_STEPS[self.zoom_index]
+
+    def _apply_zoom(self):
+        """Size every picture to the same multiple of its cell, so one pan position fits them all."""
+        for _box, pic, _cap, scroll in self.cells:
+            w, h = scroll.get_width(), scroll.get_height()
+            if self.zoom_index == 0 or w < 2:
+                pic.set_size_request(-1, -1)
+            else:
+                pic.set_size_request(int(w * self.zoom), int(h * self.zoom))
+        if self.zoom_index and not getattr(self, "_big", False):
+            self._big = True
+            for photo, cell in zip(self.photos, self.cells):
+                self._load(photo, cell[1], ZOOM_SIZE)
+
+    def _on_scrolled(self, _adj, source):
+        """Move every other photo to the same relative position (a fraction of the scroll range)."""
+        if self._syncing:
+            return
+        self._syncing = True
+        try:
+            for which in ("get_hadjustment", "get_vadjustment"):
+                for cell in self.cells:
+                    a = getattr(cell[3], which)()
+                    if a is source:
+                        span = a.get_upper() - a.get_page_size()
+                        frac = a.get_value() / span if span > 0 else 0.0
+                        for other in self.cells:
+                            b = getattr(other[3], which)()
+                            if b is not a:
+                                b.set_value(frac * max(b.get_upper() - b.get_page_size(), 0))
+        finally:
+            self._syncing = False
+
+    def _set_zoom(self, index):
+        self.zoom_index = max(0, min(index, len(ZOOM_STEPS) - 1))
+        self._apply_zoom()
+
+    def _load(self, photo, pic, size=SURVEY_SIZE):
         def done(f):
             try:
                 data = f.result().image_bytes
@@ -71,7 +123,7 @@ class SurveyPage(Adw.NavigationPage):
             if data:
                 GLib.idle_add(self._show, pic, data)
 
-        self.window.engine.call("preview", imgid=photo.imgid, size=SURVEY_SIZE).add_done_callback(done)
+        self.window.engine.call("preview", imgid=photo.imgid, size=size).add_done_callback(done)
 
     @staticmethod
     def _show(pic, data):
@@ -82,7 +134,7 @@ class SurveyPage(Adw.NavigationPage):
         return GLib.SOURCE_REMOVE
 
     def _refresh(self):
-        for i, (box, _pic, caption) in enumerate(self.cells):
+        for i, (box, _pic, caption, _s) in enumerate(self.cells):
             p = self.photos[i]
             caption.set_text("%s   %s" % (os.path.basename(p.path), rating_text(p.rating, p.rejected)))
             (box.add_css_class if i == self.current else box.remove_css_class)("survey-current")
@@ -98,6 +150,12 @@ class SurveyPage(Adw.NavigationPage):
             return False
         if keyval == Gdk.KEY_Escape:
             self.window.nav.pop()
+        elif keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            self._set_zoom(self.zoom_index + 1)
+        elif keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+            self._set_zoom(self.zoom_index - 1)
+        elif keyval in (Gdk.KEY_f, Gdk.KEY_F):
+            self._set_zoom(0)
         elif keyval == Gdk.KEY_Left:
             self._select(max(self.current - 1, 0))
         elif keyval == Gdk.KEY_Right:
