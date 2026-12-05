@@ -57,7 +57,7 @@ public sealed record Project(string? Path, string Name, string ConfigDir)
             throw new ProjectException($"{file} is not a Lighthouse project");
         if (format > Format) throw new ProjectException($"{file} was made by a newer Lighthouse");
         var library = obj["library"]?.GetValue<string>() is { Length: > 0 } l ? l : LibraryName(path);
-        if (System.IO.Path.IsPathRooted(library) || library.Replace('\\', '/').Split('/').Contains(".."))
+        if (System.IO.Path.IsPathRooted(library) || library.Contains(':') || library.StartsWith('\\') || library.Replace('\\', '/').Split('/').Contains(".."))
             throw new ProjectException($"{file} names a library outside its folder");
         var name = obj["name"]?.GetValue<string>() is { Length: > 0 } n ? n : System.IO.Path.GetFileNameWithoutExtension(path);
         return new Project(path, name, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, library));
