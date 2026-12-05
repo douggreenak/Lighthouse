@@ -17,8 +17,8 @@ app="$pkg/Lighthouse.app"
 full=$(cd "$repo" && git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//' || true)
 version=$(echo "${full:-0.0.0}" | sed -E 's/^([0-9]+(\.[0-9]+)*).*/\1/')
 
-(cd "$repo/clients/macos" && swift build -c Release)
-client="$(cd "$repo/clients/macos" && swift build -c Release --show-bin-path)/Lighthouse"
+(cd "$repo/clients/macos" && swift build -c release)
+client="$(cd "$repo/clients/macos" && swift build -c release --show-bin-path)/Lighthouse"
 [ -x "$client" ] || { echo "the Swift client was not built"; exit 1; }
 
 rm -rf "$app"
