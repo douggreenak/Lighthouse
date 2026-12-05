@@ -617,6 +617,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         for p in photos:
             p.rating, p.rejected, p.labels = after[p.imgid]
         futures = [self.engine.call(tool, **args) for tool, args in calls]
+        if self.filter.unrated and action[0] in ("rating", "reject"):
+            self._cull_advance([p for p in photos if after[p.imgid] != (0, False, list(p.labels or []))])
 
         def done(_f):
             try:
@@ -629,6 +631,29 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         if futures:
             futures[-1].add_done_callback(done)
+
+    def _cull_advance(self, decided):
+        """Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo."""
+        if not decided:
+            return
+        gone = {p.imgid for p in decided}
+        opened = self.editor.photo if self.editor is not None else None
+        nxt = None
+        if opened is not None and opened.imgid in gone:
+            n = self.store.get_n_items()
+            start = next((i for i in range(n) if self.store.get_item(i) is opened), n)
+            nxt = next((self.store.get_item(i) for i in range(start + 1, n)
+                        if self.store.get_item(i).imgid not in gone), None)
+        for i in reversed(range(self.store.get_n_items())):
+            if self.store.get_item(i).imgid in gone:
+                self.store.remove(i)
+        self.count_label.set_text("%d photo%s" % (self.store.get_n_items(), "" if self.store.get_n_items() == 1 else "s"))
+        if opened is not None and opened.imgid in gone:
+            if nxt is not None:
+                self.open_editor(nxt)
+            else:
+                self.close_editor()
+                self.toast("Nothing left to cull")
 
     def _cull_failed(self, message):
         self.toast("Could not save that: %s" % message)
@@ -772,12 +797,17 @@ class LibraryWindow(Adw.ApplicationWindow):
             color=None if w.get_selected() == 0 else COLORS[w.get_selected() - 1]))
         rejected = Gtk.Switch(valign=Gtk.Align.CENTER)
         rejected.connect("notify::active", lambda w, _p: self._set_filter(rejected=w.get_active()))
+        unrated = Gtk.Switch(valign=Gtk.Align.CENTER)
+        unrated.set_tooltip_text("Show only photos with no rating or reject yet; a photo leaves the list once you decide, "
+                                 "and the editor moves on to the next one")
+        unrated.connect("notify::active", lambda w, _p: self._set_filter(unrated=w.get_active()))
         sort = Gtk.DropDown.new_from_strings([label for _k, label in SORTS])
         sort.connect("notify::selected", lambda w, _p: self._set_filter(
             sort=SORTS[w.get_selected()][0]))
         row("Rating", rating)
         row("Color label", color)
         row("Rejected only", rejected)
+        row("Cull mode (undecided only)", unrated)
         box.append(Gtk.Separator())
         row("Sort by", sort)
         clear = Gtk.Button(label="Clear filter", halign=Gtk.Align.END)
@@ -787,6 +817,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             rating.set_selected(0)
             color.set_selected(0)
             rejected.set_active(False)
+            unrated.set_active(False)
         clear.connect("clicked", reset)
         box.append(clear)
         return Gtk.Popover(child=box)

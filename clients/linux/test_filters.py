@@ -24,6 +24,8 @@ def main():
     assert ids("name") == [2, 4, 3, 1], "case-insensitive, by file name not folder"
     assert ids("rating") == [1, 3, 4, 2], "best first, rejected last, ties by import order"
     assert LibraryFilter().query(None, "Lightroom|Collections|Trips") == {"tag": "Lightroom|Collections|Trips"}
+    f = LibraryFilter(unrated=True)
+    assert f.active and [i["imgid"] for i in f.order(ims)] == [4], "cull mode keeps only undecided photos"
     print("filters test ok")
 
 
