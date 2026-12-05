@@ -34,7 +34,9 @@ public sealed partial class EditorView : UserControl
     private List<Preset>? _presets;
     private Histogram? _hist;
     private int _histSeq;
-    private int _pixelWidth;
+    private int _pixelWidth, _pixelHeight;
+    private LocalAdjustment? _maskLocal;          // the adjustment whose mask is drawn on the picture
+    private string? _maskGrab;
 
     public EditorView(MainWindow host, EngineClient engine, PhotoItem photo)
     {
@@ -75,6 +77,7 @@ public sealed partial class EditorView : UserControl
         if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
         a.Values["exposure.exposure"] = 1.5;
         _session.Locals.Add(a);
+        _maskLocal = a;
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -315,6 +318,9 @@ public sealed partial class EditorView : UserControl
         if (_localCards is null) return;
         _localCards.Children.Clear();
         foreach (var a in _session.Locals.Where(a => !a.Removed)) _localCards.Children.Add(LocalCard(a));
+        if (_maskLocal is null || !_session.Locals.Contains(_maskLocal) || _maskLocal.Removed)
+            _maskLocal = _session.Locals.FirstOrDefault(a => !a.Removed);
+        DrawMask();
     }
 
     private void AddLocal(bool ellipse)
@@ -338,7 +344,7 @@ public sealed partial class EditorView : UserControl
         head.Children.Add(shown);
         var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); set(e.NewValue); _session.LocalsChanged(); };
+        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
         var row = new StackPanel { Spacing = 2 };
         row.Children.Add(head);
         row.Children.Add(slider);
@@ -348,6 +354,7 @@ public sealed partial class EditorView : UserControl
     private UIElement LocalCard(LocalAdjustment a)
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
+        card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
         var title = (a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
@@ -532,6 +539,7 @@ public sealed partial class EditorView : UserControl
         Scroller.VerticalScrollBarVisibility = policy;
         _recenter = on;
         ApplyFit();
+        DrawMask();
     }
 
     /// <summary>Fit the window, or show the photo's pixels one to one.</summary>
@@ -554,8 +562,86 @@ public sealed partial class EditorView : UserControl
 
     private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
 
+    // -- the selected mask on the picture ---------------------------------
+    private LocalAdjustment? ShownMask => !_session.Zoomed && _maskLocal is { Removed: false } a && _session.Locals.Contains(a) ? a : null;
+
+    private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
+
+    private void DrawMask()
+    {
+        MaskCanvas.Children.Clear();
+        MaskCanvas.Width = Scroller.ActualWidth;
+        MaskCanvas.Height = Scroller.ActualHeight;
+        if (ShownMask is not { } a || _pixelWidth <= 0) return;
+        var r = MaskRect();
+        var hs = MaskGeometry.Handles(a, r);
+        var white = new SolidColorBrush(Colors.White);
+        var c = hs[a.Ellipse ? "center" : "anchor"];
+        if (!a.Ellipse)
+        {
+            var (dx, dy) = MaskGeometry.GradientDir(a.Rotation);
+            var len = Math.Max(r.W, r.H) * 2;
+            MaskCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = c.X - dy * len, Y1 = c.Y + dx * len, X2 = c.X + dy * len, Y2 = c.Y - dx * len, Stroke = white, StrokeThickness = 1.5 });
+            MaskCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = c.X, Y1 = c.Y, X2 = hs["rotate"].X, Y2 = hs["rotate"].Y, Stroke = white, StrokeThickness = 1.5 });
+        }
+        else
+        {
+            var (u, _) = MaskGeometry.EllipseAxes(a.Rotation);
+            var unit = Math.Min(r.W, r.H);
+            double rx = Math.Max(a.RadiusX * unit, 1), ry = Math.Max(a.RadiusY * unit, 1);
+            var el = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = rx * 2, Height = ry * 2, Stroke = white, StrokeThickness = 1.5 };
+            el.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            el.RenderTransform = new RotateTransform { Angle = Math.Atan2(u.Y, u.X) * 180 / Math.PI };
+            Canvas.SetLeft(el, c.X - rx);
+            Canvas.SetTop(el, c.Y - ry);
+            MaskCanvas.Children.Add(el);
+        }
+        foreach (var (name, (hx, hy)) in hs)
+        {
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromArgb(255, 51, 140, 255)), Stroke = white, StrokeThickness = 1.5,
+            };
+            Canvas.SetLeft(dot, hx - 6);
+            Canvas.SetTop(dot, hy - 6);
+            MaskCanvas.Children.Add(dot);
+        }
+    }
+
+    private void OnScrollerSize(object sender, SizeChangedEventArgs e) => DrawMask();
+
+    private bool MaskBegin(PointerRoutedEventArgs e)
+    {
+        if (ShownMask is not { } a) return false;
+        var p = e.GetCurrentPoint(Scroller).Position;
+        _maskGrab = MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
+        if (_maskGrab is null) return false;
+        Scroller.CapturePointer(e.Pointer);
+        e.Handled = true;
+        return true;
+    }
+
+    private void MaskMove(PointerRoutedEventArgs e)
+    {
+        if (_maskGrab is null || ShownMask is not { } a) return;
+        var p = e.GetCurrentPoint(Scroller).Position;
+        MaskGeometry.Drag(a, _maskGrab, p.X, p.Y, MaskRect());
+        DrawMask();
+        _session.LocalsChanged();
+    }
+
+    private bool MaskEnd(PointerRoutedEventArgs e)
+    {
+        if (_maskGrab is null) return false;
+        _maskGrab = null;
+        Scroller.ReleasePointerCapture(e.Pointer);
+        RebuildLocals();                           // show the new numbers in the sliders
+        return true;
+    }
+
     private void OnPanBegin(object sender, PointerRoutedEventArgs e)
     {
+        if (MaskBegin(e)) return;
         if (!_session.Zoomed) return;
         _panning = true;
         _panFrom = e.GetCurrentPoint(Scroller).Position;
@@ -566,6 +652,7 @@ public sealed partial class EditorView : UserControl
 
     private void OnPanMove(object sender, PointerRoutedEventArgs e)
     {
+        if (_maskGrab is not null) { MaskMove(e); return; }
         if (!_panning) return;
         var p = e.GetCurrentPoint(Scroller).Position;
         Scroller.ChangeView(_panOffset.H - (p.X - _panFrom.X), _panOffset.V - (p.Y - _panFrom.Y), null, true);
@@ -573,6 +660,7 @@ public sealed partial class EditorView : UserControl
 
     private void OnPanEnd(object sender, PointerRoutedEventArgs e)
     {
+        if (MaskEnd(e)) return;
         if (!_panning) return;
         _panning = false;
         Scroller.ReleasePointerCapture(e.Pointer);
@@ -593,6 +681,7 @@ public sealed partial class EditorView : UserControl
             }
             Picture.Source = bmp;
             _pixelWidth = bmp.PixelWidth;
+            _pixelHeight = bmp.PixelHeight;
             ApplyFit();
             if (_recenter)
             {

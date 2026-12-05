@@ -71,7 +71,7 @@
             </Grid.ColumnDefinitions>
 
             <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
-                <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled"
+                <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
@@ -79,6 +79,7 @@
                     <Image x:Name="Picture" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
                            VerticalAlignment="Center" />
                 </ScrollViewer>
+                <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
