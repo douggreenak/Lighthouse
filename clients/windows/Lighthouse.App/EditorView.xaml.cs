@@ -542,7 +542,7 @@ public sealed partial class EditorView : UserControl
         Scroller.HorizontalScrollBarVisibility = policy;
         Scroller.VerticalScrollBarVisibility = policy;
         Scroller.ZoomMode = on ? ZoomMode.Enabled : ZoomMode.Disabled;
-        if (on) { Scroller.MinZoomFactor = 0.01f; Scroller.MaxZoomFactor = (float)MaxZoom; }
+        if (on) { Scroller.MinZoomFactor = 0.1f; Scroller.MaxZoomFactor = (float)MaxZoom; }
         _targetZoom = null;
         _recenter = on;
         ApplyFit();
@@ -586,7 +586,7 @@ public sealed partial class EditorView : UserControl
             return;
         }
         var cur = _targetZoom ?? Scroller.ZoomFactor;
-        var nf = Math.Clamp(cur * factor, 0.01, MaxZoom);
+        var nf = Math.Clamp(cur * factor, 0.1, MaxZoom);
         var fitNow = FitFactor();
         if (nf <= Math.Min(fitNow, 1.0) * 1.001 && steps < 0) { SetZoom(false); return; }
         var h0 = _targetH ?? Scroller.HorizontalOffset; var v0 = _targetV ?? Scroller.VerticalOffset;
