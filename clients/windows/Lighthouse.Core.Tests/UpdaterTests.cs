@@ -55,7 +55,7 @@ public class UpdaterTests
         var s = Updater.ScriptText(@"C:\w\staged", @"C:\Apps\Light'house", "Lighthouse.exe", 42);
         Assert.Contains("Wait-Process -Id 42", s);
         Assert.Contains("robocopy 'C:\\w\\staged' 'C:\\Apps\\Light''house'", s);
-        Assert.Contains("Start-Process -FilePath 'C:\\Apps\\Light''house\\Lighthouse.exe'", s);
+        Assert.Contains("Start-Process -FilePath '" + Path.Combine(@"C:\Apps\Light''house", "Lighthouse.exe") + "'", s);
     }
 
     [Fact]
