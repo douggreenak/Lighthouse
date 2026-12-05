@@ -104,9 +104,65 @@ final class LibraryModel {
         if d.object(forKey: "gridSize") != nil { gridSize = d.double(forKey: "gridSize") }
     }
 
-    var configDir: URL {
-        options.configDir ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// Where the open project's library lives; the engine runs on it.
+    var configDir: URL = LibraryModel.legacyLibrary
+
+    /// The library made before projects existed.
+    static var legacyLibrary: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Lighthouse", isDirectory: true)
+    }
+
+    // MARK: - projects
+
+    var project: Project?
+    var showWelcome = false
+    var projectProblem: String?
+    @ObservationIgnored lazy var recents = RecentProjects(store: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("LighthouseApp", isDirectory: true).appendingPathComponent("recent-projects.json"))
+
+    /// The library made before projects existed, if there is one to offer.
+    var legacyProject: Project? {
+        FileManager.default.fileExists(atPath: Self.legacyLibrary.appendingPathComponent("library.db").path)
+            ? Project(path: nil, name: "Previous library", configDir: Self.legacyLibrary) : nil
+    }
+
+    /// At launch: a named library or project opens at once; otherwise the welcome screen asks.
+    func begin() async {
+        if let url = options.project {
+            do { await open(try Project.load(url)); return } catch { projectProblem = error.localizedDescription }
+        } else if let dir = options.configDir {
+            await open(Project(path: nil, name: "Lighthouse", configDir: dir)); return
+        }
+        showWelcome = true
+    }
+
+    func open(_ project: Project) async {
+        guard engine == nil else { return }
+        self.project = project
+        configDir = project.configDir
+        recents.add(project)
+        showWelcome = false
+        await start()
+    }
+
+    func openFile(_ url: URL) async {
+        do { await open(try Project.load(url)) } catch {
+            projectProblem = error.localizedDescription
+            if !FileManager.default.fileExists(atPath: url.path) { recents.remove(url.path) }
+        }
+    }
+
+    /// Back to the welcome screen: the engine stops and the library is emptied from view.
+    func closeProject() {
+        guard project != nil || engine != nil else { return }
+        opened = nil
+        engine?.close()
+        engine = nil
+        allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
+        project = nil
+        projectProblem = nil
+        showWelcome = true
     }
 
     // MARK: - what the grid shows

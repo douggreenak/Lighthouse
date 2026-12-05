@@ -69,7 +69,7 @@ struct LighthouseApp: App {
                 .environment(library)
                 .frame(minWidth: 900, minHeight: 600)
                 .task {
-                    await library.start()
+                    await library.begin()
                     if ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_UPDATE_CHECK"] == nil { await library.checkForUpdates(silent: true) }
                 }
         }
@@ -80,6 +80,9 @@ struct LighthouseApp: App {
                 Button("Check for Updates…") { Task { await LibraryModel.shared.checkForUpdates(silent: false) } }
             }
             CommandGroup(replacing: .newItem) {
+                Button("Close Project") { LibraryModel.shared.closeProject() }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+                Divider()
                 Button("Import Folder…") { NotificationCenter.default.post(name: .importFolder, object: nil) }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
             }

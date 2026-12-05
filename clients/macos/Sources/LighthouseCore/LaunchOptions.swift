@@ -10,6 +10,7 @@ public struct SliderSetting: Equatable, Sendable { public var key: String; publi
 
 public struct LaunchOptions: Equatable, Sendable {
     public var configDir: URL?
+    public var project: URL?             // a .lighthouse file to open at once
     public var importDir: String?
     public var showVersion = false
     /// Save a picture of the window to this file and quit (for checking the UI without
@@ -44,6 +45,7 @@ public struct LaunchOptions: Equatable, Sendable {
         while i < arguments.count {
             let a = arguments[i]
             if let v = value(a, "--configdir") { o.configDir = URL(fileURLWithPath: (v as NSString).expandingTildeInPath) }
+            else if let v = value(a, "--project") { o.project = URL(fileURLWithPath: (v as NSString).expandingTildeInPath) }
             else if let v = value(a, "--import-dir") { o.importDir = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--screenshot") { o.screenshot = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--screenshot-delay") { o.screenshotDelay = Double(v) ?? o.screenshotDelay }

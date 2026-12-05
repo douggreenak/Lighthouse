@@ -33,7 +33,9 @@ struct ContentView: View {
     var body: some View {
         @Bindable var library = library
         Group {
-            if let err = library.startupError {
+            if library.showWelcome {
+                WelcomeView()
+            } else if let err = library.startupError {
                 ContentUnavailableView {
                     Label("Lighthouse could not start its engine", systemImage: "exclamationmark.triangle")
                 } description: {
