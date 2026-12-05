@@ -15,6 +15,8 @@ from .culling import action_for  # noqa: E402
 from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import local as local_adj  # noqa: E402
+from . import curve as curve_mod  # noqa: E402
+from .curve_panel import CurvePanel  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
@@ -137,6 +139,11 @@ class EditorPage(Adw.NavigationPage):
         box.append(reset)
         for sec in SECTIONS:
             box.append(self._section(sec))
+        self.curve_panel = CurvePanel(self._curve_changed)
+        chead = Gtk.Box(spacing=8)
+        chead.append(Gtk.Image(icon_name="media-playlist-shuffle-symbolic"))
+        chead.append(Gtk.Label(label="Tone curve", css_classes=["title-4"]))
+        box.append(Gtk.Expander(label_widget=chead, child=self.curve_panel))
         self.local_panel = LocalPanel(self._local_changed)
         head = Gtk.Box(spacing=8)
         head.append(Gtk.Image(icon_name="edit-select-symbolic"))
@@ -385,6 +392,9 @@ class EditorPage(Adw.NavigationPage):
             history = []
         self.values = values_from_history(history)
         self.local_panel.set_adjustments(local_adj.from_history(history))
+        nodes, kind = curve_mod.from_history(history)
+        self.curve_panel.set_curve(nodes, kind)
+        self.curve_panel.active = not curve_mod.is_identity(nodes)
         self.active_ops = {i["operation"] for i in history
                            if i.get("enabled") and i.get("multi_priority", 0) == 0}
         for key, (scale, label, s) in self._scales.items():
@@ -505,7 +515,7 @@ class EditorPage(Adw.NavigationPage):
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
-        stack = stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
+        stack = self._curve_stack() + stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
         self.spinner.set_visible(True)
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
@@ -648,12 +658,15 @@ class EditorPage(Adw.NavigationPage):
         stack = stack_for(self.values, self.active_ops)
         locals_ = self.local_panel.adjustments
         entries = local_adj.stack(locals_)
-        if not stack and not entries:
+        cstack = self._curve_stack()
+        if cstack:
+            self.curve_panel.active = curve_mod.is_identity(self.curve_panel.nodes) is False
+        if not stack and not entries and not cstack:
             return GLib.SOURCE_REMOVE
         for a in locals_:
             a.commit([e for e in entries if e["multi_priority"] == a.k])
         self.local_panel.adjustments = [a for a in locals_ if not a.removed]
-        stack = stack + entries
+        stack = cstack + stack + entries
         fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=64,
                                height=64, stack=stack)
         gstack = [e for e in stack if e.get("multi_priority", 0) == 0]
@@ -663,6 +676,16 @@ class EditorPage(Adw.NavigationPage):
         self._auto_sync(stack)
         self._dirty_ops = set()
         return GLib.SOURCE_REMOVE
+
+    def _curve_stack(self):
+        p = self.curve_panel
+        e = curve_mod.entry(p.nodes, p.kind, p.active)
+        return [e] if e else []
+
+    def _curve_changed(self):
+        self._request_preview(DRAG_SIZE)
+        self._schedule_settle()
+        self._schedule_commit()
 
     def _local_changed(self, removed=False):
         """A local adjustment was added, moved or removed: preview it and save it shortly."""
