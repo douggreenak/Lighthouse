@@ -194,6 +194,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_develop.py"
           python3 "${SRC_DIR}/clients/linux/test_histogram.py"
           python3 "${SRC_DIR}/clients/linux/test_filters.py"
+          python3 "${SRC_DIR}/clients/linux/test_cropmath.py"
           python3 "${SRC_DIR}/clients/linux/test_presets.py"
           python3 "${SRC_DIR}/clients/linux/test_settings.py"
           python3 "${SRC_DIR}/clients/linux/test_restore.py"

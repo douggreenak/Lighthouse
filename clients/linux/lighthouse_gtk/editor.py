@@ -12,6 +12,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
 
 from .app_text import rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
+from .cropmath import ASPECTS, clip_paint, crop_for_aspect  # noqa: E402
 from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import local as local_adj  # noqa: E402
@@ -93,6 +94,21 @@ class EditorPage(Gtk.Box):
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         header.pack_start(self.zoom_btn)
+        self._last_png = self._before_png = None
+        self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
+        self.before_btn.connect("toggled", self._on_before)
+        header.pack_start(self.before_btn)
+        self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
+        self.clip_btn.connect("toggled", lambda _b: self._show_preview())
+        header.pack_start(self.clip_btn)
+        crop_pop = Gtk.Popover()
+        crop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
+        for name, ratio in ASPECTS:
+            b = Gtk.Button(label=name, css_classes=["flat"])
+            b.connect("clicked", lambda _b, r=ratio, p=crop_pop: (p.popdown(), self.crop_to(r)))
+            crop_box.append(b)
+        crop_pop.set_child(crop_box)
+        header.pack_start(Gtk.MenuButton(label="Crop shape", popover=crop_pop, tooltip_text="Crop to a shape, centered"))
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
@@ -671,15 +687,64 @@ class EditorPage(Gtk.Box):
         else:
             self._shown = seq
             self._update_histogram(res.image_bytes)
-            try:
-                self.picture.set_paintable(Gdk.Texture.new_from_bytes(
-                    GLib.Bytes.new(res.image_bytes)))
-                self.status.set_text("")
-            except GLib.Error:
-                self.status.set_text("could not show the preview")
+            self._last_png = res.image_bytes
+            self._show_preview()
         if seq == self._seq:
             self.spinner.set_visible(False)
         return GLib.SOURCE_REMOVE
+
+    def _show_preview(self):
+        """Show the newest preview, or the unedited photo, with clipping painted when asked."""
+        png = self._before_png if self.before_btn.get_active() and self._before_png else self._last_png
+        if png is None:
+            return
+        try:
+            if self.clip_btn.get_active():
+                loader = GdkPixbuf.PixbufLoader()
+                loader.write(png)
+                loader.close()
+                pb = loader.get_pixbuf()
+                data = clip_paint(pb.get_pixels(), pb.get_n_channels())
+                pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, pb.get_has_alpha(),
+                                                     8, pb.get_width(), pb.get_height(), pb.get_rowstride())
+                self.picture.set_paintable(Gdk.Texture.new_for_pixbuf(pb))
+            else:
+                self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
+            self.status.set_text("")
+        except GLib.Error:
+            self.status.set_text("could not show the preview")
+
+    def _on_before(self, btn):
+        if btn.get_active() and self._before_png is None:
+            fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=1600, height=1600, history_end=0)
+
+            def done(f):
+                try:
+                    self._before_png = f.result().image_bytes
+                except EngineError:
+                    self._before_png = None
+                GLib.idle_add(self._before_ready)
+
+            fut.add_done_callback(done)
+            return
+        self._show_preview()
+
+    def _before_ready(self):
+        if self._before_png is None:
+            self.before_btn.set_active(False)
+            self.status.set_text("could not render the unedited photo")
+        else:
+            self._show_preview()
+        return GLib.SOURCE_REMOVE
+
+    def crop_to(self, ratio):
+        """Crop to a shape (None: the whole photo), centered; one undo step."""
+        frame = self.img_w / self.img_h if self.img_w and self.img_h else 1.5
+        l, t, r, b = crop_for_aspect(ratio, frame)
+        self._checkpoint()
+        for key, v in (("crop.cx", l), ("crop.cy", t), ("crop.cw", r), ("crop.ch", b)):
+            if key in self._scales:
+                self._scales[key][0].set_value(v)
 
     # -- histogram ------------------------------------------------------
     def _update_histogram(self, png):
@@ -778,6 +843,10 @@ class EditorPage(Gtk.Box):
             self.zoom_by(-1)
         elif keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             self.zoom_btn.set_active(not self.zoomed)
+        elif keyval in (Gdk.KEY_j, Gdk.KEY_J):
+            self.clip_btn.set_active(not self.clip_btn.get_active())
+        elif keyval == Gdk.KEY_backslash:
+            self.before_btn.set_active(not self.before_btn.get_active())
         elif keyval == Gdk.KEY_Escape:
             self.window.close_editor()
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):

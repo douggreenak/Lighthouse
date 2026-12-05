@@ -16,11 +16,12 @@ class LibraryFilter:
     rejected: bool = False     # only rejected photos
     unrated: bool = False      # cull mode: only photos with no decision yet (no stars, not rejected)
     sort: str = "import"
+    text: str = ""             # part of the file name, any case
 
     @property
     def active(self):
         """True when some photos may be hidden; sorting alone hides nothing."""
-        return bool(self.rating or self.color or self.rejected or self.unrated)
+        return bool(self.rating or self.color or self.rejected or self.unrated or self.text.strip())
 
     def query(self, film_roll=None, tag=None):
         """Arguments for the engine's list_images."""
@@ -39,6 +40,9 @@ class LibraryFilter:
 
     def order(self, images):
         """`images` as list_images returned them, in the chosen order."""
+        needle = self.text.strip().lower()
+        if needle:
+            images = [im for im in images if needle in os.path.basename(im["path"]).lower()]
         if self.unrated:
             images = [im for im in images if not im.get("rating") and not im.get("rejected")]
         if self.sort == "name":

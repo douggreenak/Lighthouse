@@ -164,6 +164,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         import_btn.add_css_class("suggested-action")
         import_btn.connect("clicked", self._on_import)
         header.pack_start(import_btn)
+        search = Gtk.SearchEntry(placeholder_text="Search file names", width_chars=16)
+        search.connect("search-changed", lambda e: self._set_filter(text=e.get_text()))
+        self.search_entry = search
+        header.pack_start(search)
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
         export_btn.connect("clicked", self._on_export)
         header.pack_start(export_btn)
@@ -196,6 +200,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("close-project", lambda *_a: self.close_project()),
+                              ("open-selected", lambda *_a: (self.picked_photos() or [None])[0] and self.open_editor(self.picked_photos()[0])),
+                              ("export-selected", lambda *_a: self._on_export(None)),
+                              ("show-in-folder", lambda *_a: self.show_in_folder()),
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
@@ -242,6 +249,12 @@ class LibraryWindow(Adw.ApplicationWindow):
         keys.connect("key-pressed", self._on_grid_key)
         self.grid.add_controller(keys)
         scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
+        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop.connect("drop", self._on_drop)
+        scroll.add_controller(drop)
+        click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        click.connect("pressed", self._on_right_click)
+        self.grid.add_controller(click)
 
         self.empty = Adw.StatusPage(
             icon_name="folder-pictures-symbolic", title="No photos yet",
@@ -596,6 +609,9 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.close_editor()
             return True
         ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        if keyval in (Gdk.KEY_a, Gdk.KEY_A) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.selection.select_all()
+            return True
         if keyval in (Gdk.KEY_n, Gdk.KEY_N) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.survey()
             return True
@@ -674,6 +690,42 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def toast(self, message):
         self.toasts.add_toast(Adw.Toast(title=message))
+
+    def _on_drop(self, _target, files, _x, _y):
+        """A dropped folder is imported whole; dropped files bring in the folder they sit in."""
+        folders = []
+        for f in files.get_files():
+            path = f.get_path()
+            if not path:
+                continue
+            folder = path if os.path.isdir(path) else os.path.dirname(path)
+            if folder not in folders:
+                folders.append(folder)
+        for folder in folders:
+            self.import_folder(folder)
+        return bool(folders)
+
+    def _on_right_click(self, gesture, _n, x, y):
+        """The photo menu: what a right click offers on the photos under it."""
+        picked = self.picked_photos()
+        if not picked:
+            return
+        menu = Gio.Menu()
+        menu.append("Open", "win.open-selected")
+        menu.append("Copy settings", "win.copy-settings")
+        menu.append("Paste settings", "win.paste-settings")
+        menu.append("Reset edits", "win.reset-edits")
+        menu.append("Export…", "win.export-selected")
+        menu.append("Show in folder", "win.show-in-folder")
+        pop = Gtk.PopoverMenu(menu_model=menu, has_arrow=False)
+        pop.set_parent(self.grid)
+        pop.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
+        pop.popup()
+
+    def show_in_folder(self):
+        photos = self.picked_photos()
+        if photos:
+            Gtk.FileLauncher.new(Gio.File.new_for_path(photos[0].path)).open_containing_folder(self, None, None)
 
     def _on_activate_photo(self, _grid, position):
         photo = self.store.get_item(position)

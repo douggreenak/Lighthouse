@@ -26,6 +26,9 @@ def main():
     assert LibraryFilter().query(None, "Lightroom|Collections|Trips") == {"tag": "Lightroom|Collections|Trips"}
     f = LibraryFilter(unrated=True)
     assert f.active and [i["imgid"] for i in f.order(ims)] == [4], "cull mode keeps only undecided photos"
+    f = LibraryFilter(text=" a2 ")
+    assert f.active and [i["imgid"] for i in f.order(ims)] == [4], "search matches part of a file name, any case"
+    assert not LibraryFilter(text="  ").active
     print("filters test ok")
 
 
