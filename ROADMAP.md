@@ -61,7 +61,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 ### Culling and review
 
-- Survey and compare views, side by side with synchronized zoom and pan.
+- ~~Survey and compare views, side by side with synchronized zoom and pan.~~ Done: zoom with + and -, pan together, F to fit.
 - A cull mode that shows only unrated photos and moves on after a decision.
 - Loupe overlays: focus peaking, highlight and shadow clipping, and a focus-check that jumps to the sharpest point.
 
@@ -77,7 +77,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 ### Import and export
 
-- Ingest presets: rename, add keywords and a develop preset, copy to a second drive, all in one pass.
+- ~~Ingest presets: rename, add keywords and a develop preset, copy to a second drive, all in one pass.~~ Done as "Import with copy, rename and preset" (engine tool `ingest_images`); saving the settings as a named preset is not done.
 - Detect a card or phone and offer to import only what is new.
 - Export presets with output sharpening, watermarks, size limits and per-destination naming; a queue that survives a restart.
 - Publish targets as plugins, not built in: folders, SFTP, and the services people actually use.

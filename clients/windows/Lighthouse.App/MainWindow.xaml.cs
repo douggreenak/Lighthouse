@@ -585,7 +585,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var r = await _engine.CallAsync("list_styles", new() { ["limit"] = 2000 });
-            presets.AddRange(Presets.ParseList(r.Json?["styles"]).Select(p => p.Name));
+            presets.AddRange(Preset.ParseList(r.Json?["styles"]).Select(p => p.Name));
         }
         catch (EngineException) { }
         var panel = new StackPanel { Spacing = 10, Width = 440 };

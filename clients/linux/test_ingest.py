@@ -3,7 +3,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lighthouse_gtk.ingest import ingest_args, summary  # noqa: E402
+from lighthouse_gtk.ingest_args import ingest_args, summary  # noqa: E402
 
 a = ingest_args("/card", "/photos", " {name}.{ext} ", "/bak", "Warm", "trip, 2026 ,,")
 assert a == {"folder": "/card", "recursive": True, "destination": "/photos", "rename": "{name}.{ext}",
