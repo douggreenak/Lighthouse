@@ -4,9 +4,9 @@
 
 Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-destructive raw editor, aimed at people who want a Lightroom Classic style workflow without a subscription. It is a standalone fork of [darktable](https://www.darktable.org/) 5.7 and is licensed under the GPLv3. It is not affiliated with, or endorsed by, Adobe or the darktable project.
 
-![Darkroom with the Basic panel](doc/screenshots/04_darkroom_edited.jpg)
+![Lighthouse for Windows, editing](doc/screenshots/win_native_editor.jpg)
 
-![Library](doc/screenshots/01_library.jpg)
+![Lighthouse for GNOME, library](doc/screenshots/linux_native_library.jpg)
 
 ## Screenshots
 
@@ -52,7 +52,7 @@ Lightroom is a room. A lighthouse is bigger than a room: it stands on its own, c
 
 Lighthouse looks like a native app on each system. The engine runs as its own process, `lighthouse-engine`, and each platform has a native front end on top of it. See [doc/NATIVE_UI_PLAN.md](doc/NATIVE_UI_PLAN.md).
 
-All three clients do the same things: a library grid with ratings, color labels, filters and sorting; a viewer with the Basic panel (81 sliders in seven panels), a live histogram, undo and redo, 100% zoom, before and after; presets with undo; copy and paste settings between photos, all or one panel at a time, or auto sync across a selection; culling by keyboard, with a survey view to choose between a few photos side by side, zoomed and panned together; import with copy, rename, a second copy, a preset and keywords; export; library backups and restore; and local adjustments (up to six linear gradients or radial masks, each with exposure, contrast, highlights, shadows, saturation, clarity and texture, set with sliders); and import of Lightroom develop settings, crops and collections from XMP sidecars or a catalog. Each one has been run against the real engine on its own system (GNOME on Linux, an Intel Mac, a Windows 11 PC). None is packaged for installation yet, and the macOS and Windows ones are not signed. They are not a replacement for the full darktable editor below, which is still the one to use for brush and parametric masks, healing and curves.
+All three clients do the same things: a welcome screen with recent projects; a library grid with ratings, color labels, search by file name, filters, sorting and drag-and-drop import; a viewer with the Basic panel (81 sliders in seven panels), a live histogram, undo and redo, zoom to 1600%, before and after, a clipping overlay and crop shapes; presets with undo; copy and paste settings between photos, all or one panel at a time, or auto sync across a selection; culling by keyboard, with a survey view to choose between a few photos side by side, zoomed and panned together; import with copy, rename, a second copy, a preset and keywords; export; library backups and restore; and local adjustments (up to six linear gradients or radial masks, each with exposure, contrast, highlights, shadows, saturation, clarity and texture, set with sliders); and import of Lightroom develop settings, crops and collections from XMP sidecars or a catalog. Each one has been run against the real engine on its own system (GNOME on Linux, an Intel Mac, a Windows 11 PC). The macOS and Windows releases are the native app (see Installing), and they are not signed. They are not a replacement for the full darktable editor below, which is still the one to use for brush and parametric masks, healing and curves.
 
 **Linux, GTK 4 + libadwaita** ([clients/linux](clients/linux/README.md))
 
