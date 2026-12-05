@@ -22,7 +22,20 @@ public sealed partial class MainWindow
             _recents.Add(Project.Load(_projectPath));
         }
         if (_configGiven && !_showWelcome) { _projectOpen = true; await StartAsync(); }
-        else ShowWelcome();
+        else
+        {
+            if (_showWelcome && _screenshot is not null) SeedRecentsForScreenshot();
+            ShowWelcome();
+            if (_screenshot is not null) _ = TakeScreenshotAsync(_screenshot, 2);
+        }
+    }
+
+    /// <summary>For a screenshot run: a few projects in a scratch folder, so the list has something to show.</summary>
+    private void SeedRecentsForScreenshot()
+    {
+        var dir = Directory.CreateTempSubdirectory("lh-welcome").FullName;
+        foreach (var name in new[] { "Wedding - Sam & Alex", "Iceland, August", "Street 2026" })
+            _recents.Add(Project.Create(Path.Combine(dir, name)));
     }
 
     private void ShowWelcome(string? problem = null)
