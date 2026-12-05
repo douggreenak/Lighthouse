@@ -303,12 +303,15 @@ struct CurveSection: View {
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { v in
-                            let x = v.location.x / max(w, 1), y = 1 - v.location.y / max(h, 1)
+                            let x: Double = Double(v.location.x / max(w, 1))
+                            let y: Double = 1 - Double(v.location.y / max(h, 1))
                             if grab == nil {
                                 model.checkpoint()
-                                let hit = model.curve.nearest(x: v.startLocation.x / max(w, 1), y: 1 - v.startLocation.y / max(h, 1))
+                                let sx: Double = Double(v.startLocation.x / max(w, 1))
+                                let sy: Double = 1 - Double(v.startLocation.y / max(h, 1))
+                                let hit = model.curve.nearest(x: sx, y: sy)
                                 if let hit { grab = hit; selected = hit }
-                                else { model.editCurve { grab = $0.add(x: v.startLocation.x / max(w, 1), y: 1 - v.startLocation.y / max(h, 1)) }; selected = grab }
+                                else { model.editCurve { grab = $0.add(x: sx, y: sy) }; selected = grab }
                             }
                             if let g = grab { model.editCurve { $0.move(g, x: x, y: y) } }
                         }
