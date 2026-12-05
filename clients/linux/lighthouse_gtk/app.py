@@ -239,7 +239,14 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.stack.add_named(scroll, "grid")
         self.stack.add_named(self.empty, "empty")
 
-        view = Adw.ToolbarView(content=self.stack)
+        # one view: the open photo sits above the grid, which shrinks to a strip beside it
+        self.editor = None
+        self.editor_slot = Adw.Bin(vexpand=True, visible=False)
+        self.stack.set_vexpand(True)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(self.editor_slot)
+        body.append(self.stack)
+        view = Adw.ToolbarView(content=body)
         view.add_top_bar(header)
         return Adw.NavigationPage(title="Photos", child=view)
 
@@ -574,6 +581,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         picker.select_folder(self, None, chosen)
 
     def _on_grid_key(self, _ctl, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape and self.editor is not None:
+            self.close_editor()
+            return True
         ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
         if keyval in (Gdk.KEY_n, Gdk.KEY_N) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.survey()
@@ -632,15 +642,34 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _on_activate_photo(self, _grid, position):
         photo = self.store.get_item(position)
         if photo is not None:
-            self.nav.push(EditorPage(self, photo))
+            self.open_editor(photo)
+
+    def open_editor(self, photo):
+        if self.editor is not None:
+            self.editor.close()
+        self.editor = EditorPage(self, photo)
+        self.editor_slot.set_child(self.editor)
+        self.editor_slot.set_visible(True)
+        self.stack.set_vexpand(False)
+        self.stack.set_size_request(-1, 150)     # the grid becomes a strip
+        self.editor.grab_focus()
+
+    def close_editor(self):
+        if self.editor is not None:
+            self.editor.close()
+            self.editor = None
+        self.editor_slot.set_child(None)
+        self.editor_slot.set_visible(False)
+        self.stack.set_size_request(-1, -1)
+        self.stack.set_vexpand(True)
+        self.grid.grab_focus()
 
     def open_neighbor(self, photo, delta):
         for i in range(self.store.get_n_items()):
             if self.store.get_item(i) is photo:
                 j = i + delta
                 if 0 <= j < self.store.get_n_items():
-                    self.nav.pop()
-                    self.nav.push(EditorPage(self, self.store.get_item(j)))
+                    self.open_editor(self.store.get_item(j))
                 return
 
     def photo_edited(self, photo):
@@ -832,6 +861,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
 
     def _on_close(self, *_a):
+        if self.editor is not None:
+            self.editor.close()
         self.loader.stop()
         self.engine.close()
         return False

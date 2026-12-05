@@ -33,10 +33,11 @@ HISTOGRAM_WIDTH = 384     # the picture is shrunk to this before it is counted
 CLIP_SHOWN = 0.001        # clip markers light up above this fraction of the pixels
 
 
-class EditorPage(Adw.NavigationPage):
+class EditorPage(Gtk.Box):
     def __init__(self, window, photo):
         name = photo.path.rsplit("/", 1)[-1]
-        super().__init__(title=name)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
+        self.set_focusable(True)
         self.window = window
         self.engine = window.engine
         self.photo = photo
@@ -113,8 +114,8 @@ class EditorPage(Adw.NavigationPage):
                                 GObject.BindingFlags.BIDIRECTIONAL)
         view = Adw.ToolbarView(content=split)
         view.add_top_bar(header)
-        self.set_child(view)
-        self.connect("hidden", self._on_hidden)
+        view.set_vexpand(True)
+        self.append(view)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
         self.add_controller(keys)
@@ -640,7 +641,7 @@ class EditorPage(Adw.NavigationPage):
         if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             self.zoom_btn.set_active(not self.zoomed)
         elif keyval == Gdk.KEY_Escape:
-            self.window.nav.pop()
+            self.window.close_editor()
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
             self.window.open_neighbor(self.photo, -1 if keyval == Gdk.KEY_Left else 1)
         else:
@@ -703,7 +704,8 @@ class EditorPage(Adw.NavigationPage):
                                  stack=changed).add_done_callback(
                     lambda _f, p=other: GLib.idle_add(self.window.photo_edited, p))
 
-    def _on_hidden(self, *_a):
+    def close(self):
+        """Called when the editor leaves the window: drop handlers, save a pending edit."""
         for h in self._photo_handlers:
             self.photo.disconnect(h)
         self._photo_handlers = []
