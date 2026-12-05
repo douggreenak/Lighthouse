@@ -11,7 +11,7 @@
         </Grid.RowDefinitions>
 
         <Grid x:Name="AppTitleBar" Height="40">
-            <TextBlock Text="Lighthouse" VerticalAlignment="Center" Margin="16,0,0,0"
+            <TextBlock x:Name="TitleBarText" Text="Lighthouse" VerticalAlignment="Center" Margin="16,0,0,0"
                        Style="{StaticResource CaptionTextBlockStyle}" />
         </Grid>
 
@@ -61,6 +61,7 @@
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
+                                <MenuFlyoutItem Text="Close project…" Click="OnCloseProject" />
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
                                 <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />
@@ -136,5 +137,32 @@
                          Margin="0,0,0,16" IsOpen="False" Severity="Informational" />
             </Grid>
         </NavigationView>
+
+        <!-- the welcome screen: recent projects, new, open; it covers the library until a project is chosen -->
+        <ScrollViewer x:Name="Welcome" Grid.Row="1" Visibility="Collapsed"
+                      Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+            <StackPanel x:Name="WelcomePanel" MaxWidth="560" Margin="24,32,24,40" Spacing="24" HorizontalAlignment="Center">
+                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <Image Source="Lighthouse-256.png" Width="96" Height="96" />
+                    <TextBlock Text="Lighthouse" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Open a project or start a new one" HorizontalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="NewProjectButton" Content="New project…" Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch" Padding="12,10" Click="OnNewProject" />
+                    <Button x:Name="OpenProjectButton" Grid.Column="1" Content="Open project…"
+                            HorizontalAlignment="Stretch" Padding="12,10" Click="OnOpenProject" />
+                </Grid>
+                <StackPanel x:Name="RecentPanel" Spacing="6">
+                    <TextBlock Text="Recent projects" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <StackPanel x:Name="RecentList" Spacing="6" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Window>

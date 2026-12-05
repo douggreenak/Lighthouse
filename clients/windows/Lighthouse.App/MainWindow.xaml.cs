@@ -41,6 +41,9 @@ public sealed partial class MainWindow : Window
     private EditorView? _editor;
     private string _configDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lighthouse");
+    private bool _configGiven;                 // --configdir or a project file on the command line: open it, no welcome screen
+    private string? _projectPath;
+    private bool _showWelcome;                 // for screenshots: the welcome screen even with a library named
 
     public MainWindow()
     {
@@ -60,7 +63,7 @@ public sealed partial class MainWindow : Window
             root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
         Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
         // an error dialog needs a loaded window, so start once the content is up
-        ((FrameworkElement)Content).Loaded += (_, _) => _ = StartAsync();
+        ((FrameworkElement)Content).Loaded += (_, _) => _ = BeginAsync();
     }
 
     private void ParseArguments(string[] args)
@@ -70,7 +73,9 @@ public sealed partial class MainWindow : Window
             var next = i + 1 < args.Length ? args[i + 1] : null;
             switch (args[i])
             {
-                case "--configdir" when next is not null: _configDir = next; break;
+                case "--configdir" when next is not null: _configDir = next; _configGiven = true; break;
+                case "--project" when next is not null: _projectPath = next; break;
+                case "--welcome": _showWelcome = true; break;                                                       // for screenshots: the welcome screen
                 case "--import-dir" when next is not null: _importDir = next; break;
                 case "--screenshot" when next is not null: _screenshot = next; break;
                 case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;

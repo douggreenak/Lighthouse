@@ -459,6 +459,8 @@ public sealed partial class EditorView : UserControl
     // -- toolbar --------------------------------------------------------
     private async void OnBack(object sender, RoutedEventArgs e) => await CloseAsync();
 
+    public Task FlushAsync() => _session.FlushCommitAsync();
+
     public async Task CloseAsync()
     {
         await _session.FlushCommitAsync();     // leaving must not lose an edit still waiting for its delay

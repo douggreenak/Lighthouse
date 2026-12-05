@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <Content Include="Lighthouse.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Lighthouse-256.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
