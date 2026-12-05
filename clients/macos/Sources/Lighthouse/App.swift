@@ -68,6 +68,7 @@ struct LighthouseApp: App {
             ContentView()
                 .environment(library)
                 .frame(minWidth: 900, minHeight: 600)
+                .navigationTitle(library.project?.name ?? "Lighthouse")
                 .task {
                     await library.begin()
                     if ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_UPDATE_CHECK"] == nil { await library.checkForUpdates(silent: true) }
