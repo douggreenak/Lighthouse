@@ -71,6 +71,7 @@
               "multi_priority": { "type": "integer", "description": "which instance of the module; 0 is the main one. A local adjustment is its own instance (1, 2, ...)" },
               "create": { "type": "boolean", "description": "with multi_priority above 0: add that instance when the image does not have it yet" },
               "mask": { "type": "object", "description": "limit this instance to part of the picture. shapes: a list of {type:'gradient', anchor:[x,y], rotation (degrees; 0 affects above the anchor), compression (0.001-1, small is a sharp edge), curvature} or {type:'ellipse', center:[x,y], radius:[rx,ry], rotation, border (feather)}; coordinates are fractions of the image. opacity 0-100, invert swaps inside and outside. Replaces the instance's earlier mask", "properties": { "shapes": { "type": "array", "items": { "type": "object" } }, "opacity": { "type": "number" }, "invert": { "type": "boolean" } }, "required": ["shapes"] },
+              "curve": { "type": "object", "description": "rgbcurve only: set one channel's tone curve. nodes is 2 to 20 points [x, y], x rising within 0-1; channel 0 is the linked (or red) curve, 1 and 2 green and blue; type is cubic, catmull or monotone. get_history reports it back as `curves`", "properties": { "channel": { "type": "integer" }, "nodes": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } }, "type": { "type": "string" } }, "required": ["nodes"] },
               "enabled": { "type": "boolean" }
             },
             "required": ["operation"]
@@ -265,7 +266,7 @@
   },
   {
     "name": "get_history",
-    "description": "Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields). An instance with a drawn gradient or ellipse mask also has `mask` in the same shape a render stack entry takes.",
+    "description": "Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). An instance with a drawn gradient or ellipse mask also has `mask` in the same shape a render stack entry takes.",
     "inputSchema": {
       "type": "object",
       "properties": { "imgid": { "type": "integer" } },

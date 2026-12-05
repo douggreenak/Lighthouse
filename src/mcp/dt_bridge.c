@@ -1108,6 +1108,71 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
 }
 
 // apply one stack entry to a module instance in dev and snapshot it to history
+// rgbcurve's node table sits at the start of its parameters: curve_nodes[3][20] of {x, y}, then the node
+// count and the interpolation type for each of the three channels (src/iop/rgbcurve.c:63)
+typedef struct { float x, y; } _curve_node_t;
+typedef struct
+{
+  _curve_node_t nodes[3][20];
+  int num_nodes[3];
+  int type[3];
+} _rgbcurve_head_t;
+
+// entry "curve": {channel: 0..2, nodes: [[x, y], ...], type: cubic|catmull|monotone}. x must rise strictly
+// within 0..1, with 2 to 20 nodes, because the module's spline code assumes it
+static gboolean _apply_curve(const char *op, uint8_t *blob, size_t size, JsonObject *curve, char **err)
+{
+  if(g_strcmp0(op, "rgbcurve") || size < sizeof(_rgbcurve_head_t))
+  {
+    _seterr(err, "'curve' is only supported for rgbcurve");
+    return FALSE;
+  }
+  _rgbcurve_head_t *h = (_rgbcurve_head_t *)blob;
+  const int ch = json_object_has_member(curve, "channel") ? (int)json_object_get_int_member(curve, "channel") : 0;
+  JsonArray *nodes = json_object_has_member(curve, "nodes") ? json_object_get_array_member(curve, "nodes") : NULL;
+  if(ch < 0 || ch > 2 || !nodes)
+  {
+    _seterr(err, "'curve' needs channel 0..2 and nodes");
+    return FALSE;
+  }
+  const guint n = json_array_get_length(nodes);
+  if(n < 2 || n > 20)
+  {
+    _seterr(err, "a curve needs 2 to 20 nodes, got %u", n);
+    return FALSE;
+  }
+  _curve_node_t tmp[20];
+  for(guint i = 0; i < n; i++)
+  {
+    JsonArray *p = json_array_get_array_element(nodes, i);
+    if(!p || json_array_get_length(p) != 2)
+    {
+      _seterr(err, "curve node %u must be [x, y]", i);
+      return FALSE;
+    }
+    tmp[i].x = (float)json_array_get_double_element(p, 0);
+    tmp[i].y = (float)json_array_get_double_element(p, 1);
+    if(tmp[i].x < 0.f || tmp[i].x > 1.f || tmp[i].y < 0.f || tmp[i].y > 1.f || (i && tmp[i].x <= tmp[i - 1].x))
+    {
+      _seterr(err, "curve node %u is outside 0..1 or not to the right of the one before", i);
+      return FALSE;
+    }
+  }
+  memset(h->nodes[ch], 0, sizeof(h->nodes[ch]));
+  memcpy(h->nodes[ch], tmp, n * sizeof(_curve_node_t));
+  h->num_nodes[ch] = (int)n;
+  if(json_object_has_member(curve, "type"))
+  {
+    const char *t = json_object_get_string_member(curve, "type");
+    // curve_tools.h: CUBIC_SPLINE 0, CATMULL_ROM 1, MONOTONE_HERMITE 2
+    if(!g_strcmp0(t, "cubic")) h->type[ch] = 0;
+    else if(!g_strcmp0(t, "catmull")) h->type[ch] = 1;
+    else if(!g_strcmp0(t, "monotone")) h->type[ch] = 2;
+    else { _seterr(err, "curve type must be cubic, catmull or monotone"); return FALSE; }
+  }
+  return TRUE;
+}
+
 static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
 {
   const char *op = json_object_has_member(entry, "operation")
@@ -1215,6 +1280,16 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
     if(!blob) return FALSE;
   }
 
+  if(json_object_has_member(entry, "curve"))
+  {
+    JsonNode *cn = json_object_get_member(entry, "curve");
+    if(!JSON_NODE_HOLDS_OBJECT(cn)) { _seterr(err, "'curve' for '%s' must be an object", op); g_free(blob); return FALSE; }
+    if(size == (size_t)mod->params_size && !_apply_curve(op, blob, size, json_node_get_object(cn), err))
+    {
+      g_free(blob);
+      return FALSE;
+    }
+  }
   if(size != (size_t)mod->params_size)
   {
     _seterr(err, "blob size %zu != module '%s' params size %d",
@@ -2747,6 +2822,33 @@ char *dt_bridge_get_history_json(int imgid, char **err)
         json_builder_set_member_name(b, "fields");
         _write_fields_object(so, blob, b);
       }
+    }
+    if(op && !g_strcmp0(op, "rgbcurve") && blob && (size_t)blen >= sizeof(_rgbcurve_head_t))
+    {
+      const _rgbcurve_head_t *h = blob;
+      json_builder_set_member_name(b, "curves");
+      json_builder_begin_array(b);
+      for(int ch = 0; ch < 3; ch++)
+      {
+        if(h->num_nodes[ch] < 2 || h->num_nodes[ch] > 20) continue;
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "channel");
+        json_builder_add_int_value(b, ch);
+        json_builder_set_member_name(b, "type");
+        json_builder_add_string_value(b, h->type[ch] == 0 ? "cubic" : h->type[ch] == 1 ? "catmull" : "monotone");
+        json_builder_set_member_name(b, "nodes");
+        json_builder_begin_array(b);
+        for(int i = 0; i < h->num_nodes[ch]; i++)
+        {
+          json_builder_begin_array(b);
+          json_builder_add_double_value(b, h->nodes[ch][i].x);
+          json_builder_add_double_value(b, h->nodes[ch][i].y);
+          json_builder_end_array(b);
+        }
+        json_builder_end_array(b);
+        json_builder_end_object(b);
+      }
+      json_builder_end_array(b);
     }
     _history_mask_json(db, imgid, num, sqlite3_column_blob(st, 7), sqlite3_column_bytes(st, 7), b);
     json_builder_end_object(b);
