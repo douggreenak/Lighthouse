@@ -26,6 +26,8 @@ public sealed partial class MainWindow : Window
     private bool _openFirst;
     private bool _zoomFirst;
     private readonly List<(string Key, double Value)> _sets = [];
+    private string? _addLocal;
+    private bool _liftCurve;
     private string? _presetName;
     private bool _undoAfter;
     private string? _cullKeys;
@@ -78,6 +80,8 @@ public sealed partial class MainWindow : Window
                 case "--cull" when next is not null: _cullKeys = next; break;                                    // for screenshots: keys typed on the first photo
                 case "--filter-rating" when next is not null && int.TryParse(next, out var fr): _filterRating = fr; break;
                 case "--filter-rejected": _filterRejected = true; break;
+                case "--add-local" when next is not null: _addLocal = next; break;                              // for screenshots: add a "gradient" or "radial" adjustment with exposure +1.5
+                case "--lift-curve": _liftCurve = true; break;                                                    // for screenshots: lift the tone curve's middle
                 case "--undo": _undoAfter = true; break;                                                          // for screenshots: undo the last step
                 case "--preset" when next is not null: _presetName = next; break;                                  // for screenshots: apply a preset
             }
@@ -113,6 +117,8 @@ public sealed partial class MainWindow : Window
                 if (_zoomFirst) _editor?.SetZoom(true);
                 await Task.Delay(1500);
                 foreach (var (k, v) in _sets) _editor?.MoveSlider(k, v);
+                if (_addLocal is not null) _editor?.AddLocalForScreenshot(_addLocal == "radial");
+                if (_liftCurve) _editor?.LiftCurveForScreenshot();
                 if (_presetName is not null && _editor is not null) await _editor.ApplyPresetByNameAsync(_presetName);
                 if (_undoAfter && _editor is not null) { await Task.Delay(2500); await _editor.UndoNowAsync(); }
             }

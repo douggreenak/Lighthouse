@@ -69,6 +69,23 @@ public sealed partial class EditorView : UserControl
         if (_sliders.TryGetValue(key, out var s)) s.Slider.Value = value;
     }
 
+    /// <summary>Add a local adjustment with exposure +1.5 and show it (for screenshots).</summary>
+    public void AddLocalForScreenshot(bool ellipse)
+    {
+        if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
+        a.Values["exposure.exposure"] = 1.5;
+        _session.Locals.Add(a);
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
+    /// <summary>Lift the tone curve's middle and show it (for screenshots).</summary>
+    public void LiftCurveForScreenshot()
+    {
+        _session.Curve.Add(0.5, 0.75);
+        CurveEdited();
+    }
+
     public Task UndoNowAsync() => _session.UndoAsync();
 
     /// <summary>Apply the first preset whose title contains the text (for screenshots).</summary>
@@ -204,7 +221,8 @@ public sealed partial class EditorView : UserControl
         Sections.Children.Add(new Expander
         {
             Header = new TextBlock { Text = "Tone curve", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
-            Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = inner, IsExpanded = InitialSection == "curve",
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
         });
         DrawCurve();
     }
@@ -267,7 +285,8 @@ public sealed partial class EditorView : UserControl
         Sections.Children.Add(new Expander
         {
             Header = new TextBlock { Text = "Local adjustments", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
-            Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = inner, IsExpanded = InitialSection == "local",
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
         });
     }
 
