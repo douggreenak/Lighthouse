@@ -62,6 +62,36 @@ def entry(nodes, kind="monotone", was_active=False):
             "curve": {"channel": 0, "type": kind, "nodes": [[round(p[0], 5), round(p[1], 5)] for p in nodes]}}
 
 
+CHANNELS = ("rgb", "red", "green", "blue")
+CHANNEL_INSTANCE = 7      # the per-channel curves are their own rgbcurve instance, beside the linked one (0) and the locals (1-6)
+
+
+def channels_entry(store, was_active=False):
+    """The stack entry for the red, green and blue curves, kept apart from the linked curve.
+    `store` maps "red", "green", "blue" to (nodes, kind). None when all three are the identity and never applied."""
+    parts = [store.get(c, (IDENTITY, "monotone")) for c in CHANNELS[1:]]
+    if all(is_identity(n) for n, _k in parts):
+        return {"operation": "rgbcurve", "multi_priority": CHANNEL_INSTANCE, "enabled": False} if was_active else None
+    return {"operation": "rgbcurve", "multi_priority": CHANNEL_INSTANCE, "create": True, "params": {},
+            "curve": [{"channel": i, "mode": "independent", "type": kind,
+                       "nodes": [[round(p[0], 5), round(p[1], 5)] for p in nodes]}
+                      for i, (nodes, kind) in enumerate(parts)]}
+
+
+def channels_from_history(history):
+    """{"red": (nodes, kind), ...} from the last enabled per-channel instance; the identity when there is none."""
+    out = {c: ([list(p) for p in IDENTITY], "monotone") for c in CHANNELS[1:]}
+    item = None
+    for h in history:
+        if h.get("operation") == "rgbcurve" and h.get("multi_priority", 0) == CHANNEL_INSTANCE:
+            item = h
+    if item and item.get("enabled"):
+        for c in item.get("curves", []):
+            if 0 <= c.get("channel", -1) <= 2 and len(c.get("nodes", [])) >= MIN_NODES:
+                out[CHANNELS[1 + c["channel"]]] = ([list(p) for p in c["nodes"]], c.get("type", "monotone"))
+    return out
+
+
 def from_history(history):
     """(nodes, type) from get_history: the last enabled rgbcurve's first channel, or the identity."""
     item = None

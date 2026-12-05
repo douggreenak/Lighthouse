@@ -58,6 +58,13 @@ def main(binary, image):
             hist = eng.call("get_history", imgid=imgid).result(30).json
             curves = [h for h in hist if h["operation"] == "rgbcurve"][-1]["curves"]
             assert len(curves) == 3 and curves[0]["mode"] == "independent", curves
+            # the client's own entry for the three channels is its own instance, read back by the client's parser
+            from lighthouse_gtk import curve as cm
+            ent = cm.channels_entry({"red": (lift, "monotone"), "green": (cm.IDENTITY, "monotone"),
+                                     "blue": ([[0, 0], [0.5, 0.3], [1, 1]], "monotone")})
+            assert not eng.call("render", input={"imgid": imgid}, width=64, height=64, stack=[ent]).result(120).is_error
+            back = cm.channels_from_history(eng.call("get_history", imgid=imgid).result(30).json)
+            assert abs(back["red"][0][1][1] - 0.8) < 1e-5 and abs(back["blue"][0][1][1] - 0.3) < 1e-5, back
             bad = [{"operation": "rgbcurve", "params": {}, "curve": {"mode": "sideways", "nodes": lift}}]
             assert eng.call("render", input={"imgid": imgid}, width=64, height=64, stack=bad).result(60).is_error
         finally:

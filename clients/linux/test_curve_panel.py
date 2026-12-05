@@ -37,4 +37,15 @@ assert panel.type_dd.get_selected() == 1
 m = len(calls)
 panel.type_dd.set_selected(2)
 assert panel.kind == "catmull" and len(calls) == m + 1
+
+# channels: each keeps its own curve, switching them does not count as an edit
+panel.set_curve([[0, 0], [0.5, 0.7], [1, 1]], "monotone")
+k = len(calls)
+panel.channel_dd.set_selected(1)                          # red
+assert panel.channel == "red" and panel.nodes == [[0, 0], [1, 1]] and len(calls) == k
+panel._begin(None, w * 0.5, h * 0.3)
+panel.channel_dd.set_selected(0)
+assert panel.channel == "rgb" and abs(panel.nodes[1][1] - 0.7) < 1e-6
+cs = panel.curves()
+assert len(cs["red"][0]) == 3 and cs["green"][0] == [[0, 0], [1, 1]] and len(cs["rgb"][0]) == 3
 print("curve panel ok")

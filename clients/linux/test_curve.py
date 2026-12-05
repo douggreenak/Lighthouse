@@ -34,6 +34,21 @@ hist = [{"operation": "rgbcurve", "multi_priority": 0, "enabled": True,
 assert curve.from_history(hist) == ([[0, 0], [0.5, 0.6], [1, 1]], "catmull")
 hist[0]["enabled"] = False
 assert curve.from_history(hist)[0] == curve.IDENTITY
+
+# per-channel curves are their own instance, applied independently
+ident = (curve.IDENTITY, "monotone")
+assert curve.channels_entry({"red": ident, "green": ident, "blue": ident}) is None
+off = curve.channels_entry({"red": ident, "green": ident, "blue": ident}, was_active=True)
+assert off == {"operation": "rgbcurve", "multi_priority": 7, "enabled": False}
+ce = curve.channels_entry({"red": ([[0, 0], [0.5, 0.7], [1, 1]], "cubic"), "green": ident, "blue": ident})
+assert ce["multi_priority"] == 7 and ce["create"] is True and len(ce["curve"]) == 3
+assert ce["curve"][0]["channel"] == 0 and ce["curve"][0]["mode"] == "independent" and ce["curve"][0]["type"] == "cubic"
+assert ce["curve"][2]["nodes"] == [[0, 0], [1, 1]]
+hist2 = [{"operation": "rgbcurve", "multi_priority": 7, "enabled": True, "curves": [
+    {"channel": 2, "mode": "independent", "type": "monotone", "nodes": [[0, 0], [0.5, 0.4], [1, 1]]}]}]
+got = curve.channels_from_history(hist2)
+assert got["blue"][0][1] == [0.5, 0.4] and got["red"][0] == curve.IDENTITY
+assert curve.from_history(hist2)[0] == curve.IDENTITY, "the linked curve ignores the per-channel instance"
 print("curve ok")
 pts = curve.sample([[0, 0], [0.5, 0.8], [1, 1]])
 assert len(pts) == 65 and pts[0] == (0.0, 0.0) and abs(pts[-1][1] - 1.0) < 1e-9

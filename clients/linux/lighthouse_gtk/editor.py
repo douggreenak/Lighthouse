@@ -394,8 +394,11 @@ class EditorPage(Gtk.Box):
         self.values = values_from_history(history)
         self.local_panel.set_adjustments(local_adj.from_history(history))
         nodes, kind = curve_mod.from_history(history)
-        self.curve_panel.set_curve(nodes, kind)
+        self.curve_panel.set_linked(nodes, kind)
         self.curve_panel.active = not curve_mod.is_identity(nodes)
+        chans = curve_mod.channels_from_history(history)
+        self.curve_panel.set_channels(chans)
+        self.curve_panel.active_channels = not all(curve_mod.is_identity(n) for n, _k in chans.values())
         self.active_ops = {i["operation"] for i in history
                            if i.get("enabled") and i.get("multi_priority", 0) == 0}
         for key, (scale, label, s) in self._scales.items():
@@ -661,7 +664,9 @@ class EditorPage(Gtk.Box):
         entries = local_adj.stack(locals_)
         cstack = self._curve_stack()
         if cstack:
-            self.curve_panel.active = curve_mod.is_identity(self.curve_panel.nodes) is False
+            cs = self.curve_panel.curves()
+            self.curve_panel.active = not curve_mod.is_identity(cs["rgb"][0])
+            self.curve_panel.active_channels = not all(curve_mod.is_identity(cs[c][0]) for c in curve_mod.CHANNELS[1:])
         if not stack and not entries and not cstack:
             return GLib.SOURCE_REMOVE
         for a in locals_:
@@ -680,8 +685,10 @@ class EditorPage(Gtk.Box):
 
     def _curve_stack(self):
         p = self.curve_panel
-        e = curve_mod.entry(p.nodes, p.kind, p.active)
-        return [e] if e else []
+        cs = p.curves()
+        entries = [curve_mod.entry(cs["rgb"][0], cs["rgb"][1], p.active),
+                   curve_mod.channels_entry(cs, p.active_channels)]
+        return [e for e in entries if e]
 
     def _curve_changed(self):
         self._request_preview(DRAG_SIZE)
