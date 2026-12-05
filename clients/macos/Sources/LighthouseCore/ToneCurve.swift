@@ -1,0 +1,103 @@
+import Foundation
+
+/// The tone curve: its nodes and the stack entry that applies it. A curve is a list of (x, y) points in 0...1, x
+/// strictly rising, 2 to 20 of them. The same rules as `clients/linux/lighthouse_gtk/curve.py`.
+public struct ToneCurve: Equatable {
+    public static let minNodes = 2, maxNodes = 20
+    public static let gap = 0.01          // the closest two nodes may sit, so x keeps rising
+    public static let kinds: [(key: String, label: String)] = [("monotone", "Smooth (monotone)"), ("cubic", "Cubic spline"),
+                                                                ("catmull", "Catmull-Rom")]
+
+    public var nodes: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)]
+    public var kind = "monotone"
+    public var active = false             // the module is on in the image's history
+
+    public init() {}
+
+    public var isIdentity: Bool { nodes.count == 2 && nodes.allSatisfy { abs($0.x - $0.y) < 1e-6 } }
+
+    /// Add a node at (x, y); returns its index, or nil when the list is full or the spot is too near another node.
+    @discardableResult
+    public mutating func add(x: Double, y: Double) -> Int? {
+        let x = min(max(x, 0), 1), y = min(max(y, 0), 1)
+        guard nodes.count < Self.maxNodes, !nodes.contains(where: { abs($0.x - x) < Self.gap }) else { return nil }
+        nodes.append(CGPoint(x: x, y: y))
+        nodes.sort { $0.x < $1.x }
+        return nodes.firstIndex { $0.x == x && $0.y == y }
+    }
+
+    /// Node i moved to (x, y); it stays between its neighbours, and the end nodes keep their x.
+    public mutating func move(_ i: Int, x: Double, y: Double) {
+        guard nodes.indices.contains(i) else { return }
+        let y = min(max(y, 0), 1)
+        var x = x
+        if i == 0 { x = nodes[0].x }
+        else if i == nodes.count - 1 { x = nodes[i].x }
+        else { x = min(max(x, nodes[i - 1].x + Self.gap), nodes[i + 1].x - Self.gap) }
+        nodes[i] = CGPoint(x: x, y: y)
+    }
+
+    /// Node i removed; the two end nodes cannot be.
+    public mutating func remove(_ i: Int) {
+        guard i > 0, i < nodes.count - 1, nodes.count > Self.minNodes else { return }
+        nodes.remove(at: i)
+    }
+
+    public func nearest(x: Double, y: Double, reach: Double = 0.04) -> Int? {
+        var best: Int?, bestD = reach * reach
+        for (i, p) in nodes.enumerated() {
+            let d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)
+            if d <= bestD { best = i; bestD = d }
+        }
+        return best
+    }
+
+    /// The stack entry for this curve: nil when it is the identity and was never applied.
+    public func entry() -> [String: Any]? {
+        if isIdentity { return active ? ["operation": "rgbcurve", "enabled": false] : nil }
+        let pts = nodes.map { [($0.x * 1e5).rounded() / 1e5, ($0.y * 1e5).rounded() / 1e5] }
+        return ["operation": "rgbcurve", "params": [String: Any](),
+                "curve": ["channel": 0, "type": kind, "nodes": pts] as [String: Any]]
+    }
+
+    /// The last enabled rgbcurve's first channel in a get_history result, or the identity.
+    public static func from(history: [[String: Any]]) -> ToneCurve {
+        var c = ToneCurve()
+        guard let item = history.last(where: { $0["operation"] as? String == "rgbcurve" && ($0["multi_priority"] as? Int ?? 0) == 0 }),
+              item["enabled"] as? Bool == true,
+              let curves = item["curves"] as? [[String: Any]],
+              let first = curves.first(where: { ($0["channel"] as? Int) == 0 }),
+              let pts = first["nodes"] as? [[NSNumber]], pts.count >= minNodes else { return c }
+        c.nodes = pts.map { CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) }
+        c.kind = first["type"] as? String ?? "monotone"
+        c.active = !c.isIdentity
+        return c
+    }
+
+    /// Points along a smooth monotone curve through the nodes, for drawing it (Fritsch-Carlson).
+    public func sample(_ count: Int = 64) -> [CGPoint] {
+        let xs = nodes.map(\.x), ys = nodes.map(\.y), n = nodes.count
+        let d: [Double] = (0..<(n - 1)).map { (ys[$0 + 1] - ys[$0]) / (xs[$0 + 1] - xs[$0]) }
+        var m: [Double] = [d[0]]
+        if n > 2 {
+            for i in 1..<(n - 1) { m.append(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2) }
+        }
+        m.append(d[n - 2])
+        for i in 0..<n - 1 {
+            if d[i] == 0 { m[i] = 0; m[i + 1] = 0 } else {
+                let a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b
+                if s > 9 { let t = 3 / s.squareRoot(); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i] }
+            }
+        }
+        var out: [CGPoint] = [], seg = 0
+        for k in 0...count {
+            let x = Double(k) / Double(count)
+            while seg < n - 2 && x > xs[seg + 1] { seg += 1 }
+            let h = xs[seg + 1] - xs[seg], t = min(max((x - xs[seg]) / h, 0), 1), t2 = t * t, t3 = t2 * t
+            let y = (2 * t3 - 3 * t2 + 1) * ys[seg] + (t3 - 2 * t2 + t) * h * m[seg]
+                  + (-2 * t3 + 3 * t2) * ys[seg + 1] + (t3 - t2) * h * m[seg + 1]
+            out.append(CGPoint(x: x, y: min(max(y, 0), 1)))
+        }
+        return out
+    }
+}

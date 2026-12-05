@@ -307,3 +307,55 @@ final class LocalAdjustmentTests: XCTestCase {
         XCTAssertNil(LocalAdjustment.new(.gradient, among: (1...6).map { LocalAdjustment(k: $0, kind: .gradient) }))
     }
 }
+
+final class ToneCurveTests: XCTestCase {
+    func testEditingRules() throws {
+        var c = ToneCurve()
+        XCTAssertTrue(c.isIdentity)
+        XCTAssertNil(c.entry())
+        c.active = true
+        XCTAssertEqual(c.entry()?["enabled"] as? Bool, false)
+
+        let i = try XCTUnwrap(c.add(x: 0.5, y: 0.7))
+        XCTAssertEqual(i, 1)
+        XCTAssertNil(c.add(x: 0.505, y: 0.2))               // too close to the node at 0.5
+        c.move(1, x: 0.99, y: 2)                            // clamped
+        XCTAssertEqual(c.nodes[1].x, 0.99, accuracy: 1e-9)
+        XCTAssertEqual(c.nodes[1].y, 1)
+        c.move(0, x: 0.3, y: 0.1)                           // an end node only moves up and down
+        XCTAssertEqual(c.nodes[0], CGPoint(x: 0, y: 0.1))
+        c.remove(0); c.remove(2)
+        XCTAssertEqual(c.nodes.count, 3)                    // the ends stay
+        c.remove(1)
+        XCTAssertEqual(c.nodes.count, 2)
+        c.remove(0)
+        XCTAssertEqual(c.nodes.count, 2)
+        XCTAssertEqual(c.nearest(x: 0.01, y: 0.1), 0)
+        XCTAssertNil(c.nearest(x: 0.5, y: 0.9))
+    }
+
+    func testEntryAndHistoryRoundTrip() throws {
+        var c = ToneCurve()
+        c.kind = "catmull"
+        c.add(x: 0.25, y: 0.4)
+        c.add(x: 0.75, y: 0.7)
+        let e = try XCTUnwrap(c.entry())
+        let curve = try XCTUnwrap(e["curve"] as? [String: Any])
+        XCTAssertEqual(curve["type"] as? String, "catmull")
+        let nodes = try XCTUnwrap(curve["nodes"] as? [[Double]])
+        XCTAssertEqual(nodes.count, 4)
+        let history: [[String: Any]] = [["operation": "rgbcurve", "multi_priority": 0, "enabled": true,
+                                         "curves": [["channel": 0, "type": "catmull", "nodes": nodes.map { $0.map { NSNumber(value: $0) } }]]]]
+        let back = ToneCurve.from(history: history)
+        XCTAssertEqual(back.nodes, c.nodes)
+        XCTAssertEqual(back.kind, "catmull")
+        XCTAssertTrue(back.active)
+        XCTAssertTrue(ToneCurve.from(history: [["operation": "rgbcurve", "enabled": false]]).isIdentity)
+
+        // the drawn line passes through the nodes and never leaves the frame
+        let pts = c.sample()
+        XCTAssertEqual(pts.count, 65)
+        XCTAssertEqual(pts[16].y, 0.4, accuracy: 1e-9)
+        XCTAssertTrue(pts.allSatisfy { $0.y >= 0 && $0.y <= 1 })
+    }
+}

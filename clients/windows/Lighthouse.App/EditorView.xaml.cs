@@ -117,7 +117,135 @@ public sealed partial class EditorView : UserControl
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
         }
+        BuildCurvePanel();
         BuildLocalPanel();
+    }
+
+    // -- tone curve ------------------------------------------------------
+    private Canvas? _curveCanvas;
+    private int? _curveGrab;
+    private ComboBox? _curveKind;
+    private const double CurveSize = 240;
+
+    private void BuildCurvePanel()
+    {
+        var inner = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 10) };
+        _curveCanvas = new Canvas
+        {
+            Width = CurveSize, Height = CurveSize, HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), IsTabStop = true,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveCanvas, "Tone curve");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_curveCanvas,
+            "Drag a point to move it, click to add one, double-click a point to remove it, arrow keys nudge the selected point");
+        _curveCanvas.PointerPressed += (_, e) =>
+        {
+            var (x, y) = CurvePoint(e);
+            var c = _session.Curve;
+            _curveGrab = c.Nearest(x, y);
+            if (_curveGrab is null)
+            {
+                _curveGrab = c.Add(x, y);
+                if (_curveGrab is not null) CurveEdited();
+            }
+            _curveCanvas.CapturePointer(e.Pointer);
+            _curveCanvas.Focus(FocusState.Pointer);
+            DrawCurve();
+        };
+        _curveCanvas.PointerMoved += (_, e) =>
+        {
+            if (_curveGrab is not { } g || !e.GetCurrentPoint(_curveCanvas).Properties.IsLeftButtonPressed) return;
+            var (x, y) = CurvePoint(e);
+            _session.Curve.Move(g, x, y);
+            CurveEdited();
+        };
+        _curveCanvas.PointerReleased += (_, e) => _curveCanvas.ReleasePointerCapture(e.Pointer);
+        _curveCanvas.DoubleTapped += (_, e) =>
+        {
+            var p = e.GetPosition(_curveCanvas);
+            if (_session.Curve.Nearest(p.X / CurveSize, 1 - p.Y / CurveSize) is { } i)
+            {
+                _session.Curve.Remove(i);
+                _curveGrab = null;
+                CurveEdited();
+            }
+        };
+        _curveCanvas.KeyDown += (_, e) =>
+        {
+            if (_curveGrab is not { } g) return;
+            var n = _session.Curve.Nodes[g];
+            const double step = 0.01;
+            var (dx, dy) = e.Key switch
+            {
+                VirtualKey.Left => (-step, 0.0), VirtualKey.Right => (step, 0.0),
+                VirtualKey.Up => (0.0, step), VirtualKey.Down => (0.0, -step), _ => (0.0, 0.0),
+            };
+            if (dx == 0 && dy == 0) return;
+            _session.Curve.Move(g, n.X + dx, n.Y + dy);
+            e.Handled = true;
+            CurveEdited();
+        };
+        _curveKind = new ComboBox();
+        foreach (var k in ToneCurve.Kinds) _curveKind.Items.Add(k.Label);
+        _curveKind.SelectedIndex = 0;
+        _curveKind.SelectionChanged += (_, _) =>
+        {
+            if (_applying || _curveKind.SelectedIndex < 0) return;
+            _session.Curve.Kind = ToneCurve.Kinds[_curveKind.SelectedIndex].Key;
+            if (!_session.Curve.IsIdentity) _session.CurveChanged();
+        };
+        var reset = new Button { Content = "Reset curve" };
+        reset.Click += (_, _) => { _session.Curve.Reset(); _curveGrab = null; CurveEdited(); };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(_curveKind);
+        row.Children.Add(reset);
+        inner.Children.Add(_curveCanvas);
+        inner.Children.Add(row);
+        Sections.Children.Add(new Expander
+        {
+            Header = new TextBlock { Text = "Tone curve", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
+            Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        });
+        DrawCurve();
+    }
+
+    private (double X, double Y) CurvePoint(PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(_curveCanvas).Position;
+        return (p.X / CurveSize, 1 - p.Y / CurveSize);
+    }
+
+    private void CurveEdited()
+    {
+        DrawCurve();
+        _session.CurveChanged();
+    }
+
+    private void DrawCurve()
+    {
+        if (_curveCanvas is null) return;
+        _curveCanvas.Children.Clear();
+        var white = new SolidColorBrush(Colors.White);
+        _curveCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
+        {
+            X1 = 0, Y1 = CurveSize, X2 = CurveSize, Y2 = 0, Stroke = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), StrokeThickness = 1,
+        });
+        var line = new Polyline { Stroke = white, StrokeThickness = 2 };
+        foreach (var (x, y) in _session.Curve.Sample()) line.Points.Add(new Windows.Foundation.Point(x * CurveSize, (1 - y) * CurveSize));
+        _curveCanvas.Children.Add(line);
+        for (var i = 0; i < _session.Curve.Nodes.Count; i++)
+        {
+            var (x, y) = _session.Curve.Nodes[i];
+            var r = i == _curveGrab ? 7 : 5;
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 2 * r, Height = 2 * r, Fill = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"],
+                Stroke = white, StrokeThickness = 1.5, IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(dot, x * CurveSize - r);
+            Canvas.SetTop(dot, (1 - y) * CurveSize - r);
+            _curveCanvas.Children.Add(dot);
+        }
     }
 
     // -- local adjustments -----------------------------------------------
@@ -254,6 +382,11 @@ public sealed partial class EditorView : UserControl
         }
         _applying = false;
         RebuildLocals();
+        _applying = true;
+        if (_curveKind is not null)
+            _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
+        _applying = false;
+        DrawCurve();
         UpdateDots();
     }
 

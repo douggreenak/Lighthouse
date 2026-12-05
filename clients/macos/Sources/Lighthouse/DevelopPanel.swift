@@ -18,6 +18,8 @@ struct DevelopPanel: View {
                     SectionView(section: section, model: model)
                     Divider()
                 }
+                CurveSection(model: model)
+                Divider()
                 LocalSection(model: model)
                 Divider()
             }
@@ -263,5 +265,83 @@ struct LocalCard: View {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
         }
+    }
+}
+
+/// The tone curve: drag a point to move it, click to add one, double-click a point to remove it.
+struct CurveSection: View {
+    @Bindable var model: EditorModel
+    @AppStorage("section.curve") private var open = false
+    @State private var grab: Int?
+    @State private var selected: Int?
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 10) {
+                GeometryReader { geo in
+                    let w = geo.size.width, h = geo.size.height
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                        Canvas { ctx, size in
+                            var diagonal = Path()
+                            diagonal.move(to: CGPoint(x: 0, y: size.height)); diagonal.addLine(to: CGPoint(x: size.width, y: 0))
+                            ctx.stroke(diagonal, with: .color(.white.opacity(0.25)), lineWidth: 1)
+                            var line = Path()
+                            for (k, p) in model.curve.sample().enumerated() {
+                                let pt = CGPoint(x: p.x * size.width, y: (1 - p.y) * size.height)
+                                if k == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
+                            }
+                            ctx.stroke(line, with: .color(.white), lineWidth: 2)
+                            for (i, p) in model.curve.nodes.enumerated() {
+                                let r: CGFloat = i == grab ? 7 : 5
+                                let rect = CGRect(x: p.x * size.width - r, y: (1 - p.y) * size.height - r, width: 2 * r, height: 2 * r)
+                                ctx.fill(Path(ellipseIn: rect), with: .color(.accentColor))
+                                ctx.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: 1.5)
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            let x = v.location.x / max(w, 1), y = 1 - v.location.y / max(h, 1)
+                            if grab == nil {
+                                model.checkpoint()
+                                let hit = model.curve.nearest(x: v.startLocation.x / max(w, 1), y: 1 - v.startLocation.y / max(h, 1))
+                                if let hit { grab = hit; selected = hit }
+                                else { model.editCurve { grab = $0.add(x: v.startLocation.x / max(w, 1), y: 1 - v.startLocation.y / max(h, 1)) }; selected = grab }
+                            }
+                            if let g = grab { model.editCurve { $0.move(g, x: x, y: y) } }
+                        }
+                        .onEnded { _ in grab = nil })
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        if let g = selected { model.checkpoint(); model.editCurve { $0.remove(g) }; selected = nil }
+                    })
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .accessibilityElement()
+                .accessibilityLabel("Tone curve")
+                .accessibilityHint("Drag a point to move it, click to add one, double-click a point to remove it")
+                HStack {
+                    Picker("Spline", selection: Binding(get: { model.curve.kind }, set: { k in model.editCurve { $0.kind = k } })) {
+                        ForEach(ToneCurve.kinds, id: \.key) { Text($0.label).tag($0.key) }
+                    }.labelsHidden().fixedSize()
+                    Spacer()
+                    Button("Reset curve") { model.checkpoint(); model.editCurve { var c = ToneCurve(); c.active = $0.active; $0 = c } }
+                        .buttonStyle(.borderless)
+                }
+                .font(.callout)
+            }
+            .padding(.top, 8).padding(.bottom, 14)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "point.topleft.down.curvedto.point.bottomright.up").frame(width: 18)
+                    .foregroundStyle(model.curve.isIdentity ? Color.secondary : Color.accentColor)
+                Text("Tone curve").font(.headline)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 }

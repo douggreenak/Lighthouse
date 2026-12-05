@@ -40,13 +40,19 @@ public sealed class EditorSession
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
     public List<LocalAdjustment> Locals { get; private set; } = [];
+    public ToneCurve Curve { get; private set; } = new();
 
     private JsonArray FullStack()
     {
-        var stack = DevelopTable.StackFor(Values, ActiveOps);
+        var stack = new JsonArray();
+        if (Curve.Entry() is { } curve) stack.Add(curve);
+        foreach (var e in DevelopTable.StackFor(Values, ActiveOps)) stack.Add(e!.DeepClone());
         foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
         return stack;
     }
+
+    /// <summary>The tone curve was edited: preview it and save it shortly.</summary>
+    public void CurveChanged() => LocalsChanged();
 
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
     public void LocalsChanged()
@@ -97,6 +103,7 @@ public sealed class EditorSession
         catch (EngineException) { }
         Values = DevelopTable.ValuesFromHistory(history);
         Locals = LocalAdjustment.FromHistory(history);
+        Curve = ToneCurve.FromHistory(history);
         ActiveOps = (history as JsonArray ?? []).Select(i => i!)
             .Where(i => (i["enabled"]?.GetValue<bool>() ?? false) && (i["multi_priority"]?.GetValue<int>() ?? 0) == 0)
             .Select(i => i["operation"]!.GetValue<string>()).ToHashSet();
@@ -332,13 +339,17 @@ public sealed class EditorSession
     {
         var stack = DevelopTable.StackFor(Values, ActiveOps);
         var localEntries = LocalAdjustment.Stack(Locals);
-        if (stack.Count == 0 && localEntries.Count == 0) return;
+        var curveEntry = Curve.Entry();
+        if (stack.Count == 0 && localEntries.Count == 0 && curveEntry is null) return;
+        if (curveEntry is not null) Curve.Active = !Curve.IsIdentity;
         var on = DevelopTable.OpsOn(stack);
         var off = DevelopTable.OpsOff(stack);
         ActiveOps = ActiveOps.Union(on).Except(off).ToHashSet();
         foreach (var a in Locals) a.Commit(localEntries);
         Locals.RemoveAll(a => a.Removed);
-        var sent = new JsonArray(stack.Select(e => e!.DeepClone()).ToArray());
+        var sent = new JsonArray();
+        if (curveEntry is not null) sent.Add(curveEntry);
+        foreach (var e in stack) sent.Add(e!.DeepClone());
         foreach (var e in localEntries) sent.Add(e);
         try
         {

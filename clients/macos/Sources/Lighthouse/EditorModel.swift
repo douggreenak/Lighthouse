@@ -21,6 +21,7 @@ final class EditorModel {
     var busy = false
     var status = ""
     var undoCount = 0
+    var curve = ToneCurve()
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var redoCount = 0
 
@@ -72,6 +73,7 @@ final class EditorModel {
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
             locals = LocalAdjustment.from(history: history)
+            curve = ToneCurve.from(history: history)
             activeOps = Set(history.compactMap {
                 ($0["enabled"] as? Bool == true && ($0["multi_priority"] as? Int ?? 0) == 0)
                     ? $0["operation"] as? String : nil })
@@ -143,6 +145,13 @@ final class EditorModel {
         await reloadFromHistory()
     }
 
+    // MARK: - tone curve
+
+    func editCurve(_ change: (inout ToneCurve) -> Void) {
+        change(&curve)
+        changed()
+    }
+
     // MARK: - local adjustments
 
     func addLocal(_ kind: LocalAdjustment.Kind) {
@@ -188,7 +197,7 @@ final class EditorModel {
     private func requestPreview() {
         seq += 1
         let mine = seq
-        let stack = Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
+        let stack = (curve.entry().map { [$0] } ?? []) + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
         let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
         busy = true
         Task {
@@ -244,12 +253,14 @@ final class EditorModel {
         commitTask?.cancel()
         let stack = Develop.stack(for: values, activeOps: activeOps)
         let localEntries = LocalAdjustment.stack(locals)
-        guard !stack.isEmpty || !localEntries.isEmpty else { return }
+        let curveEntries = curve.entry().map { [$0] } ?? []
+        guard !stack.isEmpty || !localEntries.isEmpty || !curveEntries.isEmpty else { return }
+        if !curveEntries.isEmpty { curve.active = !curve.isIdentity }
         activeOps = activeOps.union(Develop.opsOn(stack)).subtracting(Develop.opsOff(stack))
         for i in locals.indices { locals[i].commit(localEntries) }
         locals.removeAll { $0.removed }
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
-                                              "stack": stack + localEntries])
+                                              "stack": curveEntries + stack + localEntries])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }
