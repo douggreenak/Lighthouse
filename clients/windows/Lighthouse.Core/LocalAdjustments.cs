@@ -27,10 +27,12 @@ public sealed class LocalAdjustment
 
     public int K { get; }
     public bool Ellipse { get; set; }
-    public double X { get; set; } = 0.5, Y { get; set; } = 0.5;
+    public double X { get; set; } = 0.5;
+    public double Y { get; set; } = 0.5;
     public double Rotation { get; set; }
     public double Softness { get; set; }
-    public double RadiusX { get; set; } = 0.25, RadiusY { get; set; } = 0.2;
+    public double RadiusX { get; set; } = 0.25;
+    public double RadiusY { get; set; } = 0.2;
     public double Curvature { get; set; }
     public double Opacity { get; set; } = 100;
     public bool Invert { get; set; }
