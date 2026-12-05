@@ -76,26 +76,48 @@ public struct ToneCurve: Equatable {
 
     /// Points along a smooth monotone curve through the nodes, for drawing it (Fritsch-Carlson).
     public func sample(_ count: Int = 64) -> [CGPoint] {
-        let xs = nodes.map(\.x), ys = nodes.map(\.y), n = nodes.count
-        let d: [Double] = (0..<(n - 1)).map { (ys[$0 + 1] - ys[$0]) / (xs[$0 + 1] - xs[$0]) }
-        var m: [Double] = [d[0]]
+        let n = nodes.count
+        var xs = [Double](), ys = [Double]()
+        for p in nodes { xs.append(Double(p.x)); ys.append(Double(p.y)) }
+        var d = [Double]()
+        for i in 0..<(n - 1) { d.append((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])) }
+        var m = [Double](repeating: 0, count: n)
+        m[0] = d[0]
+        m[n - 1] = d[n - 2]
         if n > 2 {
-            for i in 1..<(n - 1) { m.append(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2) }
-        }
-        m.append(d[n - 2])
-        for i in 0..<n - 1 {
-            if d[i] == 0 { m[i] = 0; m[i + 1] = 0 } else {
-                let a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b
-                if s > 9 { let t = 3 / s.squareRoot(); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i] }
+            for i in 1..<(n - 1) {
+                let both: Double = d[i - 1] * d[i]
+                m[i] = both <= 0 ? 0 : (d[i - 1] + d[i]) / 2
             }
         }
-        var out: [CGPoint] = [], seg = 0
+        for i in 0..<(n - 1) {
+            if d[i] == 0 { m[i] = 0; m[i + 1] = 0; continue }
+            let a: Double = m[i] / d[i]
+            let b: Double = m[i + 1] / d[i]
+            let s: Double = a * a + b * b
+            if s > 9 {
+                let t: Double = 3 / s.squareRoot()
+                m[i] = t * a * d[i]
+                m[i + 1] = t * b * d[i]
+            }
+        }
+        var out = [CGPoint]()
+        var seg = 0
         for k in 0...count {
             let x = Double(k) / Double(count)
             while seg < n - 2 && x > xs[seg + 1] { seg += 1 }
-            let h = xs[seg + 1] - xs[seg], t = min(max((x - xs[seg]) / h, 0), 1), t2 = t * t, t3 = t2 * t
-            let y = (2 * t3 - 3 * t2 + 1) * ys[seg] + (t3 - 2 * t2 + t) * h * m[seg]
-                  + (-2 * t3 + 3 * t2) * ys[seg + 1] + (t3 - t2) * h * m[seg + 1]
+            let h: Double = xs[seg + 1] - xs[seg]
+            let t: Double = min(max((x - xs[seg]) / h, 0), 1)
+            let t2: Double = t * t
+            let t3: Double = t2 * t
+            let h00: Double = 2 * t3 - 3 * t2 + 1
+            let h10: Double = t3 - 2 * t2 + t
+            let h01: Double = -2 * t3 + 3 * t2
+            let h11: Double = t3 - t2
+            var y: Double = h00 * ys[seg]
+            y += h10 * h * m[seg]
+            y += h01 * ys[seg + 1]
+            y += h11 * h * m[seg + 1]
             out.append(CGPoint(x: x, y: min(max(y, 0), 1)))
         }
         return out
