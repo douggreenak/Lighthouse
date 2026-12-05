@@ -334,12 +334,93 @@ jobs:
   macOS:
     name: Lighthouse macOS
     runs-on: ${{ matrix.build.os }}
-    continue-on-error: ${{ matrix.build.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
         build:
           - { os: macos-15,       xcode: 26.3, deployment: 15.0 } # AppleClang 17, arm64
+        compiler:
+          - { compiler: XCode,   CC: cc, CXX: c++ }
+        btype: [ Release ]
+        eco: [-DBINARY_PACKAGE_BUILD=ON -DBUILD_CURVE_TOOLS=ON -DBUILD_NOISE_TOOLS=ON -DUSE_GRAPHICSMAGICK=ON -DUSE_IMAGEMAGICK=OFF]
+        target:
+          - skiptest
+        generator:
+          - Ninja
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.build.xcode }}.app/Contents/Developer
+      CC: ${{ matrix.compiler.CC }}
+      CXX: ${{ matrix.compiler.CXX }}
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.build.deployment }}
+      SRC_DIR: ${{ github.workspace }}/src
+      BUILD_DIR: ${{ github.workspace }}/src/build
+      INSTALL_PREFIX: ${{ github.workspace }}/src/build/macosx
+      ECO: ${{ matrix.eco }}
+      CMAKE_BUILD_TYPE: ${{ matrix.btype }}
+      GENERATOR: ${{ matrix.generator }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout darktable master branch
+        run: |
+          # Note that we can't make a shallow clone to reduce clone traffic and time, as we have to
+          # fetch the entire history to correctly generate the version for the disk image filename
+          git clone -b ${{ github.ref_name }} https://github.com/${{ github.repository }} src
+          pushd src
+          git submodule init
+          git config submodule.src/tests/integration.update none
+          git submodule update
+          popd
+      - name: Install Base Dependencies
+        run: |
+          # The GitHub runner images ship aws/tap, which Homebrew does not trust and
+          # thus warns about on every invocation. We don't use it, so drop it.
+          brew untap --force aws/tap || true
+          brew update > /dev/null || true
+          cd src/.ci
+          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          brew bundle --verbose || true
+
+          # Rebuild GraphicsMagick for macOS bundling
+          export HOMEBREW_NO_INSTALL_FROM_API=1
+          brew developer on
+          gm_formula=`brew edit --quiet --print-path graphicsmagick`
+          cat $gm_formula | sed 's/--with-modules/--disable-installed/1' > gm_formula.tmp
+          mv gm_formula.tmp $gm_formula
+          brew reinstall --build-from-source --force --quiet graphicsmagick
+      - name: Build and Install
+        run: |
+          cmake -E make_directory "${BUILD_DIR}";
+          cmake -E make_directory "${INSTALL_PREFIX}";
+          ./src/.ci/ci-script.sh;
+      - name: Build macOS package
+        run: |
+          ./src/packaging/macosx/3_make_hb_darktable_package.sh
+      - name: Make the Lighthouse app (the native client, not darktable's window)
+        run: |
+          ./src/packaging/macosx/5_make_lighthouse_app.sh
+      - name: Create DMG file
+        run: |
+          PROGN=Lighthouse ./src/packaging/macosx/4_make_hb_darktable_dmg.sh
+      - name: Get version info
+        run: |
+          cd ${SRC_DIR}
+          git fetch --tags --force --unshallow origin 2>/dev/null || git fetch --tags --force origin 2>/dev/null || true
+          echo "VERSION=$(git describe --tags --match 'v*' | sed 's/^v//;s/-/+/;s/-/~/;s/rc/~rc/')" >> $GITHUB_ENV
+          echo "ARCHITECTURE=$(uname -m)" >> $GITHUB_ENV
+      - name: Package upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+          name: artifact-macos-${{ runner.arch }}
+          retention-days: 7
+
+  macOSIntel:
+    name: Lighthouse macOS (Intel)
+    runs-on: ${{ matrix.build.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
           # Intel Macs: the leg may fail without stopping the release, which then simply has no Intel disk image
           - { os: macos-15-intel, xcode: 16.4, deployment: 15.0, experimental: true }
         compiler:
@@ -480,3 +561,27 @@ jobs:
             artifact-appimage-*/*
             artifact-macos-*/*
             artifact-winclient/*
+
+  upload_intel_mac:
+    # the Intel disk image arrives hours after the rest, so it is attached to the release by itself
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    needs: [macOSIntel]
+    steps:
+      - name: Download the Intel disk image
+        uses: actions/download-artifact@v8
+        with:
+          pattern: artifact-macos-X64
+      - name: Attach it to the release
+        uses: ncipollo/release-action@v1.21.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          allowUpdates: true
+          omitBodyDuringUpdate: true
+          omitNameDuringUpdate: true
+          omitPrereleaseDuringUpdate: true
+          tag: ${{ github.ref_name }}
+          artifacts: artifact-macos-X64/*
