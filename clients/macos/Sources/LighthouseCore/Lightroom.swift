@@ -63,7 +63,10 @@ public enum Lightroom {
         "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
     ]
 
-    /// crs settings from an XMP sidecar.
+    public static let curveNames = ["ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue"]
+
+    /// crs settings from an XMP sidecar. A tone curve is a list of points in an rdf:Seq element; it comes back
+    /// as "x,y;x,y" with Lightroom's 0-255 values.
     public static func parseXMP(_ text: String) -> [String: String] {
         var out: [String: String] = [:]
         guard let re = try? NSRegularExpression(pattern: #"\bcrs:([A-Za-z0-9]+)="([^"]*)""#) else { return out }
@@ -71,7 +74,54 @@ public enum Lightroom {
         for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out[ns.substring(with: m.range(at: 1))] = ns.substring(with: m.range(at: 2))
         }
+        if let seq = try? NSRegularExpression(pattern: #"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>"#,
+                                              options: [.dotMatchesLineSeparators]),
+           let li = try? NSRegularExpression(pattern: #"<rdf:li>\s*([-\d.]+)\s*,\s*([-\d.]+)\s*</rdf:li>"#) {
+            for m in seq.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                let body = ns.substring(with: m.range(at: 2)) as NSString
+                let pts = li.matches(in: body as String, range: NSRange(location: 0, length: body.length)).map {
+                    body.substring(with: $0.range(at: 1)) + "," + body.substring(with: $0.range(at: 2))
+                }
+                if !pts.isEmpty { out[ns.substring(with: m.range(at: 1))] = pts.joined(separator: ";") }
+            }
+        }
         return out
+    }
+
+    /// Nodes in 0..1 from a "x,y;x,y" string (Lightroom's 0-255), or nil when it is not a usable curve.
+    public static func parseCurve(_ raw: String?) -> [CGPoint]? {
+        guard let raw, !raw.isEmpty else { return nil }
+        var pts: [CGPoint] = []
+        for pair in raw.split(separator: ";", omittingEmptySubsequences: false) {
+            let xy = pair.split(separator: ",", omittingEmptySubsequences: false)
+            guard xy.count == 2, let x = number(String(xy[0])), let y = number(String(xy[1])) else { return nil }
+            pts.append(CGPoint(x: min(max(x / 255, 0), 1), y: min(max(y / 255, 0), 1)))
+        }
+        guard pts.count >= 2, pts.count <= 20 else { return nil }
+        for i in 1..<pts.count where pts[i].x <= pts[i - 1].x { return nil }
+        return pts
+    }
+
+    /// The tone curves in a Lightroom edit that do something, by channel (0 combined, 1-3 red, green, blue).
+    public static func toCurves(_ crs: [String: String]) -> [Int: [CGPoint]] {
+        var out: [Int: [CGPoint]] = [:]
+        for (i, name) in curveNames.enumerated() {
+            guard let nodes = parseCurve(crs[name]) else { continue }
+            if nodes.count == 2, nodes.allSatisfy({ abs($0.x - $0.y) < 1e-6 }) { continue }
+            out[i] = nodes
+        }
+        return out
+    }
+
+    /// Stack entries for the tone curves in a Lightroom edit (none for a flat curve).
+    public static func curveStack(_ crs: [String: String]) -> [[String: Any]] {
+        let cs = toCurves(crs)
+        var all = [ToneCurve(), ToneCurve(), ToneCurve(), ToneCurve()]
+        for (i, nodes) in cs { all[i].nodes = nodes }
+        var list: [[String: Any]] = []
+        if let linked = all[0].entry() { list.append(linked) }
+        if let chans = ToneCurve.channelsEntry(Array(all[1...]), wasActive: false) { list.append(chans) }
+        return list
     }
 
     /// The name and crs settings of a Lightroom preset: an .xmp preset (crs attributes, as in a sidecar) or an
@@ -143,6 +193,18 @@ public enum Lightroom {
                 }
             }
         }
+        // a tone curve is a flat list of numbers: x, y, x, y, ...
+        if let re = try? NSRegularExpression(pattern: #"\b(ToneCurvePV2012(?:Red|Green|Blue)?)\s*=\s*\{([^{}]*)\}"#),
+           let num = try? NSRegularExpression(pattern: #"-?\d+(?:\.\d+)?"#) {
+            let ns = text as NSString
+            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                let body = ns.substring(with: m.range(at: 2)) as NSString
+                let nums = num.matches(in: body as String, range: NSRange(location: 0, length: body.length)).map { body.substring(with: $0.range) }
+                if nums.count >= 4, nums.count % 2 == 0 {
+                    out[ns.substring(with: m.range(at: 1))] = stride(from: 0, to: nums.count, by: 2).map { nums[$0] + "," + nums[$0 + 1] }.joined(separator: ";")
+                }
+            }
+        }
         return out
     }
 
@@ -167,6 +229,7 @@ public enum Lightroom {
         }
         for (name, raw) in crs {
             if bookkeeping.contains(name) || ["Camera", "Lens", "Crop", "Orientation"].contains(where: name.hasPrefix) { continue }
+            if curveNames.contains(name), parseCurve(raw) != nil { continue }   // carried over by toCurves
             let n = number(raw)
             if let target = map[name], let num = n {
                 guard let slider = Develop.param(target.key) else { unmapped.insert(name); continue }
@@ -276,7 +339,8 @@ public enum Lightroom {
             }
             let (values, unmapped) = toValues(e.crs)
             if !unmapped.isEmpty { log.append("\(file): no equivalent for \(unmapped.joined(separator: ", "))") }
-            if values.isEmpty { counts["nothing to apply"]! += 1; continue }
+            let curves = curveStack(e.crs)
+            if values.isEmpty && curves.isEmpty { counts["nothing to apply"]! += 1; continue }
             if e.copy != nil {
                 if hasCopies.contains(key) { counts["skipped"]! += 1; log.append("already has virtual copies, left alone: " + file); continue }
                 if dryRun { counts["virtual copies"]! += 1; continue }
@@ -295,7 +359,7 @@ public enum Lightroom {
                 var all = Develop.neutralValues()
                 for (k, v) in values { all[k] = v }
                 let r = try? await engine.call("render", ["input": ["imgid": id], "width": 64, "height": 64,
-                                                          "stack": Develop.stack(for: all)])
+                                                          "stack": curves + Develop.stack(for: all)])
                 if r == nil || r!.isError { log.append("could not apply to \(file): \(r?.text ?? "engine error")"); continue }
             }
             counts["applied"]! += 1

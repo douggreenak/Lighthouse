@@ -412,10 +412,11 @@ final class LibraryModel {
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         let (name, crs) = Lightroom.parsePreset(text, filename: url.lastPathComponent)
         let (values, unmapped) = Lightroom.toValues(crs)
-        guard !values.isEmpty else { message = "That preset changes nothing Lighthouse has a slider for"; return }
+        let curves = Lightroom.curveStack(crs)
+        guard !values.isEmpty || !curves.isEmpty else { message = "That preset changes nothing Lighthouse has a slider for"; return }
         var merged = Develop.neutralValues()
         merged.merge(values) { _, new in new }
-        let stack = Develop.stack(for: merged)
+        let stack = curves + Develop.stack(for: merged)
         for p in photos {
             _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
             photoEdited(p)

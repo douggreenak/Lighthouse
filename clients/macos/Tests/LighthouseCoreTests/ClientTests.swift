@@ -177,13 +177,28 @@ final class LightroomTests: XCTestCase {
         XCTAssertEqual(l["Shadows2012"], "40")
         XCTAssertEqual(l["Dehaze"], "12")                            // after a nested table
         XCTAssertEqual(l["ProcessVersion"], "11.0")
-        XCTAssertEqual(l["ToneCurvePV2012"], "{}")
+        XCTAssertEqual(l["ToneCurvePV2012"], "0,0;128,140;255,255")
         XCTAssertEqual(l["GradientBasedCorrections"], "{}")
         XCTAssertNil(l["CorrectionAmount"])
         let (v, un) = Lightroom.toValues(l)
         XCTAssertEqual(v["exposure.exposure"], -1.25)
         XCTAssertEqual(v["hazeremoval.strength"], 12)
         XCTAssertTrue(un.contains("GradientBasedCorrections"))
+        XCTAssertFalse(un.contains("ToneCurvePV2012"))                // the curve is carried over
+        let cs = Lightroom.toCurves(l)
+        XCTAssertEqual(Array(cs.keys), [0])
+        XCTAssertEqual(Double(cs[0]![1].y), 140.0 / 255, accuracy: 1e-9)
+        XCTAssertEqual(Lightroom.curveStack(l).count, 1)
+        XCTAssertEqual(Lightroom.curveStack(l)[0]["operation"] as? String, "rgbcurve")
+    }
+
+    func testReadsCurvesFromSidecarElements() {
+        let x = Lightroom.parseXMP("<crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>100, 80</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>"
+            + "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>")
+        XCTAssertEqual(x["ToneCurvePV2012Blue"], "0,0;100,80;255,255")
+        XCTAssertEqual(Array(Lightroom.toCurves(x).keys), [3])         // a flat curve is no edit
+        XCTAssertNil(Lightroom.parseCurve("0,0;0,255"))
+        XCTAssertNil(Lightroom.parseCurve("junk"))
     }
 
     func testValuesAreClamped() {
