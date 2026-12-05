@@ -37,6 +37,8 @@
                                     <ComboBox x:Name="ColorBox" Header="Color label" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnFilterChanged" />
                                     <ToggleSwitch x:Name="RejectedSwitch" Header="Rejected only" Toggled="OnFilterChanged" />
+                                    <ToggleSwitch x:Name="UnratedSwitch" Header="Cull mode (undecided only)" Toggled="OnFilterChanged"
+                                                  ToolTipService.ToolTip="Show only photos with no rating or reject yet; a photo leaves the list once you decide, and the editor moves on to the next one" />
                                     <ComboBox x:Name="SortBox" Header="Sort by" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnFilterChanged" />
                                     <Button Content="Clear filters" Click="OnClearFilters" />

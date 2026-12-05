@@ -3,14 +3,14 @@ using System.Text.Json.Nodes;
 namespace Lighthouse.Core;
 
 /// <summary>The library filter and sort: what to ask the engine for, and how to order the answer.</summary>
-public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Rejected = false, string Sort = "import")
+public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Rejected = false, string Sort = "import", bool Unrated = false)
 {
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
         [("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
-    public bool Active => Rating > 0 || Color is not null || Rejected;
+    public bool Active => Rating > 0 || Color is not null || Rejected || Unrated;
 
     /// <summary>Arguments for the engine's list_images.</summary>
     public JsonObject Query(int? filmRoll = null, string? tag = null)
@@ -30,6 +30,8 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
     public List<JsonNode> Order(IEnumerable<JsonNode> images)
     {
         var list = images.ToList();
+        // cull mode: only photos with no decision yet (no stars, not rejected)
+        if (Unrated) list = list.Where(im => (im["rating"]?.GetValue<int>() ?? 0) == 0 && !(im["rejected"]?.GetValue<bool>() ?? false)).ToList();
         switch (Sort)
         {
             case "name":

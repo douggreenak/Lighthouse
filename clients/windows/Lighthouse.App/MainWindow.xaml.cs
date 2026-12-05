@@ -258,14 +258,15 @@ public sealed partial class MainWindow : Window
             Math.Max(0, RatingBox.SelectedIndex),
             ColorBox.SelectedIndex > 0 ? LibraryFilter.Colors[ColorBox.SelectedIndex - 1] : null,
             RejectedSwitch.IsOn,
-            LibraryFilter.Sorts[Math.Max(0, SortBox.SelectedIndex)].Id);
+            LibraryFilter.Sorts[Math.Max(0, SortBox.SelectedIndex)].Id,
+            UnratedSwitch.IsOn);
         await LoadPhotosAsync();
     }
 
     private void OnClearFilters(object sender, RoutedEventArgs e)
     {
         _syncingFilter = true;
-        RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; SortBox.SelectedIndex = 0;
+        RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; UnratedSwitch.IsOn = false; SortBox.SelectedIndex = 0;
         _syncingFilter = false;
         OnFilterChanged(this, e);
     }
@@ -499,6 +500,8 @@ public sealed partial class MainWindow : Window
         var (calls, after) = Culling.Plan(photos.Select(p => p.State).ToList(), action);
         var before = photos.ToDictionary(p => p.ImgId, p => p.State);
         foreach (var p in photos) p.Apply(after[p.ImgId]);
+        if (_filter.Unrated && action is CullAction.Rating or CullAction.Reject)
+            CullAdvance(photos.Where(p => after[p.ImgId].Rating != 0 || after[p.ImgId].Rejected).ToList());
         try
         {
             foreach (var call in calls)
@@ -508,6 +511,27 @@ public sealed partial class MainWindow : Window
         {
             foreach (var p in photos) p.Apply(before[p.ImgId]);     // not saved: show what is really there
             ShowToast("Could not change the rating: " + e.Message, InfoBarSeverity.Error);
+        }
+    }
+
+    /// <summary>Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo.</summary>
+    private void CullAdvance(List<PhotoItem> decided)
+    {
+        if (decided.Count == 0) return;
+        var opened = _editor?.Photo;
+        PhotoItem? next = null;
+        if (opened is not null && decided.Contains(opened))
+        {
+            var start = _photos.IndexOf(opened);
+            next = _photos.Skip(start + 1).FirstOrDefault(p => !decided.Contains(p));
+        }
+        foreach (var p in decided) _photos.Remove(p);
+        CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")} (filtered)";
+        if (opened is not null && decided.Contains(opened))
+        {
+            CloseEditor();
+            if (next is not null) OpenEditor(next);
+            else ShowToast("Nothing left to cull.", InfoBarSeverity.Informational);
         }
     }
 

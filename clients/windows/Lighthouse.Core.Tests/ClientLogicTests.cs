@@ -186,6 +186,22 @@ public class FilterTests
     }
 }
 
+public class CullModeFilterTests
+{
+    static JsonNode Im(int id, int rating, bool rej = false) =>
+        new JsonObject { ["imgid"] = id, ["path"] = "/p/" + id + ".jpg", ["rating"] = rating, ["rejected"] = rej };
+
+    [Fact]
+    public void UnratedKeepsOnlyUndecidedPhotos()
+    {
+        var f = new LibraryFilter(Unrated: true);
+        Assert.True(f.Active);
+        var kept = f.Order([Im(1, 0), Im(2, 3), Im(3, 0, true), Im(4, 0)]).Select(i => i["imgid"]!.GetValue<int>());
+        Assert.Equal([1, 4], kept);
+        Assert.False(new LibraryFilter().Active);
+    }
+}
+
 public class HistogramTests
 {
     [Fact]
