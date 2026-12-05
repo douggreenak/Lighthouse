@@ -522,10 +522,22 @@ jobs:
         run: |
           $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") -replace "[-+~].*$", "" } else { "" }
           ./clients/windows/package.ps1 -EngineDir "$PWD\engine" -Out "$PWD\Lighthouse-native-win64.zip" -Version $v
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") -replace "[-+~].*$", "" } else { "0.0.0" }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=$v" "/DSourceDir=$PWD\Lighthouse-native-win64" "/DOutDir=$PWD" clients/windows/Lighthouse.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+          Get-ChildItem *-setup.exe
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
-          path: Lighthouse-native-win64.zip
+          path: |
+            Lighthouse-native-win64.zip
+            Lighthouse-*-win64-setup.exe
           name: artifact-winclient
           retention-days: 7
 
