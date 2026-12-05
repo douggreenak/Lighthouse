@@ -26,6 +26,7 @@ from .presets import parse_list, revert_call, sections as preset_sections  # noq
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
+ZOOM_LIMIT = 16.0                 # the most you can zoom in: 1600%
 ZOOM_MIN, ZOOM_MAX = 2400, 6000   # long edge of the picture at 100%: the photo's own size, within these
 COMMIT_DELAY_MS = 1200
 UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
@@ -82,10 +83,14 @@ class EditorPage(Gtk.Box):
         header.pack_start(self.redo_btn)
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
+        self.zoom = 1.0                 # the zoom now shown, 1.0 = the photo's own pixels
+        self.zoom_target = 1.0          # where the smooth zoom is heading
+        self._zoom_anchor = None        # (fraction of the photo, pointer x, y) held still while zooming
+        self._zoom_tick = 0
+        self.img_w = self.img_h = 0
         self.long_edge = 0              # the photo's own long edge, once known
-        self._recenter = False
         self._build_presets(header)
-        self.zoom_btn = Gtk.ToggleButton(label="1:1", tooltip_text="Zoom to 100% (Z, or double-click)")
+        self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         header.pack_start(self.zoom_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
@@ -154,7 +159,19 @@ class EditorPage(Gtk.Box):
         head.append(Gtk.Image(icon_name="edit-select-symbolic"))
         head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))
         box.append(Gtk.Expander(label_widget=head, child=self.local_panel))
-        return Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        done = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        done.connect("released", lambda *_a: GLib.idle_add(self._release_focus))
+        panel.add_controller(done)
+        return panel
+
+    def _release_focus(self):
+        """A slider keeps the focus after a drag, which would take the arrow keys from picture navigation."""
+        root = self.get_root()
+        if root is not None and isinstance(root.get_focus(), Gtk.Scale):
+            self.set_focusable(True)
+            self.grab_focus()
+        return GLib.SOURCE_REMOVE
 
     def _section(self, sec):
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=8,
@@ -214,6 +231,14 @@ class EditorPage(Gtk.Box):
         drag.connect("drag-update", self._pan_update)
         self.scroller.add_controller(drag)
         self._pan_from = (0, 0)
+        wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL,
+                                          propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        wheel.connect("scroll", self._wheel)
+        self.scroller.add_controller(wheel)
+        move = Gtk.EventControllerMotion()
+        move.connect("motion", lambda _c, x, y: setattr(self, "_pointer", (x, y)))
+        self.scroller.add_controller(move)
+        self._pointer = None
 
     def _pan_begin(self, *_a):
         self._pan_from = (self.scroller.get_hadjustment().get_value(),
@@ -227,7 +252,100 @@ class EditorPage(Gtk.Box):
     def full_size(self):
         return min(max(self.long_edge, ZOOM_MIN), ZOOM_MAX)
 
-    def set_zoom(self, on):
+    # -- smooth zoom ----------------------------------------------------
+    def _photo_size(self):
+        """The photo's own size in pixels (falls back on the picture shown, scaled to the long edge)."""
+        if self.img_w and self.img_h:
+            return self.img_w, self.img_h
+        pt = self.picture.get_paintable()
+        w, h = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
+        return (w or 1, h or 1)
+
+    def fit_zoom(self):
+        w, h = self._photo_size()
+        vw, vh = self.scroller.get_width(), self.scroller.get_height()
+        return min(vw / w, vh / h) if vw > 0 and vh > 0 else 1.0
+
+    def _wheel(self, _ctl, _dx, dy):
+        self.zoom_by(-dy, *(self._pointer or (self.scroller.get_width() / 2, self.scroller.get_height() / 2)))
+        return True
+
+    def zoom_by(self, steps, px=None, py=None):
+        """Zoom by `steps` wheel notches (1.25x each), holding the photo point under (px, py) still."""
+        if px is None:
+            px, py = self.scroller.get_width() / 2, self.scroller.get_height() / 2
+        fit = self.fit_zoom()
+        if not self.zoomed:
+            if steps <= 0:
+                return
+            self.zoom = fit
+            self.zoom_target = fit
+            self._anchor_at(px, py)
+            self.set_zoom(True, animate=False)
+        elif self._zoom_anchor is None or self._pointer_moved(px, py):
+            self._anchor_at(px, py)
+        target = min(max(self.zoom_target * 1.25 ** steps, fit * 0.5), ZOOM_LIMIT)
+        self.zoom_target = target
+        if steps < 0 and target <= fit * 1.001:
+            self.zoom_target = fit               # reaching the fit size ends the zoom
+        self._start_zoom_animation()
+
+    def _pointer_moved(self, px, py):
+        a = self._zoom_anchor
+        return a is None or abs(a[1] - px) > 2 or abs(a[2] - py) > 2
+
+    def _anchor_at(self, px, py):
+        """Remember which fraction of the photo is under the pointer."""
+        pw, ph = self._photo_size()
+        cw, ch = pw * self.zoom, ph * self.zoom
+        vw, vh = self.scroller.get_width(), self.scroller.get_height()
+        ha, va = self.scroller.get_hadjustment(), self.scroller.get_vadjustment()
+        ox, oy = max(0.0, (vw - cw) / 2), max(0.0, (vh - ch) / 2)
+        fx = min(max((ha.get_value() + px - ox) / cw, 0.0), 1.0)
+        fy = min(max((va.get_value() + py - oy) / ch, 0.0), 1.0)
+        self._zoom_anchor = (fx, fy, px, py)
+
+    def _start_zoom_animation(self):
+        if not self._zoom_tick:
+            self._zoom_tick = self.scroller.add_tick_callback(self._zoom_frame)
+            self._zoom_last = None
+
+    def _zoom_frame(self, widget, clock):
+        now = clock.get_frame_time()
+        dt = 1 / 60 if self._zoom_last is None else min((now - self._zoom_last) / 1e6, 0.1)
+        self._zoom_last = now
+        gap = self.zoom_target - self.zoom
+        # ease out: cover most of the distance quickly, settle softly, whatever the frame rate
+        k = 1 - 0.5 ** (dt / 0.045)
+        self.zoom = self.zoom_target if abs(gap) < 0.0005 * self.zoom_target else self.zoom + gap * k
+        self._apply_zoom()
+        if self.zoom == self.zoom_target:
+            self._zoom_tick = 0
+            if self.zoom_target <= self.fit_zoom() * 1.001 and self.zoomed:
+                self.set_zoom(False)
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def _apply_zoom(self):
+        """Size the picture for `self.zoom` and keep the anchored point under the pointer."""
+        if not self.zoomed:
+            return
+        pw, ph = self._photo_size()
+        cw, ch = max(1, round(pw * self.zoom)), max(1, round(ph * self.zoom))
+        self.picture.set_size_request(cw, ch)
+        a = self._zoom_anchor
+        vw, vh = self.scroller.get_width(), self.scroller.get_height()
+        ha, va = self.scroller.get_hadjustment(), self.scroller.get_vadjustment()
+        if a is not None:
+            fx, fy, px, py = a[0], a[1], a[2], a[3]
+            for adj, frac, pos, content, view in ((ha, fx, px, cw, vw), (va, fy, py, ch, vh)):
+                upper = max(content, view)
+                value = min(max(frac * content - pos, 0), upper - view) if content > view else 0
+                adj.configure(value, 0, upper, adj.get_step_increment(), adj.get_page_increment(), view)
+        self.zoom_btn.set_label("%d%%" % round(self.zoom * 100))
+        self.mask_view.queue_draw()
+
+    def set_zoom(self, on, animate=True):
         if on == self.zoomed:
             return
         self.zoomed = on
@@ -235,24 +353,35 @@ class EditorPage(Gtk.Box):
             self.zoom_btn.set_active(on)
         policy = Gtk.PolicyType.AUTOMATIC if on else Gtk.PolicyType.NEVER
         self.scroller.set_policy(policy, policy)
-        self.picture.set_can_shrink(not on)
+        self.picture.set_can_shrink(True)
         self.picture.set_content_fit(Gtk.ContentFit.FILL if on else Gtk.ContentFit.CONTAIN)
-        self.picture.set_halign(Gtk.Align.START if on else Gtk.Align.FILL)
-        self.picture.set_valign(Gtk.Align.START if on else Gtk.Align.FILL)
+        self.picture.set_halign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
+        self.picture.set_valign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
         self.scroller.set_cursor_from_name("grab" if on else None)
-        self._recenter = on
+        if on:
+            if animate:                          # the 1:1 button or Z: from the fit size up to 100%
+                fit = self.fit_zoom()
+                self.zoom = fit
+                self.zoom_target = 1.0
+                self._anchor_at(self.scroller.get_width() / 2, self.scroller.get_height() / 2)
+            self._apply_zoom()
+            if animate:
+                self._start_zoom_animation()
+        else:
+            self.picture.set_size_request(-1, -1)
+            self._zoom_anchor = None
+            self.zoom_btn.set_label("Fit")
+            if self._zoom_tick:
+                self.scroller.remove_tick_callback(self._zoom_tick)
+                self._zoom_tick = 0
         self.mask_view.queue_draw()
         self._request_preview()
-
-    def _center(self):
-        for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
-            adj.set_value((adj.get_upper() - adj.get_page_size()) / 2)
-        return GLib.SOURCE_REMOVE
 
     def _info_loaded(self, fut):
         try:
             d = fut.result().json.get("dimensions", {})
-            self.long_edge = max(int(d.get("width", 0)), int(d.get("height", 0)))
+            self.img_w, self.img_h = int(d.get("width", 0)), int(d.get("height", 0))
+            self.long_edge = max(self.img_w, self.img_h)
         except (EngineError, ValueError, AttributeError, TypeError):
             pass
         return GLib.SOURCE_REMOVE
@@ -546,9 +675,6 @@ class EditorPage(Gtk.Box):
                 self.picture.set_paintable(Gdk.Texture.new_from_bytes(
                     GLib.Bytes.new(res.image_bytes)))
                 self.status.set_text("")
-                if self._recenter:
-                    self._recenter = False
-                    GLib.idle_add(self._center)
             except GLib.Error:
                 self.status.set_text("could not show the preview")
         if seq == self._seq:
@@ -643,15 +769,19 @@ class EditorPage(Gtk.Box):
             else:
                 self.undo()
             return True
-        # keys typed into a slider or text field belong to it, not to the viewer
+        # a slider you reached with Tab keeps its arrow keys; one you dragged does not (see _release_focus)
         if isinstance(self.get_root().get_focus(), (Gtk.Editable, Gtk.Scale)):
             return False
-        if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+        if keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            self.zoom_by(1)
+        elif keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+            self.zoom_by(-1)
+        elif keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             self.zoom_btn.set_active(not self.zoomed)
         elif keyval == Gdk.KEY_Escape:
             self.window.close_editor()
-        elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right):
-            self.window.open_neighbor(self.photo, -1 if keyval == Gdk.KEY_Left else 1)
+        elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
+            self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
         else:
             return False
         return True
