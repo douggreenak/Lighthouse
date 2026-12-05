@@ -97,7 +97,11 @@ public sealed class EditorSession
         {
             var meta = await _engine.CallAsync("get_metadata", new() { ["imgid"] = ImgId });
             if (!meta.IsError && meta.Json?["dimensions"] is JsonObject d)
+            {
                 LongEdge = Math.Max(d["width"]?.GetValue<int>() ?? 0, d["height"]?.GetValue<int>() ?? 0);
+                var h = d["height"]?.GetValue<int>() ?? 0;
+                if (h > 0) FrameRatio = (d["width"]?.GetValue<int>() ?? 0) / (double)h;
+            }
         }
         catch (EngineException) { }
         await ReloadHistoryAsync();
@@ -135,6 +139,24 @@ public sealed class EditorSession
         _dirtyOps.Add(key.Split('.')[0]);
         RequestPreview(DragSize);
         ScheduleSettle();
+        ScheduleCommit();
+    }
+
+    /// <summary>Width over height of the whole photo; 0 until the engine has said.</summary>
+    public double FrameRatio { get; private set; }
+
+    /// <summary>Crop to a shape (null: the whole photo), centered; one undo step.</summary>
+    public void SetCrop(double? ratio, double fallbackFrame)
+    {
+        var (l, t, r, b) = CropMath.ForAspect(ratio, FrameRatio > 0 ? FrameRatio : fallbackFrame);
+        CheckpointNow(null);
+        foreach (var (k, v) in new[] { ("crop.cx", l), ("crop.cy", t), ("crop.cw", r), ("crop.ch", b) })
+        {
+            Values[k] = v;
+        }
+        _dirtyOps.Add("crop");
+        ValuesReset?.Invoke();
+        RequestPreview();
         ScheduleCommit();
     }
 

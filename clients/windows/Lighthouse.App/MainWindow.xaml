@@ -28,6 +28,7 @@
                 <Grid x:Name="PageHeader" Margin="24,8,16,4" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
@@ -35,7 +36,14 @@
                         <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
-                <CommandBar Grid.Column="1" DefaultLabelPosition="Right" HorizontalAlignment="Right"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <TextBox x:Name="SearchBox" Width="200" PlaceholderText="Search file names"
+                                 AutomationProperties.Name="Search file names" TextChanged="OnSearchChanged" />
+                        <Slider x:Name="SizeSlider" Width="110" Minimum="120" Maximum="320" Value="210" StepFrequency="10"
+                                AutomationProperties.Name="Thumbnail size" ToolTipService.ToolTip="Thumbnail size"
+                                ValueChanged="OnThumbSize" />
+                    </StackPanel>
+                <CommandBar Grid.Column="2" DefaultLabelPosition="Right" HorizontalAlignment="Right"
                             Background="Transparent" IsOpen="False">
                     <AppBarButton Icon="Add" Label="Import" Click="OnImport" />
                     <AppBarButton x:Name="FilterButton" Icon="Filter" Label="Filter">
@@ -51,6 +59,7 @@
                                                   ToolTipService.ToolTip="Show only photos with no rating or reject yet; a photo leaves the list once you decide, and the editor moves on to the next one" />
                                     <ComboBox x:Name="SortBox" Header="Sort by" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnFilterChanged" />
+                                    <ToggleSwitch x:Name="DescendingSwitch" Header="Reverse the order" Toggled="OnFilterChanged" />
                                     <Button Content="Clear filters" Click="OnClearFilters" />
                                 </StackPanel>
                             </Flyout>
@@ -92,11 +101,12 @@
                                   Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
                 <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="20,4,20,16" SelectionMode="Extended" ItemContainerStyle="{StaticResource PhotoTile}"
                           IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging"
+                          AllowDrop="True" DragOver="OnGridDragOver" Drop="OnGridDrop" RightTapped="OnGridRightTapped"
                           DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:PhotoItem">
-                            <StackPanel Width="210" Spacing="0">
-                                <Border Height="158" CornerRadius="12,12,0,0"
+                            <StackPanel x:Name="Tile" Width="210" Spacing="0">
+                                <Border x:Name="TileArt" Height="158" CornerRadius="12,12,0,0"
                                         Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}">
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" Margin="6,6,6,2" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" />
                                 </Border>

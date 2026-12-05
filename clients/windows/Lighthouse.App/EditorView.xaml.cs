@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Lighthouse.Core;
 using Microsoft.UI;
@@ -46,6 +47,7 @@ public sealed partial class EditorView : UserControl
         Photo = photo;
         _session = new EditorSession(engine, photo.ImgId);
         BuildPanel();
+        BuildAspectMenu();
         if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
 
         _session.PreviewReady += OnPreview;
@@ -746,17 +748,23 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- preview and histogram ------------------------------------------
+    private byte[]? _lastPng, _beforePng;
+
     private async void OnPreview(byte[] png)
     {
+        _lastPng = png;
+        await ShowAsync();
+        _ = UpdateHistogramAsync(png);
+    }
+
+    /// <summary>Show the newest preview, or the unedited photo, with clipping painted when asked.</summary>
+    private async Task ShowAsync()
+    {
+        var png = BeforeButton.IsChecked == true && _beforePng is not null ? _beforePng : _lastPng;
+        if (png is null) return;
         try
         {
-            var bmp = new BitmapImage();
-            using (var stream = new InMemoryRandomAccessStream())
-            {
-                await stream.WriteAsync(png.AsBuffer());
-                stream.Seek(0);
-                await bmp.SetSourceAsync(stream);
-            }
+            var bmp = await MakeBitmapAsync(png, ClipButton.IsChecked == true);
             Picture.Source = bmp;
             _pixelWidth = bmp.PixelWidth;
             _pixelHeight = bmp.PixelHeight;
@@ -777,12 +785,66 @@ public sealed partial class EditorView : UserControl
                     UpdateZoomLabel();
                 });
             }
-            _ = UpdateHistogramAsync(png);
         }
         catch (Exception)
         {
             StatusText.Text = "could not show the preview";
         }
+    }
+
+    private static async Task<BitmapSource> MakeBitmapAsync(byte[] png, bool clipping)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        await stream.WriteAsync(png.AsBuffer());
+        stream.Seek(0);
+        if (!clipping)
+        {
+            var plain = new BitmapImage();
+            await plain.SetSourceAsync(stream);
+            return plain;
+        }
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, new BitmapTransform(),
+            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+        var px = data.DetachPixelData();
+        for (var i = 0; i + 3 < px.Length; i += 4)
+        {
+            byte b = px[i], g = px[i + 1], r = px[i + 2];
+            if (r == 255 || g == 255 || b == 255) { px[i] = 0; px[i + 1] = 0; px[i + 2] = 255; }          // highlights: red
+            else if (r == 0 && g == 0 && b == 0) { px[i] = 255; px[i + 1] = 0; px[i + 2] = 0; }          // shadows: blue
+        }
+        var wb = new WriteableBitmap((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
+        px.AsBuffer().CopyTo(wb.PixelBuffer);
+        wb.Invalidate();
+        return wb;
+    }
+
+    private async void OnBeforeClick(object sender, RoutedEventArgs e)
+    {
+        if (BeforeButton.IsChecked == true && _beforePng is null)
+        {
+            var r = await _engine.CallAsync("render", new JsonObject
+            {
+                ["input"] = new JsonObject { ["imgid"] = Photo.ImgId }, ["width"] = 1600, ["height"] = 1600, ["history_end"] = 0,
+            });
+            _beforePng = r.IsError ? null : r.ImageBytes;
+            if (_beforePng is null) { BeforeButton.IsChecked = false; StatusText.Text = "could not render the unedited photo"; return; }
+        }
+        await ShowAsync();
+    }
+
+    private async void OnClipClick(object sender, RoutedEventArgs e) => await ShowAsync();
+
+    private void BuildAspectMenu()
+    {
+        var menu = new MenuFlyout();
+        foreach (var (name, ratio) in CropMath.Aspects)
+        {
+            var item = new MenuFlyoutItem { Text = name };
+            item.Click += (_, _) => _session.SetCrop(ratio, _pixelHeight > 0 ? _pixelWidth / (double)_pixelHeight : 1.5);
+            menu.Items.Add(item);
+        }
+        AspectButton.Flyout = menu;
     }
 
     /// <summary>Count the preview's pixels; the newest picture wins.</summary>
@@ -880,6 +942,8 @@ public sealed partial class EditorView : UserControl
         switch (e.Key)
         {
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
+            case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
+            case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;
             case VirtualKey.Left or VirtualKey.Up when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
             case VirtualKey.Right or VirtualKey.Down when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;

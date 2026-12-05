@@ -57,6 +57,11 @@
                 </Button>
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click)" />
+                <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"
+                              ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
+                <ToggleButton x:Name="ClipButton" Content="Clipping" Click="OnClipClick"
+                              ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
+                <Button x:Name="AspectButton" Content="Crop shape" ToolTipService.ToolTip="Crop to a shape, centered" />
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
             </Border>

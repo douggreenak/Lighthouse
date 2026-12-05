@@ -184,6 +184,21 @@ public class FilterTests
         Assert.Equal([2, 3, 1], new LibraryFilter(Sort: "name").Order(images).Select(i => i["imgid"]!.GetValue<int>()));
         Assert.Equal([3, 1, 2], new LibraryFilter(Sort: "rating").Order(images).Select(i => i["imgid"]!.GetValue<int>()));
     }
+
+    [Fact]
+    public void SearchesNamesAndReverses()
+    {
+        var images = new[] { Im(3, "/p/b.jpg", 5), Im(1, "/p/C.jpg", 2), Im(2, "/q/A2.jpg", 5) };
+        int[] ids(LibraryFilter f) => f.Order(images).Select(i => i["imgid"]!.GetValue<int>()).ToArray();
+        Assert.Equal([2], ids(new LibraryFilter(Text: " a2 ")));
+        Assert.True(new LibraryFilter(Text: "x").Active);
+        Assert.False(new LibraryFilter(Text: "  ").Active);
+        Assert.Equal([2, 1, 3], ids(new LibraryFilter(Ascending: false)));
+        var labeled = new[] { new JsonObject { ["imgid"] = 1, ["path"] = "a", ["color_labels"] = new JsonArray("blue") },
+                              new JsonObject { ["imgid"] = 2, ["path"] = "b" },
+                              new JsonObject { ["imgid"] = 3, ["path"] = "c", ["color_labels"] = new JsonArray("red") } };
+        Assert.Equal([3, 1, 2], new LibraryFilter(Sort: "label").Order(labeled).Select(i => i["imgid"]!.GetValue<int>()));
+    }
 }
 
 public class CullModeFilterTests
@@ -407,5 +422,21 @@ public class LibraryRestoreTests
             Assert.Equal(5, LibraryRestore.Check(kept));
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(dir, true); }
+    }
+}
+
+public class CropMathTests
+{
+    [Fact]
+    public void CentersTheLargestCropOfAShape()
+    {
+        Assert.Equal((0, 0, 100, 100), CropMath.ForAspect(null, 1.5));
+        var (l, t, r, b) = CropMath.ForAspect(1, 1.5);       // a square out of a 3:2 photo
+        Assert.Equal(0, t); Assert.Equal(100, b);
+        Assert.Equal(100 / 1.5, r - l, 6);
+        Assert.Equal(50, (l + r) / 2, 6);
+        var (l2, t2, r2, b2) = CropMath.ForAspect(2, 1.5);   // wider than the photo: trim the top and bottom
+        Assert.Equal((0, 100), (l2, r2));
+        Assert.Equal(75, b2 - t2, 6);
     }
 }

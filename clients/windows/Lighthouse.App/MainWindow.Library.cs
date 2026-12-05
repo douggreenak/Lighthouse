@@ -1,0 +1,142 @@
+using System.Text.Json.Nodes;
+using Lighthouse.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+
+namespace Lighthouse;
+
+/// <summary>Library niceties the other clients have: search, thumbnail size, drop to import, the photo menu, smart sidebar entries.</summary>
+public sealed partial class MainWindow
+{
+    private string? _view;      // a sidebar entry that narrows the library: "rejected", "label:red", "stars:3"
+
+    /// <summary>The filter the user set, narrowed by the sidebar entry in use.</summary>
+    private LibraryFilter ViewFilter() => _view switch
+    {
+        "rejected" => _filter with { Rejected = true },
+        { } v when v.StartsWith("label:") => _filter with { Color = v[6..] },
+        { } v when v.StartsWith("stars:") => _filter with { Rating = int.Parse(v[6..]) },
+        _ => _filter,
+    };
+
+    private async Task AddViewItemsAsync()
+    {
+        if (_engine is null) return;
+        var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
+        int rejected = 0;
+        var labels = LibraryFilter.Colors.ToDictionary(c => c, _ => 0);
+        var stars = new int[6];
+        foreach (var im in all)
+        {
+            var rej = im?["rejected"]?.GetValue<bool>() ?? false;
+            if (rej) rejected++;
+            foreach (var l in im?["color_labels"] as JsonArray ?? [])
+                if (l?.GetValue<string>()?.ToLowerInvariant() is { } c && labels.ContainsKey(c)) labels[c]++;
+            if (!rej)
+                for (var n = 1; n <= (im?["rating"]?.GetValue<int>() ?? 0) && n <= 5; n++) stars[n]++;
+        }
+        NavigationViewItem Item(string text, string tag, Symbol icon, int count) =>
+            new() { Content = text, Tag = "view:" + tag, Icon = new SymbolIcon(icon), InfoBadge = new InfoBadge { Value = count } };
+        Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Quick filters" });
+        Nav.MenuItems.Add(Item("Rejected", "rejected", Symbol.Flag, rejected));
+        foreach (var c in LibraryFilter.Colors)
+            Nav.MenuItems.Add(Item(char.ToUpper(c[0]) + c[1..] + " label", "label:" + c, Symbol.Tag, labels[c]));
+        for (var n = 5; n >= 1; n--)
+            Nav.MenuItems.Add(Item(new string('★', n) + (n < 5 ? " & up" : ""), "stars:" + n, Symbol.OutlineStar, stars[n]));
+    }
+
+    // -- search and size -------------------------------------------------
+    private async void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_syncingFilter) OnFilterChanged(sender, e);
+        await Task.CompletedTask;
+    }
+
+    private void OnThumbSize(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        foreach (var photo in _photos)
+            if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
+    }
+
+    private void SizeTile(DependencyObject container)
+    {
+        if (container is not GridViewItem { ContentTemplateRoot: FrameworkElement tile }) return;
+        tile.Width = SizeSlider.Value;
+        if (tile is StackPanel sp && sp.Children.FirstOrDefault() is Border art) art.Height = SizeSlider.Value * 0.75;
+    }
+
+    // -- drop to import --------------------------------------------------
+    private void OnGridDragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "Import these photos";
+        }
+    }
+
+    private async void OnGridDrop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        // a dropped folder is imported whole; dropped files bring in the folder they sit in
+        var folders = items.Select(i => i is StorageFolder f ? f.Path : Path.GetDirectoryName(i.Path)).Where(p => !string.IsNullOrEmpty(p))
+                           .Distinct().ToList();
+        foreach (var f in folders) await ImportAsync(f!);
+    }
+
+    // -- the photo menu --------------------------------------------------
+    private void OnGridRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (e.OriginalSource is not FrameworkElement { DataContext: PhotoItem photo }) return;
+        if (!PhotoGrid.SelectedItems.Contains(photo)) { PhotoGrid.SelectedItems.Clear(); PhotoGrid.SelectedItems.Add(photo); }
+        var targets = SelectedPhotos();
+        var menu = new MenuFlyout();
+        MenuFlyoutItem Item(string text, Func<Task> act)
+        {
+            var i = new MenuFlyoutItem { Text = text };
+            i.Click += async (_, _) => await act();
+            return i;
+        }
+        menu.Items.Add(Item("Open", () => { OpenEditor(photo); return Task.CompletedTask; }));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var rating = new MenuFlyoutSubItem { Text = "Rating" };
+        for (var n = 0; n <= 5; n++)
+        {
+            var action = Culling.ActionFor((char)('0' + n))!;
+            rating.Items.Add(Item(n == 0 ? "No stars" : new string('★', n), () => CullAsync(targets, action)));
+        }
+        menu.Items.Add(rating);
+        var colors = new MenuFlyoutSubItem { Text = "Color label" };
+        foreach (var c in LibraryFilter.Colors)
+        {
+            var action = new CullAction.Label(c);
+            colors.Items.Add(Item(char.ToUpper(c[0]) + c[1..], () => CullAsync(targets, action)));
+        }
+        menu.Items.Add(colors);
+        menu.Items.Add(Item(targets.All(t => t.Rejected) ? "Remove reject" : "Reject", () => CullAsync(targets, new CullAction.Reject())));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item("Copy settings", CopySettingsAsync));
+        menu.Items.Add(Item("Paste settings", () => PasteSettingsAsync()));
+        menu.Items.Add(Item("Reset edits", ResetEditsAsync));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item("Export…", () => ExportAsync(targets)));
+        menu.Items.Add(Item("Show in Explorer", () => { ShowInExplorer(targets); return Task.CompletedTask; }));
+        menu.ShowAt((FrameworkElement)e.OriginalSource, e.GetPosition((FrameworkElement)e.OriginalSource));
+        e.Handled = true;
+    }
+
+    private static void ShowInExplorer(IReadOnlyList<PhotoItem> photos)
+    {
+        // Explorer selects one file; several photos open the folder of the first
+        if (photos.Count == 0) return;
+        try
+        {
+            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{photos[0].Path}\"");
+        }
+        catch (Exception) { /* nothing to show */ }
+    }
+}

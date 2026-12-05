@@ -204,6 +204,7 @@ public sealed partial class MainWindow : Window
                 });
             }
         }
+        await AddViewItemsAsync();
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 
@@ -219,7 +220,8 @@ public sealed partial class MainWindow : Window
     {
         if (args.SelectedItem is not NavigationViewItem item) return;
         _roll = item.Tag as int?;
-        _tag = item.Tag as string;
+        _view = item.Tag as string is { } t && t.StartsWith("view:") ? t[5..] : null;
+        _tag = _view is null ? item.Tag as string : null;
         TitleText.Text = item.Content as string ?? "Library";
         await LoadPhotosAsync();
     }
@@ -230,9 +232,9 @@ public sealed partial class MainWindow : Window
         if (_engine is null) return;
         try
         {
-            var images = (await _engine.CallAsync("list_images", _filter.Query(_roll, _tag))).Json as JsonArray ?? new JsonArray();
+            var images = (await _engine.CallAsync("list_images", ViewFilter().Query(_roll, _tag))).Json as JsonArray ?? new JsonArray();
             _photos.Clear();
-            foreach (var im in _filter.Order(images.Where(i => i is not null).Select(i => i!))) _photos.Add(new PhotoItem(im));
+            foreach (var im in ViewFilter().Order(images.Where(i => i is not null).Select(i => i!))) _photos.Add(new PhotoItem(im));
             CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -249,6 +251,7 @@ public sealed partial class MainWindow : Window
     {
         if (args.InRecycleQueue || _engine is null || args.Item is not PhotoItem photo) return;
         _ = photo.LoadThumbnailAsync(_engine);
+        SizeTile(args.ItemContainer);
     }
 
     // -- filter ----------------------------------------------------------
@@ -272,14 +275,14 @@ public sealed partial class MainWindow : Window
             ColorBox.SelectedIndex > 0 ? LibraryFilter.Colors[ColorBox.SelectedIndex - 1] : null,
             RejectedSwitch.IsOn,
             LibraryFilter.Sorts[Math.Max(0, SortBox.SelectedIndex)].Id,
-            UnratedSwitch.IsOn);
+            UnratedSwitch.IsOn, SearchBox.Text, !DescendingSwitch.IsOn);
         await LoadPhotosAsync();
     }
 
     private void OnClearFilters(object sender, RoutedEventArgs e)
     {
         _syncingFilter = true;
-        RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; UnratedSwitch.IsOn = false; SortBox.SelectedIndex = 0;
+        RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; UnratedSwitch.IsOn = false; SortBox.SelectedIndex = 0; SearchBox.Text = ""; DescendingSwitch.IsOn = false;
         _syncingFilter = false;
         OnFilterChanged(this, e);
     }
@@ -475,6 +478,12 @@ public sealed partial class MainWindow : Window
         if (_editor is not null) return;
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && !shift && e.Key == VirtualKey.A)
+        {
+            e.Handled = true;
+            PhotoGrid.SelectAll();
+            return;
+        }
         if (!ctrl && !shift && e.Key == VirtualKey.N)
         {
             e.Handled = true;
