@@ -21,7 +21,8 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
+                    <RowDefinition x:Name="EditorRow" Height="0" />
+                    <RowDefinition x:Name="GridRow" Height="*" />
                 </Grid.RowDefinitions>
 
                 <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left"
@@ -74,7 +75,10 @@
                     </CommandBar.Content>
                 </CommandBar>
 
-                <GridView x:Name="PhotoGrid" Grid.Row="1" Padding="16" SelectionMode="Extended"
+                <ContentPresenter x:Name="EditorHost" Grid.Row="1" Visibility="Collapsed"
+                                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                  Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
+                <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="16" SelectionMode="Extended"
                           IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging"
                           DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
@@ -106,7 +110,7 @@
                     </GridView.ItemTemplate>
                 </GridView>
 
-                <StackPanel x:Name="EmptyState" Grid.Row="1" HorizontalAlignment="Center"
+                <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
                     <TextBlock Text="No photos yet" Style="{StaticResource SubtitleTextBlockStyle}"
                                HorizontalAlignment="Center" />
@@ -114,14 +118,12 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
 
-                <ProgressRing x:Name="Busy" Grid.Row="1" IsActive="False" Width="48" Height="48"
+                <ProgressRing x:Name="Busy" Grid.Row="2" IsActive="False" Width="48" Height="48"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-                <InfoBar x:Name="Toast" Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                <InfoBar x:Name="Toast" Grid.Row="2" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                          Margin="0,0,0,16" IsOpen="False" Severity="Informational" />
             </Grid>
         </NavigationView>
-        <ContentPresenter x:Name="EditorHost" Grid.Row="1" Visibility="Collapsed"
-                          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
     </Grid>
 </Window>

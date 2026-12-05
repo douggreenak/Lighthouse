@@ -521,6 +521,8 @@ public sealed partial class MainWindow : Window
         _editor = new EditorView(this, _engine, photo);
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
+        EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
+        GridRow.Height = new GridLength(170);
         _editor.Focus(FocusState.Programmatic);
     }
 
@@ -528,6 +530,8 @@ public sealed partial class MainWindow : Window
     {
         EditorHost.Visibility = Visibility.Collapsed;
         EditorHost.Content = null;
+        EditorRow.Height = new GridLength(0);
+        GridRow.Height = new GridLength(1, GridUnitType.Star);
         _editor = null;
         PhotoGrid.Focus(FocusState.Programmatic);
     }

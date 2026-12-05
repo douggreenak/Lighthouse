@@ -45,18 +45,20 @@ struct ContentView: View {
                 NavigationSplitView {
                     sidebar
                 } detail: {
-                    NavigationStack {
-                        grid
-                            .navigationDestination(item: $library.opened) { photo in
-                                if let engine = library.engine {
-                                    EditorView(photo: photo, engine: engine,
-                                               onExport: { exportRequest = ExportRequest(photos: [photo]) },
-                                               onClose: { library.opened = nil },
-                                               onNeighbor: { openNeighbor(of: photo, $0) },
-                                               onOpen: { library.opened = $0 })
-                                        .id(photo.id)   // a new photo is a new editor
-                                }
-                            }
+                    // one view: the open photo above, the library grid as a strip below it
+                    VStack(spacing: 0) {
+                        if let photo = library.opened, let engine = library.engine {
+                            EditorView(photo: photo, engine: engine,
+                                       onExport: { exportRequest = ExportRequest(photos: [photo]) },
+                                       onClose: { library.opened = nil },
+                                       onNeighbor: { openNeighbor(of: photo, $0) },
+                                       onOpen: { library.opened = $0 })
+                                .id(photo.id)   // a new photo is a new editor
+                            Divider()
+                            grid.frame(height: 170)
+                        } else {
+                            grid
+                        }
                     }
                 }
             }
