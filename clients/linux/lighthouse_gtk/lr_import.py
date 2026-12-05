@@ -17,7 +17,7 @@ JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
 """
 
 
-# What darktable puts in a history by itself the first time it opens a picture (a thumbnail is
+# What the engine puts in a history by itself the first time it opens a picture (a thumbnail is
 # enough): an image with only these has not been edited by anyone.
 AUTO_APPLIED = frozenset({"colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
                           "temperature", "channelmixerrgb", "filmicrgb", "sigmoid"})
@@ -35,7 +35,7 @@ def curve_stack(crs):
 
 
 def is_edited(history):
-    """True when the history holds a step beyond the modules darktable applies on its own."""
+    """True when the history holds a step beyond the modules the engine applies on its own."""
     return any(h.get("operation") not in AUTO_APPLIED for h in (history or []))
 
 

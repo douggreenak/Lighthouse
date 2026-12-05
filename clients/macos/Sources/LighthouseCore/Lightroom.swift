@@ -308,11 +308,11 @@ public enum Lightroom {
         return out
     }
 
-    /// What darktable puts in a history by itself the first time it opens a picture (a thumbnail is enough).
+    /// What the engine puts in a history by itself the first time it opens a picture (a thumbnail is enough).
     static let autoApplied: Set<String> = ["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
                                            "temperature", "channelmixerrgb", "filmicrgb", "sigmoid"]
 
-    /// True when the history holds a step beyond the modules darktable applies on its own.
+    /// True when the history holds a step beyond the modules the engine applies on its own.
     public static func isEdited(_ history: [[String: Any]]) -> Bool {
         history.contains { !autoApplied.contains($0["operation"] as? String ?? "") }
     }

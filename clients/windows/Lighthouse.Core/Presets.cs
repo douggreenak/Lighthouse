@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Lighthouse.Core;
 
-/// <summary>A saved darktable style, shown as a preset. The engine names them as paths.</summary>
+/// <summary>A saved style, shown as a preset. The engine names them as paths.</summary>
 public sealed record Preset(string Name, string Title, string Group, bool BuiltIn)
 {
     private const string Mark = "_l10n_";          // darktable marks translatable parts of built-in names
@@ -13,6 +13,8 @@ public sealed record Preset(string Name, string Title, string Group, bool BuiltI
         var parts = name.Split('|');
         var builtIn = parts[0].StartsWith(Mark, StringComparison.Ordinal);
         parts = parts.Select(p => p.StartsWith(Mark, StringComparison.Ordinal) ? p[Mark.Length..] : p).ToArray();
+        if (builtIn && parts.Length > 1 && parts[0].Equals("darktable", StringComparison.OrdinalIgnoreCase))
+            parts = parts[1..];       // the engine's own top-level group; to the user it is just "built in"
         var title = parts[^1].Length > 0 ? parts[^1] : name;
         return new Preset(name, title, string.Join(" / ", parts[..^1]), builtIn);
     }

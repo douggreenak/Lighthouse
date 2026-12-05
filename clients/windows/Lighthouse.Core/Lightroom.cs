@@ -304,14 +304,14 @@ public static partial class Lightroom
     }
 
     /// <summary>Apply each (path, settings) to its library photo. Returns a count by outcome.</summary>
-    /// What darktable puts in a history by itself the first time it opens a picture (a thumbnail is enough).
+    /// What the engine puts in a history by itself the first time it opens a picture (a thumbnail is enough).
     private static readonly HashSet<string> AutoApplied = new()
     {
         "colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
         "temperature", "channelmixerrgb", "filmicrgb", "sigmoid",
     };
 
-    /// True when the history holds a step beyond the modules darktable applies on its own.
+    /// True when the history holds a step beyond the modules the engine applies on its own.
     public static bool IsEdited(JsonNode? history) =>
         history is JsonArray a && a.Any(h => !AutoApplied.Contains(h?["operation"]?.GetValue<string>() ?? ""));
 

@@ -67,7 +67,7 @@ final class InfoAndPresetTests: XCTestCase {
     func testPresetNamesAreCleaned() {
         let p = Preset(name: "_l10n_darktable|_l10n_camera styles|Canon|EOS 5D")
         XCTAssertEqual(p.title, "EOS 5D")
-        XCTAssertEqual(p.group, "darktable / camera styles / Canon")
+        XCTAssertEqual(p.group, "camera styles / Canon")
         XCTAssertTrue(p.isBuiltIn)
         let mine = Preset(name: "Warm portrait")
         XCTAssertEqual(mine.title, "Warm portrait")

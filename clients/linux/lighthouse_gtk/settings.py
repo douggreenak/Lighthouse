@@ -3,7 +3,7 @@
 Pure logic, no GTK: the window feeds it an engine history and gets a stack back.
 """
 
-# darktable adds these on its own, or they belong to one photo, so they are never copied
+# the engine adds these on its own, or they belong to one photo, so they are never copied
 NOT_COPIED = frozenset(["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
                         "finalscale", "dither", "temperature", "lens", "mask_manager"])
 

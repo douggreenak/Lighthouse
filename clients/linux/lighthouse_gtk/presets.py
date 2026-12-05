@@ -1,4 +1,4 @@
-"""Presets are darktable styles. The engine names them as paths."""
+"""Presets are the engine's saved styles. The engine names them as paths."""
 from dataclasses import dataclass
 
 MARK = "_l10n_"          # darktable marks translatable parts of built-in names
@@ -17,6 +17,8 @@ class Preset:
         parts = name.split("|")
         built_in = parts[0].startswith(MARK)
         parts = [p[len(MARK):] if p.startswith(MARK) else p for p in parts]
+        if built_in and len(parts) > 1 and parts[0].lower() == "darktable":
+            parts = parts[1:]              # the engine's own top-level group; it is just "built in" to the user
         return cls(name, parts[-1] or name, " / ".join(parts[:-1]), built_in)
 
 

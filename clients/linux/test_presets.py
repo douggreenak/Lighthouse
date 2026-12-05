@@ -11,7 +11,7 @@ BUILT = "_l10n_darktable|_l10n_camera styles|Canon|EOS 5D"
 
 def test_parse():
     p = Preset.parse(BUILT)
-    assert (p.title, p.group, p.built_in) == ("EOS 5D", "darktable / camera styles / Canon", True)
+    assert (p.title, p.group, p.built_in) == ("EOS 5D", "camera styles / Canon", True)
     q = Preset.parse("Warm look")
     assert (q.title, q.group, q.built_in) == ("Warm look", "", False)
     assert Preset.parse("Mine|Portraits|Soft").group == "Mine / Portraits"
@@ -23,7 +23,7 @@ def test_search_and_sections():
     assert [p.title for p in matching(ps, " warm ")] == ["Warm look"]
     assert [p.title for p in matching(ps, "canon")] == ["EOS 5D"]    # by group too
     s = sections(ps)
-    assert s[0][0] == "My presets" and s[1][0].startswith("darktable")
+    assert s[0][0] == "My presets" and s[1][0] == "camera styles / Canon"
     assert sections(ps, "zzz") == []
 
 

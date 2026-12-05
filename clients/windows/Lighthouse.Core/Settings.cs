@@ -5,7 +5,7 @@ namespace Lighthouse.Core;
 /// <summary>Copy the edits of one photo and paste them onto others (Lightroom's copy/paste settings).</summary>
 public static class Settings
 {
-    /// <summary>darktable adds these on its own, or they belong to one photo, so they are never copied.</summary>
+    /// <summary>The engine adds these on its own, or they belong to one photo, so they are never copied.</summary>
     public static readonly HashSet<string> NotCopied =
     [
         "colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",

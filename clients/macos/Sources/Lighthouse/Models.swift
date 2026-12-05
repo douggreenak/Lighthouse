@@ -566,7 +566,7 @@ final class LibraryModel {
         message = "Imported \(url.lastPathComponent)"
     }
 
-    /// Modules darktable adds on its own, or that belong to one photo; never copied.
+    /// Modules the engine adds on its own, or that belong to one photo; never copied.
     private static let notCopied: Set<String> = ["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic",
                                                  "highlights", "finalscale", "dither", "temperature", "lens", "mask_manager"]
 

@@ -99,7 +99,7 @@ struct FilmstripCell: View {
     }
 }
 
-/// Browse, apply, save and import presets (darktable styles).
+/// Browse, apply, save and import presets (saved styles).
 struct PresetsView: View {
     @Environment(LibraryModel.self) private var library
     let onApply: (Preset) async -> Void

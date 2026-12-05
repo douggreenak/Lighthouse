@@ -220,7 +220,7 @@ public class PresetTests
         var p = Preset.Parse("_l10n_darktable|_l10n_camera styles|Canon|EOS 5D");
         Assert.True(p.BuiltIn);
         Assert.Equal("EOS 5D", p.Title);
-        Assert.Equal("darktable / camera styles / Canon", p.Group);
+        Assert.Equal("camera styles / Canon", p.Group);
         Assert.False(Preset.Parse("My look").BuiltIn);
     }
 
