@@ -117,6 +117,102 @@ public sealed partial class EditorView : UserControl
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
         }
+        BuildLocalPanel();
+    }
+
+    // -- local adjustments -----------------------------------------------
+    private StackPanel? _localCards;
+
+    private void BuildLocalPanel()
+    {
+        var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
+        var add = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var (ellipse, text) in new[] { (false, "Add linear gradient"), (true, "Add radial") })
+        {
+            var b = new Button { Content = text };
+            b.Click += (_, _) => AddLocal(ellipse);
+            add.Children.Add(b);
+        }
+        _localCards = new StackPanel { Spacing = 10 };
+        inner.Children.Add(add);
+        inner.Children.Add(_localCards);
+        Sections.Children.Add(new Expander
+        {
+            Header = new TextBlock { Text = "Local adjustments", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
+            Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        });
+    }
+
+    private void RebuildLocals()
+    {
+        if (_localCards is null) return;
+        _localCards.Children.Clear();
+        foreach (var a in _session.Locals.Where(a => !a.Removed)) _localCards.Children.Add(LocalCard(a));
+    }
+
+    private void AddLocal(bool ellipse)
+    {
+        if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
+        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
+        _session.Locals.Add(a);
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
+    private UIElement LocalRow(string label, double lo, double hi, double step, double value, Action<double> set,
+                               int decimals = 0, string unit = "")
+    {
+        var shown = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right,
+                                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        string Text(double v) => v.ToString("F" + decimals, System.Globalization.CultureInfo.InvariantCulture) + unit;
+        shown.Text = Text(value);
+        var head = new Grid();
+        head.Children.Add(new TextBlock { Text = label });
+        head.Children.Add(shown);
+        var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
+        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); set(e.NewValue); _session.LocalsChanged(); };
+        var row = new StackPanel { Spacing = 2 };
+        row.Children.Add(head);
+        row.Children.Add(slider);
+        return row;
+    }
+
+    private UIElement LocalCard(LocalAdjustment a)
+    {
+        var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
+        var title = (a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var head = new Grid();
+        head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + title);
+        remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
+        head.Children.Add(remove);
+        card.Children.Add(head);
+        card.Children.Add(LocalRow(a.Ellipse ? "Center across" : "Position across", 0, 100, 1, a.X * 100, v => a.X = v / 100, 0, "%"));
+        card.Children.Add(LocalRow(a.Ellipse ? "Center down" : "Position down", 0, 100, 1, a.Y * 100, v => a.Y = v / 100, 0, "%"));
+        if (a.Ellipse)
+        {
+            card.Children.Add(LocalRow("Width", 1, 100, 1, a.RadiusX * 100, v => a.RadiusX = v / 100, 0, "%"));
+            card.Children.Add(LocalRow("Height", 1, 100, 1, a.RadiusY * 100, v => a.RadiusY = v / 100, 0, "%"));
+        }
+        var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
+        card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
+        card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
+        card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
+        var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
+        invert.Click += (_, _) => { a.Invert = invert.IsChecked == true; _session.LocalsChanged(); };
+        card.Children.Add(invert);
+        card.Children.Add(new TextBlock { Text = "Adjust", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                                          Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        foreach (var p in LocalAdjustment.Sliders)
+            card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
+                                       v => a.Values[p.Key] = v, p.Decimals, p.Unit));
+        return new Border
+        {
+            Child = card, CornerRadius = new CornerRadius(8),
+            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+        };
     }
 
     private UIElement SliderRow(DevParam p)
@@ -157,6 +253,7 @@ public sealed partial class EditorView : UserControl
             label.Text = p.Show(slider.Value);
         }
         _applying = false;
+        RebuildLocals();
         UpdateDots();
     }
 

@@ -1,0 +1,122 @@
+import Foundation
+
+/// Local adjustments: a few sliders applied through a gradient or an ellipse, over part of the picture. Each is its
+/// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
+/// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
+public struct LocalAdjustment: Identifiable, Equatable {
+    public enum Kind: String { case gradient, ellipse }
+
+    public static let maxCount = 6
+    public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
+                              "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine"]
+    public static let labels = ["exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights",
+                                "shadhi.shadows": "Shadows", "colorbalancergb.saturation_global": "Saturation",
+                                "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture"]
+    public static var sliders: [DevParam] { keys.compactMap(Develop.param) }
+    private static var ops: [String] { var seen = Set<String>(); return sliders.compactMap { seen.insert($0.op).inserted ? $0.op : nil } }
+
+    public var k: Int                         // the module instance (multi_priority) it lives in
+    public var kind: Kind
+    public var x = 0.5, y = 0.5               // gradient anchor, or ellipse center
+    public var rotation: Double
+    public var softness: Double               // gradient compression, or ellipse border
+    public var radiusX = 0.25, radiusY = 0.2  // ellipse only
+    public var curvature = 0.0
+    public var opacity = 100.0
+    public var invert = false
+    public var values: [String: Double] = [:]
+    public var activeOps: Set<String> = []    // modules already switched on in the image's history
+    public var removed = false
+    public var id: Int { k }
+
+    public init(k: Int, kind: Kind) {
+        self.k = k
+        self.kind = kind
+        rotation = kind == .ellipse ? 90 : 0
+        softness = kind == .ellipse ? 0.1 : 0.3
+    }
+
+    public func value(_ key: String) -> Double { values[key] ?? Develop.param(key)?.neutral ?? 0 }
+
+    public func mask() -> [String: Any] {
+        var shape: [String: Any]
+        if kind == .gradient {
+            shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
+        } else {
+            shape = ["type": "ellipse", "center": [x, y], "radius": [radiusX, radiusY], "rotation": rotation, "border": softness]
+        }
+        return ["shapes": [shape], "opacity": opacity, "invert": invert]
+    }
+
+    /// The stack entries that make the image match this adjustment.
+    public func entries() -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        for op in Self.ops {
+            let mine = Self.sliders.filter { $0.op == op }
+            let on = !removed && mine.contains { !$0.isNeutral(value($0.key)) }
+            if on {
+                var params: [String: Any] = [:]
+                for (k, v) in Develop.fixed[op] ?? [:] { params[k] = v }
+                for p in mine { params[p.field] = value(p.key) * p.factor + p.offset }
+                out.append(["operation": op, "multi_priority": k, "create": true, "params": params, "mask": mask()])
+            } else if activeOps.contains(op) {
+                out.append(["operation": op, "multi_priority": k, "enabled": false])
+            }
+        }
+        return out
+    }
+
+    /// Remember which modules this adjustment has switched on, after its entries were sent.
+    public mutating func commit(_ sent: [[String: Any]]) {
+        for e in sent where e["multi_priority"] as? Int == k {
+            guard let op = e["operation"] as? String else { continue }
+            if e["enabled"] as? Bool ?? true { activeOps.insert(op) } else { activeOps.remove(op) }
+        }
+    }
+
+    public static func stack(_ adjustments: [LocalAdjustment]) -> [[String: Any]] { adjustments.flatMap { $0.entries() } }
+
+    /// A fresh adjustment in the lowest free instance, or nil when all are used.
+    public static func new(_ kind: Kind, among existing: [LocalAdjustment]) -> LocalAdjustment? {
+        let used = Set(existing.filter { !$0.removed }.map(\.k))
+        guard let k = (1...maxCount).first(where: { !used.contains($0) }) else { return nil }
+        return LocalAdjustment(k: k, kind: kind)
+    }
+
+    /// The adjustments saved in a get_history result: enabled instances above 0 that carry a mask.
+    public static func from(history: [[String: Any]]) -> [LocalAdjustment] {
+        var latest: [String: [String: Any]] = [:]
+        for item in history {
+            let k = item["multi_priority"] as? Int ?? 0
+            if k > 0, let op = item["operation"] as? String, ops.contains(op) { latest["\(k)|\(op)"] = item }
+        }
+        var found: [Int: LocalAdjustment] = [:]
+        for key in latest.keys.sorted() {
+            guard let item = latest[key], let k = item["multi_priority"] as? Int, let op = item["operation"] as? String else { continue }
+            var a = found[k] ?? LocalAdjustment(k: k, kind: .gradient)
+            if item["enabled"] as? Bool == true {
+                if let m = item["mask"] as? [String: Any], let s = (m["shapes"] as? [[String: Any]])?.first {
+                    a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
+                    a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
+                    a.invert = m["invert"] as? Bool ?? false
+                    func pair(_ name: String) -> (Double, Double)? {
+                        guard let p = s[name] as? [NSNumber], p.count == 2 else { return nil }
+                        return (p[0].doubleValue, p[1].doubleValue)
+                    }
+                    if let p = pair(a.kind == .gradient ? "anchor" : "center") { (a.x, a.y) = p }
+                    if let r = pair("radius") { (a.radiusX, a.radiusY) = r }
+                    a.rotation = (s["rotation"] as? NSNumber)?.doubleValue ?? a.rotation
+                    a.softness = (s[a.kind == .gradient ? "compression" : "border"] as? NSNumber)?.doubleValue ?? a.softness
+                    a.curvature = (s["curvature"] as? NSNumber)?.doubleValue ?? 0
+                }
+                a.activeOps.insert(op)
+                let fields = item["fields"] as? [String: Any] ?? [:]
+                for p in sliders where p.op == op {
+                    if let v = (fields[p.field] as? NSNumber)?.doubleValue { a.values[p.key] = (v - p.offset) / p.factor }
+                }
+            }
+            found[k] = a
+        }
+        return found.keys.sorted().compactMap { found[$0] }.filter { !$0.activeOps.isEmpty }
+    }
+}

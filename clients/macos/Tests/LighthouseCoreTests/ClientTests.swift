@@ -265,3 +265,45 @@ final class LibraryRestoreTests: XCTestCase {
         XCTAssertEqual(try LibraryRestore.check(kept), 5)
     }
 }
+
+final class LocalAdjustmentTests: XCTestCase {
+    func testEntriesAndHistoryRoundTrip() throws {
+        var a = try XCTUnwrap(LocalAdjustment.new(.gradient, among: []))
+        a.values["exposure.exposure"] = 1.5
+        a.values["shadhi.shadows"] = 25
+        a.rotation = 180; a.y = 0.4
+        var b = try XCTUnwrap(LocalAdjustment.new(.ellipse, among: [a]))
+        b.values["colorbalancergb.saturation_global"] = -40
+        b.invert = true
+        XCTAssertEqual([a.k, b.k], [1, 2])
+        let entries = LocalAdjustment.stack([a, b])
+        XCTAssertEqual(Set(entries.compactMap { $0["operation"] as? String }), ["exposure", "colorbalancergb", "shadhi"])
+        XCTAssertTrue(entries.allSatisfy { ($0["create"] as? Bool) == true && $0["mask"] != nil })
+
+        // what the engine would report back: params as `fields`, the mask beside them
+        let history: [[String: Any]] = entries.map { e in
+            var item: [String: Any] = ["operation": e["operation"]!, "multi_priority": e["multi_priority"]!, "enabled": true,
+                                       "fields": e["params"]!]
+            item["mask"] = e["mask"]
+            return item
+        }
+        let back = LocalAdjustment.from(history: history)
+        XCTAssertEqual(back.map(\.k), [1, 2])
+        XCTAssertEqual(back[0].value("exposure.exposure"), 1.5, accuracy: 1e-9)
+        XCTAssertEqual(back[0].value("shadhi.shadows"), 25, accuracy: 1e-9)
+        XCTAssertEqual(back[0].kind, .gradient)
+        XCTAssertEqual(back[0].rotation, 180)
+        XCTAssertEqual(back[0].y, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(back[1].kind, .ellipse)
+        XCTAssertTrue(back[1].invert)
+        XCTAssertEqual(back[1].radiusX, 0.25, accuracy: 1e-9)
+
+        // putting a module's sliders back to neutral switches its instance off; removing drops the adjustment
+        var c = back[0]
+        c.values["shadhi.shadows"] = 0
+        XCTAssertTrue(c.entries().contains { ($0["operation"] as? String) == "shadhi" && ($0["enabled"] as? Bool) == false })
+        c.removed = true
+        XCTAssertTrue(c.entries().allSatisfy { ($0["enabled"] as? Bool) == false })
+        XCTAssertNil(LocalAdjustment.new(.gradient, among: (1...6).map { LocalAdjustment(k: $0, kind: .gradient) }))
+    }
+}

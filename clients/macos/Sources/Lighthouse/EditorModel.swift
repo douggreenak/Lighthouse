@@ -21,6 +21,7 @@ final class EditorModel {
     var busy = false
     var status = ""
     var undoCount = 0
+    var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var redoCount = 0
 
     /// One undo step: the slider values before it and, for a preset, which one and how long the history was.
@@ -70,6 +71,7 @@ final class EditorModel {
         if let r = try? await engine.call("get_history", ["imgid": photo.id]),
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
+            locals = LocalAdjustment.from(history: history)
             activeOps = Set(history.compactMap {
                 ($0["enabled"] as? Bool == true && ($0["multi_priority"] as? Int ?? 0) == 0)
                     ? $0["operation"] as? String : nil })
@@ -141,6 +143,26 @@ final class EditorModel {
         await reloadFromHistory()
     }
 
+    // MARK: - local adjustments
+
+    func addLocal(_ kind: LocalAdjustment.Kind) {
+        guard let a = LocalAdjustment.new(kind, among: locals) else { return }
+        locals.removeAll { $0.removed && $0.k == a.k }
+        locals.append(a)
+        changed()
+    }
+
+    func removeLocal(_ k: Int) {
+        if let i = locals.firstIndex(where: { $0.k == k }) { locals[i].removed = true }
+        changed()
+    }
+
+    func editLocal(_ k: Int, _ change: (inout LocalAdjustment) -> Void) {
+        guard let i = locals.firstIndex(where: { $0.k == k }) else { return }
+        change(&locals[i])
+        changed()
+    }
+
     private func changed() {
         requestPreview()
         scheduleCommit()
@@ -166,7 +188,7 @@ final class EditorModel {
     private func requestPreview() {
         seq += 1
         let mine = seq
-        let stack = Develop.stack(for: values, activeOps: activeOps)
+        let stack = Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
         let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
         busy = true
         Task {
@@ -221,10 +243,13 @@ final class EditorModel {
     func commit() async {
         commitTask?.cancel()
         let stack = Develop.stack(for: values, activeOps: activeOps)
-        guard !stack.isEmpty else { return }
+        let localEntries = LocalAdjustment.stack(locals)
+        guard !stack.isEmpty || !localEntries.isEmpty else { return }
         activeOps = activeOps.union(Develop.opsOn(stack)).subtracting(Develop.opsOff(stack))
+        for i in locals.indices { locals[i].commit(localEntries) }
+        locals.removeAll { $0.removed }
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
-                                              "stack": stack])
+                                              "stack": stack + localEntries])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }

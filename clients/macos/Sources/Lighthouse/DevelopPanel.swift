@@ -18,6 +18,8 @@ struct DevelopPanel: View {
                     SectionView(section: section, model: model)
                     Divider()
                 }
+                LocalSection(model: model)
+                Divider()
             }
         }
     }
@@ -177,4 +179,89 @@ struct HistogramView: View {
     }
 
     private func percent(_ f: Double) -> String { String(format: "%.1f%%", f * 100) }
+}
+
+/// Gradients and radial masks, each with a few sliders that apply inside the mask only.
+struct LocalSection: View {
+    @Bindable var model: EditorModel
+    @AppStorage("section.local") private var open = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button("Add linear gradient") { model.addLocal(.gradient) }
+                    Button("Add radial") { model.addLocal(.ellipse) }
+                }
+                .buttonStyle(.borderless).font(.callout)
+                ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
+            }
+            .padding(.top, 8).padding(.bottom, 14)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "circle.lefthalf.filled").frame(width: 18)
+                    .foregroundStyle(model.locals.contains { !$0.removed } ? Color.accentColor : .secondary)
+                Text("Local adjustments").font(.headline)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+struct LocalCard: View {
+    let k: Int
+    @Bindable var model: EditorModel
+
+    private var a: LocalAdjustment? { model.locals.first { $0.k == k } }
+
+    private func slider(_ label: String, _ get: @escaping (LocalAdjustment) -> Double,
+                        _ set: @escaping (inout LocalAdjustment, Double) -> Void,
+                        in range: ClosedRange<Double>, step: Double = 1, unit: String = "", decimals: Int = 0) -> some View {
+        let value = a.map(get) ?? 0
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(String(format: "%.\(decimals)f", value) + unit).foregroundStyle(.secondary).monospacedDigit()
+            }.font(.callout)
+            Slider(value: Binding(get: { value }, set: { v in model.editLocal(k) { set(&$0, v) } }), in: range, step: step)
+                .accessibilityLabel(label).accessibilityValue(String(format: "%.\(decimals)f", value) + unit)
+        }
+    }
+
+    var body: some View {
+        if let a {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button { model.removeLocal(k) } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless).help("Remove this adjustment")
+                        .accessibilityLabel("Remove \(a.kind == .gradient ? "linear gradient" : "radial") \(k)")
+                }
+                slider(a.kind == .gradient ? "Position across" : "Center across", { $0.x * 100 }, { $0.x = $1 / 100 }, in: 0...100, unit: "%")
+                slider(a.kind == .gradient ? "Position down" : "Center down", { $0.y * 100 }, { $0.y = $1 / 100 }, in: 0...100, unit: "%")
+                if a.kind == .ellipse {
+                    slider("Width", { $0.radiusX * 100 }, { $0.radiusX = $1 / 100 }, in: 1...100, unit: "%")
+                    slider("Height", { $0.radiusY * 100 }, { $0.radiusY = $1 / 100 }, in: 1...100, unit: "%")
+                }
+                slider("Angle", { $0.rotation }, { $0.rotation = $1 }, in: a.kind == .gradient ? -180...180 : 0...180, unit: "°")
+                slider(a.kind == .gradient ? "Softness" : "Feather", { $0.softness * 100 }, { $0.softness = $1 / 100 },
+                       in: a.kind == .gradient ? 1...100 : 0...100, unit: "%")
+                slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")
+                Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))
+                    .font(.callout)
+                Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(LocalAdjustment.sliders) { p in
+                    slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.values[p.key] = $1 },
+                           in: p.lo...p.hi, step: p.step, decimals: p.decimals)
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+        }
+    }
 }

@@ -39,6 +39,21 @@ public sealed class EditorSession
     private readonly HashSet<string> _dirtyOps = [];
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
+    public List<LocalAdjustment> Locals { get; private set; } = [];
+
+    private JsonArray FullStack()
+    {
+        var stack = DevelopTable.StackFor(Values, ActiveOps);
+        foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
+        return stack;
+    }
+
+    /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
+    public void LocalsChanged()
+    {
+        RequestPreview();
+        ScheduleCommit();
+    }
     public bool Zoomed { get; private set; }
     public int LongEdge { get; private set; }
     public bool CanUndo => _undo.Count > 0;
@@ -81,6 +96,7 @@ public sealed class EditorSession
         }
         catch (EngineException) { }
         Values = DevelopTable.ValuesFromHistory(history);
+        Locals = LocalAdjustment.FromHistory(history);
         ActiveOps = (history as JsonArray ?? []).Select(i => i!)
             .Where(i => (i["enabled"]?.GetValue<bool>() ?? false) && (i["multi_priority"]?.GetValue<int>() ?? 0) == 0)
             .Select(i => i["operation"]!.GetValue<string>()).ToHashSet();
@@ -273,7 +289,7 @@ public sealed class EditorSession
         {
             res = await _engine.CallAsync("preview", new()
             {
-                ["imgid"] = ImgId, ["size"] = size, ["stack"] = DevelopTable.StackFor(Values, ActiveOps),
+                ["imgid"] = ImgId, ["size"] = size, ["stack"] = FullStack(),
             });
         }
         catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }
@@ -315,15 +331,20 @@ public sealed class EditorSession
     private async Task CommitAsync()
     {
         var stack = DevelopTable.StackFor(Values, ActiveOps);
-        if (stack.Count == 0) return;
+        var localEntries = LocalAdjustment.Stack(Locals);
+        if (stack.Count == 0 && localEntries.Count == 0) return;
         var on = DevelopTable.OpsOn(stack);
         var off = DevelopTable.OpsOff(stack);
         ActiveOps = ActiveOps.Union(on).Except(off).ToHashSet();
+        foreach (var a in Locals) a.Commit(localEntries);
+        Locals.RemoveAll(a => a.Removed);
+        var sent = new JsonArray(stack.Select(e => e!.DeepClone()).ToArray());
+        foreach (var e in localEntries) sent.Add(e);
         try
         {
             await _engine.CallAsync("render", new()
             {
-                ["input"] = new JsonObject { ["imgid"] = ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack,
+                ["input"] = new JsonObject { ["imgid"] = ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = sent,
             });
         }
         catch (EngineException e) { Status?.Invoke(e.Message); return; }
