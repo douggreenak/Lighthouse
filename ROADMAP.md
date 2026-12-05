@@ -36,7 +36,7 @@ Still true of v0.2.0:
 2. **Finish the native clients.** Windows and macOS are run on real machines against the real engine (issues #26 to #29 closed). Left: light mode and menu flyouts on Windows, signing and installers (#25, #30), and a macOS build for Intel as well as arm64.
 3. **Preview speed (#46).** About 0.5 s at 512 px against a 100 ms goal. The cost is rebuilding the pixelpipe on every call; keeping one pipe per open photo and changing only the modules that moved is the way to get there.
 4. **Lightroom migration (#31 to #35).** The reason most people will try this. Develop settings first, because a catalog without its edits is not a migration.
-5. **Local adjustments and healing (#36, #38).** The largest functional gap in daily use. darktable has masks and retouch; the work is a native editing surface for them.
+5. **Local adjustments and healing (#36, #38).** The largest functional gap in daily use. darktable has masks and retouch; the work is a native editing surface for them. Local adjustments (#36) are in: gradient and radial masks driven by sliders in all three clients. Still to do: dragging masks on the photo, brush masks, and healing (#38).
 
 ## Ideas for making it better
 
