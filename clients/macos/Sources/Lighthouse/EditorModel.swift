@@ -1,6 +1,7 @@
 import AppKit
 import LighthouseCore
 import Observation
+import SwiftUI
 
 /// State of the viewer: slider values, the picture on screen, and saving.
 @MainActor @Observable
