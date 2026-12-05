@@ -25,7 +25,7 @@ dtAppName="darktable"
 dtWorkingDir="$dtPackageDir"/"$dtAppName".app
 dtResourcesDir="$dtWorkingDir"/Contents/Resources
 dtExecDir="$dtWorkingDir"/Contents/MacOS
-dtExecutables=$(echo "$dtExecDir"/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify,-curve-tool,-noiseprofile})
+dtExecutables=$(echo "$dtExecDir"/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify,-curve-tool,-noiseprofile} "$dtExecDir"/lighthouse-engine)
 homebrewHome=$(brew --prefix)
 
 # Extract darktable version number and commit
@@ -226,6 +226,9 @@ gtk-icon-theme-name = Adwaita
 
 # Add darktable executables
 cp "$buildDir"/bin/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify} "$dtExecDir"/
+
+# The headless engine the native Lighthouse app talks to (a copy of darktable-mcp)
+cp "$buildDir"/bin/lighthouse-engine "$dtExecDir"/
 
 # Add darktable tools if existent
 if [[ -d "$buildDir"/libexec/darktable/tools ]]; then

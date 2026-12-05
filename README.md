@@ -119,8 +119,8 @@ I tested this against a synthetic catalog, and confirmed that Lighthouse imports
 Download a package from the [releases page](https://github.com/douggreenak/Lighthouse/releases) when one is attached:
 
 - Linux: the `.AppImage` (make it executable and run it)
-- Windows: the `.exe` installer
-- macOS: the `.dmg` (Apple Silicon, macOS 15 or newer)
+- Windows: `Lighthouse-native-win64.zip` (unzip anywhere and run `Lighthouse.exe`; it updates itself from the app)
+- macOS: the `.dmg` for your Mac (`arm64` for Apple Silicon, `x86_64` for Intel; macOS 15 or newer). It holds the native Lighthouse app, not darktable's window.
 
 ## Building
 

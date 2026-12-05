@@ -334,11 +334,14 @@ jobs:
   macOS:
     name: Lighthouse macOS
     runs-on: ${{ matrix.build.os }}
+    continue-on-error: ${{ matrix.build.experimental == true }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         build:
           - { os: macos-15,       xcode: 26.3, deployment: 15.0 } # AppleClang 17, arm64
+          # Intel Macs: the leg may fail without stopping the release, which then simply has no Intel disk image
+          - { os: macos-15-intel, xcode: 16.4, deployment: 15.0, experimental: true }
         compiler:
           - { compiler: XCode,   CC: cc, CXX: c++ }
         btype: [ Release ]
@@ -395,9 +398,12 @@ jobs:
       - name: Build macOS package
         run: |
           ./src/packaging/macosx/3_make_hb_darktable_package.sh
+      - name: Make the Lighthouse app (the native client, not darktable's window)
+        run: |
+          ./src/packaging/macosx/5_make_lighthouse_app.sh
       - name: Create DMG file
         run: |
-          ./src/packaging/macosx/4_make_hb_darktable_dmg.sh
+          PROGN=Lighthouse ./src/packaging/macosx/4_make_hb_darktable_dmg.sh
       - name: Get version info
         run: |
           cd ${SRC_DIR}
@@ -407,7 +413,7 @@ jobs:
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.INSTALL_PREFIX }}/darktable-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+          path: ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
           name: artifact-macos-${{ runner.arch }}
           retention-days: 7
 
@@ -472,6 +478,5 @@ jobs:
           tag: ${{ github.ref_name }}
           artifacts: |
             artifact-appimage-*/*
-            artifact-windows-*/*
             artifact-macos-*/*
             artifact-winclient/*

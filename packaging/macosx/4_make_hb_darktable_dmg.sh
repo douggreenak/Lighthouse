@@ -11,7 +11,7 @@ trap 'echo "${BASH_SOURCE[0]}{${FUNCNAME[0]}}:${LINENO}: Error: command \`${BASH
 export PATH="/usr/bin:/bin:$PATH"
 
 # Define application name
-PROGN=darktable
+PROGN=${PROGN:-darktable}
 
 # Go to directory of script
 scriptDir=$(dirname "$0")
