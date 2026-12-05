@@ -411,6 +411,8 @@ public sealed partial class EditorView : UserControl
             UpdateDots();
         };
         name.DoubleTapped += (_, _) => slider.Value = p.Neutral;
+        // a slider keeps the focus after a drag, which would take the arrow keys from picture navigation
+        slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => Focus(FocusState.Programmatic)), true);
         _sliders[p.Key] = (slider, value, p);
         var row = new StackPanel { Spacing = 2 };
         row.Children.Add(head);
@@ -537,9 +539,81 @@ public sealed partial class EditorView : UserControl
         var policy = on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         Scroller.HorizontalScrollBarVisibility = policy;
         Scroller.VerticalScrollBarVisibility = policy;
+        Scroller.ZoomMode = on ? ZoomMode.Enabled : ZoomMode.Disabled;
+        if (on) { Scroller.MinZoomFactor = 0.01f; Scroller.MaxZoomFactor = (float)MaxZoom; }
+        _targetZoom = null;
         _recenter = on;
         ApplyFit();
         DrawMask();
+        UpdateZoomLabel();
+    }
+
+    private const double MaxZoom = 16;                  // 1600%
+    private double? _targetZoom, _targetH, _targetV;    // where an animated zoom is heading, so wheel steps add up
+    private (double Fx, double Fy, double Cx, double Cy)? _anchor;   // picture point to keep under the pointer on entering zoom
+
+    private double PictureDips => _pixelWidth / (XamlRoot?.RasterizationScale ?? 1.0);
+
+    /// <summary>The zoom factor at which the whole photo fits the window.</summary>
+    private double FitFactor()
+    {
+        var w = PictureDips; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
+        if (w <= 0 || h <= 0 || Scroller.ActualWidth <= 0) return 1;
+        return Math.Min(Scroller.ActualWidth / w, Scroller.ActualHeight / h);
+    }
+
+    private void UpdateZoomLabel() =>
+        ZoomButton.Content = _session.Zoomed ? $"{Math.Round((_targetZoom ?? Scroller.ZoomFactor) * 100)}%" : "Fit";
+
+    /// <summary>Zoom by `steps` wheel notches, keeping the picture point under (px, py) in place; below the fit size it returns to Fit.</summary>
+    private void ZoomBy(double steps, double px, double py)
+    {
+        if (_pixelWidth <= 0) return;
+        var factor = Math.Pow(1.25, steps);
+        if (!_session.Zoomed)
+        {
+            if (steps <= 0) return;
+            // enter at the fit size, anchored on the point under the pointer; the full-size preview then arrives
+            var fit = FitFactor();
+            var w = PictureDips * fit; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0) * fit;
+            var fx = Math.Clamp((px - (Scroller.ActualWidth - w) / 2) / w, 0, 1);
+            var fy = Math.Clamp((py - (Scroller.ActualHeight - h) / 2) / h, 0, 1);
+            _anchor = (fx, fy, px, py);
+            _enterZoom = Math.Min(MaxZoom, Math.Max(fit * factor, fit));
+            SetZoom(true);
+            return;
+        }
+        var cur = _targetZoom ?? Scroller.ZoomFactor;
+        var nf = Math.Clamp(cur * factor, 0.01, MaxZoom);
+        var fitNow = FitFactor();
+        if (nf <= Math.Min(fitNow, 1.0) * 1.001 && steps < 0) { SetZoom(false); return; }
+        var h0 = _targetH ?? Scroller.HorizontalOffset; var v0 = _targetV ?? Scroller.VerticalOffset;
+        var pw = PictureDips; var ph = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
+        double Origin(double view, double extent, double zf) => Math.Max(0, (view - extent * zf) / 2);
+        var cx = (h0 + px - Origin(Scroller.ViewportWidth, pw, cur)) / cur;
+        var cy = (v0 + py - Origin(Scroller.ViewportHeight, ph, cur)) / cur;
+        var nh = Math.Max(0, cx * nf + Origin(Scroller.ViewportWidth, pw, nf) - px);
+        var nv = Math.Max(0, cy * nf + Origin(Scroller.ViewportHeight, ph, nf) - py);
+        _targetZoom = nf; _targetH = nh; _targetV = nv;
+        Scroller.ChangeView(nh, nv, (float)nf, false);       // animated: the wheel feels smooth
+        UpdateZoomLabel();
+    }
+
+    private double _enterZoom = 1;
+
+    private void OnScrollerWheel(object sender, PointerRoutedEventArgs e)
+    {
+        var pt = e.GetCurrentPoint(Scroller);
+        var delta = pt.Properties.MouseWheelDelta / 120.0;
+        if (delta == 0) return;
+        e.Handled = true;
+        ZoomBy(delta, pt.Position.X, pt.Position.Y);
+    }
+
+    private void OnScrollerViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (!e.IsIntermediate) { _targetZoom = null; _targetH = null; _targetV = null; }
+        UpdateZoomLabel();
     }
 
     /// <summary>Fit the window, or show the photo's pixels one to one.</summary>
@@ -686,9 +760,18 @@ public sealed partial class EditorView : UserControl
             if (_recenter)
             {
                 _recenter = false;
-                DispatcherQueue.TryEnqueue(() => Scroller.ChangeView(
-                    (Scroller.ExtentWidth - Scroller.ViewportWidth) / 2,
-                    (Scroller.ExtentHeight - Scroller.ViewportHeight) / 2, null, true));
+                var anchor = _anchor; _anchor = null;
+                var start = anchor is null ? 1.0 : _enterZoom;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    var w = PictureDips; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
+                    var (fx, fy, cx, cy) = anchor ?? (0.5, 0.5, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2);
+                    double Origin(double view, double extent) => Math.Max(0, (view - extent * start) / 2);
+                    Scroller.ChangeView(
+                        Math.Max(0, fx * w * start + Origin(Scroller.ViewportWidth, w) - cx),
+                        Math.Max(0, fy * h * start + Origin(Scroller.ViewportHeight, h) - cy), (float)start, true);
+                    UpdateZoomLabel();
+                });
             }
             _ = UpdateHistogramAsync(png);
         }
@@ -789,13 +872,15 @@ public sealed partial class EditorView : UserControl
             await _host.CullAsync([Photo], action);
             return;
         }
-        if (focus is Slider) return;      // arrow keys and the rest belong to a focused slider
+        if (focus is ComboBox) return;     // its list uses the arrow keys
         switch (e.Key)
         {
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;
-            case VirtualKey.Left: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
-            case VirtualKey.Right: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;
+            case VirtualKey.Left or VirtualKey.Up when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
+            case VirtualKey.Right or VirtualKey.Down when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;
+            case VirtualKey.Add or (VirtualKey)187: e.Handled = true; ZoomBy(1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
+            case VirtualKey.Subtract or (VirtualKey)189: e.Handled = true; ZoomBy(-1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
         }
     }
 }

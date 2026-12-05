@@ -48,7 +48,7 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-                <ToggleButton x:Name="ZoomButton" Content="1:1" Click="OnZoomClick"
+                <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click)" />
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
@@ -73,7 +73,7 @@
             <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
                 <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
-                              PointerPressed="OnPanBegin" PointerMoved="OnPanMove"
+                              PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
                               DoubleTapped="OnDoubleTap">
                     <Image x:Name="Picture" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
