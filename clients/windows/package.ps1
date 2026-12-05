@@ -9,7 +9,8 @@
 #>
 param(
   [Parameter(Mandatory)][string]$EngineDir,
-  [string]$Out = "Lighthouse-windows.zip"
+  [string]$Out = "Lighthouse-windows.zip",
+  [string]$Version = ""   # e.g. 0.5.0, from the release tag; the running app compares it with the newest release
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -19,7 +20,8 @@ $outZip = [IO.Path]::GetFullPath($Out)
 $stage = [IO.Path]::ChangeExtension($outZip, $null).TrimEnd('.')
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 
-dotnet publish (Join-Path $here "Lighthouse.App\Lighthouse.App.csproj") -c Release -r win-x64 -p:Platform=x64 `
+$verArg = if ($Version) { "-p:Version=$Version" } else { "-p:LighthouseUnversioned=1" }
+dotnet publish (Join-Path $here "Lighthouse.App\Lighthouse.App.csproj") -c Release -r win-x64 -p:Platform=x64 $verArg `
   --self-contained -o $stage
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 

@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Updater: release JSON, version order, download from a local server with a checksum, AppImage swap (no GTK, no network)."""
+import hashlib
+import http.server
+import json
+import os
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lighthouse_gtk import updater  # noqa: E402
+
+BODY = b"new appimage bytes" * 1000
+
+
+def main():
+    assert updater.parse_tag("v0.10.2") == (0, 10, 2) and updater.parse_tag("0.5-rc1") == (0, 5, 0)
+    assert updater.parse_tag("nightly") is None and (0, 10, 0) > (0, 9, 0)
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            port = self.server.server_address[1]
+            if self.path == "/latest":
+                data = {"tag_name": "v9.0.0", "body": "notes", "assets": [
+                    {"name": "Lighthouse-9.0.0-arm64.dmg", "size": 1, "browser_download_url": "x"},
+                    {"name": "Lighthouse-9.0.0-x86_64.AppImage", "size": len(BODY),
+                     "browser_download_url": "http://127.0.0.1:%d/pkg" % port,
+                     "digest": "sha256:" + hashlib.sha256(BODY).hexdigest()}]}
+                out = json.dumps(data).encode()
+            else:
+                out = BODY
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    api = "http://127.0.0.1:%d/latest" % srv.server_address[1]
+    rel = updater.check("0.4.0", api)
+    assert rel and rel["version"] == (9, 0, 0) and rel["name"].endswith(".AppImage"), rel
+    assert updater.check("9.0.0", api) is None, "current build needs no update"
+    with tempfile.TemporaryDirectory() as tmp:
+        seen = []
+        path = updater.download(rel, tmp, seen.append)
+        assert seen and seen[-1] == 1.0 and open(path, "rb").read() == BODY
+        target = os.path.join(tmp, "Lighthouse.AppImage")
+        open(target, "wb").write(b"old")
+        updater.install(path, target)
+        assert open(target, "rb").read() == BODY and os.access(target, os.X_OK) and not os.path.exists(path)
+        bad = dict(rel, sha256="0" * 64)
+        try:
+            updater.download(bad, tmp)
+            raise SystemExit("a wrong checksum must be refused")
+        except ValueError:
+            assert not os.listdir(tmp) or all(not f.endswith(".part") for f in os.listdir(tmp))
+    srv.shutdown()
+    print("updater ok")
+
+
+if __name__ == "__main__":
+    main()

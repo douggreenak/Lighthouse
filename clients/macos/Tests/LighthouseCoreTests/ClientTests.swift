@@ -1,5 +1,6 @@
 import CoreGraphics
 import SQLite3
+import CryptoKit
 import XCTest
 @testable import LighthouseCore
 
@@ -357,5 +358,48 @@ final class ToneCurveTests: XCTestCase {
         XCTAssertEqual(pts.count, 65)
         XCTAssertEqual(pts[16].y, 0.4, accuracy: 1e-9)
         XCTAssertTrue(pts.allSatisfy { $0.y >= 0 && $0.y <= 1 })
+    }
+}
+
+
+final class UpdaterTests: XCTestCase {
+    func testTagsAndOrder() {
+        XCTAssertEqual(Updater.parseTag("v0.10.2"), [0, 10, 2])
+        XCTAssertEqual(Updater.parseTag("0.5-rc1"), [0, 5, 0])
+        XCTAssertNil(Updater.parseTag("nightly"))
+        XCTAssertTrue(Updater.isNewer([0, 10, 0], than: [0, 9, 0]))
+        XCTAssertFalse(Updater.isNewer([0, 4, 0], than: [0, 4, 0]))
+    }
+
+    func testReadsThePackageForThisMac() throws {
+        let json = """
+        {"tag_name":"v0.5.0","body":"Notes","assets":[
+          {"name":"Lighthouse-0.5.0-win64.exe","size":5,"browser_download_url":"https://x/a.exe"},
+          {"name":"Lighthouse-0.5.0-arm64.dmg","size":3,"browser_download_url":"https://x/a.dmg","digest":"sha256:ABC"}]}
+        """
+        let rel = try XCTUnwrap(Updater.parseRelease(Data(json.utf8), suffix: "-arm64.dmg"))
+        XCTAssertEqual(rel.version, [0, 5, 0])
+        XCTAssertEqual(rel.sha256, "ABC")
+        XCTAssertEqual(rel.url.absoluteString, "https://x/a.dmg")
+        XCTAssertNil(Updater.parseRelease(Data(json.utf8), suffix: "-x86_64.dmg"))
+    }
+
+    func testVerifyChecksSizeAndDigest() throws {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("upd-\(UUID().uuidString)")
+        try Data([1, 2, 3]).write(to: f)
+        let good = SHA256.hash(data: Data([1, 2, 3])).map { String(format: "%02x", $0) }.joined()
+        func rel(_ size: Int, _ sha: String?) -> ReleaseInfo {
+            ReleaseInfo(tag: "v1.0", version: [1, 0, 0], notes: "", name: "a", url: URL(string: "https://x")!, size: size, sha256: sha)
+        }
+        XCTAssertTrue(try Updater.verify(f, rel(3, good)))
+        XCTAssertFalse(try Updater.verify(f, rel(3, "00")))
+        XCTAssertFalse(try Updater.verify(f, rel(4, nil)))
+    }
+
+    func testTheSwapScriptWaitsThenReplacesAndRestarts() {
+        let s = Updater.script(newApp: "/Volumes/x/L.app", bundle: "/Applications/It's.app", mount: "/tmp/m", pid: 42)
+        XCTAssertTrue(s.contains("kill -0 42"))
+        XCTAssertTrue(s.contains("'/Applications/It'\\''s.app'"))
+        XCTAssertTrue(s.contains("open '/Applications/It'\\''s.app'"))
     }
 }

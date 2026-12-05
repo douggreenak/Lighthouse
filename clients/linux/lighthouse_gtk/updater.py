@@ -1,0 +1,112 @@
+"""In-app updates from the project's GitHub releases (no browser): check, download, replace the AppImage.
+
+Pure Python and no GTK, so it is tested in CI. The version is __version__, which the release workflow stamps from the tag.
+"""
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import tempfile
+import urllib.request
+
+from . import __version__
+
+API = "https://api.github.com/repos/douggreenak/Lighthouse/releases/latest"
+
+
+def parse_tag(tag):
+    """'v0.5.0' or '0.5.0-rc1' -> (0, 5, 0); None when it is not a version."""
+    m = re.match(r"^[vV]?(\d+)\.(\d+)(?:\.(\d+))?", tag or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
+
+
+def asset_suffix():
+    return "-%s.AppImage" % ("aarch64" if platform.machine() in ("aarch64", "arm64") else "x86_64")
+
+
+def parse_release(data, suffix=None):
+    """GitHub's latest-release JSON -> dict(tag, version, notes, name, url, size, sha256), or None without a package."""
+    suffix = suffix or asset_suffix()
+    version = parse_tag(data.get("tag_name"))
+    if version is None:
+        return None
+    for a in data.get("assets", []):
+        if a.get("name", "").endswith(suffix):
+            digest = a.get("digest") or ""
+            return {"tag": data["tag_name"], "version": version, "notes": data.get("body") or "",
+                    "name": a["name"], "url": a["browser_download_url"], "size": a["size"],
+                    "sha256": digest[7:] if digest.startswith("sha256:") else None}
+    return None
+
+
+def _open(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Lighthouse-updater",
+                                               "Accept": "application/vnd.github+json"})
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def check(current=None, api=None):
+    """The newer release, or None when this build is current. Raises OSError when GitHub cannot be reached."""
+    api = api or os.environ.get("LIGHTHOUSE_UPDATE_URL") or API
+    current = parse_tag(current or __version__)
+    with _open(api) as r:
+        rel = parse_release(json.load(r))
+    return rel if rel and rel["version"] > current else None
+
+
+def verify(path, rel):
+    if os.path.getsize(path) != rel["size"]:
+        return False
+    if not rel["sha256"]:
+        return True
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest().lower() == rel["sha256"].lower()
+
+
+def download(rel, dest_dir, progress=None, cancelled=lambda: False):
+    """Fetch the package into dest_dir and check it. progress(fraction) is called as it arrives."""
+    os.makedirs(dest_dir, exist_ok=True)
+    path = os.path.join(dest_dir, rel["name"] + ".part")
+    done = 0
+    with _open(rel["url"]) as r, open(path, "wb") as out:
+        total = int(r.headers.get("Content-Length") or rel["size"])
+        while True:
+            if cancelled():
+                out.close()
+                os.remove(path)
+                raise InterruptedError("cancelled")
+            block = r.read(1 << 20)
+            if not block:
+                break
+            out.write(block)
+            done += len(block)
+            if progress and total:
+                progress(done / total)
+    if not verify(path, rel):
+        os.remove(path)
+        raise ValueError("The download does not match the checksum GitHub published. It was discarded.")
+    return path
+
+
+def target_appimage():
+    """The AppImage file this process runs from, or None (a source or distro install cannot update itself)."""
+    p = os.environ.get("APPIMAGE")
+    return p if p and os.path.isfile(p) else None
+
+
+def install(path, target):
+    """Replace the running AppImage with the downloaded one (an atomic rename on the same filesystem)."""
+    staged = target + ".new"
+    shutil.copyfile(path, staged)
+    os.chmod(staged, 0o755)
+    os.replace(staged, target)
+    os.remove(path)
+
+
+def restart(target):
+    os.execv(target, [target])

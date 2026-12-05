@@ -20,6 +20,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
+from . import updater  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
 from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
                         collections_from_catalog, from_catalog, from_folder)
@@ -138,6 +139,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.set_content(self.toasts)
         self.connect("close-request", self._on_close)
         self.refresh()
+        if not os.environ.get("LIGHTHOUSE_NO_UPDATE_CHECK"):
+            GLib.timeout_add_seconds(5, lambda: self.check_updates(silent=True) or GLib.SOURCE_REMOVE)
 
     # -- layout ---------------------------------------------------------
     def _build_sidebar(self):
@@ -182,6 +185,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append_submenu("Paste only…", only)
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Reset edits", "win.reset-edits")
+        photo_menu.append("Check for updates…", "win.check-updates")
         photo_menu.append("Check library for missing photos…", "win.check-library")
         photo_menu.append("Restore library from a backup…", "win.restore-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
@@ -193,6 +197,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
                               ("restore-library", lambda *_a: self.restore_library()),
+                              ("check-updates", lambda *_a: self.check_updates()),
                               ("check-library", lambda *_a: self.check_library())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
@@ -856,6 +861,69 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.count_label.set_text("Importing...")
         self.engine.call("import_images", folder=folder, recursive=True).add_done_callback(
             lambda _f: GLib.idle_add(self.refresh))
+
+    # -- updates ----------------------------------------------------------
+    def check_updates(self, silent=False):
+        """Ask GitHub for a newer release; offer it, download it here, swap it in and restart."""
+        def work():
+            try:
+                rel, err = updater.check(), None
+            except (OSError, ValueError) as e:
+                rel, err = None, str(e)
+            GLib.idle_add(self._update_found, rel, err, silent)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_found(self, rel, err, silent):
+        if err or rel is None:
+            if not silent:
+                if err:
+                    self._error("Could not reach GitHub: " + err)
+                else:
+                    self.toast("Lighthouse %s is the newest version." % __version__)
+            return
+        target = updater.target_appimage()
+        dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))
+        notes = rel["notes"][:1200] + ("…" if len(rel["notes"]) > 1200 else "")
+        body = "You have %s. The update is %d MB and is checked against GitHub's checksum before it is installed." % (
+            __version__, rel["size"] // 1048576)
+        if not target:
+            body += ("\n\nThis copy was not started from an AppImage, so it cannot replace itself. "
+                     "Update it the way you installed it.")
+        dlg.set_body(body + ("\n\n" + notes if notes else ""))
+        dlg.add_response("later", "Later")
+        if target:
+            dlg.add_response("update", "Update and restart")
+            dlg.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, r: r == "update" and self._download_update(rel, target))
+        dlg.present(self)
+
+    def _download_update(self, rel, target):
+        bar = Gtk.ProgressBar(show_text=True)
+        dlg = Adw.AlertDialog(heading="Downloading the update…", extra_child=bar)
+        dlg.add_response("cancel", "Cancel")
+        stop = threading.Event()
+        dlg.connect("response", lambda *_a: stop.set())
+        dlg.present(self)
+
+        def work():
+            try:
+                path = updater.download(rel, os.path.dirname(target),
+                                        lambda f: GLib.idle_add(bar.set_fraction, f), stop.is_set)
+                updater.install(path, target)
+                GLib.idle_add(self._update_done, dlg, target, None)
+            except InterruptedError:
+                pass
+            except (OSError, ValueError) as e:
+                GLib.idle_add(self._update_done, dlg, target, str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_done(self, dlg, target, err):
+        dlg.force_close()
+        if err:
+            self._error("Could not update: " + err)
+            return
+        self._on_close()
+        updater.restart(target)
 
     def _error(self, message):
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)

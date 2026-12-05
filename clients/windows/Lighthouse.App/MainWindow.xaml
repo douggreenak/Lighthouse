@@ -60,6 +60,8 @@
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>
+                    <AppBarButton Icon="Sync" Label="Updates" Click="OnCheckUpdates"
+                                  ToolTipService.ToolTip="Check GitHub for a newer Lighthouse and install it" />
                     <AppBarButton Icon="Download" Label="Lightroom">
                         <AppBarButton.Flyout>
                             <MenuFlyout>

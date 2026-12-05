@@ -168,3 +168,34 @@ struct PresetsView: View {
         .buttonStyle(.plain)
     }
 }
+
+extension ReleaseInfo: Identifiable { var id: String { tag } }
+
+/// A newer release is available: show what is new, download it here, restart into it.
+struct UpdateSheet: View {
+    @Environment(LibraryModel.self) private var library
+    let release: ReleaseInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Lighthouse \(release.version.map(String.init).joined(separator: ".")) is available").font(.title3.bold())
+            Text("You have \(lighthouseVersion). The update is \(release.size / 1_048_576) MB and is checked against GitHub's checksum before it is installed. Your photos and library are not touched.")
+                .foregroundStyle(.secondary)
+            ScrollView { Text(release.notes).frame(maxWidth: .infinity, alignment: .leading) }
+                .frame(height: 160)
+            if let p = library.updateProgress {
+                ProgressView(value: p) { Text("Downloading…") }
+            }
+            HStack {
+                Spacer()
+                Button(library.updateProgress == nil ? "Later" : "Cancel") { library.cancelUpdate() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Update and Restart") { library.installUpdate() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(library.updateProgress != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+}

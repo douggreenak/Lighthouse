@@ -432,7 +432,9 @@ jobs:
           if (-not (Test-Path engine\bin\lighthouse-engine.exe)) { throw "the installer did not put lighthouse-engine.exe in engine\bin" }
       - name: Package the client with the engine beside it
         shell: pwsh
-        run: ./clients/windows/package.ps1 -EngineDir "$PWD\engine" -Out "$PWD\Lighthouse-native-win64.zip"
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") -replace "[-+~].*$", "" } else { "" }
+          ./clients/windows/package.ps1 -EngineDir "$PWD\engine" -Out "$PWD\Lighthouse-native-win64.zip" -Version $v
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:

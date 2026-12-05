@@ -72,6 +72,9 @@ final class LibraryModel {
     var message: String?                 // a toast
     var alert: String?                   // an error dialog
     var importing = false
+    var update: ReleaseInfo?             // a newer release GitHub offers, shown in the update sheet
+    var updateProgress: Double?          // while it downloads
+    private var updateTask: Task<Void, Never>?
     var startupError: String?
     var opened: Photo?                   // the photo in the viewer, if any
     /// Auto sync: edits to any photo of this group are applied to the others.
@@ -327,6 +330,41 @@ final class LibraryModel {
     // MARK: - Lightroom
 
     /// Copy Lightroom's develop settings onto photos already in the library, from a catalog or a folder of sidecars.
+    /// Ask GitHub for a newer release; the sheet offers it. Silent checks say nothing when there is none.
+    func checkForUpdates(silent: Bool) async {
+        do {
+            if let rel = try await Updater.check() {
+                update = rel
+            } else if !silent {
+                message = "Lighthouse \(lighthouseVersion) is the newest version."
+            }
+        } catch {
+            if !silent { alert = "Could not reach GitHub: \(error.localizedDescription)" }
+        }
+    }
+
+    /// Download the offered release here, swap the app bundle in after quitting, and start the new one.
+    func installUpdate() {
+        guard let rel = update, updateTask == nil else { return }
+        updateProgress = 0
+        updateTask = Task {
+            defer { updateTask = nil; updateProgress = nil }
+            do {
+                let work = FileManager.default.temporaryDirectory.appendingPathComponent("lighthouse-update")
+                let dmg = try await Updater.download(rel, to: work) { f in Task { @MainActor in LibraryModel.shared.updateProgress = f } }
+                try Updater.stage(dmg: dmg, bundle: Bundle.main.bundleURL, workDir: work)
+                update = nil
+                NSApp.terminate(nil)
+            } catch is CancellationError {
+            } catch {
+                update = nil
+                alert = "Could not update: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelUpdate() { updateTask?.cancel(); update = nil }
+
     func importLightroom(catalog: Bool) async {
         guard let engine else { return }
         let panel = NSOpenPanel()
