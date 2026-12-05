@@ -725,7 +725,7 @@ public sealed partial class MainWindow : Window
             foreach (var (k, v) in values) merged[k] = v;
             var stack = new JsonArray();
             foreach (var c in curves) stack.Add(c.DeepClone());
-            foreach (var e in DevelopTable.StackFor(merged)) stack.Add(e!.DeepClone());
+            foreach (var step in DevelopTable.StackFor(merged)) stack.Add(step!.DeepClone());
             foreach (var p in photos)
             {
                 var r = await _engine.CallAsync("render", new JsonObject
