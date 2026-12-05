@@ -25,7 +25,7 @@
                     <RowDefinition x:Name="GridRow" Height="*" />
                 </Grid.RowDefinitions>
 
-                <Grid Margin="24,8,16,4" ColumnSpacing="8">
+                <Grid x:Name="PageHeader" Margin="24,8,16,4" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />

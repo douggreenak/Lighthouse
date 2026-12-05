@@ -557,7 +557,8 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
-        GridRow.Height = new GridLength(170);
+        GridRow.Height = new GridLength(160);
+        PageHeader.Visibility = Visibility.Collapsed;      // the editor has its own toolbar; the room goes to the photo
         _editor.Focus(FocusState.Programmatic);
     }
 
@@ -567,6 +568,7 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = null;
         EditorRow.Height = new GridLength(0);
         GridRow.Height = new GridLength(1, GridUnitType.Star);
+        PageHeader.Visibility = Visibility.Visible;
         _editor = null;
         PhotoGrid.Focus(FocusState.Programmatic);
     }
