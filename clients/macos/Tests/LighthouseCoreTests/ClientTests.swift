@@ -377,6 +377,62 @@ final class ToneCurveTests: XCTestCase {
 }
 
 
+final class ProjectTests: XCTestCase {
+    private func temp() -> URL {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("lhproj-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    func testCreateMakesTheFileAndItsLibraryBesideIt() throws {
+        let d = temp()
+        let p = try Project.create(d.appendingPathComponent("Holiday"))
+        XCTAssertTrue(p.path!.lastPathComponent == "Holiday.lighthouse")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: p.path!.path))
+        XCTAssertTrue(p.configDir.lastPathComponent == "Holiday.library")
+        XCTAssertEqual(p.name, "Holiday")
+        XCTAssertThrowsError(try Project.create(p.path!))
+        XCTAssertEqual(try Project.load(p.path!).configDir, p.configDir)
+        XCTAssertEqual(try Project.load(Project.create(d.appendingPathComponent("x"), name: "Wedding, June").path!).name, "Wedding, June")
+    }
+
+    func testRejectsWhatIsNotAProject() throws {
+        let d = temp()
+        for (i, bad) in ["{\"nope\": 1}", "not json", "{\"lighthouse_project\": 99}",
+                         "{\"lighthouse_project\": 1, \"library\": \"../elsewhere\"}", "{\"lighthouse_project\": 1, \"library\": \"/etc\"}"].enumerated() {
+            let f = d.appendingPathComponent("bad\(i).lighthouse")
+            try bad.write(to: f, atomically: true, encoding: .utf8)
+            XCTAssertThrowsError(try Project.load(f), bad)
+        }
+        XCTAssertThrowsError(try Project.load(d.appendingPathComponent("missing.lighthouse")))
+    }
+
+    func testRecentsKeepNewestFirstAndDropMissingFiles() throws {
+        let d = temp()
+        let r = RecentProjects(store: d.appendingPathComponent("cfg/recent.json"))
+        XCTAssertTrue(r.items().isEmpty)
+        let a = try Project.create(d.appendingPathComponent("a")), b = try Project.create(d.appendingPathComponent("b"))
+        r.add(a); r.add(b); r.add(a)
+        XCTAssertEqual(r.items().map(\.name), ["a", "b"])
+        try FileManager.default.removeItem(at: b.path!)
+        XCTAssertEqual(r.items().map(\.name), ["a"])
+        r.remove(a.path!.path)
+        XCTAssertTrue(r.items().isEmpty)
+        try "garbage".write(to: r.store, atomically: true, encoding: .utf8)
+        XCTAssertTrue(r.items().isEmpty)
+        for i in 0..<(RecentProjects.maxCount + 4) { r.add(try Project.create(d.appendingPathComponent("p\(i)"))) }
+        XCTAssertEqual(r.items().count, RecentProjects.maxCount)
+    }
+
+    func testAgoReadsNaturally() {
+        XCTAssertEqual(RecentProjects.ago(100, now: 130), "just now")
+        XCTAssertEqual(RecentProjects.ago(0, now: 300), "5 minutes ago")
+        XCTAssertEqual(RecentProjects.ago(0, now: 3600), "1 hour ago")
+        XCTAssertEqual(RecentProjects.ago(0, now: 86400), "yesterday")
+        XCTAssertEqual(RecentProjects.ago(0, now: 86400 * 3), "3 days ago")
+    }
+}
+
 final class ZoomMathTests: XCTestCase {
     func testZoomStopsAt1600AndFallsBackToFit() {
         XCTAssertEqual(ZoomMath.next(from: 1, steps: 1, fit: 0.3, limit: 16)!, 1.25, accuracy: 1e-9)

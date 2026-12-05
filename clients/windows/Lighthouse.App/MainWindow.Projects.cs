@@ -17,9 +17,14 @@ public sealed partial class MainWindow
     {
         if (_projectPath is not null && !_showWelcome)
         {
-            try { _configDir = Project.Load(_projectPath).ConfigDir; _configGiven = true; }
+            try
+            {
+                var project = Project.Load(_projectPath);
+                _configDir = project.ConfigDir; _configGiven = true;
+                _recents.Add(project);
+                Title = project.Name; TitleBarText.Text = project.Name;
+            }
             catch (ProjectException e) { ShowWelcome(e.Message); return; }
-            _recents.Add(Project.Load(_projectPath));
         }
         if (_configGiven && !_showWelcome) { _projectOpen = true; await StartAsync(); }
         else
