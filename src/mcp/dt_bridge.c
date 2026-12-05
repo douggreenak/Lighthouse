@@ -2573,6 +2573,118 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
   return out;
 }
 
+
+// the drawn mask of a history step, as the shapes a stack entry's "mask" takes: the module's group from
+// its blend parameters, then each member shape from the step's saved forms. Only gradient and ellipse
+// shapes are described, which are the ones this API writes
+static void _history_mask_json(sqlite3 *db, const int imgid, const int num, const void *bp_blob,
+                               const int bp_len, JsonBuilder *b)
+{
+  if(!bp_blob || (size_t)bp_len != sizeof(dt_develop_blend_params_t)) return;
+  const dt_develop_blend_params_t *bp = bp_blob;
+  if(!(bp->mask_mode & DEVELOP_MASK_FLEXI)) return;
+  const dt_mask_id_t gid = bp->mask_id;
+  if(!dt_is_valid_maskid(gid)) return;
+
+  sqlite3_stmt *st = NULL;
+  const char *q = "SELECT formid, form, points, points_count FROM main.masks_history WHERE imgid = ?1 AND num = ?2";
+  if(sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK) return;
+  sqlite3_bind_int(st, 1, imgid);
+  sqlite3_bind_int(st, 2, num);
+  GArray *members = g_array_new(FALSE, FALSE, sizeof(int));
+  typedef struct { int id, type, count; GBytes *pts; } _row_t;
+  GArray *rows = g_array_new(FALSE, FALSE, sizeof(_row_t));
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    _row_t r = { sqlite3_column_int(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 3),
+                 g_bytes_new(sqlite3_column_blob(st, 2), sqlite3_column_bytes(st, 2)) };
+    g_array_append_val(rows, r);
+  }
+  sqlite3_finalize(st);
+  for(guint i = 0; i < rows->len; i++)
+  {
+    _row_t *r = &g_array_index(rows, _row_t, i);
+    if(r->id != gid || !(r->type & DT_MASKS_GROUP)) continue;
+    gsize len = 0;
+    const char *p = g_bytes_get_data(r->pts, &len);
+    for(int k = 0; k < r->count && (gsize)(k + 1) * sizeof(dt_masks_point_group_t) <= len; k++)
+    {
+      const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
+      if(!dt_masks_point_is_marker(pt)) g_array_append_val(members, pt->formid);
+    }
+  }
+  gboolean opened = FALSE;
+  for(guint m = 0; m < members->len; m++)
+    for(guint i = 0; i < rows->len; i++)
+    {
+      _row_t *r = &g_array_index(rows, _row_t, i);
+      if(r->id != g_array_index(members, int, m)) continue;
+      gsize len = 0;
+      const void *p = g_bytes_get_data(r->pts, &len);
+      const gboolean grad = (r->type & DT_MASKS_GRADIENT) && len >= sizeof(dt_masks_point_gradient_t);
+      const gboolean ell = (r->type & DT_MASKS_ELLIPSE) && len >= sizeof(dt_masks_point_ellipse_t);
+      if(!grad && !ell) continue;
+      if(!opened)
+      {
+        json_builder_set_member_name(b, "mask");
+        json_builder_begin_object(b);
+        json_builder_set_member_name(b, "opacity");
+        json_builder_add_double_value(b, bp->opacity);
+        json_builder_set_member_name(b, "invert");
+        json_builder_add_boolean_value(b, (bp->mask_combine & DEVELOP_COMBINE_MASKS_POS) != 0);
+        json_builder_set_member_name(b, "shapes");
+        json_builder_begin_array(b);
+        opened = TRUE;
+      }
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "type");
+      if(grad)
+      {
+        const dt_masks_point_gradient_t *g = p;
+        json_builder_add_string_value(b, "gradient");
+        json_builder_set_member_name(b, "anchor");
+        json_builder_begin_array(b);
+        json_builder_add_double_value(b, g->anchor[0]);
+        json_builder_add_double_value(b, g->anchor[1]);
+        json_builder_end_array(b);
+        json_builder_set_member_name(b, "rotation");
+        json_builder_add_double_value(b, g->rotation);
+        json_builder_set_member_name(b, "compression");
+        json_builder_add_double_value(b, g->compression);
+        json_builder_set_member_name(b, "curvature");
+        json_builder_add_double_value(b, g->curvature);
+      }
+      else
+      {
+        const dt_masks_point_ellipse_t *e = p;
+        json_builder_add_string_value(b, "ellipse");
+        json_builder_set_member_name(b, "center");
+        json_builder_begin_array(b);
+        json_builder_add_double_value(b, e->center[0]);
+        json_builder_add_double_value(b, e->center[1]);
+        json_builder_end_array(b);
+        json_builder_set_member_name(b, "radius");
+        json_builder_begin_array(b);
+        json_builder_add_double_value(b, e->radius[0]);
+        json_builder_add_double_value(b, e->radius[1]);
+        json_builder_end_array(b);
+        json_builder_set_member_name(b, "rotation");
+        json_builder_add_double_value(b, e->rotation);
+        json_builder_set_member_name(b, "border");
+        json_builder_add_double_value(b, e->border);
+      }
+      json_builder_end_object(b);
+    }
+  if(opened)
+  {
+    json_builder_end_array(b);
+    json_builder_end_object(b);
+  }
+  for(guint i = 0; i < rows->len; i++) g_bytes_unref(g_array_index(rows, _row_t, i).pts);
+  g_array_free(rows, TRUE);
+  g_array_free(members, TRUE);
+}
+
 char *dt_bridge_get_history_json(int imgid, char **err)
 {
   // an empty array would otherwise read as "this image has no edits"
@@ -2580,7 +2692,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
 
   sqlite3 *db = dt_database_get(darktable.db);
   sqlite3_stmt *st = NULL;
-  const char *q = "SELECT num, operation, op_params, module, enabled, multi_priority, multi_name"
+  const char *q = "SELECT num, operation, op_params, module, enabled, multi_priority, multi_name, blendop_params"
                   " FROM main.history WHERE imgid = ?1 ORDER BY num";
   if(!db || sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK)
   {
@@ -2636,6 +2748,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
         _write_fields_object(so, blob, b);
       }
     }
+    _history_mask_json(db, imgid, num, sqlite3_column_blob(st, 7), sqlite3_column_bytes(st, 7), b);
     json_builder_end_object(b);
   }
   sqlite3_finalize(st);

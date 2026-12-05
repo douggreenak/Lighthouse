@@ -1,0 +1,122 @@
+"""The Local adjustments section of the editor panel: gradients and radial masks with a few sliders each."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk  # noqa: E402
+
+from . import local  # noqa: E402
+
+
+def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
+    """A labelled slider; `on_change(value)` is called when the user moves it."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    head = Gtk.Box()
+    shown = Gtk.Label(xalign=1, css_classes=["dim-label", "numeric"])
+    head.append(Gtk.Label(label=label, xalign=0, hexpand=True))
+    head.append(shown)
+    adj = Gtk.Adjustment(value=value, lower=lo, upper=hi, step_increment=step, page_increment=step * 10)
+    scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True)
+    scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
+
+    def moved(s):
+        v = s.get_value()
+        shown.set_text(("%+.*f" % (decimals, v) if lo < 0 < hi else "%.*f" % (decimals, v)) + unit)
+        on_change(v)
+    scale.connect("value-changed", moved)
+    shown.set_text(("%+.*f" % (decimals, value) if lo < 0 < hi else "%.*f" % (decimals, value)) + unit)
+    box.append(head)
+    box.append(scale)
+    return box
+
+
+class LocalPanel(Gtk.Box):
+    """`changed()` is called after any edit; the editor then previews and saves `adjustments`."""
+
+    def __init__(self, changed):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
+        self.changed = changed
+        self.adjustments = []
+        self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        add = Gtk.Box(spacing=8)
+        for kind, label in local.KINDS:
+            b = Gtk.Button(label="Add " + label.lower(), css_classes=["flat"])
+            b.connect("clicked", lambda _b, kind=kind: self._add(kind))
+            add.append(b)
+        self.append(add)
+        self.append(self.cards)
+
+    def set_adjustments(self, adjustments):
+        self.adjustments = list(adjustments)
+        self._rebuild()
+
+    def _add(self, kind):
+        a = local.new_adjustment(self.adjustments, kind)
+        if a is None:
+            return
+        self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
+        self._rebuild()
+        self.changed()
+
+    def _remove(self, a):
+        a.removed = True
+        self._rebuild()
+        self.changed(removed=True)
+
+    def _rebuild(self):
+        child = self.cards.get_first_child()
+        while child:
+            self.cards.remove(child)
+            child = self.cards.get_first_child()
+        for a in self.adjustments:
+            if not a.removed:
+                self.cards.append(self._card(a))
+
+    def _card(self, a):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card"],
+                       margin_top=2, margin_bottom=2)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=10, margin_bottom=10,
+                        margin_start=10, margin_end=10)
+        card.append(inner)
+        head = Gtk.Box(spacing=8)
+        title = ("Linear gradient %d" if a.kind == "gradient" else "Radial %d") % a.k
+        head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
+        rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
+        rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
+        rm.connect("clicked", lambda _b: self._remove(a))
+        head.append(rm)
+        inner.append(head)
+
+        def shape(key, index=None, scale=1.0):
+            def apply(v):
+                if index is None:
+                    a.shape[key] = v * scale
+                else:
+                    a.shape[key][index] = v * scale
+                self.changed()
+            return apply
+
+        if a.kind == "gradient":
+            inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))
+            inner.append(_row("Position down", 0, 100, 1, a.shape["anchor"][1] * 100, shape("anchor", 1, 0.01), 0, "%"))
+            inner.append(_row("Angle", -180, 180, 1, a.shape["rotation"] - (360 if a.shape["rotation"] > 180 else 0),
+                              shape("rotation"), 0, "°"))
+            inner.append(_row("Softness", 1, 100, 1, a.shape["compression"] * 100, shape("compression", None, 0.01), 0, "%"))
+        else:
+            inner.append(_row("Center across", 0, 100, 1, a.shape["center"][0] * 100, shape("center", 0, 0.01), 0, "%"))
+            inner.append(_row("Center down", 0, 100, 1, a.shape["center"][1] * 100, shape("center", 1, 0.01), 0, "%"))
+            inner.append(_row("Width", 1, 100, 1, a.shape["radius"][0] * 100, shape("radius", 0, 0.01), 0, "%"))
+            inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
+            inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
+            inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
+        inner.append(_row("Mask strength", 0, 100, 1, a.opacity, lambda v: (setattr(a, "opacity", v), self.changed()), 0, "%"))
+        flip = Gtk.CheckButton(label="Invert the mask", active=a.invert)
+        flip.connect("toggled", lambda b: (setattr(a, "invert", b.get_active()), self.changed()))
+        inner.append(flip)
+        inner.append(Gtk.Label(label="Adjust", xalign=0, css_classes=["heading", "dim-label"]))
+        for s in local.SLIDERS:
+            def set_value(v, key=s.key):
+                a.values[key] = v
+                self.changed()
+            inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
+                              s.unit))
+        return card

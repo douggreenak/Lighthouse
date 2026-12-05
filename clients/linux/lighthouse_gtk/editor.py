@@ -14,6 +14,8 @@ from .app_text import rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
+from . import local as local_adj  # noqa: E402
+from .local_panel import LocalPanel  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
 from .presets import parse_list, revert_call, sections as preset_sections  # noqa: E402
@@ -135,6 +137,11 @@ class EditorPage(Adw.NavigationPage):
         box.append(reset)
         for sec in SECTIONS:
             box.append(self._section(sec))
+        self.local_panel = LocalPanel(self._local_changed)
+        head = Gtk.Box(spacing=8)
+        head.append(Gtk.Image(icon_name="edit-select-symbolic"))
+        head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))
+        box.append(Gtk.Expander(label_widget=head, child=self.local_panel))
         return Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
 
     def _section(self, sec):
@@ -377,6 +384,7 @@ class EditorPage(Adw.NavigationPage):
         except (EngineError, ValueError):
             history = []
         self.values = values_from_history(history)
+        self.local_panel.set_adjustments(local_adj.from_history(history))
         self.active_ops = {i["operation"] for i in history
                            if i.get("enabled") and i.get("multi_priority", 0) == 0}
         for key, (scale, label, s) in self._scales.items():
@@ -497,7 +505,7 @@ class EditorPage(Adw.NavigationPage):
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
-        stack = stack_for(self.values, self.active_ops)
+        stack = stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
         self.spinner.set_visible(True)
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
@@ -638,21 +646,34 @@ class EditorPage(Adw.NavigationPage):
     def _commit(self):
         self._commit_id = 0
         stack = stack_for(self.values, self.active_ops)
-        if not stack:
+        locals_ = self.local_panel.adjustments
+        entries = local_adj.stack(locals_)
+        if not stack and not entries:
             return GLib.SOURCE_REMOVE
+        for a in locals_:
+            a.commit([e for e in entries if e["multi_priority"] == a.k])
+        self.local_panel.adjustments = [a for a in locals_ if not a.removed]
+        stack = stack + entries
         fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=64,
                                height=64, stack=stack)
-        on, off = ops_in_stack(stack), {e["operation"] for e in stack if not e.get("enabled", True)}
+        gstack = [e for e in stack if e.get("multi_priority", 0) == 0]
+        on, off = ops_in_stack(gstack), {e["operation"] for e in gstack if not e.get("enabled", True)}
         self.active_ops = (self.active_ops | on) - off
         fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo))
         self._auto_sync(stack)
         self._dirty_ops = set()
         return GLib.SOURCE_REMOVE
 
+    def _local_changed(self, removed=False):
+        """A local adjustment was added, moved or removed: preview it and save it shortly."""
+        self._request_preview(DRAG_SIZE)
+        self._schedule_settle()
+        self._schedule_commit()
+
     def _auto_sync(self, stack):
         """With auto sync on, the modules changed here are copied to the rest of the synced group."""
         others = self.window.sync_targets(self.photo)
-        changed = [e for e in stack if e["operation"] in self._dirty_ops]
+        changed = [e for e in stack if e.get("multi_priority", 0) == 0 and e["operation"] in self._dirty_ops]
         for other in others:
             if changed:
                 self.engine.call("render", input={"imgid": other.imgid}, width=64, height=64,

@@ -91,6 +91,11 @@ def main(binary, image):
             hist = eng.call("get_history", imgid=imgid).result(30).json
             inst = [h for h in hist if h["operation"] == "exposure" and h.get("multi_priority") == 1]
             assert inst, hist
+            m = inst[-1]["mask"]
+            sh = m["shapes"][0]
+            assert sh["type"] == "gradient" and abs(sh["anchor"][0] - 0.5) < 1e-6 and sh["rotation"] == 0, m
+            assert abs(sh["compression"] - 0.05) < 1e-6 and m["opacity"] == 100 and m["invert"] is False, m
+            assert [h for h in hist if h["operation"] == "exposure" and h["multi_priority"] == 1 and "mask" in h]
         finally:
             eng.close()
     print("masks ok")

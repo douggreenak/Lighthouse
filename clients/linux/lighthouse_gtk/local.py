@@ -1,0 +1,108 @@
+"""Local adjustments: a few sliders applied through a gradient or an ellipse, over part of the picture.
+
+Each adjustment is its own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all
+sharing one mask. Free of GTK so it can be tested without a display. Coordinates are fractions of the image.
+"""
+from dataclasses import dataclass, field
+
+from .develop import ALL, FIXED, neutral_values
+
+MAX_ADJUSTMENTS = 6
+KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial")) 
+KEYS = ("exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
+        "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine")
+_BY_KEY = {s.key: s for s in ALL}
+SLIDERS = tuple(_BY_KEY[k] for k in KEYS)
+LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights",
+          "shadhi.shadows": "Shadows", "colorbalancergb.saturation_global": "Saturation",
+          "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture"}
+_OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
+
+
+def default_shape(kind):
+    if kind == "ellipse":
+        return {"type": "ellipse", "center": [0.5, 0.5], "radius": [0.25, 0.2], "rotation": 90.0, "border": 0.1}
+    return {"type": "gradient", "anchor": [0.5, 0.5], "rotation": 0.0, "compression": 0.3, "curvature": 0.0}
+
+
+@dataclass
+class Adjustment:
+    k: int                                   # the module instance (multi_priority) this adjustment lives in
+    shape: dict = field(default_factory=lambda: default_shape("gradient"))
+    opacity: float = 100.0
+    invert: bool = False
+    values: dict = field(default_factory=dict)    # slider key -> value, neutral when missing
+    active_ops: set = field(default_factory=set)  # modules already switched on in the image's history
+    removed: bool = False
+
+    @property
+    def kind(self):
+        return self.shape["type"]
+
+    def value(self, key):
+        return self.values.get(key, _BY_KEY[key].neutral)
+
+    def mask(self):
+        return {"shapes": [dict(self.shape)], "opacity": self.opacity, "invert": self.invert}
+
+    def entries(self):
+        """The stack entries that make the image match this adjustment."""
+        out = []
+        for op in _OPS:
+            mine = [s for s in SLIDERS if s.op == op]
+            on = not self.removed and any(not s.is_neutral(self.value(s.key)) for s in mine)
+            if on:
+                params = dict(FIXED.get(op, {}))
+                # a module's other fields stay at their defaults; only the sliders we own are set
+                for s in mine:
+                    params[s.field] = self.value(s.key) * s.factor + s.offset
+                out.append({"operation": op, "multi_priority": self.k, "create": True, "params": params,
+                            "mask": self.mask()})
+            elif op in self.active_ops:
+                out.append({"operation": op, "multi_priority": self.k, "enabled": False})
+        return out
+
+    def commit(self, entries):
+        """Remember which modules this adjustment has switched on, after its entries were sent."""
+        on = {e["operation"] for e in entries if e.get("enabled", True)}
+        off = {e["operation"] for e in entries if not e.get("enabled", True)}
+        self.active_ops = (self.active_ops | on) - off
+
+
+def stack(adjustments):
+    return [e for a in adjustments for e in a.entries()]
+
+
+def new_adjustment(existing, kind):
+    """A fresh adjustment in the lowest free instance, or None when all are used."""
+    used = {a.k for a in existing if not a.removed}
+    for k in range(1, MAX_ADJUSTMENTS + 1):
+        if k not in used:
+            return Adjustment(k, default_shape(kind))
+    return None
+
+
+def from_history(history):
+    """The adjustments saved in a get_history result: enabled instances above 0 that carry a mask."""
+    latest = {}
+    for item in history:
+        k = item.get("multi_priority", 0)
+        if k > 0 and item["operation"] in _OPS:
+            latest[(k, item["operation"])] = item
+    found = {}
+    for (k, op), item in sorted(latest.items()):
+        a = found.setdefault(k, Adjustment(k))
+        if not item.get("enabled"):
+            continue
+        mask = item.get("mask")
+        if mask and mask.get("shapes"):
+            a.shape = dict(mask["shapes"][0])
+            a.opacity = float(mask.get("opacity", 100))
+            a.invert = bool(mask.get("invert", False))
+        a.active_ops.add(op)
+        fields = item.get("fields", {})
+        for s in SLIDERS:
+            v = fields.get(s.field) if s.op == op else None
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                a.values[s.key] = (float(v) - s.offset) / s.factor
+    return [a for _k, a in sorted(found.items()) if a.active_ops]
