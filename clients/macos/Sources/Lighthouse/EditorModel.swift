@@ -17,7 +17,23 @@ final class EditorModel {
     var clipping: NSImage?
     var showClipping = false { didSet { Task { await updateClipping() } } }
     var info: PhotoInfo?
-    var zoom100 = false { didSet { if zoom100 != oldValue { requestPreview() } } }
+    var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 }; requestPreview() } } }
+    /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
+    var zoomLevel = 1.0
+    var fitLevel = 1.0            // the zoom at which the whole photo fits the window; set by the view
+    static let maxZoom = 16.0
+
+    /// Zoom by `steps` notches of 1.25x. Below the fit size it goes back to Fit.
+    func zoomBy(_ steps: Double) {
+        let target = ZoomMath.next(from: zoom100 ? zoomLevel : fitLevel, steps: steps, fit: fitLevel, limit: Self.maxZoom)
+        if target == nil { zoom100 = false; return }
+        if !zoom100 {
+            guard steps > 0 else { return }
+            zoom100 = true
+            zoomLevel = fitLevel
+        }
+        withAnimation(.easeOut(duration: 0.18)) { zoomLevel = target! }
+    }
     var busy = false
     var status = ""
     var undoCount = 0

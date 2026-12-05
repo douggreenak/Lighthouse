@@ -87,22 +87,36 @@ struct EditorView: View {
         }
         .overlay { MaskOverlay(model: model, imageSize: img.size) }
         .padding(12)
+        .background(GeometryReader { geo in
+            Color.clear.onChange(of: geo.size, initial: true) { _, size in
+                let scale = NSScreen.main?.backingScaleFactor ?? 2
+                if img.size.width > 0, img.size.height > 0 {
+                    model.fitLevel = min((size.width - 24) / (img.size.width / scale), (size.height - 24) / (img.size.height / scale))
+                }
+            }
+        })
         .onTapGesture(count: 2) { model.zoom100 = true }
     }
 
     /// 1 image pixel to 1 screen pixel, scrollable.
     private func zoomed(_ img: NSImage) -> some View {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let size = CGSize(width: img.size.width / scale, height: img.size.height / scale)
-        return ScrollView([.horizontal, .vertical]) {
-            ZStack {
-                Image(nsImage: img).resizable().frame(width: size.width, height: size.height)
-                if model.showClipping, let c = model.clipping, !model.showBefore {
-                    Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
+        let size = CGSize(width: img.size.width / scale * model.zoomLevel, height: img.size.height / scale * model.zoomLevel)
+        return GeometryReader { geo in
+            ScrollView([.horizontal, .vertical]) {
+                ZStack {
+                    Image(nsImage: img).resizable().interpolation(model.zoomLevel > 2 ? .none : .high)
+                        .frame(width: size.width, height: size.height)
+                    if model.showClipping, let c = model.clipping, !model.showBefore {
+                        Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
+                    }
                 }
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height)     // centered while smaller than the window
+                .onTapGesture(count: 2) { model.zoom100 = false }
             }
-            .onTapGesture(count: 2) { model.zoom100 = false }
         }
+        .background(ZoomWheel { model.zoomBy($0) })
+        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(log(v.magnification) / log(1.25)) })
     }
 
     // MARK: - keys and toolbar
@@ -110,8 +124,8 @@ struct EditorView: View {
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         switch press.key {
         case .escape: onClose(); return .handled
-        case .leftArrow: onNeighbor(-1); return .handled
-        case .rightArrow: onNeighbor(1); return .handled
+        case .leftArrow, .upArrow: onNeighbor(-1); return .handled
+        case .rightArrow, .downArrow: onNeighbor(1); return .handled
         default: break
         }
         guard press.modifiers.isEmpty else { return .ignored }
@@ -119,6 +133,8 @@ struct EditorView: View {
         case "\\": model.showBefore.toggle(); return .handled
         case "j", "J": model.showClipping.toggle(); return .handled
         case "z", "Z": model.zoom100.toggle(); return .handled
+        case "+", "=": model.zoomBy(1); return .handled
+        case "-": model.zoomBy(-1); return .handled
         default: return library.handleRatingKey(press.characters, for: [photo]) ? .handled : .ignored
         }
     }
@@ -140,7 +156,7 @@ struct EditorView: View {
                 .help("Show clipped shadows in blue and highlights in red (J)")
             Picker("Zoom", selection: $model.zoom100) {
                 Text("Fit").tag(false)
-                Text("100%").tag(true)
+                Text(model.zoom100 ? "\(Int((model.zoomLevel * 100).rounded()))%" : "100%").tag(true)
             }
             .pickerStyle(.segmented).help("Fit or 100% (Z)")
         }

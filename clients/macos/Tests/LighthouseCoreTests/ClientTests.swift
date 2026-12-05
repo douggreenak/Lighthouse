@@ -377,6 +377,15 @@ final class ToneCurveTests: XCTestCase {
 }
 
 
+final class ZoomMathTests: XCTestCase {
+    func testZoomStopsAt1600AndFallsBackToFit() {
+        XCTAssertEqual(ZoomMath.next(from: 1, steps: 1, fit: 0.3, limit: 16)!, 1.25, accuracy: 1e-9)
+        XCTAssertEqual(ZoomMath.next(from: 12, steps: 5, fit: 0.3, limit: 16)!, 16, accuracy: 1e-9)
+        XCTAssertEqual(ZoomMath.next(from: 0.5, steps: -1, fit: 0.3, limit: 16)!, 0.4, accuracy: 1e-9)
+        XCTAssertNil(ZoomMath.next(from: 0.32, steps: -1, fit: 0.3, limit: 16), "reaching the fit size ends the zoom")
+    }
+}
+
 final class MaskGeometryTests: XCTestCase {
     let box = CGRect(x: 0, y: 0, width: 300, height: 200)
 
