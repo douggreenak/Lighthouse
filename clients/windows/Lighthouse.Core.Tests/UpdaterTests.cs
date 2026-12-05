@@ -57,4 +57,34 @@ public class UpdaterTests
         Assert.Contains("robocopy 'C:\\w\\staged' 'C:\\Apps\\Light''house'", s);
         Assert.Contains("Start-Process -FilePath 'C:\\Apps\\Light''house\\Lighthouse.exe'", s);
     }
+
+    [Fact]
+    public void TheApplyScriptReallySwapsFilesAndRestarts()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "lh-upd-" + Guid.NewGuid().ToString("N"));
+        var install = Path.Combine(root, "install");
+        var staged = Path.Combine(root, "staged");
+        Directory.CreateDirectory(install);
+        Directory.CreateDirectory(Path.Combine(staged, "sub"));
+        File.WriteAllText(Path.Combine(install, "data.txt"), "old");
+        File.WriteAllText(Path.Combine(install, "keep.txt"), "mine");
+        File.WriteAllText(Path.Combine(staged, "data.txt"), "new");
+        File.WriteAllText(Path.Combine(staged, "sub", "more.txt"), "added");
+        File.WriteAllText(Path.Combine(staged, "run.cmd"), "@echo started> \"%~dp0started.txt\"\r\n");
+        var done = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit") { CreateNoWindow = true })!;
+        done.WaitForExit();
+        var script = Path.Combine(root, "apply.ps1");
+        File.WriteAllText(script, Updater.ScriptText(staged, install, "run.cmd", done.Id));
+        var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
+            $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\"") { CreateNoWindow = true })!;
+        Assert.True(p.WaitForExit(60000));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(install, "data.txt")));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(install, "keep.txt")));
+        Assert.Equal("added", File.ReadAllText(Path.Combine(install, "sub", "more.txt")));
+        Assert.False(Directory.Exists(staged));
+        for (var i = 0; i < 50 && !File.Exists(Path.Combine(install, "started.txt")); i++) Thread.Sleep(100);
+        Assert.True(File.Exists(Path.Combine(install, "started.txt")));
+        Directory.Delete(root, true);
+    }
 }
