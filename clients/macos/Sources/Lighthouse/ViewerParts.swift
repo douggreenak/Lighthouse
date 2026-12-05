@@ -209,7 +209,7 @@ struct MaskOverlay: View {
             let rect = MaskGeometry.fit(view: geo.size, image: imageSize)
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
-                    Canvas { ctx, _ in draw(a, rect, ctx) }.allowsHitTesting(false)
+                    Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture
                     ForEach(MaskGeometry.handles(a, in: rect).sorted { $0.key < $1.key }, id: \.key) { name, point in
                         Circle().fill(Color.white.opacity(0.001)).frame(width: 28, height: 28)
@@ -230,7 +230,7 @@ struct MaskOverlay: View {
         }
     }
 
-    private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: GraphicsContext) {
+    private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: inout GraphicsContext) {
         let hs = MaskGeometry.handles(a, in: r)
         var path = Path()
         if a.kind == .gradient, let c = hs["anchor"], let rot = hs["rotate"] {
