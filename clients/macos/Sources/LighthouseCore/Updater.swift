@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 
 /// What the newest GitHub release offers this Mac.
-public struct ReleaseInfo: Equatable {
+public struct ReleaseInfo: Equatable, Identifiable {
+    public var id: String { tag }
     public var tag: String
     public var version: [Int]
     public var notes: String

@@ -169,7 +169,6 @@ struct PresetsView: View {
     }
 }
 
-extension ReleaseInfo: Identifiable { var id: String { tag } }
 
 /// A newer release is available: show what is new, download it here, restart into it.
 struct UpdateSheet: View {
