@@ -385,6 +385,8 @@ struct FilterBar: View {
                 ForEach(RejectFilter.allCases) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden().fixedSize().controlSize(.small)
+            Toggle("Cull", isOn: $library.filter.undecided).toggleStyle(.button).controlSize(.small)
+                .help("Show only photos with no rating or reject yet; a photo leaves the list once you decide, and the editor moves on to the next one")
             if library.filter.isActive {
                 Button("Clear") { library.filter = LibraryFilter() }.buttonStyle(.borderless).font(.caption)
             }

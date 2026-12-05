@@ -58,6 +58,7 @@ struct LibraryFilter: Equatable {
     var minRating = 0
     var colors = Set<String>()
     var rejects = RejectFilter.all
+    var undecided = false          // cull mode: only photos with no stars and no reject
     var isActive: Bool { self != LibraryFilter() }
 }
 
@@ -116,6 +117,7 @@ final class LibraryModel {
             if !filter.text.isEmpty, !p.name.localizedCaseInsensitiveContains(filter.text) { return false }
             if filter.minRating > 0, p.rating < filter.minRating || p.rejected { return false }
             if !filter.colors.isEmpty, filter.colors.isDisjoint(with: p.labels) { return false }
+            if filter.undecided, p.rating > 0 || p.rejected { return false }
             switch filter.rejects {
             case .all: break
             case .hide: if p.rejected { return false }
@@ -495,10 +497,25 @@ final class LibraryModel {
         }
     }
 
+    /// Cull mode: the next undecided photo after the open one, worked out before a decision removes it from the list.
+    private func cullNext(after decided: [Photo], deciding: Bool) -> Photo? {
+        guard filter.undecided, deciding, let open = opened, decided.contains(open) else { return nil }
+        let shown = self.photos
+        guard let i = shown.firstIndex(of: open) else { return nil }
+        return shown.dropFirst(i + 1).first { p in !decided.contains(p) }
+    }
+
+    private func advance(to next: Photo?, deciding: Bool) {
+        guard filter.undecided, deciding, let open = opened, open.rating > 0 || open.rejected else { return }
+        opened = next        // nil closes the editor when nothing is left
+    }
+
     /// 0 to 5 stars. Setting stars also lifts a reject, as the engine does.
     func setRating(_ stars: Int, for photos: [Photo]) {
         guard !photos.isEmpty else { return }
+        let next = cullNext(after: photos, deciding: stars > 0)
         for p in photos { p.rating = stars; p.rejected = false }
+        advance(to: next, deciding: stars > 0)
         tell("set_rating", ["imgids": photos.map(\.id), "rating": stars])
     }
 
@@ -509,7 +526,9 @@ final class LibraryModel {
             for p in photos { p.rejected = false; tell("set_rating", ["imgids": [p.id], "rating": max(p.rating, 0)]) }
         } else {
             let todo = photos.filter { !$0.rejected }
+            let next = cullNext(after: todo, deciding: true)
             for p in todo { p.rejected = true }
+            advance(to: next, deciding: true)
             tell("set_rating", ["imgids": todo.map(\.id), "reject": true])
         }
     }
