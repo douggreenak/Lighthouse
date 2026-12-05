@@ -3,7 +3,8 @@ import os
 import sqlite3
 
 from .develop import ALL, stack_for
-from .lightroom import parse_lua, parse_xmp, to_values
+from . import curve as curve_mod
+from .lightroom import parse_lua, parse_xmp, to_curves, to_values
 
 TABLE = {s.key: s for s in ALL}
 CATALOG_QUERY = """
@@ -20,6 +21,17 @@ JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
 # enough): an image with only these has not been edited by anyone.
 AUTO_APPLIED = frozenset({"colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
                           "temperature", "channelmixerrgb", "filmicrgb", "sigmoid"})
+
+
+def curve_stack(crs):
+    """Stack entries for the tone curves in a Lightroom edit (none for a flat curve)."""
+    cs = to_curves(crs)
+    ident = (curve_mod.IDENTITY, "monotone")
+    full = {"rgb": ident, **{c: ident for c in curve_mod.CHANNELS[1:]}}
+    for k, nodes in cs.items():
+        full[k] = (nodes, "monotone")
+    entries = [curve_mod.entry(full["rgb"][0], "monotone"), curve_mod.channels_entry(full)]
+    return [e for e in entries if e]
 
 
 def is_edited(history):
@@ -77,7 +89,7 @@ def apply(eng, source, dry_run=False, force=False, out=print):
                 out("already has virtual copies, left alone: " + os.path.basename(path))
                 continue
             values, _unmapped = to_values(crs, TABLE)
-            if not values:
+            if not values and not curve_stack(crs):
                 continue
             if dry_run:
                 done["virtual copies"] += 1
@@ -91,7 +103,8 @@ def apply(eng, source, dry_run=False, force=False, out=print):
         values, unmapped = to_values(crs, TABLE)
         if unmapped:
             out("%s: no equivalent for %s" % (os.path.basename(path), ", ".join(unmapped)))
-        if not values:
+        curves = curve_stack(crs)
+        if not values and not curves:
             done["nothing to apply"] += 1
             continue
         if not force and copy is None and is_edited(eng.call("get_history", imgid=imgid).result(30).json):
@@ -99,7 +112,7 @@ def apply(eng, source, dry_run=False, force=False, out=print):
             out("already edited, left alone: " + os.path.basename(path))
             continue
         if not dry_run:
-            stack = stack_for({**{k: s.neutral for k, s in TABLE.items()}, **values}, set())
+            stack = curves + stack_for({**{k: s.neutral for k, s in TABLE.items()}, **values}, set())
             res = eng.call("render", input={"imgid": imgid}, width=64, height=64,
                            stack=stack).result(120)
             if res.is_error:

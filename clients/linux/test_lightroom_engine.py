@@ -49,7 +49,7 @@ def main(binary, image):
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (3, 3, ?)", ('s = { Exposure2012 = 1.5, }',))
         db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (1, 1, ?)",
                    ('s = { Exposure2012 = -0.5, Shadows2012 = 30, ToneCurvePV2012 = { 0, 0, }, }',))
-        db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (2, 2, ?)", ('s = { Contrast2012 = 0, }',))
+        db.execute("INSERT INTO Adobe_imageDevelopSettings VALUES (2, 2, ?)", ('s = { Contrast2012 = 0, ToneCurvePV2012Green = { 0, 0, 128, 170, 255, 255, }, }',))
         db.executescript("""
         CREATE TABLE AgLibraryCollection(id_local INTEGER PRIMARY KEY, name TEXT, creationId TEXT, parent INT);
         CREATE TABLE AgLibraryCollectionImage(id_local INTEGER PRIMARY KEY, collection INT, image INT);
@@ -78,10 +78,14 @@ def main(binary, image):
             assert abs(v["colorequal.hue_red"] - 10) < 0.6, v
 
             r = lr_develop.apply(eng, lr_develop.from_catalog(cat, None), out=log.append)
-            assert r["applied"] == 2 and r["nothing to apply"] == 1 and r["virtual copies"] == 1, r
+            assert r["applied"] == 3 and r["nothing to apply"] == 0 and r["virtual copies"] == 1, r
             v = edits(eng, ids["b.jpg"])
             assert abs(v["exposure.exposure"] + 0.5) < 0.01 and abs(v["shadhi.shadows"] - 30) < 0.6
             assert edits(eng, ids["c.jpg"]) == neutral_values()
+            from lighthouse_gtk import curve as cm
+            hist = eng.call("get_history", imgid=ids["c.jpg"]).result(30).json
+            chans = cm.channels_from_history(hist)
+            assert abs(chans["green"][0][1][1] - 170 / 255) < 1e-4 and chans["red"][0] == cm.IDENTITY, chans
             copies = [i for i in eng.call("list_images").result(30).json if i.get("version")]
             assert len(copies) == 1 and copies[0]["path"].endswith("b.jpg"), copies
             assert abs(edits(eng, copies[0]["imgid"])["exposure.exposure"] - 1.5) < 0.01

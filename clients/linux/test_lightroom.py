@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.develop import ALL  # noqa: E402
-from lighthouse_gtk.lightroom import parse_lua, parse_xmp, to_values  # noqa: E402
+from lighthouse_gtk.lightroom import parse_curve, parse_lua, parse_xmp, to_curves, to_values  # noqa: E402
 
 TABLE = {s.key: s for s in ALL}
 
@@ -42,11 +42,13 @@ def main():
 
     l = parse_lua(LUA)
     assert l["Exposure2012"] == "-1.25" and l["Shadows2012"] == "40" and l["Dehaze"] == "12"
-    assert l["ProcessVersion"] == "11.0" and l["ToneCurvePV2012"] == "{}"
+    assert l["ProcessVersion"] == "11.0" and l["ToneCurvePV2012"] == "0,0;128,140;255,255"
     assert l["GradientBasedCorrections"] == "{}" and "CorrectionAmount" not in l
     v, un = to_values(l, TABLE)
     assert v["exposure.exposure"] == -1.25 and v["hazeremoval.strength"] == 12
-    assert "ToneCurvePV2012" in un and "GradientBasedCorrections" in un
+    assert "ToneCurvePV2012" not in un and "GradientBasedCorrections" in un, "the curve is carried over, masks are not"
+    cs = to_curves(l)
+    assert list(cs) == ["rgb"] and abs(cs["rgb"][1][1] - 140 / 255) < 1e-9, cs
 
     v, _ = to_values({"Exposure2012": "99", "Temperature": "0"}, TABLE)
     assert v["exposure.exposure"] == 5, "clamped to the slider's range"
@@ -57,6 +59,14 @@ def main():
     assert "crop.cy" not in v and "crop.ch" not in v and un == ["CropAngle"], (v, un)
     v, _ = to_values({"HasCrop": "False", "CropLeft": "0.1"}, TABLE)
     assert "crop.cx" not in v
+    seq = ('<crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>100, 80</rdf:li>'
+           '<rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>'
+           '<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>')
+    x = parse_xmp(seq)
+    assert x["ToneCurvePV2012Blue"] == "0,0;100,80;255,255"
+    cs = to_curves(x)
+    assert list(cs) == ["blue"], "a flat curve is no edit"
+    assert parse_curve("0,0;0,255") is None and parse_curve("junk") is None
     print("lightroom test ok")
 
 

@@ -66,10 +66,18 @@ BOOKKEEPING = {
 }
 
 
+CURVE_NAMES = ("ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue")
+
+
 def parse_xmp(text):
-    """crs settings from an XMP sidecar: {name: string}."""
-    return {m.group(1): m.group(2)
-            for m in re.finditer(r'\bcrs:([A-Za-z0-9]+)="([^"]*)"', text)}
+    """crs settings from an XMP sidecar: {name: string}. A tone curve is a list of points in an rdf:Seq
+    element; it comes back as "x,y;x,y" with Lightroom's 0-255 values."""
+    out = {m.group(1): m.group(2) for m in re.finditer(r'\bcrs:([A-Za-z0-9]+)="([^"]*)"', text)}
+    for m in re.finditer(r"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>", text, re.S):
+        pts = re.findall(r"<rdf:li>\s*([-\d.]+)\s*,\s*([-\d.]+)\s*</rdf:li>", m.group(2))
+        if pts:
+            out[m.group(1)] = ";".join("%s,%s" % p for p in pts)
+    return out
 
 
 def parse_lua(text):
@@ -103,6 +111,11 @@ def parse_lua(text):
         elif depth == 0 and name and (string is not None or atom is not None):
             out[name] = string if string is not None else atom
             name = None
+    # a tone curve is a flat list of numbers: x, y, x, y, ...
+    for m in re.finditer(r"\b(ToneCurvePV2012(?:Red|Green|Blue)?)\s*=\s*{([^{}]*)}", text):
+        nums = re.findall(r"-?\d+(?:\.\d+)?", m.group(2))
+        if len(nums) >= 4 and len(nums) % 2 == 0:
+            out[m.group(1)] = ";".join("%s,%s" % (nums[i], nums[i + 1]) for i in range(0, len(nums), 2))
     return out
 
 
@@ -114,6 +127,30 @@ def _number(s):
         return float(str(s).replace("+", ""))
     except ValueError:
         return None
+
+
+def parse_curve(raw):
+    """Nodes in 0..1 from a "x,y;x,y" string (Lightroom's 0-255), or None when it is not a usable curve."""
+    try:
+        pts = [tuple(float(v) / 255 for v in pair.split(",")) for pair in str(raw).split(";")]
+    except ValueError:
+        return None
+    if not 2 <= len(pts) <= 20 or any(len(p) != 2 for p in pts):
+        return None
+    pts = [[min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)] for x, y in pts]
+    if any(b[0] <= a[0] for a, b in zip(pts, pts[1:])):
+        return None
+    return pts
+
+
+def to_curves(crs):
+    """{"rgb"|"red"|"green"|"blue": nodes} for each tone curve that does something."""
+    out = {}
+    for name, key in zip(CURVE_NAMES, ("rgb", "red", "green", "blue")):
+        nodes = parse_curve(crs.get(name))
+        if nodes and not (len(nodes) == 2 and all(abs(p[0] - p[1]) < 1e-6 for p in nodes)):
+            out[key] = nodes
+    return out
 
 
 def to_values(crs, table):
@@ -135,6 +172,8 @@ def to_values(crs, table):
         if (_number(crs.get("CropAngle")) or 0) != 0:
             unmapped.append("CropAngle")
     for name, raw in crs.items():
+        if name in CURVE_NAMES and parse_curve(raw):
+            continue                      # carried over by to_curves
         if name in BOOKKEEPING or name.startswith(("Camera", "Lens", "Crop", "Orientation")):
             continue
         n = _number(raw)
