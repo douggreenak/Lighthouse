@@ -133,6 +133,10 @@ public sealed partial class MainWindow : Window
         {
             await ShowErrorAsync(e.Message);
         }
+        catch (Exception e) when (_screenshot is not null)
+        {
+            File.WriteAllText(Path.ChangeExtension(_screenshot, ".err.txt"), e.ToString());     // a screenshot run has nobody to tell
+        }
         finally
         {
             Busy.IsActive = false;
