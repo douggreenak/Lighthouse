@@ -57,6 +57,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 - Stacks, virtual copies and snapshots (#34), with a proper compare view.
 - Find duplicates and near-duplicates; flag bursts and suggest the sharpest frame.
 - Catalog health: a verify-and-repair command, scheduled backups of the library database, and a "photos whose files moved" screen with a one-click relink.
+- ~~Projects: a welcome screen with recent projects, and a project file you save where you like with its library beside it.~~ Done in all three clients.
 - Plain files first: every edit and rating also lives in an XMP sidecar, so the catalog can be rebuilt from the photo folders. This is already how it behaves and should be stated as a promise.
 
 ### Culling and review

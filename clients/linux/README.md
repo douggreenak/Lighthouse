@@ -23,10 +23,16 @@ once the slider stops and the large preview arrives.
 
     # needs: python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-adw-1
     LIGHTHOUSE_ENGINE=build/bin/lighthouse-engine \
-        clients/linux/lighthouse-gtk [--configdir DIR] [--import-dir FOLDER]
+        clients/linux/lighthouse-gtk [PROJECT.lighthouse] [--configdir DIR] [--import-dir FOLDER]
 
-`--configdir` holds the library. The default, `~/.config/lighthouse-native`, is
-separate from the classic app's, so the two never fight over a library lock.
+With no arguments the welcome screen opens: recent projects, New project (you
+choose where the `.lighthouse` file is saved; its library folder is created
+beside it) and Open project. A project file names a library folder next to it,
+so moving the two together moves the project. `--configdir` opens a library
+folder at once, with no welcome screen. An older library at
+`~/.config/lighthouse-native` is offered on the welcome screen as "Previous
+library". It is separate from the classic app's, so the two never fight over a
+library lock.
 
 ## Layout
 
