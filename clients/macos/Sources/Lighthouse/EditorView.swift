@@ -1,3 +1,4 @@
+import Foundation
 import LighthouseCore
 import SwiftUI
 
@@ -116,7 +117,7 @@ struct EditorView: View {
             }
         }
         .background(ZoomWheel { model.zoomBy($0) })
-        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(log(v.magnification) / log(1.25)) })
+        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(Foundation.log(Double(v.magnification)) / Foundation.log(1.25)) })
     }
 
     // MARK: - keys and toolbar
