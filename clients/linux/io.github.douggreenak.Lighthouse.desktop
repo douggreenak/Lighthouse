@@ -8,5 +8,5 @@ Keywords=graphics;photography;raw;
 Exec=lighthouse-gtk
 Terminal=false
 StartupNotify=true
-Icon=darktable
+Icon=io.github.douggreenak.Lighthouse
 StartupWMClass=io.github.douggreenak.Lighthouse

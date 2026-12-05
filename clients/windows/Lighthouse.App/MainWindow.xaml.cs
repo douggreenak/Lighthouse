@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         BuildPasteOnlyMenu();
         Title = "Lighthouse";
+        try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Lighthouse.ico")); } catch (Exception) { }
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();          // Windows 11; plain on 10
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);

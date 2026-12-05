@@ -1,1 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="132.44" height="21.47" viewBox="0 0 132.44 21.47"><text x="0" y="16.7466" font-family="Lato, Ubuntu, Segoe UI, Helvetica, Arial, sans-serif" font-weight="600" font-size="20" fill="#c6c6c6">Lighthouse</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1d3a"/><stop offset="1" stop-color="#1f4e79"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffe9a3" stop-opacity="0.95"/><stop offset="1" stop-color="#ffe9a3" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beamL" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffe9a3" stop-opacity="0.95"/><stop offset="1" stop-color="#ffe9a3" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6cc" stop-opacity="0.9"/><stop offset="1" stop-color="#fff6cc" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect width="256" height="256" rx="52"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+    <circle cx="128" cy="86" r="78" fill="url(#glow)"/>
+    <polygon points="128,86 256,40 256,132" fill="url(#beam)"/>
+    <polygon points="128,86 0,40 0,132" fill="url(#beamL)"/>
+    <path d="M0 214 Q64 196 128 210 T256 206 V256 H0 Z" fill="#12335a"/>
+    <path d="M0 232 Q64 218 128 230 T256 226 V256 H0 Z" fill="#0b2442"/>
+    <polygon points="104,214 112,98 144,98 152,214" fill="#f4f6f8"/>
+    <polygon points="108.5,176 110.2,150 145.8,150 147.5,176" fill="#d93a3a"/>
+    <polygon points="112.7,126 113.7,108 142.3,108 143.3,126" fill="#d93a3a"/>
+    <rect x="106" y="94" width="44" height="8" rx="2" fill="#2b3a4d"/>
+    <rect x="112" y="68" width="32" height="26" rx="3" fill="#ffd966"/>
+    <rect x="125" y="68" width="6" height="26" fill="#e0a92a"/>
+    <polygon points="108,68 128,48 148,68" fill="#d93a3a"/>
+    <rect x="124" y="42" width="8" height="8" rx="2" fill="#2b3a4d"/>
+    <rect x="92" y="208" width="72" height="12" rx="3" fill="#3a4a5e"/>
+  </g>
+</svg>

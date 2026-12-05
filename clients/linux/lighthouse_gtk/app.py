@@ -944,6 +944,7 @@ class LighthouseApp(Adw.Application):
         self.connect("activate", self._on_activate)
 
     def _on_activate(self, _app):
+        Gtk.Window.set_default_icon_name(APP_ID)
         css = Gtk.CssProvider()
         css.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(
