@@ -55,7 +55,10 @@ public struct ToneCurve: Equatable {
     /// The stack entry for this curve: nil when it is the identity and was never applied.
     public func entry() -> [String: Any]? {
         if isIdentity { return active ? ["operation": "rgbcurve", "enabled": false] : nil }
-        let pts = nodes.map { [($0.x * 1e5).rounded() / 1e5, ($0.y * 1e5).rounded() / 1e5] }
+        let pts: [[Double]] = nodes.map { p in
+            let x = Double(p.x), y = Double(p.y)
+            return [(x * 1e5).rounded() / 1e5, (y * 1e5).rounded() / 1e5]
+        }
         return ["operation": "rgbcurve", "params": [String: Any](),
                 "curve": ["channel": 0, "type": kind, "nodes": pts] as [String: Any]]
     }
