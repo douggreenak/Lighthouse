@@ -62,7 +62,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 ### Culling and review
 
 - ~~Survey and compare views, side by side with synchronized zoom and pan.~~ Done: zoom with + and -, pan together, F to fit.
-- A cull mode that shows only unrated photos and moves on after a decision.
+- ~~A cull mode that shows only unrated photos and moves on after a decision.~~ Done: a switch in the filter; a decided photo leaves the list and the open editor moves to the next undecided one.
 - Loupe overlays: focus peaking, highlight and shadow clipping, and a focus-check that jumps to the sharpest point.
 
 ### Develop
