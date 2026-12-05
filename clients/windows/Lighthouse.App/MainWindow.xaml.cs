@@ -215,6 +215,7 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is not NavigationViewItem item) return;
         _roll = item.Tag as int?;
         _tag = item.Tag as string;
+        TitleText.Text = item.Content as string ?? "Library";
         await LoadPhotosAsync();
     }
 

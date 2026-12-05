@@ -25,7 +25,17 @@
                     <RowDefinition x:Name="GridRow" Height="*" />
                 </Grid.RowDefinitions>
 
-                <CommandBar DefaultLabelPosition="Right" HorizontalAlignment="Left"
+                <Grid Margin="24,8,16,4" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="TitleText" Text="Library" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock x:Name="CountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Style="{StaticResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+                <CommandBar Grid.Column="1" DefaultLabelPosition="Right" HorizontalAlignment="Right"
                             Background="Transparent" IsOpen="False">
                     <AppBarButton Icon="Add" Label="Import" Click="OnImport" />
                     <AppBarButton x:Name="FilterButton" Icon="Filter" Label="Filter">
@@ -73,28 +83,25 @@
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>
-                    <CommandBar.Content>
-                        <TextBlock x:Name="CountText" VerticalAlignment="Center" Margin="12,0"
-                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    </CommandBar.Content>
                 </CommandBar>
+                </Grid>
 
                 <ContentPresenter x:Name="EditorHost" Grid.Row="1" Visibility="Collapsed"
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                   Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
-                <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="16" SelectionMode="Extended"
+                <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="20,4,20,16" SelectionMode="Extended" ItemContainerStyle="{StaticResource PhotoTile}"
                           IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging"
                           DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:PhotoItem">
-                            <StackPanel Width="180" Spacing="4" Margin="4">
-                                <Border Height="140" CornerRadius="6"
-                                        Background="{ThemeResource LayerFillColorDefaultBrush}">
-                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" />
+                            <StackPanel Width="210" Spacing="0">
+                                <Border Height="158" CornerRadius="12,12,0,0"
+                                        Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}">
+                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" Margin="6,6,6,2" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" />
                                 </Border>
-                                <Grid>
-                                    <TextBlock Text="{x:Bind Stars, Mode=OneWay}" FontSize="12"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Grid Margin="12,6,12,9">
+                                    <TextBlock Text="{x:Bind Stars, Mode=OneWay}" FontSize="12" CharacterSpacing="40"
+                                               Foreground="#E3B341" />
                                     <ItemsControl ItemsSource="{x:Bind LabelBrushes, Mode=OneWay}"
                                                   HorizontalAlignment="Right">
                                         <ItemsControl.ItemsPanel>

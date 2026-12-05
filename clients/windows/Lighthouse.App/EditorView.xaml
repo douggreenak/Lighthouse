@@ -10,13 +10,20 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Margin="8,4">
+        <Grid Margin="16,10,16,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="4">
+            <Border CornerRadius="10" Padding="3" HorizontalAlignment="Left"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+            <Border.Resources>
+                <Style TargetType="Button" BasedOn="{StaticResource QuietButton}" />
+                <Style TargetType="ToggleButton" BasedOn="{StaticResource QuietToggle}" />
+            </Border.Resources>
+            <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button x:Name="BackButton" AutomationProperties.Name="Back to the library" ToolTipService.ToolTip="Back to the library (Esc)" Click="OnBack">
                     <SymbolIcon Symbol="Back" />
                 </Button>
@@ -52,6 +59,7 @@
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click)" />
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
+            </Border>
             <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
@@ -70,7 +78,7 @@
                 <ColumnDefinition x:Name="PanelColumn" Width="340" />
             </Grid.ColumnDefinitions>
 
-            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
                 <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
@@ -84,16 +92,16 @@
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
 
-            <ScrollViewer x:Name="Panel" Grid.Column="1" Padding="16,8,16,16">
+            <ScrollViewer x:Name="Panel" Grid.Column="1" Padding="16,4,20,16">
                 <StackPanel Spacing="6">
-                    <Border CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            Height="100">
+                    <Border CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Height="110">
                         <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize"
                                 ToolTipService.ToolTip="Histogram" />
                     </Border>
                     <Button Content="Reset all" HorizontalAlignment="Right" Click="OnResetAll"
                             ToolTipService.ToolTip="Put every slider back to no edit" />
-                    <StackPanel x:Name="Sections" Spacing="4" />
+                    <StackPanel x:Name="Sections" Spacing="8" />
                 </StackPanel>
             </ScrollViewer>
         </Grid>

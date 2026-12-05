@@ -137,7 +137,7 @@ public sealed partial class EditorView : UserControl
             {
                 Header = header, Content = inner, IsExpanded = section.Id == InitialSection,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            });
+            }.AsCard());
         }
         BuildCurvePanel();
         BuildLocalPanel();
@@ -244,7 +244,7 @@ public sealed partial class EditorView : UserControl
             Header = new TextBlock { Text = "Tone curve", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
             Content = inner, IsExpanded = InitialSection == "curve",
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        });
+        }.AsCard());
         DrawCurve();
     }
 
@@ -312,7 +312,7 @@ public sealed partial class EditorView : UserControl
             Header = new TextBlock { Text = "Local adjustments", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
             Content = inner, IsExpanded = InitialSection == "local",
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        });
+        }.AsCard());
     }
 
     private void RebuildLocals()
@@ -884,5 +884,19 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Add or (VirtualKey)187: e.Handled = true; ZoomBy(1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
             case VirtualKey.Subtract or (VirtualKey)189: e.Handled = true; ZoomBy(-1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
         }
+    }
+}
+
+internal static class Look
+{
+    /// <summary>The shared look of a panel section: a rounded card on the page.</summary>
+    public static Expander AsCard(this Expander e)
+    {
+        e.CornerRadius = (CornerRadius)Application.Current.Resources["CardRadius"];
+        e.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+        e.BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+        e.BorderThickness = new Thickness(1);
+        e.Padding = new Thickness(4, 0, 4, 4);
+        return e;
     }
 }
