@@ -60,4 +60,35 @@ public class ToneCurveTests
         Assert.Equal(0.4, pts[16].Y, 9);
         Assert.All(pts, p => Assert.InRange(p.Y, 0, 1));
     }
+
+    [Fact]
+    public void ChannelCurvesAreTheirOwnInstance()
+    {
+        var none = new[] { new ToneCurve(), new ToneCurve(), new ToneCurve() };
+        Assert.Null(ToneCurve.ChannelsEntry(none, false));
+        Assert.Equal(false, ToneCurve.ChannelsEntry(none, true)!["enabled"]!.GetValue<bool>());
+        var red = new ToneCurve { Kind = "cubic" };
+        red.Add(0.5, 0.7);
+        var e = ToneCurve.ChannelsEntry(new[] { red, new ToneCurve(), new ToneCurve() }, false)!;
+        Assert.Equal(7, e["multi_priority"]!.GetValue<int>());
+        var curves = e["curve"]!.AsArray();
+        Assert.Equal(3, curves.Count);
+        Assert.Equal("independent", curves[0]!["mode"]!.GetValue<string>());
+        Assert.Equal("cubic", curves[0]!["type"]!.GetValue<string>());
+        Assert.Equal(2, curves[2]!["nodes"]!.AsArray().Count);
+
+        var history = new JsonArray(new JsonObject
+        {
+            ["operation"] = "rgbcurve", ["multi_priority"] = 7, ["enabled"] = true,
+            ["curves"] = new JsonArray(new JsonObject
+            {
+                ["channel"] = 2, ["type"] = "monotone",
+                ["nodes"] = new JsonArray(new JsonArray(0.0, 0.0), new JsonArray(0.5, 0.4), new JsonArray(1.0, 1.0)),
+            }),
+        });
+        var back = ToneCurve.ChannelsFromHistory(history);
+        Assert.Equal(0.4, back[2].Nodes[1].Y, 9);
+        Assert.True(back[0].IsIdentity);
+        Assert.True(ToneCurve.FromHistory(history).IsIdentity);   // the linked curve ignores that instance
+    }
 }

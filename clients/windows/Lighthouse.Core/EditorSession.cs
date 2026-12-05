@@ -40,12 +40,24 @@ public sealed class EditorSession
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
     public List<LocalAdjustment> Locals { get; private set; } = [];
-    public ToneCurve Curve { get; private set; } = new();
+    /// <summary>The combined curve, then red, green and blue; <see cref="Curve"/> is the one on screen.</summary>
+    public ToneCurve[] Curves { get; private set; } = [new(), new(), new(), new()];
+    public int Channel { get; set; }
+    public ToneCurve Curve => Curves[Channel];
+    private bool _channelsActive;
+
+    private List<JsonObject> CurveEntries()
+    {
+        var list = new List<JsonObject>();
+        if (Curves[0].Entry() is { } linked) list.Add(linked);
+        if (ToneCurve.ChannelsEntry(Curves[1..], _channelsActive) is { } chans) list.Add(chans);
+        return list;
+    }
 
     private JsonArray FullStack()
     {
         var stack = new JsonArray();
-        if (Curve.Entry() is { } curve) stack.Add(curve);
+        foreach (var curve in CurveEntries()) stack.Add(curve);
         foreach (var e in DevelopTable.StackFor(Values, ActiveOps)) stack.Add(e!.DeepClone());
         foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
         return stack;
@@ -103,7 +115,9 @@ public sealed class EditorSession
         catch (EngineException) { }
         Values = DevelopTable.ValuesFromHistory(history);
         Locals = LocalAdjustment.FromHistory(history);
-        Curve = ToneCurve.FromHistory(history);
+        var chans = ToneCurve.ChannelsFromHistory(history);
+        Curves = [ToneCurve.FromHistory(history), chans[0], chans[1], chans[2]];
+        _channelsActive = chans.Any(c => !c.IsIdentity);
         ActiveOps = (history as JsonArray ?? []).Select(i => i!)
             .Where(i => (i["enabled"]?.GetValue<bool>() ?? false) && (i["multi_priority"]?.GetValue<int>() ?? 0) == 0)
             .Select(i => i["operation"]!.GetValue<string>()).ToHashSet();
@@ -339,16 +353,20 @@ public sealed class EditorSession
     {
         var stack = DevelopTable.StackFor(Values, ActiveOps);
         var localEntries = LocalAdjustment.Stack(Locals);
-        var curveEntry = Curve.Entry();
-        if (stack.Count == 0 && localEntries.Count == 0 && curveEntry is null) return;
-        if (curveEntry is not null) Curve.Active = !Curve.IsIdentity;
+        var curveEntries = CurveEntries();
+        if (stack.Count == 0 && localEntries.Count == 0 && curveEntries.Count == 0) return;
+        if (curveEntries.Count > 0)
+        {
+            Curves[0].Active = !Curves[0].IsIdentity;
+            _channelsActive = Curves.Skip(1).Any(c => !c.IsIdentity);
+        }
         var on = DevelopTable.OpsOn(stack);
         var off = DevelopTable.OpsOff(stack);
         ActiveOps = ActiveOps.Union(on).Except(off).ToHashSet();
         foreach (var a in Locals) a.Commit(localEntries);
         Locals.RemoveAll(a => a.Removed);
         var sent = new JsonArray();
-        if (curveEntry is not null) sent.Add(curveEntry);
+        foreach (var ce in curveEntries) sent.Add(ce);
         foreach (var e in stack) sent.Add(e!.DeepClone());
         foreach (var e in localEntries) sent.Add(e);
         try

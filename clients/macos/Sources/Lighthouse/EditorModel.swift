@@ -21,7 +21,20 @@ final class EditorModel {
     var busy = false
     var status = ""
     var undoCount = 0
-    var curve = ToneCurve()
+    /// The combined curve, then red, green and blue; `curve` is the one on screen.
+    var curves = [ToneCurve(), ToneCurve(), ToneCurve(), ToneCurve()]
+    var channel = 0
+    private var channelsActive = false
+    var curve: ToneCurve {
+        get { curves[channel] }
+        set { curves[channel] = newValue }
+    }
+    private func curveEntries() -> [[String: Any]] {
+        var list = [[String: Any]]()
+        if let linked = curves[0].entry() { list.append(linked) }
+        if let chans = ToneCurve.channelsEntry(Array(curves[1...]), wasActive: channelsActive) { list.append(chans) }
+        return list
+    }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var redoCount = 0
 
@@ -73,7 +86,9 @@ final class EditorModel {
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
             locals = LocalAdjustment.from(history: history)
-            curve = ToneCurve.from(history: history)
+            let chans = ToneCurve.channels(fromHistory: history)
+            curves = [ToneCurve.from(history: history), chans[0], chans[1], chans[2]]
+            channelsActive = chans.contains { !$0.isIdentity }
             activeOps = Set(history.compactMap {
                 ($0["enabled"] as? Bool == true && ($0["multi_priority"] as? Int ?? 0) == 0)
                     ? $0["operation"] as? String : nil })
@@ -197,7 +212,7 @@ final class EditorModel {
     private func requestPreview() {
         seq += 1
         let mine = seq
-        let stack = (curve.entry().map { [$0] } ?? []) + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
+        let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
         let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
         busy = true
         Task {
@@ -253,9 +268,12 @@ final class EditorModel {
         commitTask?.cancel()
         let stack = Develop.stack(for: values, activeOps: activeOps)
         let localEntries = LocalAdjustment.stack(locals)
-        let curveEntries = curve.entry().map { [$0] } ?? []
+        let curveEntries = self.curveEntries()
         guard !stack.isEmpty || !localEntries.isEmpty || !curveEntries.isEmpty else { return }
-        if !curveEntries.isEmpty { curve.active = !curve.isIdentity }
+        if !curveEntries.isEmpty {
+            curves[0].active = !curves[0].isIdentity
+            channelsActive = curves[1...].contains { !$0.isIdentity }
+        }
         activeOps = activeOps.union(Develop.opsOn(stack)).subtracting(Develop.opsOff(stack))
         for i in locals.indices { locals[i].commit(localEntries) }
         locals.removeAll { $0.removed }

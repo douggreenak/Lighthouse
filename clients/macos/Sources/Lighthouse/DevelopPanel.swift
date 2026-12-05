@@ -291,7 +291,8 @@ struct CurveSection: View {
                                 let pt = CGPoint(x: p.x * size.width, y: (1 - p.y) * size.height)
                                 if k == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
                             }
-                            ctx.stroke(line, with: .color(.white), lineWidth: 2)
+                            let tint: Color = [Color.white, Color(red: 1, green: 0.35, blue: 0.35), Color(red: 0.4, green: 0.9, blue: 0.4), Color(red: 0.45, green: 0.6, blue: 1)][model.channel]
+                            ctx.stroke(line, with: .color(tint), lineWidth: 2)
                             for (i, p) in model.curve.nodes.enumerated() {
                                 let r: CGFloat = i == grab ? 7 : 5
                                 let rect = CGRect(x: p.x * size.width - r, y: (1 - p.y) * size.height - r, width: 2 * r, height: 2 * r)
@@ -324,6 +325,11 @@ struct CurveSection: View {
                 .accessibilityElement()
                 .accessibilityLabel("Tone curve")
                 .accessibilityHint("Drag a point to move it, click to add one, double-click a point to remove it")
+                Picker("Channel", selection: $model.channel) {
+                    Text("RGB").tag(0); Text("Red").tag(1); Text("Green").tag(2); Text("Blue").tag(3)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .onChange(of: model.channel) { grab = nil; selected = nil }
                 HStack {
                     Picker("Spline", selection: Binding(get: { model.curve.kind }, set: { k in model.editCurve { $0.kind = k } })) {
                         ForEach(ToneCurve.kinds, id: \.key) { Text($0.label).tag($0.key) }

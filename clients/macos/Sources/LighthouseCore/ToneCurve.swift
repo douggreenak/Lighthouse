@@ -63,6 +63,40 @@ public struct ToneCurve: Equatable {
                 "curve": ["channel": 0, "type": kind, "nodes": pts] as [String: Any]]
     }
 
+    /// The rgbcurve instance that holds the red, green and blue curves, apart from the linked one (0) and the locals (1-6).
+    public static let channelInstance = 7
+
+    /// The stack entry for the red, green and blue curves (independent channels): nil when all are the identity and never applied.
+    public static func channelsEntry(_ rgb: [ToneCurve], wasActive: Bool) -> [String: Any]? {
+        if rgb.allSatisfy({ $0.isIdentity }) {
+            return wasActive ? ["operation": "rgbcurve", "multi_priority": channelInstance, "enabled": false] : nil
+        }
+        var curves = [[String: Any]]()
+        for (i, c) in rgb.enumerated() {
+            let pts: [[Double]] = c.nodes.map { p in
+                let x = Double(p.x), y = Double(p.y)
+                return [(x * 1e5).rounded() / 1e5, (y * 1e5).rounded() / 1e5]
+            }
+            curves.append(["channel": i, "mode": "independent", "type": c.kind, "nodes": pts])
+        }
+        return ["operation": "rgbcurve", "multi_priority": channelInstance, "create": true,
+                "params": [String: Any](), "curve": curves]
+    }
+
+    /// The red, green and blue curves from the per-channel instance in a get_history result; identities when there is none.
+    public static func channels(fromHistory history: [[String: Any]]) -> [ToneCurve] {
+        var rgb = [ToneCurve(), ToneCurve(), ToneCurve()]
+        guard let item = history.last(where: { $0["operation"] as? String == "rgbcurve" && ($0["multi_priority"] as? Int ?? 0) == channelInstance }),
+              item["enabled"] as? Bool == true, let curves = item["curves"] as? [[String: Any]] else { return rgb }
+        for cv in curves {
+            guard let ch = cv["channel"] as? Int, (0...2).contains(ch),
+                  let pts = cv["nodes"] as? [[NSNumber]], pts.count >= minNodes else { continue }
+            rgb[ch].nodes = pts.map { CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) }
+            rgb[ch].kind = cv["type"] as? String ?? "monotone"
+        }
+        return rgb
+    }
+
     /// The last enabled rgbcurve's first channel in a get_history result, or the identity.
     public static func from(history: [[String: Any]]) -> ToneCurve {
         var c = ToneCurve()

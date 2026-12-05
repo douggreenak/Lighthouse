@@ -142,6 +142,7 @@ public sealed partial class EditorView : UserControl
     private Canvas? _curveCanvas;
     private int? _curveGrab;
     private ComboBox? _curveKind;
+    private ComboBox _curveChannel = null!;
     private const double CurveSize = 240;
 
     private void BuildCurvePanel()
@@ -211,9 +212,24 @@ public sealed partial class EditorView : UserControl
             _session.Curve.Kind = ToneCurve.Kinds[_curveKind.SelectedIndex].Key;
             if (!_session.Curve.IsIdentity) _session.CurveChanged();
         };
+        _curveChannel = new ComboBox();
+        foreach (var n in new[] { "RGB", "Red", "Green", "Blue" }) _curveChannel.Items.Add(n);
+        _curveChannel.SelectedIndex = 0;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveChannel, "Curve channel");
+        _curveChannel.SelectionChanged += (_, _) =>
+        {
+            if (_curveChannel.SelectedIndex < 0) return;
+            _session.Channel = _curveChannel.SelectedIndex;
+            _curveGrab = null;
+            _applying = true;
+            _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
+            _applying = false;
+            DrawCurve();
+        };
         var reset = new Button { Content = "Reset curve" };
         reset.Click += (_, _) => { _session.Curve.Reset(); _curveGrab = null; CurveEdited(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        row.Children.Add(_curveChannel);
         row.Children.Add(_curveKind);
         row.Children.Add(reset);
         inner.Children.Add(_curveCanvas);
@@ -243,7 +259,11 @@ public sealed partial class EditorView : UserControl
     {
         if (_curveCanvas is null) return;
         _curveCanvas.Children.Clear();
-        var white = new SolidColorBrush(Colors.White);
+        var white = new SolidColorBrush(_session.Channel switch
+        {
+            1 => Color.FromArgb(255, 255, 90, 90), 2 => Color.FromArgb(255, 100, 230, 100), 3 => Color.FromArgb(255, 115, 150, 255),
+            _ => Colors.White,
+        });
         _curveCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
         {
             X1 = 0, Y1 = CurveSize, X2 = CurveSize, Y2 = 0, Stroke = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), StrokeThickness = 1,

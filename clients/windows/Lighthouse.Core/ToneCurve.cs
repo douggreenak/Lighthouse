@@ -74,6 +74,45 @@ public sealed class ToneCurve
         };
     }
 
+    /// <summary>Instance of rgbcurve that holds the red, green and blue curves, apart from the linked one (0) and the locals (1-6).</summary>
+    public const int ChannelInstance = 7;
+
+    /// <summary>The stack entry for the red, green and blue curves (independent channels): null when all are the identity and never applied.</summary>
+    public static JsonObject? ChannelsEntry(IReadOnlyList<ToneCurve> rgb, bool wasActive)
+    {
+        if (rgb.All(c => c.IsIdentity))
+            return wasActive ? new JsonObject { ["operation"] = "rgbcurve", ["multi_priority"] = ChannelInstance, ["enabled"] = false } : null;
+        var curves = new JsonArray();
+        for (var i = 0; i < 3; i++)
+            curves.Add(new JsonObject
+            {
+                ["channel"] = i, ["mode"] = "independent", ["type"] = rgb[i].Kind,
+                ["nodes"] = new JsonArray(rgb[i].Nodes.Select(p => (JsonNode)new JsonArray(Math.Round(p.X, 5), Math.Round(p.Y, 5))).ToArray()),
+            });
+        return new JsonObject
+        {
+            ["operation"] = "rgbcurve", ["multi_priority"] = ChannelInstance, ["create"] = true, ["params"] = new JsonObject(), ["curve"] = curves,
+        };
+    }
+
+    /// <summary>The red, green and blue curves from the per-channel instance in a get_history result; identities when there is none.</summary>
+    public static ToneCurve[] ChannelsFromHistory(JsonNode? history)
+    {
+        var rgb = new[] { new ToneCurve(), new ToneCurve(), new ToneCurve() };
+        JsonNode? item = null;
+        foreach (var h in history as JsonArray ?? [])
+            if (h?["operation"]?.GetValue<string>() == "rgbcurve" && (h["multi_priority"]?.GetValue<int>() ?? 0) == ChannelInstance) item = h;
+        if (item?["enabled"]?.GetValue<bool>() != true || item["curves"] is not JsonArray curves) return rgb;
+        foreach (var cv in curves)
+        {
+            var ch = cv?["channel"]?.GetValue<int>() ?? -1;
+            if (ch < 0 || ch > 2 || cv!["nodes"] is not JsonArray { Count: >= MinNodes } pts) continue;
+            rgb[ch].Nodes = pts.Select(p => (p![0]!.GetValue<double>(), p[1]!.GetValue<double>())).ToList();
+            rgb[ch].Kind = cv["type"]?.GetValue<string>() ?? "monotone";
+        }
+        return rgb;
+    }
+
     /// <summary>The last enabled rgbcurve's first channel in a get_history result, or the identity.</summary>
     public static ToneCurve FromHistory(JsonNode? history)
     {

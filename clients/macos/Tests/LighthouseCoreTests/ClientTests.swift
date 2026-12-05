@@ -362,6 +362,31 @@ final class ToneCurveTests: XCTestCase {
 }
 
 
+final class ChannelCurveTests: XCTestCase {
+    func testChannelCurvesAreTheirOwnInstance() throws {
+        let none = [ToneCurve(), ToneCurve(), ToneCurve()]
+        XCTAssertNil(ToneCurve.channelsEntry(none, wasActive: false))
+        XCTAssertEqual(ToneCurve.channelsEntry(none, wasActive: true)?["enabled"] as? Bool, false)
+        var red = ToneCurve()
+        red.kind = "cubic"
+        _ = red.add(x: 0.5, y: 0.7)
+        let e = try XCTUnwrap(ToneCurve.channelsEntry([red, ToneCurve(), ToneCurve()], wasActive: false))
+        XCTAssertEqual(e["multi_priority"] as? Int, 7)
+        let curves = try XCTUnwrap(e["curve"] as? [[String: Any]])
+        XCTAssertEqual(curves.count, 3)
+        XCTAssertEqual(curves[0]["mode"] as? String, "independent")
+        XCTAssertEqual(curves[0]["type"] as? String, "cubic")
+        XCTAssertEqual((curves[2]["nodes"] as? [[Double]])?.count, 2)
+
+        let history: [[String: Any]] = [["operation": "rgbcurve", "multi_priority": 7, "enabled": true,
+            "curves": [["channel": 2, "type": "monotone", "nodes": [[NSNumber(value: 0.0), NSNumber(value: 0.0)], [NSNumber(value: 0.5), NSNumber(value: 0.4)], [NSNumber(value: 1.0), NSNumber(value: 1.0)]]]]]]
+        let back = ToneCurve.channels(fromHistory: history)
+        XCTAssertEqual(Double(back[2].nodes[1].y), 0.4, accuracy: 1e-9)
+        XCTAssertTrue(back[0].isIdentity)
+        XCTAssertTrue(ToneCurve.from(history: history).isIdentity)   // the linked curve ignores that instance
+    }
+}
+
 final class UpdaterTests: XCTestCase {
     func testTagsAndOrder() {
         XCTAssertEqual(Updater.parseTag("v0.10.2"), [0, 10, 2])
