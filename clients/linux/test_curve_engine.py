@@ -44,6 +44,22 @@ def main(binary, image):
             curves = [h for h in hist if h["operation"] == "rgbcurve"][-1]["curves"]
             assert curves[0]["type"] == "catmull" and len(curves[0]["nodes"]) == 4, curves
             assert abs(curves[0]["nodes"][1][1] - 0.4) < 1e-6, curves
+
+            # independent channels: a lifted red curve alone is not the same picture as the linked lift
+            lift = [[0, 0], [0.5, 0.8], [1, 1]]
+            red = [{"operation": "rgbcurve", "params": {}, "curve": [
+                {"channel": 0, "mode": "independent", "nodes": lift}, {"channel": 1, "nodes": [[0, 0], [1, 1]]},
+                {"channel": 2, "nodes": [[0, 0], [1, 1]]}]}]
+            r1 = eng.call("preview", imgid=imgid, size=200, stack=red).result(120)
+            assert not r1.is_error, r1.text
+            assert len(r1.image_bytes) != lifted and r1.image_bytes != eng.call(
+                "preview", imgid=imgid, size=200, stack=stack(lift)).result(120).image_bytes, "red-only equals linked"
+            assert not eng.call("render", input={"imgid": imgid}, width=64, height=64, stack=red).result(120).is_error
+            hist = eng.call("get_history", imgid=imgid).result(30).json
+            curves = [h for h in hist if h["operation"] == "rgbcurve"][-1]["curves"]
+            assert len(curves) == 3 and curves[0]["mode"] == "independent", curves
+            bad = [{"operation": "rgbcurve", "params": {}, "curve": {"mode": "sideways", "nodes": lift}}]
+            assert eng.call("render", input={"imgid": imgid}, width=64, height=64, stack=bad).result(60).is_error
         finally:
             eng.close()
     print("curve ok")

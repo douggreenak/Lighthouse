@@ -1116,10 +1116,12 @@ typedef struct
   _curve_node_t nodes[3][20];
   int num_nodes[3];
   int type[3];
+  int autoscale;   // 0 linked: channel 0 is applied to R, G and B; 1 independent: channels 0, 1, 2 are R, G, B
 } _rgbcurve_head_t;
 
-// entry "curve": {channel: 0..2, nodes: [[x, y], ...], type: cubic|catmull|monotone}. x must rise strictly
-// within 0..1, with 2 to 20 nodes, because the module's spline code assumes it
+// entry "curve": {channel: 0..2, nodes: [[x, y], ...], type: cubic|catmull|monotone, mode: linked|independent}, or
+// an array of those. x must rise strictly within 0..1, with 2 to 20 nodes, because the module's spline code assumes it.
+// "mode" sets how the three channels are read (see _rgbcurve_head_t::autoscale)
 static gboolean _apply_curve(const char *op, uint8_t *blob, size_t size, JsonObject *curve, char **err)
 {
   if(g_strcmp0(op, "rgbcurve") || size < sizeof(_rgbcurve_head_t))
@@ -1157,6 +1159,13 @@ static gboolean _apply_curve(const char *op, uint8_t *blob, size_t size, JsonObj
       _seterr(err, "curve node %u is outside 0..1 or not to the right of the one before", i);
       return FALSE;
     }
+  }
+  if(json_object_has_member(curve, "mode"))
+  {
+    const char *m = json_object_get_string_member(curve, "mode");
+    if(!g_strcmp0(m, "linked")) h->autoscale = 0;
+    else if(!g_strcmp0(m, "independent")) h->autoscale = 1;
+    else { _seterr(err, "curve mode must be linked or independent"); return FALSE; }
   }
   memset(h->nodes[ch], 0, sizeof(h->nodes[ch]));
   memcpy(h->nodes[ch], tmp, n * sizeof(_curve_node_t));
@@ -1283,11 +1292,22 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
   if(json_object_has_member(entry, "curve"))
   {
     JsonNode *cn = json_object_get_member(entry, "curve");
-    if(!JSON_NODE_HOLDS_OBJECT(cn)) { _seterr(err, "'curve' for '%s' must be an object", op); g_free(blob); return FALSE; }
-    if(size == (size_t)mod->params_size && !_apply_curve(op, blob, size, json_node_get_object(cn), err))
+    if(!JSON_NODE_HOLDS_OBJECT(cn) && !JSON_NODE_HOLDS_ARRAY(cn))
     {
+      _seterr(err, "'curve' for '%s' must be an object or an array of objects", op);
       g_free(blob);
       return FALSE;
+    }
+    const guint ncurves = JSON_NODE_HOLDS_ARRAY(cn) ? json_array_get_length(json_node_get_array(cn)) : 1;
+    for(guint ci = 0; ci < ncurves && size == (size_t)mod->params_size; ci++)
+    {
+      JsonNode *one = JSON_NODE_HOLDS_ARRAY(cn) ? json_array_get_element(json_node_get_array(cn), ci) : cn;
+      if(!JSON_NODE_HOLDS_OBJECT(one) || !_apply_curve(op, blob, size, json_node_get_object(one), err))
+      {
+        if(err && !*err) _seterr(err, "each 'curve' must be an object");
+        g_free(blob);
+        return FALSE;
+      }
     }
   }
   if(size != (size_t)mod->params_size)
@@ -2834,6 +2854,8 @@ char *dt_bridge_get_history_json(int imgid, char **err)
         json_builder_begin_object(b);
         json_builder_set_member_name(b, "channel");
         json_builder_add_int_value(b, ch);
+        json_builder_set_member_name(b, "mode");
+        json_builder_add_string_value(b, h->autoscale == 1 ? "independent" : "linked");
         json_builder_set_member_name(b, "type");
         json_builder_add_string_value(b, h->type[ch] == 0 ? "cubic" : h->type[ch] == 1 ? "catmull" : "monotone");
         json_builder_set_member_name(b, "nodes");
