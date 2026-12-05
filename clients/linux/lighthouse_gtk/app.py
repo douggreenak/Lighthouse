@@ -38,6 +38,7 @@ CSS = b"""
 .stars { letter-spacing: 1px; font-size: 0.85em; }
 .viewer-surface { background: @view_bg_color; }
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
+.local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
 """
 
@@ -156,6 +157,7 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def _build_content(self):
         header = Adw.HeaderBar()
+        self.content_header = header
         import_btn = Gtk.Button(label="Import", tooltip_text="Add photos from a folder")
         import_btn.add_css_class("suggested-action")
         import_btn.connect("clicked", self._on_import)
@@ -655,6 +657,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.editor = EditorPage(self, photo)
         self.editor_slot.set_child(self.editor)
         self.editor_slot.set_visible(True)
+        self.content_header.set_visible(False)     # the editor has its own bar; one set of window buttons
         self.stack.set_vexpand(False)
         self.stack.set_size_request(-1, 150)     # the grid becomes a strip
         self.editor.grab_focus()
@@ -665,6 +668,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.editor = None
         self.editor_slot.set_child(None)
         self.editor_slot.set_visible(False)
+        self.content_header.set_visible(True)
         self.stack.set_size_request(-1, -1)
         self.stack.set_vexpand(True)
         self.grid.grab_focus()

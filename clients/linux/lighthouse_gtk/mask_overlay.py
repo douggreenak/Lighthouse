@@ -1,0 +1,105 @@
+"""The selected local adjustment's mask drawn on the picture, with handles to drag (the geometry is in local_overlay)."""
+import math
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk  # noqa: E402
+
+from . import local_overlay as geo  # noqa: E402
+
+
+class MaskOverlay(Gtk.DrawingArea):
+    """`get_adjustment()` gives what to draw (or None); `moved()` follows each drag step, `released()` the end."""
+
+    def __init__(self, picture, get_adjustment, moved, released):
+        super().__init__(hexpand=True, vexpand=True, can_target=False)
+        self.picture, self.get_adjustment, self.moved, self.released = picture, get_adjustment, moved, released
+        self._grab = None
+        self._start = (0.0, 0.0)
+        self.set_draw_func(self._draw)
+        # on the container above, so a press that misses every handle falls through to the picture
+        self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self.gesture.connect("drag-begin", self._begin)
+        self.gesture.connect("drag-update", self._update)
+        self.gesture.connect("drag-end", self._end)
+
+    def _rect(self):
+        p = self.picture.get_paintable()
+        w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
+        return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+
+    def _begin(self, gesture, x, y):
+        a = self.get_adjustment()
+        if a is None:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        # the gesture sits on the overlay container; the drawing area fills it, so the coordinates agree
+        self._grab = geo.hit(a.shape, self._rect(), x, y)
+        if self._grab is None:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        self._start = (x, y)
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _update(self, _g, dx, dy):
+        a = self.get_adjustment()
+        if a is None or self._grab is None:
+            return
+        shape = geo.drag(a.shape, self._grab, self._start[0] + dx, self._start[1] + dy, self._rect())
+        a.shape.clear()
+        a.shape.update(shape)
+        self.queue_draw()
+        self.moved()
+
+    def _end(self, *_a):
+        if self._grab is not None:
+            self._grab = None
+            self.released()
+
+    def _draw(self, _area, cr, w, h):
+        a = self.get_adjustment()
+        rect = self._rect()
+        if a is None or rect[2] <= 0:
+            return
+        shape = a.shape
+        hs = geo.handles(shape, rect)
+
+        def stroke():
+            cr.set_source_rgba(0, 0, 0, 0.55)
+            cr.set_line_width(4)
+            cr.stroke_preserve()
+            cr.set_source_rgba(1, 1, 1, 0.95)
+            cr.set_line_width(1.5)
+            cr.stroke()
+
+        cr.rectangle(*rect)
+        cr.clip()
+        if shape["type"] == "gradient":
+            ax, ay = hs["anchor"]
+            dx, dy = geo.gradient_dir(shape["rotation"])
+            L = max(w, h) * 2
+            cr.move_to(ax - dy * L, ay + dx * L)          # the line across the gradient
+            cr.line_to(ax + dy * L, ay - dx * L)
+            stroke()
+            cr.move_to(ax, ay)
+            cr.line_to(*hs["rotate"])
+            stroke()
+        else:
+            cx, cy = hs["center"]
+            u, _v = geo.ellipse_axes(shape["rotation"])
+            unit = min(rect[2], rect[3])
+            cr.save()
+            cr.translate(cx, cy)
+            cr.rotate(math.atan2(u[1], u[0]))
+            cr.scale(max(shape["radius"][0] * unit, 1), max(shape["radius"][1] * unit, 1))
+            cr.arc(0, 0, 1, 0, 2 * math.pi)
+            cr.restore()
+            stroke()
+        for name, (hx, hy) in hs.items():
+            cr.arc(hx, hy, 6 if name in ("anchor", "center") else 5, 0, 2 * math.pi)
+            cr.set_source_rgba(0.2, 0.55, 1.0, 1.0)
+            cr.fill_preserve()
+            cr.set_source_rgba(1, 1, 1, 1)
+            cr.set_line_width(1.5)
+            cr.stroke()

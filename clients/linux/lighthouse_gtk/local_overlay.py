@@ -1,0 +1,91 @@
+"""Geometry for dragging a local adjustment's mask on the picture. Free of GTK so it can be tested without a display.
+
+The picture is drawn fitted into its widget (CONTAIN), so a point is a fraction of the image and `rect` is where the
+image sits in the widget: (x, y, width, height) in pixels. Calibrated against the engine's masks (see
+test_local_overlay.py): a gradient with rotation r is full toward (-sin r, -cos r) (y down), an ellipse's first radius
+runs along (cos r, sin r), its second across that, and both radii are fractions of the image's shorter side.
+"""
+import math
+
+ROTATE_REACH = 70        # pixels from a gradient's anchor to its rotate handle
+HIT = 12                 # pixels within which a press grabs a handle
+
+
+def fit_rect(widget_w, widget_h, image_w, image_h):
+    """Where an image of image_w x image_h sits when fitted into the widget."""
+    if min(widget_w, widget_h, image_w, image_h) <= 0:
+        return (0.0, 0.0, 0.0, 0.0)
+    s = min(widget_w / image_w, widget_h / image_h)
+    w, h = image_w * s, image_h * s
+    return ((widget_w - w) / 2, (widget_h - h) / 2, w, h)
+
+
+def _px(rect, fx, fy):
+    return rect[0] + fx * rect[2], rect[1] + fy * rect[3]
+
+
+def _unit(rect):
+    return min(rect[2], rect[3])
+
+
+def gradient_dir(rotation):
+    r = math.radians(rotation)
+    return -math.sin(r), -math.cos(r)
+
+
+def ellipse_axes(rotation):
+    r = math.radians(rotation)
+    return (math.cos(r), math.sin(r)), (-math.sin(r), math.cos(r))
+
+
+def handles(shape, rect):
+    """{name: (px, py)} for the points a user can grab."""
+    if shape["type"] == "gradient":
+        ax, ay = _px(rect, *shape["anchor"])
+        dx, dy = gradient_dir(shape["rotation"])
+        return {"anchor": (ax, ay), "rotate": (ax + dx * ROTATE_REACH, ay + dy * ROTATE_REACH)}
+    cx, cy = _px(rect, *shape["center"])
+    u, v = ellipse_axes(shape["rotation"])
+    rx, ry = shape["radius"][0] * _unit(rect), shape["radius"][1] * _unit(rect)
+    return {"center": (cx, cy), "rx": (cx + u[0] * rx, cy + u[1] * rx), "ry": (cx + v[0] * ry, cy + v[1] * ry)}
+
+
+def hit(shape, rect, px, py, reach=HIT):
+    """The handle nearest to (px, py) within `reach` pixels, or None. Handles that overlap favor the later ones."""
+    best, best_d = None, reach * reach
+    for name, (hx, hy) in handles(shape, rect).items():
+        d = (hx - px) ** 2 + (hy - py) ** 2
+        if d <= best_d:
+            best, best_d = name, d
+    return best
+
+
+def _clamp01(v):
+    return min(max(v, 0.0), 1.0)
+
+
+def drag(shape, handle, px, py, rect):
+    """A copy of `shape` with `handle` moved to (px, py)."""
+    out = {k: (list(v) if isinstance(v, list) else v) for k, v in shape.items()}
+    if rect[2] <= 0 or rect[3] <= 0:
+        return out
+    fx, fy = _clamp01((px - rect[0]) / rect[2]), _clamp01((py - rect[1]) / rect[3])
+    if handle == "anchor":
+        out["anchor"] = [fx, fy]
+    elif handle == "center":
+        out["center"] = [fx, fy]
+    elif handle == "rotate":
+        ax, ay = _px(rect, *shape["anchor"])
+        vx, vy = px - ax, py - ay
+        if math.hypot(vx, vy) > 1:
+            out["rotation"] = math.degrees(math.atan2(-vx, -vy))
+    elif handle in ("rx", "ry"):
+        cx, cy = _px(rect, *shape["center"])
+        vx, vy = px - cx, py - cy
+        dist = math.hypot(vx, vy)
+        i = 0 if handle == "rx" else 1
+        out["radius"][i] = min(max(dist / _unit(rect), 0.01), 1.0)
+        if dist > 1:
+            angle = math.degrees(math.atan2(vy, vx))
+            out["rotation"] = (angle if handle == "rx" else angle - 90) % 180
+    return out

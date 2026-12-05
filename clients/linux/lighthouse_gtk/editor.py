@@ -17,6 +17,7 @@ from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa
 from . import local as local_adj  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
+from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
@@ -104,6 +105,9 @@ class EditorPage(Gtk.Box):
         self._build_zoom_input()
         overlay = Gtk.Overlay(child=self.scroller)
         overlay.add_overlay(self.spinner)
+        self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released)
+        overlay.add_overlay(self.mask_view)
+        overlay.add_controller(self.mask_view.gesture)
 
         split = Adw.OverlaySplitView(sidebar_position=Gtk.PackType.END,
                                      max_sidebar_width=340, min_sidebar_width=280,
@@ -145,7 +149,7 @@ class EditorPage(Gtk.Box):
         chead.append(Gtk.Image(icon_name="media-playlist-shuffle-symbolic"))
         chead.append(Gtk.Label(label="Tone curve", css_classes=["title-4"]))
         box.append(Gtk.Expander(label_widget=chead, child=self.curve_panel))
-        self.local_panel = LocalPanel(self._local_changed)
+        self.local_panel = LocalPanel(self._local_changed, self._mask_selected)
         head = Gtk.Box(spacing=8)
         head.append(Gtk.Image(icon_name="edit-select-symbolic"))
         head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))
@@ -237,6 +241,7 @@ class EditorPage(Gtk.Box):
         self.picture.set_valign(Gtk.Align.START if on else Gtk.Align.FILL)
         self.scroller.set_cursor_from_name("grab" if on else None)
         self._recenter = on
+        self.mask_view.queue_draw()
         self._request_preview()
 
     def _center(self):
@@ -695,8 +700,25 @@ class EditorPage(Gtk.Box):
         self._schedule_settle()
         self._schedule_commit()
 
+    def local_panel_adjustment(self):
+        """The mask to draw on the picture: the selected local adjustment, unless the picture is zoomed or panned."""
+        if self.zoomed or not hasattr(self, "local_panel"):
+            return None
+        a = self.local_panel.selected
+        return a if a is not None and not a.removed else None
+
+    def _mask_selected(self):
+        self.mask_view.queue_draw()
+
+    def _mask_moved(self):
+        self._local_changed()
+
+    def _mask_released(self):
+        self.local_panel.refresh()
+
     def _local_changed(self, removed=False):
         """A local adjustment was added, moved or removed: preview it and save it shortly."""
+        self.mask_view.queue_draw()
         self._request_preview(DRAG_SIZE)
         self._schedule_settle()
         self._schedule_commit()

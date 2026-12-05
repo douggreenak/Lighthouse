@@ -32,9 +32,12 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
 class LocalPanel(Gtk.Box):
     """`changed()` is called after any edit; the editor then previews and saves `adjustments`."""
 
-    def __init__(self, changed):
+    def __init__(self, changed, selected=None):
+        """`selected()` is called when another adjustment becomes the one drawn on the picture."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
+        self.on_selected = selected or (lambda: None)
+        self.selected = None             # the adjustment whose mask is drawn on the picture
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         add = Gtk.Box(spacing=8)
@@ -47,6 +50,18 @@ class LocalPanel(Gtk.Box):
 
     def set_adjustments(self, adjustments):
         self.adjustments = list(adjustments)
+        self.selected = self.adjustments[0] if self.adjustments else None
+        self._rebuild()
+        self.on_selected()
+
+    def select(self, a):
+        if self.selected is not a:
+            self.selected = a
+            self._rebuild_styles()
+            self.on_selected()
+
+    def refresh(self):
+        """The mask was moved on the picture: show its new numbers in the sliders."""
         self._rebuild()
 
     def _add(self, kind):
@@ -54,12 +69,17 @@ class LocalPanel(Gtk.Box):
         if a is None:
             return
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
+        self.selected = a
         self._rebuild()
+        self.on_selected()
         self.changed()
 
     def _remove(self, a):
         a.removed = True
+        if self.selected is a:
+            self.selected = next((x for x in self.adjustments if not x.removed), None)
         self._rebuild()
+        self.on_selected()
         self.changed(removed=True)
 
     def _rebuild(self):
@@ -67,9 +87,19 @@ class LocalPanel(Gtk.Box):
         while child:
             self.cards.remove(child)
             child = self.cards.get_first_child()
+        self._cards = {}
         for a in self.adjustments:
             if not a.removed:
-                self.cards.append(self._card(a))
+                card = self._card(a)
+                self._cards[id(a)] = card
+                self.cards.append(card)
+        self._rebuild_styles()
+
+    def _rebuild_styles(self):
+        for a in self.adjustments:
+            card = self._cards.get(id(a))
+            if card is not None:
+                (card.add_css_class if a is self.selected else card.remove_css_class)("local-selected")
 
     def _card(self, a):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card"],
@@ -77,6 +107,9 @@ class LocalPanel(Gtk.Box):
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=10, margin_bottom=10,
                         margin_start=10, margin_end=10)
         card.append(inner)
+        pick = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        pick.connect("pressed", lambda *_a: self.select(a))
+        card.add_controller(pick)
         head = Gtk.Box(spacing=8)
         title = ("Linear gradient %d" if a.kind == "gradient" else "Radial %d") % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
