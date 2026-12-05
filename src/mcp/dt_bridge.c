@@ -1012,6 +1012,101 @@ static void _pristine_release(dt_mcp_pristine_t *pr)
   _xmp_unmute(&pr->mute);
 }
 
+
+// remove the drawn mask a module already carries, so a replayed stack does not pile shapes up
+static void _clear_module_mask(dt_develop_t *dev, dt_iop_module_t *mod)
+{
+  const dt_mask_id_t gid = dt_develop_blend_mask_group_id(mod, mod->blend_params);
+  dt_masks_form_t *grp = dt_is_valid_maskid(gid) ? dt_masks_get_from_id(dev, gid) : NULL;
+  if(!grp) return;
+  for(GList *p = grp->points; p; p = g_list_next(p))
+  {
+    const dt_masks_point_group_t *pt = p->data;
+    if(dt_masks_point_is_marker(pt)) continue;
+    dt_masks_form_t *f = dt_masks_get_from_id(dev, pt->formid);
+    if(f)
+    {
+      dev->forms = g_list_remove(dev->forms, f);
+      dt_masks_free_form(f);
+    }
+  }
+  dev->forms = g_list_remove(dev->forms, grp);
+  dt_masks_free_form(grp);
+}
+
+static double _num(JsonObject *o, const char *k, double def)
+{
+  return json_object_has_member(o, k) ? json_object_get_double_member(o, k) : def;
+}
+
+static gboolean _pair(JsonObject *o, const char *k, float out[2], char **err)
+{
+  JsonArray *a = json_object_has_member(o, k) ? json_object_get_array_member(o, k) : NULL;
+  if(!a || json_array_get_length(a) != 2) { _seterr(err, "mask shape needs '%s' as [x, y]", k); return FALSE; }
+  out[0] = (float)json_array_get_double_element(a, 0);
+  out[1] = (float)json_array_get_double_element(a, 1);
+  return TRUE;
+}
+
+// give `mod` a drawn mask: {"shapes":[{"type":"gradient"|"ellipse",...}], "opacity":0-100, "invert":bool}
+// coordinates are fractions of the image (0..1)
+static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
+{
+  JsonArray *shapes = json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
+  if(!shapes || !json_array_get_length(shapes)) { _seterr(err, "'mask' needs a non-empty 'shapes'"); return FALSE; }
+  if(mod->flags() & IOP_FLAGS_NO_MASKS) { _seterr(err, "module '%s' cannot have a mask", mod->op); return FALSE; }
+
+  _clear_module_mask(dev, mod);
+  dt_masks_form_t *grp = dt_masks_module_group_create(dev, mod);
+  for(guint i = 0; i < json_array_get_length(shapes); i++)
+  {
+    JsonObject *s = json_array_get_object_element(shapes, i);
+    const char *type = s && json_object_has_member(s, "type") ? json_object_get_string_member(s, "type") : NULL;
+    dt_masks_form_t *form = NULL;
+    if(type && !strcmp(type, "gradient"))
+    {
+      dt_masks_point_gradient_t *g = calloc(1, sizeof(*g));
+      if(!_pair(s, "anchor", g->anchor, err)) { free(g); return FALSE; }
+      g->rotation = (float)_num(s, "rotation", 0.0);
+      g->compression = CLAMP((float)_num(s, "compression", 0.5), 0.001f, 1.0f);
+      g->steepness = (float)_num(s, "steepness", 0.0);
+      g->curvature = CLAMP((float)_num(s, "curvature", 0.0), -2.0f, 2.0f);
+      g->state = DT_MASKS_GRADIENT_STATE_LINEAR;
+      form = dt_masks_create(DT_MASKS_GRADIENT);
+      form->points = g_list_append(NULL, g);
+    }
+    else if(type && !strcmp(type, "ellipse"))
+    {
+      dt_masks_point_ellipse_t *e = calloc(1, sizeof(*e));
+      if(!_pair(s, "center", e->center, err) || !_pair(s, "radius", e->radius, err)) { free(e); return FALSE; }
+      e->rotation = (float)_num(s, "rotation", 90.0);
+      e->border = (float)_num(s, "border", 0.05);
+      e->flags = DT_MASKS_ELLIPSE_PROPORTIONAL;
+      form = dt_masks_create(DT_MASKS_ELLIPSE);
+      form->points = g_list_append(NULL, e);
+    }
+    else
+    {
+      _seterr(err, "mask shape %u: type must be 'gradient' or 'ellipse'", i);
+      return FALSE;
+    }
+    dt_masks_assign_unique_name(dev, form);
+    dev->forms = g_list_append(dev->forms, form);
+    dt_masks_group_insert_point(dev, mod, form);
+  }
+  (void)grp;
+  dt_develop_blend_params_t *bp = mod->blend_params;
+  bp->mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
+  bp->opacity = (float)CLAMP(_num(mask, "opacity", 100.0), 0.0, 100.0);
+  if(json_object_has_member(mask, "invert") && json_object_get_boolean_member(mask, "invert"))
+    bp->mask_combine |= DEVELOP_COMBINE_MASKS_POS;
+  else
+    bp->mask_combine &= ~DEVELOP_COMBINE_MASKS_POS;
+  // the _ext variant: the plain one only records history when a darkroom GUI is attached
+  dt_dev_add_masks_history_item_ext(dev, mod, TRUE, TRUE);
+  return TRUE;
+}
+
 // apply one stack entry to a module instance in dev and snapshot it to history
 static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
 {
@@ -1024,6 +1119,18 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
                      ? json_object_get_boolean_member(entry, "enabled") : TRUE;
 
   dt_iop_module_t *mod = dt_iop_get_module_by_op_priority(dev->iop, op, multi_priority);
+  if(!mod && multi_priority > 0 && json_object_has_member(entry, "create")
+     && json_object_get_boolean_member(entry, "create"))
+  {
+    // a local adjustment is its own instance of the module: add instances until the asked-for one exists
+    dt_iop_module_t *base = dt_iop_get_module_by_op_priority(dev->iop, op, 0);
+    for(int guard = 0; base && !mod && guard < 16; guard++)
+    {
+      dt_iop_module_t *added = dt_dev_module_duplicate(dev, base);
+      if(!added) break;
+      if(added->multi_priority == multi_priority) mod = added;
+    }
+  }
   if(!mod)
   {
     _seterr(err, "module '%s' (priority %d) not found in pipe", op, multi_priority);
@@ -1118,6 +1225,12 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
   memcpy(mod->params, blob, size);
   g_free(blob);
   mod->enabled = enabled;
+  if(json_object_has_member(entry, "mask"))
+  {
+    JsonNode *mn = json_object_get_member(entry, "mask");
+    if(!JSON_NODE_HOLDS_OBJECT(mn)) { _seterr(err, "'mask' for '%s' must be an object", op); return FALSE; }
+    if(!_apply_mask(dev, mod, json_node_get_object(mn), err)) return FALSE;
+  }
   dt_dev_add_history_item_ext(dev, mod, enabled, TRUE);
   return TRUE;
 }

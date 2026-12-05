@@ -68,7 +68,9 @@
               "after": { "description": "place this module immediately after the named one in the pipeline", "type": "string" },
               "params": { "description": "field name -> value, encoded exactly as encode_params does: a number outside the field's introspected min/max is rejected, not clamped", "type": "object" },
               "blob_hex": { "type": "string" },
-              "multi_priority": { "type": "integer" },
+              "multi_priority": { "type": "integer", "description": "which instance of the module; 0 is the main one. A local adjustment is its own instance (1, 2, ...)" },
+              "create": { "type": "boolean", "description": "with multi_priority above 0: add that instance when the image does not have it yet" },
+              "mask": { "type": "object", "description": "limit this instance to part of the picture. shapes: a list of {type:'gradient', anchor:[x,y], rotation (degrees; 0 affects above the anchor), compression (0.001-1, small is a sharp edge), curvature} or {type:'ellipse', center:[x,y], radius:[rx,ry], rotation, border (feather)}; coordinates are fractions of the image. opacity 0-100, invert swaps inside and outside. Replaces the instance's earlier mask", "properties": { "shapes": { "type": "array", "items": { "type": "object" } }, "opacity": { "type": "number" }, "invert": { "type": "boolean" } }, "required": ["shapes"] },
               "enabled": { "type": "boolean" }
             },
             "required": ["operation"]
