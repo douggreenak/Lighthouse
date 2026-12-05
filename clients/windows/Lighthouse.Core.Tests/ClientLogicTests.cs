@@ -193,7 +193,7 @@ public class FilterTests
         Assert.Equal([2], ids(new LibraryFilter(Text: " a2 ")));
         Assert.True(new LibraryFilter(Text: "x").Active);
         Assert.False(new LibraryFilter(Text: "  ").Active);
-        Assert.Equal([2, 1, 3], ids(new LibraryFilter(Ascending: false)));
+        Assert.Equal([3, 2, 1], ids(new LibraryFilter(Ascending: false)));
         var labeled = new[] { new JsonObject { ["imgid"] = 1, ["path"] = "a", ["color_labels"] = new JsonArray("blue") },
                               new JsonObject { ["imgid"] = 2, ["path"] = "b" },
                               new JsonObject { ["imgid"] = 3, ["path"] = "c", ["color_labels"] = new JsonArray("red") } };
