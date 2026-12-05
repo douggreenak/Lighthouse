@@ -21,6 +21,9 @@ public sealed class ToneCurve
 
     public bool IsIdentity => Nodes.Count == 2 && Nodes.All(p => Math.Abs(p.X - p.Y) < 1e-6);
 
+    /// <summary>Replace the nodes (for a curve read from outside; the caller has checked they rise).</summary>
+    public void SetNodes(IEnumerable<(double X, double Y)> nodes) => Nodes = nodes.ToList();
+
     public void Reset() => Nodes = [(0, 0), (1, 1)];
 
     /// <summary>Add a node at (x, y); returns its index, or null when the list is full or the spot is too near another.</summary>

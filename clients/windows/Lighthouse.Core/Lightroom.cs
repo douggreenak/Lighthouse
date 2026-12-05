@@ -74,12 +74,60 @@ public static partial class Lightroom
     [GeneratedRegex(@"\bcrs:([A-Za-z0-9]+)=""([^""]*)""")]
     private static partial Regex XmpAttribute();
 
-    /// <summary>crs settings from an XMP sidecar.</summary>
+    public static readonly string[] CurveNames = ["ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue"];
+
+    /// <summary>crs settings from an XMP sidecar. A tone curve is a list of points in an rdf:Seq element; it comes
+    /// back as "x,y;x,y" with Lightroom's 0-255 values.</summary>
     public static Dictionary<string, string> ParseXmp(string text)
     {
         var d = new Dictionary<string, string>();
         foreach (Match m in XmpAttribute().Matches(text)) d[m.Groups[1].Value] = m.Groups[2].Value;
+        foreach (Match m in Regex.Matches(text, @"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>", RegexOptions.Singleline))
+        {
+            var pts = Regex.Matches(m.Groups[2].Value, @"<rdf:li>\s*([-\d.]+)\s*,\s*([-\d.]+)\s*</rdf:li>")
+                .Select(p => p.Groups[1].Value + "," + p.Groups[2].Value).ToList();
+            if (pts.Count > 0) d[m.Groups[1].Value] = string.Join(";", pts);
+        }
         return d;
+    }
+
+    /// <summary>Nodes in 0..1 from a "x,y;x,y" string (Lightroom's 0-255), or null when it is not a usable curve.</summary>
+    public static List<(double X, double Y)>? ParseCurve(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return null;
+        var pts = new List<(double X, double Y)>();
+        foreach (var pair in raw.Split(';'))
+        {
+            var xy = pair.Split(',');
+            if (xy.Length != 2 || Number(xy[0]) is not { } x || Number(xy[1]) is not { } y) return null;
+            pts.Add((Math.Clamp(x / 255, 0, 1), Math.Clamp(y / 255, 0, 1)));
+        }
+        if (pts.Count < 2 || pts.Count > 20) return null;
+        for (var i = 1; i < pts.Count; i++) if (pts[i].X <= pts[i - 1].X) return null;
+        return pts;
+    }
+
+    /// <summary>The tone curves in a Lightroom edit that do something, by channel (0 combined, 1-3 red, green, blue).</summary>
+    public static Dictionary<int, List<(double X, double Y)>> ToCurves(IReadOnlyDictionary<string, string> crs)
+    {
+        var o = new Dictionary<int, List<(double X, double Y)>>();
+        for (var i = 0; i < CurveNames.Length; i++)
+            if (crs.TryGetValue(CurveNames[i], out var raw) && ParseCurve(raw) is { } nodes
+                && !(nodes.Count == 2 && nodes.All(p => Math.Abs(p.X - p.Y) < 1e-6)))
+                o[i] = nodes;
+        return o;
+    }
+
+    /// <summary>Stack entries for the tone curves in a Lightroom edit (none for a flat curve).</summary>
+    public static List<JsonNode> CurveStack(IReadOnlyDictionary<string, string> crs)
+    {
+        var cs = ToCurves(crs);
+        var all = Enumerable.Range(0, 4).Select(i => new ToneCurve()).ToArray();
+        foreach (var (i, nodes) in cs) all[i].SetNodes(nodes);
+        var list = new List<JsonNode>();
+        if (all[0].Entry() is { } linked) list.Add(linked);
+        if (ToneCurve.ChannelsEntry(all[1..], false) is { } chans) list.Add(chans);
+        return list;
     }
 
     /// <summary>The name and crs settings of a Lightroom preset: an .xmp preset (crs attributes, as in a sidecar)
@@ -141,6 +189,13 @@ public static partial class Lightroom
                 name = null;
             }
         }
+        // a tone curve is a flat list of numbers: x, y, x, y, ...
+        foreach (Match m in Regex.Matches(text, @"\b(ToneCurvePV2012(?:Red|Green|Blue)?)\s*=\s*\{([^{}]*)\}"))
+        {
+            var nums = Regex.Matches(m.Groups[2].Value, @"-?\d+(?:\.\d+)?").Select(n => n.Value).ToList();
+            if (nums.Count >= 4 && nums.Count % 2 == 0)
+                output[m.Groups[1].Value] = string.Join(";", Enumerable.Range(0, nums.Count / 2).Select(i => nums[2 * i] + "," + nums[2 * i + 1]));
+        }
         return output;
     }
 
@@ -174,6 +229,7 @@ public static partial class Lightroom
         }
         foreach (var (name, raw) in crs)
         {
+            if (Array.IndexOf(CurveNames, name) >= 0 && ParseCurve(raw) is not null) continue;   // carried over by ToCurves
             if (Bookkeeping.Contains(name) || name.StartsWith("Camera") || name.StartsWith("Lens")
                 || name.StartsWith("Crop") || name.StartsWith("Orientation")) continue;
             var n = Number(raw);
@@ -281,7 +337,8 @@ public static partial class Lightroom
             var (values, unmapped) = ToValues(crs);
             var file = Path.GetFileName(path);
             if (unmapped.Count > 0) log?.Invoke($"{file}: no equivalent for {string.Join(", ", unmapped)}");
-            if (values.Count == 0) { done["nothing to apply"]++; continue; }
+            var curves = CurveStack(crs);
+            if (values.Count == 0 && curves.Count == 0) { done["nothing to apply"]++; continue; }
             if (copy is not null)
             {
                 if (hasCopies.Contains(Path.GetFullPath(path))) { done["skipped"]++; log?.Invoke("already has virtual copies, left alone: " + file); continue; }
@@ -302,13 +359,21 @@ public static partial class Lightroom
                 var res = await engine.CallAsync("render", new()
                 {
                     ["input"] = new JsonObject { ["imgid"] = imgid }, ["width"] = 64, ["height"] = 64,
-                    ["stack"] = DevelopTable.StackFor(all),
+                    ["stack"] = WithCurves(curves, DevelopTable.StackFor(all)),
                 });
                 if (res.IsError) { log?.Invoke($"could not apply to {file}: {res.Text}"); continue; }
             }
             done["applied"]++;
         }
         return done;
+    }
+
+    private static JsonArray WithCurves(List<JsonNode> curves, JsonArray stack)
+    {
+        var all = new JsonArray();
+        foreach (var c in curves) all.Add(c.DeepClone());
+        foreach (var e in stack) all.Add(e!.DeepClone());
+        return all;
     }
 
     public const string CollectionTag = "Lightroom|Collections|";

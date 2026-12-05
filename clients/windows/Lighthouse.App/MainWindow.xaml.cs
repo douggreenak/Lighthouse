@@ -718,10 +718,13 @@ public sealed partial class MainWindow : Window
         {
             var (name, crs) = Lightroom.ParsePreset(await File.ReadAllTextAsync(path), path);
             var (values, unmapped) = Lightroom.ToValues(crs);
-            if (values.Count == 0) { ShowToast("That preset changes nothing Lighthouse has a slider for.", InfoBarSeverity.Informational); return; }
+            var curves = Lightroom.CurveStack(crs);
+            if (values.Count == 0 && curves.Count == 0) { ShowToast("That preset changes nothing Lighthouse has a slider for.", InfoBarSeverity.Informational); return; }
             var merged = DevelopTable.NeutralValues();
             foreach (var (k, v) in values) merged[k] = v;
-            var stack = DevelopTable.StackFor(merged);
+            var stack = new JsonArray();
+            foreach (var c in curves) stack.Add(c.DeepClone());
+            foreach (var e in DevelopTable.StackFor(merged)) stack.Add(e!.DeepClone());
             foreach (var p in photos)
             {
                 var r = await _engine.CallAsync("render", new JsonObject

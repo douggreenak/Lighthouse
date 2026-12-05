@@ -76,11 +76,29 @@ public class LightroomTests
         Assert.Equal("40", l["Shadows2012"]);
         Assert.Equal("12", l["Dehaze"]);                       // after a nested table
         Assert.Equal("11.0", l["ProcessVersion"]);
-        Assert.Equal("{}", l["ToneCurvePV2012"]);
+        Assert.Equal("0,0;128,140;255,255", l["ToneCurvePV2012"]);
         Assert.DoesNotContain("CorrectionAmount", l.Keys);
         var (v, un) = Lightroom.ToValues(l);
         Assert.Equal(-1.25, v["exposure.exposure"]);
         Assert.Contains("GradientBasedCorrections", un);
+        Assert.DoesNotContain("ToneCurvePV2012", un);             // the curve is carried over
+        var cs = Lightroom.ToCurves(l);
+        Assert.Equal([0], cs.Keys.ToArray());
+        Assert.Equal(140.0 / 255, cs[0][1].Y, 9);
+        var stack = Lightroom.CurveStack(l);
+        Assert.Single(stack);
+        Assert.Equal("rgbcurve", stack[0]["operation"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ReadsCurvesFromSidecarElements()
+    {
+        var x = Lightroom.ParseXmp("<crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>100, 80</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>"
+            + "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>");
+        Assert.Equal("0,0;100,80;255,255", x["ToneCurvePV2012Blue"]);
+        Assert.Equal([3], Lightroom.ToCurves(x).Keys.ToArray());   // a flat curve is no edit
+        Assert.Null(Lightroom.ParseCurve("0,0;0,255"));
+        Assert.Null(Lightroom.ParseCurve("junk"));
     }
 
     [Fact]
