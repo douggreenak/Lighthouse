@@ -20,7 +20,8 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
-from . import updater  # noqa: E402
+from . import projects, updater  # noqa: E402
+from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
 from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
                         collections_from_catalog, from_catalog, from_folder)
@@ -121,10 +122,11 @@ class ThumbLoader:
 
 
 class LibraryWindow(Adw.ApplicationWindow):
-    def __init__(self, app, engine):
-        super().__init__(application=app, title="Lighthouse", default_width=1280,
-                         default_height=800)
+    def __init__(self, app, engine, project=None):
+        super().__init__(application=app, title=project.name if project else "Lighthouse",
+                         default_width=1280, default_height=800)
         self.engine = engine
+        self.project = project
         self.loader = ThumbLoader(engine)
         self.rolls = []
         self.filter = LibraryFilter()
@@ -175,6 +177,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(lr_btn)
         photo_menu = Gio.Menu()
         photo_menu.append("Survey selected photos", "win.survey")
+        photo_menu.append("Close project…", "win.close-project")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
         photo_menu.append("Auto sync the selected photos", "win.auto-sync")
@@ -192,7 +195,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Restore library from a backup…", "win.restore-library")
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
-        for name, handler in (("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
+        for name, handler in (("close-project", lambda *_a: self.close_project()),
+                              ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
                               ("copy-settings", lambda *_a: self.copy_settings()),
@@ -963,6 +967,13 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _error(self, message):
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
 
+    def close_project(self):
+        """Back to the welcome screen: this project's window and engine close, the app stays."""
+        app = self.get_application()
+        if hasattr(app, "show_welcome"):
+            app.show_welcome()
+        self.close()
+
     def _on_close(self, *_a):
         if self.editor is not None:
             self.editor.close()
@@ -971,11 +982,21 @@ class LibraryWindow(Adw.ApplicationWindow):
         return False
 
 
+def default_recents():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return projects.Recents(os.path.join(base, "lighthouse", "recent-projects.json"))
+
+
 class LighthouseApp(Adw.Application):
-    def __init__(self, configdir, import_dir=None):
+    """With `configdir` (or `project`) given the library opens at once; otherwise the welcome screen asks."""
+
+    def __init__(self, configdir=None, import_dir=None, project=None, recents=None):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.configdir = configdir
         self.import_dir = import_dir
+        self.project_path = project
+        self.recents = recents or default_recents()
+        self.welcome = None
         self.connect("activate", self._on_activate)
 
     def _on_activate(self, _app):
@@ -984,29 +1005,57 @@ class LighthouseApp(Adw.Application):
         css.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if self.project_path:
+            try:
+                self.open_project(projects.load(self.project_path))
+            except projects.ProjectError as e:
+                self.show_welcome()
+                self.welcome.toast.add_toast(Adw.Toast(title=str(e)))
+        elif self.configdir:
+            self.open_project(projects.Project(None, "Lighthouse", self.configdir))
+        else:
+            self.show_welcome()
+
+    def show_welcome(self):
+        if self.welcome is not None:
+            self.welcome.refresh()
+            self.welcome.present()
+            return
+        legacy = os.path.expanduser("~/.config/lighthouse-native")
+        legacy_project = projects.Project(None, "Previous library", legacy) \
+            if os.path.isfile(os.path.join(legacy, "library.db")) else None
+        self.welcome = WelcomeWindow(self, self.recents, self.open_project, legacy_project, APP_ID)
+        self.welcome.connect("close-request", lambda *_a: setattr(self, "welcome", None) or False)
+        self.welcome.present()
+
+    def open_project(self, project):
         try:
-            engine = Engine(self.configdir)
+            engine = Engine(project.configdir)
         except EngineError as e:
             dlg = Adw.AlertDialog(heading="Lighthouse could not start its engine", body=str(e))
-            dlg.add_response("quit", "Quit")
-            dlg.connect("response", lambda *_a: self.quit())
-            win = Adw.ApplicationWindow(application=self)
-            win.present()
-            dlg.present(win)
+            dlg.add_response("ok", "OK")
+            host = self.welcome or Adw.ApplicationWindow(application=self)
+            host.present()
+            dlg.present(host)
             return
-        win = LibraryWindow(self, engine)
+        if project.path:
+            self.recents.add(project)
+        win = LibraryWindow(self, engine, project)
         win.present()
+        if self.welcome is not None:
+            self.welcome.close()
         engine.call("backup_library", if_older_than_hours=24, keep=10)   # a daily copy of the library database
         if self.import_dir:
             win.import_folder(self.import_dir)
+            self.import_dir = None
 
 
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog="lighthouse-gtk", description="Lighthouse for GNOME")
-    ap.add_argument("--configdir", default=os.path.expanduser("~/.config/lighthouse-native"),
-                    help="engine config directory (holds the library)")
+    ap.add_argument("--configdir", help="open this engine config directory (holds the library) at once, with no welcome screen")
+    ap.add_argument("project", nargs="?", help="a .lighthouse project file to open")
     ap.add_argument("--import-dir", help="import this folder at start")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
-    return LighthouseApp(args.configdir, args.import_dir).run([sys.argv[0]])
+    return LighthouseApp(args.configdir, args.import_dir, args.project).run([sys.argv[0]])
