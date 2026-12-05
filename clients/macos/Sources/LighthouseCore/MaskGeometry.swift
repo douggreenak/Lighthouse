@@ -1,0 +1,89 @@
+import CoreGraphics
+import Foundation
+
+/// Dragging a local adjustment's mask on the picture. The picture is drawn fitted into its view, so a point is a
+/// fraction of the image and `rect` is where the image sits in the view, in points. The same geometry as
+/// clients/linux/lighthouse_gtk/local_overlay.py, calibrated against the engine's masks: a gradient with rotation r
+/// is full toward (-sin r, -cos r) (y down), an ellipse's first radius runs along (cos r, sin r), its second across
+/// that, and both radii are fractions of the image's shorter side.
+public enum MaskGeometry {
+    public static let rotateReach = 70.0    // points from a gradient's anchor to its rotate handle
+    public static let hit = 12.0            // points within which a press grabs a handle
+
+    /// Where an image of `image` size sits when fitted into `view`.
+    public static func fit(view: CGSize, image: CGSize) -> CGRect {
+        guard min(view.width, view.height, image.width, image.height) > 0 else { return .zero }
+        let s = min(view.width / image.width, view.height / image.height)
+        let w = image.width * s, h = image.height * s
+        return CGRect(x: (view.width - w) / 2, y: (view.height - h) / 2, width: w, height: h)
+    }
+
+    private static func unit(_ r: CGRect) -> Double { Double(min(r.width, r.height)) }
+    private static func px(_ r: CGRect, _ fx: Double, _ fy: Double) -> CGPoint {
+        CGPoint(x: Double(r.minX) + fx * Double(r.width), y: Double(r.minY) + fy * Double(r.height))
+    }
+
+    public static func gradientDir(_ rotation: Double) -> (x: Double, y: Double) {
+        let r = rotation * .pi / 180
+        return (-sin(r), -cos(r))
+    }
+
+    public static func ellipseAxes(_ rotation: Double) -> (u: (x: Double, y: Double), v: (x: Double, y: Double)) {
+        let r = rotation * .pi / 180
+        return ((cos(r), sin(r)), (-sin(r), cos(r)))
+    }
+
+    /// The points a user can grab, by name.
+    public static func handles(_ a: LocalAdjustment, in r: CGRect) -> [String: CGPoint] {
+        let c = px(r, a.x, a.y)
+        if a.kind == .gradient {
+            let d = gradientDir(a.rotation)
+            return ["anchor": c,
+                    "rotate": CGPoint(x: Double(c.x) + d.x * rotateReach, y: Double(c.y) + d.y * rotateReach)]
+        }
+        let ax = ellipseAxes(a.rotation)
+        let rx = a.radiusX * unit(r), ry = a.radiusY * unit(r)
+        return ["center": c,
+                "rx": CGPoint(x: Double(c.x) + ax.u.x * rx, y: Double(c.y) + ax.u.y * rx),
+                "ry": CGPoint(x: Double(c.x) + ax.v.x * ry, y: Double(c.y) + ax.v.y * ry)]
+    }
+
+    /// The handle nearest to `p` within `reach` points, or nil.
+    public static func hitTest(_ a: LocalAdjustment, in r: CGRect, at p: CGPoint, reach: Double = hit) -> String? {
+        var best: String?
+        var bestD = reach * reach
+        for (name, h) in handles(a, in: r) {
+            let dx = Double(h.x - p.x), dy = Double(h.y - p.y)
+            if dx * dx + dy * dy <= bestD { best = name; bestD = dx * dx + dy * dy }
+        }
+        return best
+    }
+
+    /// `a` with `handle` moved to `p`.
+    public static func drag(_ a: LocalAdjustment, handle: String, to p: CGPoint, in r: CGRect) -> LocalAdjustment {
+        var out = a
+        guard r.width > 0, r.height > 0 else { return out }
+        let fx = min(max(Double(p.x - r.minX) / Double(r.width), 0), 1)
+        let fy = min(max(Double(p.y - r.minY) / Double(r.height), 0), 1)
+        let c = px(r, a.x, a.y)
+        let vx = Double(p.x - c.x), vy = Double(p.y - c.y)
+        let dist = (vx * vx + vy * vy).squareRoot()
+        switch handle {
+        case "anchor", "center":
+            out.x = fx; out.y = fy
+        case "rotate":
+            if dist > 1 { out.rotation = atan2(-vx, -vy) * 180 / .pi }
+        case "rx", "ry":
+            let radius = min(max(dist / unit(r), 0.01), 1.0)
+            if handle == "rx" { out.radiusX = radius } else { out.radiusY = radius }
+            if dist > 1 {
+                let angle = atan2(vy, vx) * 180 / .pi
+                var rot = (handle == "rx" ? angle : angle - 90).truncatingRemainder(dividingBy: 180)
+                if rot < 0 { rot += 180 }
+                out.rotation = rot
+            }
+        default: break
+        }
+        return out
+    }
+}

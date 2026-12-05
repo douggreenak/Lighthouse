@@ -264,6 +264,8 @@ struct LocalCard: View {
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: model.selectedLocal == k ? 2 : 0))
+            .simultaneousGesture(TapGesture().onEnded { model.selectedLocal = k })   // the card you touch is the mask drawn
         }
     }
 }

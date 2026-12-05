@@ -377,6 +377,52 @@ final class ToneCurveTests: XCTestCase {
 }
 
 
+final class MaskGeometryTests: XCTestCase {
+    let box = CGRect(x: 0, y: 0, width: 300, height: 200)
+
+    func testFitsAPictureIntoItsView() {
+        let r = MaskGeometry.fit(view: CGSize(width: 400, height: 400), image: CGSize(width: 300, height: 200))
+        XCTAssertEqual(Double(r.width), 400, accuracy: 1e-6)
+        XCTAssertEqual(Double(r.height), 400.0 * 200 / 300, accuracy: 1e-6)
+        XCTAssertEqual(MaskGeometry.fit(view: .zero, image: CGSize(width: 3, height: 2)), .zero)
+    }
+
+    func testGradientHandlesDragAndRotate() {
+        var g = LocalAdjustment(k: 1, kind: .gradient)
+        let h = MaskGeometry.handles(g, in: box)
+        XCTAssertEqual(Double(h["anchor"]!.x), 150, accuracy: 1e-6)
+        XCTAssertEqual(Double(h["rotate"]!.y), 100 - MaskGeometry.rotateReach, accuracy: 1e-6)   // rotation 0: full toward the top
+        XCTAssertEqual(MaskGeometry.hitTest(g, in: box, at: CGPoint(x: 152, y: 98)), "anchor")
+        XCTAssertNil(MaskGeometry.hitTest(g, in: box, at: CGPoint(x: 10, y: 10)))
+        g = MaskGeometry.drag(g, handle: "anchor", to: CGPoint(x: 30, y: 50), in: box)
+        XCTAssertEqual(g.x, 0.1, accuracy: 1e-6)
+        XCTAssertEqual(g.y, 0.25, accuracy: 1e-6)
+        g = MaskGeometry.drag(g, handle: "anchor", to: CGPoint(x: -50, y: 900), in: box)
+        XCTAssertEqual(g.x, 0)
+        XCTAssertEqual(g.y, 1)
+        g.x = 0.5; g.y = 0.5
+        g = MaskGeometry.drag(g, handle: "rotate", to: CGPoint(x: 100, y: 100), in: box)   // pointer left of the anchor
+        XCTAssertEqual(g.rotation, 90, accuracy: 1e-6)
+        g = MaskGeometry.drag(g, handle: "rotate", to: CGPoint(x: 150, y: 150), in: box)
+        XCTAssertEqual(abs(g.rotation), 180, accuracy: 1e-6)
+    }
+
+    func testEllipseHandlesDragAndTilt() {
+        var e = LocalAdjustment(k: 1, kind: .ellipse)                                       // radius 0.25 x 0.2, rotation 90
+        let h = MaskGeometry.handles(e, in: box)
+        XCTAssertEqual(Double(h["rx"]!.x), 150, accuracy: 1e-4)
+        XCTAssertEqual(Double(h["rx"]!.y), 100 + 0.25 * 200, accuracy: 1e-4)                // rotation 90: the first radius runs down
+        XCTAssertLessThan(Double(h["ry"]!.x), 150)
+        e = MaskGeometry.drag(e, handle: "rx", to: CGPoint(x: 150, y: 180), in: box)
+        XCTAssertEqual(e.radiusX, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(e.rotation, 90, accuracy: 1e-6)
+        e = MaskGeometry.drag(e, handle: "rx", to: CGPoint(x: 200, y: 150), in: box)
+        XCTAssertEqual(e.rotation, 45, accuracy: 1e-6)
+        e = MaskGeometry.drag(e, handle: "ry", to: CGPoint(x: 210, y: 100), in: box)
+        XCTAssertEqual(e.radiusY, 60.0 / 200, accuracy: 1e-6)
+    }
+}
+
 final class ChannelCurveTests: XCTestCase {
     func testChannelCurvesAreTheirOwnInstance() throws {
         let none = [ToneCurve(), ToneCurve(), ToneCurve()]

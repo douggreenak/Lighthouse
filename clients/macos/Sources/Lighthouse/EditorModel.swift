@@ -36,6 +36,11 @@ final class EditorModel {
         return list
     }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
+    var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
+    var shownMask: LocalAdjustment? {
+        guard !zoom100, let k = selectedLocal else { return nil }
+        return locals.first { $0.k == k && !$0.removed }
+    }
     var redoCount = 0
 
     /// One undo step: the slider values before it and, for a preset, which one and how long the history was.
@@ -86,6 +91,7 @@ final class EditorModel {
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
             locals = LocalAdjustment.from(history: history)
+            selectedLocal = locals.first { !$0.removed }?.k
             let chans = ToneCurve.channels(fromHistory: history)
             curves = [ToneCurve.from(history: history), chans[0], chans[1], chans[2]]
             channelsActive = chans.contains { !$0.isIdentity }
@@ -173,6 +179,7 @@ final class EditorModel {
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         locals.removeAll { $0.removed && $0.k == a.k }
         locals.append(a)
+        selectedLocal = a.k
         changed()
     }
 
@@ -183,6 +190,7 @@ final class EditorModel {
 
     func editLocal(_ k: Int, _ change: (inout LocalAdjustment) -> Void) {
         guard let i = locals.firstIndex(where: { $0.k == k }) else { return }
+        selectedLocal = k
         change(&locals[i])
         changed()
     }

@@ -85,6 +85,7 @@ struct EditorView: View {
                 Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
             }
         }
+        .overlay { MaskOverlay(model: model, imageSize: img.size) }
         .padding(12)
         .onTapGesture(count: 2) { model.zoom100 = true }
     }
