@@ -123,9 +123,24 @@ public static class Updater
         ZipFile.ExtractToDirectory(zipPath, staged);
         var script = Path.Combine(workDir, "apply-update.ps1");
         File.WriteAllText(script, ScriptText(staged, installDir, exeName, pid));
-        Process.Start(new ProcessStartInfo("powershell.exe",
-            $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"")
-        { UseShellExecute = false, CreateNoWindow = true });
+        var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
+        // an all-users install (Program Files) is not writable by a normal user: ask Windows for permission
+        if (IsWritable(installDir))
+            Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
+        else
+            Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+    }
+
+    public static bool IsWritable(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, $".write-test-{Environment.ProcessId}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch { return false; }
     }
 
     public static string ScriptText(string staged, string installDir, string exeName, int pid)

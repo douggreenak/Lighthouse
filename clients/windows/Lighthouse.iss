@@ -1,6 +1,7 @@
 ; Installer for the native Lighthouse client on Windows (Inno Setup 6).
 ; Build:  iscc /DAppVersion=0.7.1 /DSourceDir=C:\path\to\Lighthouse-native-win64 /DOutDir=C:\out Lighthouse.iss
-; Installs for the current user (no administrator needed) so the in-app updater can replace files.
+; Asks at start whether to install for all users (Program Files, administrator) or only for the current user.
+; Silent installs: /ALLUSERS or /CURRENTUSER.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -23,7 +24,8 @@ AppUpdatesURL=https://github.com/douggreenak/Lighthouse/releases
 DefaultDirName={autopf}\Lighthouse
 DefaultGroupName=Lighthouse
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+; the first page asks: install for all users (needs administrator) or just for me
+PrivilegesRequiredOverridesAllowed=commandline dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
