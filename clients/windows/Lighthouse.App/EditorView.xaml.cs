@@ -72,6 +72,8 @@ public sealed partial class EditorView : UserControl
     }
 
     /// <summary>Add a local adjustment with exposure +1.5 and show it (for screenshots).</summary>
+    public void ZoomForScreenshot(double steps) => ZoomBy(steps, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2);
+
     public void AddLocalForScreenshot(bool ellipse)
     {
         if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
