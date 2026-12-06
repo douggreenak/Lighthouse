@@ -40,6 +40,7 @@ public sealed class EditorSession
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
     public List<LocalAdjustment> Locals { get; private set; } = [];
+    public SpotSet Spots { get; private set; } = new();
     /// <summary>The combined curve, then red, green and blue; <see cref="Curve"/> is the one on screen.</summary>
     public ToneCurve[] Curves { get; private set; } = [new(), new(), new(), new()];
     public int Channel { get; set; }
@@ -60,6 +61,7 @@ public sealed class EditorSession
         foreach (var curve in CurveEntries()) stack.Add(curve);
         foreach (var e in DevelopTable.StackFor(Values, ActiveOps)) stack.Add(e!.DeepClone());
         foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
+        foreach (var e in Spots.Entries()) stack.Add(e);
         return stack;
     }
 
@@ -119,6 +121,7 @@ public sealed class EditorSession
         catch (EngineException) { }
         Values = DevelopTable.ValuesFromHistory(history);
         Locals = LocalAdjustment.FromHistory(history);
+        Spots = SpotSet.FromHistory(history);
         var chans = ToneCurve.ChannelsFromHistory(history);
         Curves = [ToneCurve.FromHistory(history), chans[0], chans[1], chans[2]];
         _channelsActive = chans.Any(c => !c.IsIdentity);
@@ -376,7 +379,8 @@ public sealed class EditorSession
         var stack = DevelopTable.StackFor(Values, ActiveOps);
         var localEntries = LocalAdjustment.Stack(Locals);
         var curveEntries = CurveEntries();
-        if (stack.Count == 0 && localEntries.Count == 0 && curveEntries.Count == 0) return;
+        var spotEntries = Spots.Entries();
+        if (stack.Count == 0 && localEntries.Count == 0 && curveEntries.Count == 0 && spotEntries.Count == 0) return;
         if (curveEntries.Count > 0)
         {
             Curves[0].Active = !Curves[0].IsIdentity;
@@ -386,11 +390,13 @@ public sealed class EditorSession
         var off = DevelopTable.OpsOff(stack);
         ActiveOps = ActiveOps.Union(on).Except(off).ToHashSet();
         foreach (var a in Locals) a.Commit(localEntries);
+        Spots.Commit(spotEntries);
         Locals.RemoveAll(a => a.Removed);
         var sent = new JsonArray();
         foreach (var ce in curveEntries) sent.Add(ce);
         foreach (var e in stack) sent.Add(e!.DeepClone());
         foreach (var e in localEntries) sent.Add(e);
+        foreach (var e in spotEntries) sent.Add(e);
         try
         {
             await _engine.CallAsync("render", new()

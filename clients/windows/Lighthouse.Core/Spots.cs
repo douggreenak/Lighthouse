@@ -1,0 +1,113 @@
+using System.Text.Json.Nodes;
+
+namespace Lighthouse.Core;
+
+/// <summary>One spot: a circle the engine's retouch module fills from another part of the picture. Fractions of the image;
+/// the radius is a fraction of the shorter side.</summary>
+public sealed class Spot
+{
+    public double TX { get; set; }
+    public double TY { get; set; }
+    public double SX { get; set; }
+    public double SY { get; set; }
+    public double Radius { get; set; } = SpotSet.DefaultRadius;
+    public string Algo { get; set; } = "heal";
+
+    public JsonObject ToJson() => new()
+    {
+        ["target"] = new JsonArray(TX, TY), ["source"] = new JsonArray(SX, SY), ["radius"] = Radius, ["feather"] = 0.02,
+        ["algo"] = Algo,
+    };
+}
+
+/// <summary>Spot removal: heal or clone circles. The same model as clients/linux/lighthouse_gtk/spots.py.</summary>
+public sealed class SpotSet
+{
+    public const int MaxSpots = 100;
+    public const double DefaultRadius = 0.03;
+    public List<Spot> Spots { get; set; } = [];
+    public string Algo { get; set; } = "heal";          // what a new spot does
+    public double Radius { get; set; } = DefaultRadius; // how big a new spot is
+    public bool Active { get; set; }                    // retouch is switched on in the image's history
+
+    /// <summary>Where to copy from when a spot is placed: beside it, on the side with more room.</summary>
+    public static (double X, double Y) AutoSource(double tx, double ty, double radius, MaskGeometry.Rect r)
+    {
+        double w = Math.Max(r.W, 1), h = Math.Max(r.H, 1);
+        var dx = 2.5 * radius * Math.Min(w, h) / w;
+        var sx = tx + dx <= 1 ? tx + dx : tx - dx;
+        return (Math.Clamp(sx, 0, 1), ty);
+    }
+
+    /// <summary>Place a spot under (px, py), a point in the view. Null when it would fall outside the picture.</summary>
+    public Spot? Add(double px, double py, MaskGeometry.Rect r)
+    {
+        if (r.W <= 0 || r.H <= 0 || Spots.Count >= MaxSpots) return null;
+        double fx = (px - r.X) / r.W, fy = (py - r.Y) / r.H;
+        if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+        var (sx, sy) = AutoSource(fx, fy, Radius, r);
+        var s = new Spot { TX = fx, TY = fy, SX = sx, SY = sy, Radius = Radius, Algo = Algo };
+        Spots.Add(s);
+        return s;
+    }
+
+    /// <summary>The index of the spot whose source handle is within <paramref name="reach"/> pixels of (px, py), or -1.</summary>
+    public int HitSource(double px, double py, MaskGeometry.Rect r, double reach = MaskGeometry.Hit)
+    {
+        for (var i = Spots.Count - 1; i >= 0; i--)
+        {
+            double hx = r.X + Spots[i].SX * r.W, hy = r.Y + Spots[i].SY * r.H;
+            if (Math.Sqrt((hx - px) * (hx - px) + (hy - py) * (hy - py)) <= reach) return i;
+        }
+        return -1;
+    }
+
+    public void MoveSource(int i, double px, double py, MaskGeometry.Rect r)
+    {
+        if (r.W <= 0 || r.H <= 0) return;
+        Spots[i].SX = Math.Clamp((px - r.X) / r.W, 0, 1);
+        Spots[i].SY = Math.Clamp((py - r.Y) / r.H, 0, 1);
+    }
+
+    /// <summary>The stack entry for the engine: the spots, or retouch switched off once they are all gone.</summary>
+    public List<JsonObject> Entries()
+    {
+        if (Spots.Count > 0)
+        {
+            var arr = new JsonArray();
+            foreach (var s in Spots) arr.Add(s.ToJson());
+            return [new JsonObject { ["operation"] = "retouch", ["spots"] = arr }];
+        }
+        return Active ? [new JsonObject { ["operation"] = "retouch", ["enabled"] = false }] : [];
+    }
+
+    public void Commit(IEnumerable<JsonObject> sent)
+    {
+        if (sent.Any(e => e["operation"]?.GetValue<string>() == "retouch")) Active = Spots.Count > 0;
+    }
+
+    /// <summary>The spots saved in a get_history result: the last retouch step that carries spots.</summary>
+    public static SpotSet FromHistory(JsonNode? history)
+    {
+        var o = new SpotSet();
+        foreach (var item in history as JsonArray ?? [])
+        {
+            if (item?["operation"]?.GetValue<string>() != "retouch" || (item["multi_priority"]?.GetValue<int>() ?? 0) != 0) continue;
+            o.Active = item["enabled"]?.GetValue<bool>() ?? false;
+            o.Spots = [];
+            if (!o.Active) continue;
+            foreach (var sp in item["spots"] as JsonArray ?? [])
+            {
+                var algo = sp?["algo"]?.GetValue<string>();
+                if (algo is not ("heal" or "clone") || sp!["source"] is not JsonArray { Count: 2 } src
+                    || sp["target"] is not JsonArray { Count: 2 } tgt) continue;
+                o.Spots.Add(new Spot
+                {
+                    TX = tgt[0]!.GetValue<double>(), TY = tgt[1]!.GetValue<double>(), SX = src[0]!.GetValue<double>(),
+                    SY = src[1]!.GetValue<double>(), Radius = sp["radius"]?.GetValue<double>() ?? DefaultRadius, Algo = algo,
+                });
+            }
+        }
+        return o;
+    }
+}
