@@ -158,6 +158,30 @@ Give photos a GPS position (a pin dropped on a map), or with `clear` remove it. 
 | `longitude` | number | no | degrees, -180 to 180 (east is positive) |
 | `clear` | boolean | no | remove the position instead of setting one |
 
+### `list_ai_models`
+
+The local AI models this engine can use (task `mask` for subject selection, `denoise`, `upscale`...) with their `status`: downloaded or not. Models run on this machine; nothing is uploaded. Needs an engine built with AI support.
+
+No arguments.
+
+### `download_ai_model`
+
+Download an AI model (from the project's GitHub release assets) so it can be used; does nothing when it is already there. Can take a minute or more: the engine answers when it is done. This is the only thing in the engine that uses the network, and only when called.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `model` | string | yes | an id from list_ai_models, such as mask-object-sam21-small |
+
+### `segment`
+
+Select a subject: click on it (and, to refine, click what to leave out) and get back its outline as a mask `shape` of type `path`, ready to use in a local adjustment's mask `shapes`. Runs a local model on the photo as developed (about a second or two; the first call also loads the model). Needs download_ai_model first.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes | the photo |
+| `points` | array of object | yes | what you clicked: x and y as fractions of the image (0..1, y down); label 1 for the subject (default), 0 for what to leave out |
+| `model` | string | no | a mask model id; the active one when omitted |
+
 ### `list_film_rolls`
 
 the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls

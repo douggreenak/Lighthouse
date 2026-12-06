@@ -8,7 +8,8 @@ add_executable(darktable-mcp
   main.c
   mcp_jsonrpc.c
   mcp_tools.c
-  dt_bridge.c)
+  dt_bridge.c
+  dt_bridge_ai.c)
 
 set_target_properties(darktable-mcp PROPERTIES LINKER_LANGUAGE C)
 

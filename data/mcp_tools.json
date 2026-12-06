@@ -181,6 +181,39 @@
     }
   },
   {
+    "name": "list_ai_models",
+    "description": "The local AI models this engine can use (task `mask` for subject selection, `denoise`, `upscale`...) with their `status`: downloaded or not. Models run on this machine; nothing is uploaded. Needs an engine built with AI support.",
+    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+  },
+  {
+    "name": "download_ai_model",
+    "description": "Download an AI model (from the project's GitHub release assets) so it can be used; does nothing when it is already there. Can take a minute or more: the engine answers when it is done. This is the only thing in the engine that uses the network, and only when called.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "model": { "type": "string", "description": "an id from list_ai_models, such as mask-object-sam21-small" } },
+      "required": ["model"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "segment",
+    "description": "Select a subject: click on it (and, to refine, click what to leave out) and get back its outline as a mask `shape` of type `path`, ready to use in a local adjustment's mask `shapes`. Runs a local model on the photo as developed (about a second or two; the first call also loads the model). Needs download_ai_model first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer", "description": "the photo" },
+        "points": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "description": "what you clicked: x and y as fractions of the image (0..1, y down); label 1 for the subject (default), 0 for what to leave out",
+          "items": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "label": { "type": "integer", "enum": [0, 1] } }, "required": ["x", "y"] }
+        },
+        "model": { "type": "string", "description": "a mask model id; the active one when omitted" }
+      },
+      "required": ["imgid", "points"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_film_rolls",
     "description": "the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls",
     "inputSchema": { "type": "object", "properties": {} }

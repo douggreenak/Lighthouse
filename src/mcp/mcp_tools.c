@@ -384,6 +384,28 @@ static JsonNode *_tool_set_location(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_list_ai_models(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_ai_models_json(&err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_download_ai_model(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_ai_download_json(_arg_string(args, "model"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_segment(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_segment_json(_arg_int(args, "imgid", 0), _arg_array(args, "points"),
+                                      _arg_string(args, "model"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_set_color_label(JsonObject *args)
 {
   char *err = NULL;
@@ -665,6 +687,9 @@ static const mcp_handler_t _handlers[] = {
   { "set_rating",       _tool_set_rating },
   { "set_color_label",  _tool_set_color_label },
   { "list_locations",   _tool_list_locations },
+  { "list_ai_models",   _tool_list_ai_models },
+  { "download_ai_model", _tool_download_ai_model },
+  { "segment",          _tool_segment },
   { "set_location",     _tool_set_location },
   { "get_metadata",     _tool_get_metadata },
   { "get_conf",         _tool_get_conf },

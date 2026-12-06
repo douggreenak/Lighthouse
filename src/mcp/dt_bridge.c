@@ -1146,9 +1146,41 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       }
       dt_masks_brush_init_ctrl_points(form);
     }
+    else if(type && !strcmp(type, "path"))
+    {
+      // a closed outline (what an AI mask is traced into): `nodes` is a list of
+      // [x, y, c1x, c1y, c2x, c2y], the point and its two bezier handles, as fractions of the image
+      JsonArray *nodes = json_object_has_member(s, "nodes") ? json_object_get_array_member(s, "nodes") : NULL;
+      const guint n = nodes ? json_array_get_length(nodes) : 0;
+      if(n < 3 || n > 5000) { _seterr(err, "a path shape needs 3 to 5000 'nodes'"); return FALSE; }
+      const float border = CLAMP((float)_num(s, "border", 0.003), 0.0f, 0.5f);
+      form = dt_masks_create(DT_MASKS_PATH);
+      for(guint k = 0; k < n; k++)
+      {
+        JsonArray *nd = json_array_get_array_element(nodes, k);
+        if(!nd || json_array_get_length(nd) != 6)
+        {
+          _seterr(err, "path node %u must be [x, y, c1x, c1y, c2x, c2y]", k);
+          g_list_free_full(form->points, free);
+          form->points = NULL;
+          dt_masks_free_form(form);
+          return FALSE;
+        }
+        dt_masks_point_path_t *pp = calloc(1, sizeof(*pp));
+        pp->corner[0] = (float)json_array_get_double_element(nd, 0);
+        pp->corner[1] = (float)json_array_get_double_element(nd, 1);
+        pp->ctrl1[0] = (float)json_array_get_double_element(nd, 2);
+        pp->ctrl1[1] = (float)json_array_get_double_element(nd, 3);
+        pp->ctrl2[0] = (float)json_array_get_double_element(nd, 4);
+        pp->ctrl2[1] = (float)json_array_get_double_element(nd, 5);
+        pp->border[0] = pp->border[1] = border;
+        pp->state = DT_MASKS_POINT_STATE_USER;
+        form->points = g_list_append(form->points, pp);
+      }
+    }
     else
     {
-      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse' or 'brush'", i);
+      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse', 'brush' or 'path'", i);
       return FALSE;
     }
     dt_masks_assign_unique_name(dev, form);
@@ -2938,7 +2970,8 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       const gboolean grad = (r->type & DT_MASKS_GRADIENT) && len >= sizeof(dt_masks_point_gradient_t);
       const gboolean ell = (r->type & DT_MASKS_ELLIPSE) && len >= sizeof(dt_masks_point_ellipse_t);
       const gboolean brush = (r->type & DT_MASKS_BRUSH) && len >= sizeof(dt_masks_point_brush_t);
-      if(!grad && !ell && !brush) continue;
+      const gboolean path = (r->type & DT_MASKS_PATH) && len >= sizeof(dt_masks_point_path_t);
+      if(!grad && !ell && !brush && !path) continue;
       if(!opened)
       {
         json_builder_set_member_name(b, "mask");
@@ -2968,6 +3001,28 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_add_double_value(b, g->compression);
         json_builder_set_member_name(b, "curvature");
         json_builder_add_double_value(b, g->curvature);
+      }
+      else if(path)
+      {
+        const dt_masks_point_path_t *pp = p;
+        const int cnt = (int)(len / sizeof(dt_masks_point_path_t));
+        json_builder_add_string_value(b, "path");
+        json_builder_set_member_name(b, "nodes");
+        json_builder_begin_array(b);
+        for(int k = 0; k < cnt; k++)
+        {
+          json_builder_begin_array(b);
+          json_builder_add_double_value(b, pp[k].corner[0]);
+          json_builder_add_double_value(b, pp[k].corner[1]);
+          json_builder_add_double_value(b, pp[k].ctrl1[0]);
+          json_builder_add_double_value(b, pp[k].ctrl1[1]);
+          json_builder_add_double_value(b, pp[k].ctrl2[0]);
+          json_builder_add_double_value(b, pp[k].ctrl2[1]);
+          json_builder_end_array(b);
+        }
+        json_builder_end_array(b);
+        json_builder_set_member_name(b, "border");
+        json_builder_add_double_value(b, pp->border[0]);
       }
       else if(brush)
       {
