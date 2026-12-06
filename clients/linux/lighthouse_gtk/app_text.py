@@ -12,10 +12,12 @@ def rating_text(rating, rejected=False):
     return "★" * rating + "☆" * (5 - rating)
 
 
-def describe_photo(name, rating, rejected, labels):
+def describe_photo(name, rating, rejected, labels, flagged=False):
     """What a screen reader says for a grid cell: "name, 3 stars, red label"."""
     parts = [name]
     parts.append("rejected" if rejected or rating < 0 else ("%d star%s" % (rating, "" if rating == 1 else "s")
                                                            if rating else "no stars"))
     parts.extend("%s label" % c for c in labels or [])
+    if flagged:
+        parts.append("flagged")
     return ", ".join(parts)

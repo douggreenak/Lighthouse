@@ -261,7 +261,7 @@ Copy the library database to a backups folder beside it (a consistent snapshot, 
 
 ### `list_images`
 
-List images in the library with their rating and color labels, optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.
+List images in the library with their rating, color labels and `flagged` (a photo tagged Lighthouse|Flagged, the pick flag), optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

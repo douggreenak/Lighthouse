@@ -47,6 +47,7 @@ SELECT c.id_local, c.name, c.parent, c.creationId FROM AgLibraryCollection c
 COLLECTION_IMAGES = "SELECT collection, image FROM AgLibraryCollectionImage"
 SMART = "com.adobe.ag.library.smart_collection"
 COLLECTION_ROOT = "Lightroom collections"
+FLAG_TAG = "Lighthouse|Flagged"        # what Lighthouse calls a photo flagged as a pick
 
 LABELS = {"red", "yellow", "green", "blue", "purple"}
 
@@ -119,6 +120,8 @@ def convert(catalog, dry_run, path_map):
         label = label if label.lower() in LABELS else None
         keywords = [r[0] for r in db.execute(KEYWORDS, (image_id,)) if r[0]]
         keywords += coll.get(image_id, [])
+        if pick is not None and int(pick) == 1:
+            keywords.append(FLAG_TAG)
         if stars is None and not label and not keywords:
             continue
         if not dry_run:
@@ -156,7 +159,7 @@ def self_test():
         db.execute("INSERT INTO AgLibraryRootFolder VALUES (1, ?)", (photos,))
         db.execute("INSERT INTO AgLibraryFolder VALUES (1, '', 1)")
         db.execute("INSERT INTO AgLibraryFile VALUES (1, 'a', 'jpg', 1)")
-        db.execute("INSERT INTO Adobe_images VALUES (1, 4, 'Red', 0, 1)")
+        db.execute("INSERT INTO Adobe_images VALUES (1, 4, 'Red', 1, 1)")
         db.execute("INSERT INTO AgLibraryKeyword VALUES (1, 'sea & sky')")
         db.execute("INSERT INTO AgLibraryKeywordImage VALUES (1, 1, 1)")
         db.commit()
@@ -167,6 +170,7 @@ def self_test():
         xml.dom.minidom.parseString(text)
         assert 'xmp:Rating="4"' in text and 'xmp:Label="Red"' in text and "sea &amp; sky" in text, text
         assert "<rdf:li>Lightroom collections|Trips|Iceland</rdf:li>" in text, text
+        assert "<rdf:li>Lighthouse|Flagged</rdf:li>" in text, "a Lightroom pick becomes a flag"
         assert "5 stars" not in text, "a smart collection is not a membership list"
         convert(cat, False, None)  # second run must not overwrite
     print("self-test ok")

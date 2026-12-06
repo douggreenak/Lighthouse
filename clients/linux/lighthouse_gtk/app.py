@@ -53,12 +53,14 @@ class Photo(GObject.Object):
     rating = GObject.Property(type=int)
     labels = GObject.Property(type=object)
     rejected = GObject.Property(type=bool, default=False)
+    flagged = GObject.Property(type=bool, default=False)
     texture = GObject.Property(type=object)
 
-    def __init__(self, imgid, path, rating, labels, rejected=False):
+    def __init__(self, imgid, path, rating, labels, rejected=False, flagged=False):
         super().__init__()
         self.imgid, self.path, self.rating, self.labels = imgid, path, rating, labels
         self.rejected = rejected
+        self.flagged = flagged
         self.texture = None
         self.wanted = False   # a visible cell is waiting for this thumbnail
         self.queued = False
@@ -334,7 +336,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         pic.set_paintable(photo.texture)
 
         def render(*_a):
-            stars.set_text(rating_text(photo.rating, photo.rejected))
+            stars.set_text(("\u2691 " if photo.flagged else "") + rating_text(photo.rating, photo.rejected))
             child = dots.get_first_child()
             while child:
                 nxt = child.get_next_sibling()
@@ -349,7 +351,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 dots.append(dot)
             pic.set_opacity(0.45 if photo.rejected else 1.0)   # a rejected photo is dimmed
             pic.update_property([Gtk.AccessibleProperty.LABEL],
-                                [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels)])
+                                [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels, photo.flagged)])
 
         render()
         # a key press can change the photo while the cell is on screen
@@ -358,6 +360,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             photo.connect("notify::rating", render),
             photo.connect("notify::rejected", render),
             photo.connect("notify::labels", render),
+            photo.connect("notify::flagged", render),
         ]
         self.loader.want(photo)
 
@@ -701,6 +704,10 @@ class LibraryWindow(Adw.ApplicationWindow):
     def cull(self, photos, action):
         """Rate, reject or label `photos`: shown at once, then sent to the engine."""
         calls, after = plan(photos, action)
+        if action[0] == "flag":
+            now = not all(p.flagged for p in photos)
+            for p in photos:
+                p.flagged = now
         for p in photos:
             p.rating, p.rejected, p.labels = after[p.imgid]
         futures = [self.engine.call(tool, **args) for tool, args in calls]
@@ -862,7 +869,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 margin_top=12, margin_start=12, margin_bottom=4))
             head.roll = head.tag = head.view = None
             self.roll_list.append(head)
-            quick = [("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
+            quick = [("Flagged", "flagged"), ("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
                     [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
             for title, view in quick:
                 row = Adw.ActionRow(title=GLib.markup_escape_text(title))
@@ -925,7 +932,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.store.remove_all()
         for im in images:
             self.store.append(Photo(im["imgid"], im["path"], im.get("rating", 0),
-                                    im.get("color_labels", []), bool(im.get("rejected"))))
+                                    im.get("color_labels", []), bool(im.get("rejected")), bool(im.get("flagged"))))
         n = len(images)
         self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
                                                     " (filtered)" if self.filter.active else ""))

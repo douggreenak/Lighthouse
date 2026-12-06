@@ -78,4 +78,13 @@ if __name__ == "__main__":
     unit()
     if len(sys.argv) == 3:
         with_engine(sys.argv[1], sys.argv[2])
-    print("culling test ok")
+    
+# the pick flag: P toggles it; all flagged means take it off
+class _P:
+    def __init__(self, i, flagged): self.imgid, self.rating, self.rejected, self.labels, self.flagged = i, 0, False, [], flagged
+assert action_for("p") == ("flag",) and action_for("P") == ("flag",)
+calls, _after = plan([_P(1, False), _P(2, True)], ("flag",))
+assert calls == [("tag_images", {"imgids": [1, 2], "tags": ["Lighthouse|Flagged"], "remove": False})], calls
+calls, _after = plan([_P(1, True), _P(2, True)], ("flag",))
+assert calls[0][1]["remove"] is True
+print("culling test ok")

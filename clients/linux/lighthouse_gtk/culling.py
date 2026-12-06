@@ -6,6 +6,7 @@ doing it twice changes nothing, and setting stars clears the flag; a color
 label toggles per photo.
 """
 
+FLAG_TAG = "Lighthouse|Flagged"   # the pick flag is a tag, so it travels with the XMP sidecar
 LABEL_KEYS = {"6": "red", "7": "yellow", "8": "green", "9": "blue"}   # as in Lightroom
 
 
@@ -15,6 +16,8 @@ def action_for(char):
         return ("rating", int(char))
     if char in ("x", "X"):
         return ("reject",)
+    if char in ("p", "P"):
+        return ("flag",)
     if char in LABEL_KEYS:
         return ("label", LABEL_KEYS[char])
     return None
@@ -49,6 +52,12 @@ def plan(photos, action):
             calls.append(("set_rating", {"imgids": [p.imgid for p in todo], "reject": True}))
             for p in photos:
                 after[p.imgid] = (p.rating, True, list(p.labels or []))
+    elif kind == "flag":
+        # all flagged: take the flag off; otherwise flag them all
+        off = all(getattr(p, "flagged", False) for p in photos)
+        calls.append(("tag_images", {"imgids": [p.imgid for p in photos], "tags": [FLAG_TAG], "remove": off}))
+        for p in photos:
+            after[p.imgid] = (p.rating, p.rejected, list(p.labels or []))
     elif kind == "label":
         color = action[1]
         calls.append(("set_color_label",

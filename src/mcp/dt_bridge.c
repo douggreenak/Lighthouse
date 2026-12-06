@@ -2815,7 +2815,10 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
   GString *q = g_string_new(
     "SELECT i.id, f.folder, i.filename, i.flags & 7, i.flags & 8,"
     "       (SELECT group_concat(c.color) FROM main.color_labels c WHERE c.imgid = i.id),"
-    "       i.version"
+    "       i.version,"
+    // the flag is a tag, so it travels with the XMP sidecar and a Lightroom pick can be written as one
+    "       EXISTS (SELECT 1 FROM main.tagged_images ti JOIN data.tags t ON t.id = ti.tagid"
+    "                WHERE ti.imgid = i.id AND t.name = 'Lighthouse|Flagged')"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -2885,6 +2888,11 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       {
         json_builder_set_member_name(b, "version");
         json_builder_add_int_value(b, sqlite3_column_int(st, 6));
+      }
+      if(sqlite3_column_int(st, 7))
+      {
+        json_builder_set_member_name(b, "flagged");
+        json_builder_add_boolean_value(b, TRUE);
       }
       if(rej)
       {

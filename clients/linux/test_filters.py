@@ -39,7 +39,11 @@ def main():
                      {"rating": 1}])
     assert c["rejected"] == 1 and c["label:red"] == 2 and c["label:blue"] == 1, c
     assert c["stars:1"] == 2 and c["stars:3"] == 1 and c["stars:4"] == 0, "rejected photos do not count as starred"
-    print("filters test ok")
+    
+from lighthouse_gtk.filters import apply_view, view_counts  # noqa: E402
+assert apply_view({}, "flagged") == {"tag": "Lighthouse|Flagged"}
+assert view_counts([{"flagged": True}, {}, {"flagged": True, "rejected": True}])["flagged"] == 2
+print("filters test ok")
 
 
 if __name__ == "__main__":

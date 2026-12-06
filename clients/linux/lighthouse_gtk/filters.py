@@ -5,6 +5,8 @@ Free of GTK so it can be tested without a display.
 import os
 from dataclasses import dataclass
 
+from .culling import FLAG_TAG
+
 COLORS = ("red", "yellow", "green", "blue", "purple")
 SORTS = (("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"))
 
@@ -59,6 +61,8 @@ def apply_view(args, view):
     out = dict(args)
     if view == "rejected":
         out["rejected"] = True
+    elif view == "flagged":
+        out["tag"] = FLAG_TAG
     elif view and view.startswith("label:"):
         out["color"] = view[6:]
     elif view and view.startswith("stars:"):
@@ -68,9 +72,11 @@ def apply_view(args, view):
 
 def view_counts(images):
     """How many photos each quick filter would show: {"rejected": n, "label:red": n, ..., "stars:5": n}."""
-    counts = {"rejected": 0, **{"label:" + c: 0 for c in COLORS}, **{"stars:%d" % n: 0 for n in range(1, 6)}}
+    counts = {"flagged": 0, "rejected": 0, **{"label:" + c: 0 for c in COLORS}, **{"stars:%d" % n: 0 for n in range(1, 6)}}
     for im in images:
         rejected = bool(im.get("rejected"))
+        if im.get("flagged"):
+            counts["flagged"] += 1
         if rejected:
             counts["rejected"] += 1
         for label in im.get("color_labels", []):
