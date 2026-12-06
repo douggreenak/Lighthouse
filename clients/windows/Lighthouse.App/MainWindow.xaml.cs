@@ -672,6 +672,7 @@ public sealed partial class MainWindow : Window
         presetNames.AddRange(saved.Items().Select(p => p.Name));
         var presetBox = new ComboBox { Header = "Preset", ItemsSource = presetNames, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var nameBox = new TextBox { PlaceholderText = "Name to save as", Width = 150, VerticalAlignment = VerticalAlignment.Bottom };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(nameBox, "Name to save the preset as");
         var saveButton = new Button { Content = "Save" };
         var deleteButton = new Button { Content = "Delete", IsEnabled = false };
         var presetRow = new Grid { ColumnSpacing = 8 };

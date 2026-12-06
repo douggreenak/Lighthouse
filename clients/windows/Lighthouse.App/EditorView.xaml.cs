@@ -232,6 +232,7 @@ public sealed partial class EditorView : UserControl
             CurveEdited();
         };
         _curveKind = new ComboBox();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveKind, "Curve shape");
         foreach (var k in ToneCurve.Kinds) _curveKind.Items.Add(k.Label);
         _curveKind.SelectedIndex = 0;
         _curveKind.SelectionChanged += (_, _) =>
