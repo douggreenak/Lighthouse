@@ -127,6 +127,7 @@ struct LighthouseApp: App {
                 Divider()
                 Button("Print…") { lib.printSelected() }
                     .keyboardShortcut("p", modifiers: .command)
+                Button("Map…") { lib.showMap = true }
                 Button("Slideshow") { lib.startSlideshow(shuffle: false) }
                 Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }
                 Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }

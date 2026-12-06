@@ -81,6 +81,7 @@ final class LibraryModel {
     /// Auto sync: edits to any photo of this group are applied to the others.
     var syncGroup: [Photo] = []
     var survey: [Photo]?                 // the photos being compared, if any
+    var showMap = false                  // the map sheet
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
@@ -294,6 +295,14 @@ final class LibraryModel {
         if let pdf = options.printPDF {
             let text = await PrintPhoto.run(first, engine: engine, pdf: URL(fileURLWithPath: pdf))
             FileHandle.standardError.write(Data("drive: print to \(pdf): \(text.isEmpty ? "done" : text)\n".utf8))
+            return
+        }
+        if let at = options.mapAt {         // for screenshots: put the first photo at "lat,lon" and show the map
+            let c = at.split(separator: ",").compactMap { Double($0) }
+            if c.count == 2 { _ = try? await engine?.call("set_location", ["imgids": [first.id], "latitude": c[0], "longitude": c[1]]) }
+            selection = [first.id]
+            showMap = true
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
             return
         }
         if options.slideshow { startSlideshow(shuffle: false, fullScreen: false); try? await Task.sleep(nanoseconds: 5_000_000_000); return }

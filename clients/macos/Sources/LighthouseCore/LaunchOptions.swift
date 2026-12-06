@@ -27,13 +27,14 @@ public struct LaunchOptions: Equatable, Sendable {
     public var undo = false
     public var printPDF: String?            // for testing: print the first photo into this PDF file
     public var slideshow = false            // for testing: start the slideshow over the whole library
+    public var mapAt: String?               // for screenshots: "lat,lon" gives the first photo that position and opens the map
     public var addLocal: String?            // for screenshots: "brush" paints a stroke with exposure +1.5, "spot" clones one area onto another
     public var reset = false
     public var section: String?             // the develop panel to open (basic, tone, hsl, ...)
     public var savePreset: String?
 
     /// Any of the options that act for a person; the screenshot then waits for them instead of a fixed time.
-    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || section != nil || slideshow || printPDF != nil }
+    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || section != nil || slideshow || mapAt != nil || printPDF != nil }
 
     public init() {}
 
@@ -67,6 +68,7 @@ public struct LaunchOptions: Equatable, Sendable {
             else if a == "--undo" { o.undo = true }
             else if a == "--slideshow" { o.slideshow = true }
             else if let v = value(a, "--print-pdf") { o.printPDF = (v as NSString).expandingTildeInPath }
+            else if let v = value(a, "--map") { o.mapAt = v }
             else if let v = value(a, "--add-local") { o.addLocal = v }
             else if a == "--version" { o.showVersion = true }
             i += 1

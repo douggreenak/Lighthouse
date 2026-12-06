@@ -689,3 +689,21 @@ final class SlideshowTests: XCTestCase {
         XCTAssertFalse(e.next()); XCTAssertFalse(e.prev()); XCTAssertEqual(e.position, "0 / 0")
     }
 }
+
+
+final class LocationTests: XCTestCase {
+    func testParsesRowsAndDropsUnusableOnes() {
+        let text = """
+        [{"imgid":1,"filename":"a.jpg","latitude":64.8,"longitude":-147.7},
+         {"imgid":2,"filename":"b.jpg","latitude":95,"longitude":0},
+         {"imgid":3,"filename":"c.jpg"}]
+        """
+        let rows = Location.parse(text)
+        XCTAssertEqual(rows, [Location(id: 1, name: "a.jpg", latitude: 64.8, longitude: -147.7)])
+    }
+
+    func testNotJsonGivesNothing() {
+        XCTAssertEqual(Location.parse("oops"), [])
+        XCTAssertEqual(Location.parse("[]"), [])
+    }
+}
