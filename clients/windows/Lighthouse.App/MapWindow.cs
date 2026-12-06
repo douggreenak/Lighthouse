@@ -43,6 +43,8 @@ public sealed class MapWindow : Window
     private async Task StartAsync()
     {
         await _web.EnsureCoreWebView2Async();
+        // OpenStreetMap's tile servers refuse a client that does not say what it is
+        _web.CoreWebView2.Settings.UserAgent += " Lighthouse/" + (typeof(MapWindow).Assembly.GetName().Version?.ToString(3) ?? "0") + " (photo library; https://github.com/douggreenak/Lighthouse)";
         _web.CoreWebView2.WebMessageReceived += (_, e) => OnMessage(e.TryGetWebMessageAsString());
         _web.NavigateToString(Location.MapHtml());
     }
