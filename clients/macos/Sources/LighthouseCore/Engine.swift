@@ -83,7 +83,7 @@ public actor Engine {
             } catch {}
             await self?.finish()
         }
-        _ = try await request(method: "initialize", params: [:])
+        _ = try await request(method: "initialize", params: ["capabilities": ["lighthouse": ["changes": true]]])
     }
 
     /// Run a tool. A tool that fails is a result with `isError` set; this throws

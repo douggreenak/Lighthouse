@@ -69,6 +69,23 @@ def main(binary, image):
             db.commit()
             db.close()
             assert wait(lambda w, i: w == ["external"], 15), "an outside write is announced: %s" % seen
+
+            # a plain client that did not ask gets one line per request and nothing else
+            import json
+            import subprocess
+            raw = subprocess.Popen([binary, "--core", "--configdir", os.path.join(tmp, "cfg2"), "--cachedir", os.path.join(tmp, "cfg2", "cache"),
+                                    "--disable-opencl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+            def ask(i, method, params):
+                raw.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n")
+                raw.stdin.flush()
+                return json.loads(raw.stdout.readline())
+
+            assert ask(1, "initialize", {})["id"] == 1
+            assert ask(2, "tools/call", {"name": "import_images", "arguments": {"folder": tmp}})["id"] == 2
+            assert ask(3, "ping", {})["id"] == 3, "no notification between the answers"
+            raw.stdin.close()
+            raw.wait(timeout=20)
         finally:
             eng.close()
     print("notifications ok")

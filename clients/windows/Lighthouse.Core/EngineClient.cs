@@ -106,7 +106,7 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         var client = new EngineClient(proc);
         try
         {
-            await client.RequestAsync("initialize", new JsonObject()).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+            await client.RequestAsync("initialize", new JsonObject { ["capabilities"] = new JsonObject { ["lighthouse"] = new JsonObject { ["changes"] = true } } }).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is EngineException or TimeoutException)
         {

@@ -27,7 +27,11 @@ hold `{type:"image", mimeType:"image/png", data:<base64>}`. On failure
 
 ## Change notifications
 
-After a call that changed the library, the engine sends a notification (no `id`, no reply expected):
+A client that wants them asks in `initialize` (a plain client that reads one line per request never gets one):
+
+    -> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"lighthouse":{"changes":true}}}}
+
+After a call that changed the library, the engine then sends a notification (no `id`, no reply expected):
 
     <- {"jsonrpc":"2.0","method":"notifications/lighthouse/changed",
         "params":{"what":["ratings"],"imgids":[12,13]}}
@@ -43,7 +47,7 @@ When the library is changed by another process (a second window or the desktop a
 library), the engine notices within about a second and sends `{"what":["external"]}`: refresh
 everything. Edits made through this engine are never announced as external.
 
-Clients that do not care can ignore every message that has no `id`.
+A client that asked for notifications should ignore any message that has no `id` it does not handle.
 
 ## Tools
 

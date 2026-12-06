@@ -41,6 +41,9 @@
 // whether the current peer uses LSP-style Content-Length framing (else the MCP
 // stdio default of one JSON object per line)
 static gboolean _use_framing = FALSE;
+// change notifications are sent only to a client that asked for them in `initialize`, so a plain
+// MCP client that reads one line per request never meets a line it did not ask for
+static gboolean _notify = FALSE;
 
 // ---------------------------------------------------------------------------
 // output
@@ -184,7 +187,7 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
   JsonObject *ro = result && JSON_NODE_HOLDS_OBJECT(result) ? json_node_get_object(result) : NULL;
   if(ro && json_object_has_member(ro, "isError")) failed = json_object_get_boolean_member(ro, "isError");
   JsonArray *imgids = json_array_new();
-  JsonArray *what = failed ? json_array_new() : mcp_tools_changes(name, args, imgids);
+  JsonArray *what = failed || !_notify ? json_array_new() : mcp_tools_changes(name, args, imgids);
   _send_result(out, id, result);
   if(json_array_get_length(what) > 0) _send_changed(out, what, imgids);
   json_array_unref(what);
@@ -298,7 +301,7 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
   {
     if(g_cond_wait_until(&q->ready, &q->lock, g_get_monotonic_time() + CHANGE_POLL_USEC)) continue;
     g_mutex_unlock(&q->lock);
-    const guint64 now = dt_bridge_db_version();
+    const guint64 now = _notify ? dt_bridge_db_version() : 0;
     if(now && *seen && now != *seen)
     {
       JsonArray *what = json_array_new();
@@ -405,7 +408,17 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       if(id) _send_error(out, id, ERR_INVALID_REQUEST, "missing method");
     }
     else if(!strcmp(method, "initialize"))
+    {
+      // { params: { capabilities: { lighthouse: { changes: true } } } }
+      JsonNode *pn = json_object_has_member(req, "params") ? json_object_get_member(req, "params") : NULL;
+      JsonObject *po = pn && JSON_NODE_HOLDS_OBJECT(pn) ? json_node_get_object(pn) : NULL;
+      JsonNode *cn = po && json_object_has_member(po, "capabilities") ? json_object_get_member(po, "capabilities") : NULL;
+      JsonObject *co = cn && JSON_NODE_HOLDS_OBJECT(cn) ? json_node_get_object(cn) : NULL;
+      JsonNode *ln = co && json_object_has_member(co, "lighthouse") ? json_object_get_member(co, "lighthouse") : NULL;
+      JsonObject *lo = ln && JSON_NODE_HOLDS_OBJECT(ln) ? json_node_get_object(ln) : NULL;
+      _notify = lo && json_object_has_member(lo, "changes") && json_object_get_boolean_member(lo, "changes");
       _send_result(out, id, _initialize_result());
+    }
     else if(!strcmp(method, "tools/list"))
       _send_result(out, id, _tools_list_result());
     else if(!strcmp(method, "tools/call"))
