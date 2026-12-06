@@ -53,9 +53,29 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPLLTHS' > "$app/Contents/PkgInfo"
 
+# the engine and the tools find libdarktable through @rpath, and no rpath in the bundle leads to it (the ones that
+# are there point at the build machine), so the engine died at start and the app said "The engine stopped."
+for exe in "$macos"/*; do
+    [ -f "$exe" ] || continue
+    if otool -L "$exe" 2>/dev/null | grep -q '@rpath/libdarktable.dylib'; then
+        install_name_tool -change @rpath/libdarktable.dylib \
+            @executable_path/../Resources/lib/darktable/libdarktable.dylib "$exe"
+    fi
+done
+
 # the whole bundle again: its seal covers the new executable
 codesign --deep --force --preserve-metadata=entitlements,requirements,flags,runtime \
     -i "io.github.douggreenak.Lighthouse" -s - "$app"
+
+# the engine in the bundle must answer; this is what the app starts first
+smoke=$(mktemp -d)
+reply=$(printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' |
+        "$macos/lighthouse-engine" --core --configdir "$smoke" --cachedir "$smoke/cache" --disable-opencl 2>&1 | head -c 400 || true)
+rm -rf "$smoke"
+case "$reply" in
+    *'"result"'*) echo "the engine in the bundle starts" ;;
+    *) echo "the engine in the bundle does not start: $reply"; exit 1 ;;
+esac
 
 # it must be the Lighthouse app, not darktable's window
 [ ! -e "$macos/darktable" ] || { echo "the darktable window is still in the bundle"; exit 1; }
