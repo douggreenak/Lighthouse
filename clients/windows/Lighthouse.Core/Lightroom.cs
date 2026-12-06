@@ -62,6 +62,33 @@ public static partial class Lightroom
         ["LuminanceAdjustmentMagenta"] = ("colorequal.bright_magenta", 1),
     };
 
+    /// <summary>What a setting is when nobody touched it, where that is not zero: not worth reporting as lost.</summary>
+    private static readonly Dictionary<string, double> Untouched = new()
+    {
+        ["ColorGradeBlending"] = 50,
+        ["CurveRefineSaturation"] = 100,
+        ["DefringeGreenHueHi"] = 60,
+        ["DefringeGreenHueLo"] = 40,
+        ["DefringePurpleHueHi"] = 70,
+        ["DefringePurpleHueLo"] = 30,
+        ["GrainSize"] = 25,
+        ["GrainFrequency"] = 50,
+        ["PerspectiveScale"] = 100,
+        ["SharpenDetail"] = 25,
+        ["SharpenRadius"] = 1,
+        ["Sharpness"] = 40,
+        ["UprightCenterNormX"] = 0.5,
+        ["UprightCenterNormY"] = 0.5,
+        ["UprightFocalLength35mm"] = 35,
+        ["ColorNoiseReduction"] = 25,
+        ["ColorNoiseReductionDetail"] = 50,
+        ["ColorNoiseReductionSmoothness"] = 50,
+        ["PostCropVignetteMidpoint"] = 50,
+        ["PostCropVignetteFeather"] = 50,
+        ["PostCropVignetteStyle"] = 1,
+        ["SharpenEdgeMasking"] = 0,
+    };
+
     private static readonly HashSet<string> Bookkeeping =
     [
         "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
@@ -69,6 +96,7 @@ public static partial class Lightroom
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
         "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
         "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+        "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
     ];
 
     [GeneratedRegex(@"\bcrs:([A-Za-z0-9]+)=""([^""]*)""")]
@@ -179,7 +207,13 @@ public static partial class Lightroom
             if (key is not null && depth == 0) name = key;
             else if (brace == "{")
             {
-                if (depth == 0 && name is not null) { output[name] = "{}"; name = null; }
+                if (depth == 0 && name is not null)
+                {
+                    var next = pos;
+                    while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
+                    output[name] = next < text.Length && text[next] == '}' ? "" : "{}";   // an empty table says nothing
+                    name = null;
+                }
                 depth++;
             }
             else if (brace == "}") { depth--; if (depth < 0) break; }
@@ -240,8 +274,8 @@ public static partial class Lightroom
                 var v = Math.Max(slider.Lo, Math.Min(slider.Hi, num * target.Scale));
                 if (v != slider.Neutral) values[target.Key] = v;
             }
-            else if (raw == "{}") unmapped.Add(name);
-            else if (raw is not ("0" or "0.0" or "+0" or "") && n != 0) unmapped.Add(name);
+            else if (raw is "false" || (n is { } nn && nn == (Untouched.TryGetValue(name, out var d) ? d : 0))) { }   // an off switch or an untouched setting
+            else if (raw is not ("0" or "0.0" or "+0" or "")) unmapped.Add(name);
         }
         return (values, unmapped.ToList());
     }

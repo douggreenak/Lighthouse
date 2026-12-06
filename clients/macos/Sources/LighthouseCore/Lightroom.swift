@@ -54,8 +54,35 @@ public enum Lightroom {
         "LuminanceAdjustmentMagenta": ("colorequal.bright_magenta", 1),
     ]
 
+    /// What a setting is when nobody touched it, where that is not zero: not worth reporting as lost.
+    private static let untouched: [String: Double] = [
+        "ColorGradeBlending": 50,
+        "CurveRefineSaturation": 100,
+        "DefringeGreenHueHi": 60,
+        "DefringeGreenHueLo": 40,
+        "DefringePurpleHueHi": 70,
+        "DefringePurpleHueLo": 30,
+        "GrainSize": 25,
+        "GrainFrequency": 50,
+        "PerspectiveScale": 100,
+        "SharpenDetail": 25,
+        "SharpenRadius": 1,
+        "Sharpness": 40,
+        "UprightCenterNormX": 0.5,
+        "UprightCenterNormY": 0.5,
+        "UprightFocalLength35mm": 35,
+        "ColorNoiseReduction": 25,
+        "ColorNoiseReductionDetail": 50,
+        "ColorNoiseReductionSmoothness": 50,
+        "PostCropVignetteMidpoint": 50,
+        "PostCropVignetteFeather": 50,
+        "PostCropVignetteStyle": 1,
+        "SharpenEdgeMasking": 0
+    ]
+
     /// Settings present in every Lightroom edit that say nothing about it.
     private static let bookkeeping: Set<String> = [
+        "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
         "ProcessVersion", "Version", "CameraProfile", "CameraProfileDigest", "HasSettings",
         "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
@@ -163,7 +190,11 @@ public enum Lightroom {
             guard i < chars.count else { break }
             let c = chars[i]
             if c == "{" {
-                if depth == 0, let n = name { out[n] = "{}"; name = nil }
+                if depth == 0, let n = name {
+                    // an empty table says nothing
+                    let rest = chars[(i + 1)...].first { !$0.isWhitespace }
+                    out[n] = rest == "}" ? "" : "{}"; name = nil
+                }
                 depth += 1; i += 1
             } else if c == "}" {
                 depth -= 1; i += 1
@@ -236,9 +267,9 @@ public enum Lightroom {
                 if name == "Temperature", num < 2000 { unmapped.insert(name); continue }   // relative on a non-raw photo
                 let v = max(slider.lo, min(slider.hi, num * target.scale))
                 if v != slider.neutral { values[target.key] = v }
-            } else if raw == "{}" {
-                unmapped.insert(name)
-            } else if !["0", "0.0", "+0", ""].contains(raw), n != 0 {
+            } else if raw == "false" || (n != nil && n == (untouched[name] ?? 0)) {
+                continue   // an off switch or an untouched setting
+            } else if !["0", "0.0", "+0", ""].contains(raw) {
                 unmapped.insert(name)
             }
         }

@@ -48,6 +48,8 @@ public class LightroomTests
         Assert.Equal(90, v["crop.cw"], 9);
         Assert.DoesNotContain("crop.cy", v.Keys);
         Assert.Equal(["CropAngle"], un);
+        var real = Lightroom.ParseLua("s = { AILook = {  },\nColorGradeBlending = 50,\nDefringeGreenHueHi = 60,\nEnableDistractionRemoval = true,\nHDRMaxValue = 2.3,\nFilterList = {  },\nSharpenRadius = 1,\nGrainSize = 25,\nMaskGroupBasedCorrections = { { x = 1 } },\nSharpenRadius2 = 3 }");
+        Assert.Equal(new[] { "MaskGroupBasedCorrections", "SharpenRadius2" }, Lightroom.ToValues(real).Unmapped);   // settings nobody touched are not reported
         Assert.DoesNotContain("crop.cx", Lightroom.ToValues(new Dictionary<string, string> { ["HasCrop"] = "False", ["CropLeft"] = "0.1" }).Values.Keys);
     }
 

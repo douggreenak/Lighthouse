@@ -63,6 +63,33 @@ BOOKKEEPING = {
     "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
     "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
     "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+    "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
+}
+
+# what a setting is when nobody touched it, where that is not zero: not worth reporting as lost
+DEFAULTS = {
+    "ColorGradeBlending": 50,
+    "CurveRefineSaturation": 100,
+    "DefringeGreenHueHi": 60,
+    "DefringeGreenHueLo": 40,
+    "DefringePurpleHueHi": 70,
+    "DefringePurpleHueLo": 30,
+    "GrainSize": 25,
+    "GrainFrequency": 50,
+    "PerspectiveScale": 100,
+    "SharpenDetail": 25,
+    "SharpenRadius": 1,
+    "Sharpness": 40,
+    "UprightCenterNormX": 0.5,
+    "UprightCenterNormY": 0.5,
+    "UprightFocalLength35mm": 35,
+    "ColorNoiseReduction": 25,
+    "ColorNoiseReductionDetail": 50,
+    "ColorNoiseReductionSmoothness": 50,
+    "PostCropVignetteMidpoint": 50,
+    "PostCropVignetteFeather": 50,
+    "PostCropVignetteStyle": 1,
+    "SharpenEdgeMasking": 0,
 }
 
 
@@ -101,7 +128,7 @@ def parse_lua(text):
             name = key
         elif brace == "{":
             if depth == 0 and name:
-                out[name] = "{}"
+                out[name] = "" if re.match(r"\s*}", text[pos:]) else "{}"      # an empty table says nothing
                 name = None
             depth += 1
         elif brace == "}":
@@ -189,9 +216,9 @@ def to_values(crs, table):
             v = max(s.lo, min(s.hi, n * scale))
             if v != s.neutral:
                 values[key] = v
-        elif raw not in ("0", "0.0", "+0", "", "{}") and n != 0:
-            unmapped.append(name)
-        elif raw == "{}":
+        elif raw == "false" or (n is not None and n == _number(DEFAULTS.get(name, "0"))):
+            continue                          # an off switch or an untouched setting
+        elif raw not in ("0", "0.0", "+0", ""):
             unmapped.append(name)
     return values, sorted(set(unmapped))
 

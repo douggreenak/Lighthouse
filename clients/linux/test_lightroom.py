@@ -47,6 +47,9 @@ def main():
     v, un = to_values(l, TABLE)
     assert v["exposure.exposure"] == -1.25 and v["hazeremoval.strength"] == 12
     assert "ToneCurvePV2012" not in un and "GradientBasedCorrections" in un, "the curve is carried over, masks are not"
+    real = parse_lua("s = { AILook = {  },\nColorGradeBlending = 50,\nDefringeGreenHueHi = 60,\nEnableDistractionRemoval = true,\nHDRMaxValue = 2.3,\nFilterList = {  },\nSharpenRadius = 1,\nGrainSize = 25,\nMaskGroupBasedCorrections = { { x = 1 } },\nSharpenRadius2 = 3 }")
+    _v, un = to_values(real, TABLE)
+    assert un == ["MaskGroupBasedCorrections", "SharpenRadius2"], "settings nobody touched are not reported: %s" % un
     cs = to_curves(l)
     assert list(cs) == ["rgb"] and abs(cs["rgb"][1][1] - 140 / 255) < 1e-9, cs
 

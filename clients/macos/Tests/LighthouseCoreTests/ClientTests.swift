@@ -107,6 +107,8 @@ final class LightroomTests: XCTestCase {
         XCTAssertNil(v["crop.cy"])
         XCTAssertEqual(un, ["CropAngle"])
         XCTAssertNil(Lightroom.toValues(["HasCrop": "False", "CropLeft": "0.1"]).values["crop.cx"])
+        let real = Lightroom.parseLua("s = { AILook = {  },\nColorGradeBlending = 50,\nDefringeGreenHueHi = 60,\nEnableDistractionRemoval = true,\nHDRMaxValue = 2.3,\nFilterList = {  },\nSharpenRadius = 1,\nGrainSize = 25,\nMaskGroupBasedCorrections = { { x = 1 } },\nSharpenRadius2 = 3 }")
+        XCTAssertEqual(Lightroom.toValues(real).unmapped, ["MaskGroupBasedCorrections", "SharpenRadius2"], "settings nobody touched are not reported")
     }
 
     func testLightroomPresets() {
