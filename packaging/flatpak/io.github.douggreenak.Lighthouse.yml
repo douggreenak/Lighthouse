@@ -19,6 +19,7 @@ finish-args:
   # a photo library lives anywhere on disk, and a card or an external drive is where a shoot starts
   - --filesystem=host
   - --talk-name=org.freedesktop.secrets
+  - --env=LD_LIBRARY_PATH=/app/lib64/darktable:/app/lib64:/app/lib
   - --env=LIGHTHOUSE_NO_UPDATE_CHECK=1      # Flatpak updates the app, not the app itself
 cleanup:
   - /include
