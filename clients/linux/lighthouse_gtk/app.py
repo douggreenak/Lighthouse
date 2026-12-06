@@ -200,6 +200,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Slideshow (selected, or all in view)", "win.slideshow")
         photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
+        photo_menu.append("Map…", "win.map")
         photo_menu.append("Print…", "win.print")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check for updates…", "win.check-updates")
@@ -215,6 +216,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
                               ("print", lambda *_a: self.print_selected()),
+                              ("map", lambda *_a: self.show_map()),
                               ("slideshow", lambda *_a: self.slideshow()),
                               ("slideshow-shuffle", lambda *_a: self.slideshow(True)),
                               ("copy-settings", lambda *_a: self.copy_settings()),
@@ -445,6 +447,18 @@ class LibraryWindow(Adw.ApplicationWindow):
         from .print_photo import print_photo
         self.toast("Preparing the print…")
         print_photo(self, photos[0], done=lambda msg: msg and self.toast(msg))
+
+    def show_map(self):
+        from .map_view import MapPage
+        self.nav.push(MapPage(self))
+
+    def select_imgids(self, ids):
+        """Select the photos with these ids in the grid (the map's pins use it)."""
+        want = set(ids)
+        self.selection.unselect_all()
+        for i in range(self.store.get_n_items()):
+            if self.store.get_item(i).imgid in want:
+                self.selection.select_item(i, False)
 
     def slideshow(self, shuffle=False):
         """Full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected."""
