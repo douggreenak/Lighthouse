@@ -212,7 +212,14 @@ final class EditorModel {
             guard let k = selectedLocal else { return }
             editLocal(k) { a in
                 a.values["exposure.exposure"] = 1.5
-                a.points = (0...20).map { [0.15 + 0.7 * Double($0) / 20, 0.2 + 0.05 * sin(Double($0) / 3)] }
+                var pts: [[Double]] = []
+                for i in 0...20 {
+                    let t = Double(i)
+                    let x: Double = 0.15 + 0.7 * t / 20.0
+                    let y: Double = 0.2 + 0.05 * sin(t / 3.0)
+                    pts.append([x, y])
+                }
+                a.points = pts
             }
         } else { addLocal(kind == "radial" ? .ellipse : .gradient) }
     }
