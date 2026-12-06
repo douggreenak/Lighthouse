@@ -653,3 +653,39 @@ final class IngestPresetTests: XCTestCase {
         XCTAssertTrue(p.items().isEmpty)
     }
 }
+
+final class SlideshowTests: XCTestCase {
+    func testALoopingShowComesRound() {
+        var s = SlideshowState([1, 2, 3], interval: 3)
+        XCTAssertEqual(s.current, 1); XCTAssertEqual(s.position, "1 / 3"); XCTAssertEqual(s.interval, 3)
+        XCTAssertEqual(s.upcoming, 2)
+        s.next(); s.next()
+        XCTAssertEqual(s.current, 3); XCTAssertEqual(s.upcoming, 1)
+        XCTAssertTrue(s.next()); XCTAssertEqual(s.current, 1)
+        XCTAssertTrue(s.prev()); XCTAssertEqual(s.current, 3)
+    }
+
+    func testAShowThatDoesNotLoopStopsOnTheLastPhoto() {
+        var s = SlideshowState([1, 2], loop: false)
+        XCTAssertTrue(s.next()); XCTAssertEqual(s.current, 2); XCTAssertNil(s.upcoming)
+        XCTAssertFalse(s.next()); XCTAssertFalse(s.playing)
+        XCTAssertTrue(s.prev()); XCTAssertEqual(s.current, 1)
+        XCTAssertTrue(s.toggle()); XCTAssertFalse(s.toggle())
+    }
+
+    func testShuffleKeepsEveryPhotoAndRepeatsWithTheSameSeed() {
+        let a = SlideshowState([1, 2, 3, 4, 5, 6], shuffle: true, seed: 7)
+        XCTAssertEqual(a.items.sorted(), [1, 2, 3, 4, 5, 6])
+        XCTAssertNotEqual(a.items, [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(a.items, SlideshowState([1, 2, 3, 4, 5, 6], shuffle: true, seed: 7).items)
+    }
+
+    func testSpeedStaysWithinTheChoices() {
+        var s = SlideshowState([1], interval: 99)
+        XCTAssertEqual(s.interval, 5); XCTAssertNil(s.upcoming)
+        s.interval = 2; s.faster(); XCTAssertEqual(s.interval, 2); s.slower(); XCTAssertEqual(s.interval, 3)
+        s.interval = 12; s.slower(); XCTAssertEqual(s.interval, 12)
+        var e = SlideshowState<Int>([])
+        XCTAssertFalse(e.next()); XCTAssertFalse(e.prev()); XCTAssertEqual(e.position, "0 / 0")
+    }
+}

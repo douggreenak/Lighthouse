@@ -125,6 +125,8 @@ struct LighthouseApp: App {
                 Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
                 Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
                 Divider()
+                Button("Slideshow") { lib.startSlideshow(shuffle: false) }
+                Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }
                 Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
                 Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
                 Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
