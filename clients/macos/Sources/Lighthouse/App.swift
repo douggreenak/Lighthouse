@@ -33,7 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Draw the window's own views into a PNG; this needs no Screen Recording permission.
     @MainActor static func saveScreenshot(_ path: String) {
-        guard let window = SlideshowLauncher.current ?? NSApp.windows.first(where: { $0.isVisible }),
+        let base = SlideshowLauncher.current ?? NSApp.windows.first(where: { $0.isVisible })
+        guard let window = base?.attachedSheet ?? base,       // a sheet (the map) is what the picture is of
               let view = window.contentView?.superview else {
             FileHandle.standardError.write(Data("screenshot: no window (\(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \($0.frame)" }))\n".utf8)); exit(1)
         }
