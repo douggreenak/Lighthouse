@@ -342,7 +342,7 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- spot removal -----------------------------------------------------
-    private ToggleButton? _spotTool;
+    private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? _spotTool;
     private TextBlock? _spotCount;
     private int _spotGrab = -1;
 
@@ -351,7 +351,7 @@ public sealed partial class EditorView : UserControl
     private void BuildSpotPanel()
     {
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
-        _spotTool = new ToggleButton { Content = "Place spots on the photo" };
+        _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo" };
         ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it; drag the dashed circle to choose what it copies");
         _spotTool.Click += (_, _) => DrawMask();
         inner.Children.Add(_spotTool);
