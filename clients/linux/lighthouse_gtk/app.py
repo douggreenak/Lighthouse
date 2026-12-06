@@ -200,6 +200,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
         photo_menu.append("Slideshow (selected, or all in view)", "win.slideshow")
         photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
+        photo_menu.append("Print…", "win.print")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check for updates…", "win.check-updates")
         photo_menu.append("Check library for missing photos…", "win.check-library")
@@ -213,6 +214,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
+                              ("print", lambda *_a: self.print_selected()),
                               ("slideshow", lambda *_a: self.slideshow()),
                               ("slideshow-shuffle", lambda *_a: self.slideshow(True)),
                               ("copy-settings", lambda *_a: self.copy_settings()),
@@ -434,6 +436,15 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.toast("Select two or more photos to survey")
             return
         self.nav.push(SurveyPage(self, photos))
+
+    def print_selected(self):
+        photos = self.picked_photos()
+        if len(photos) != 1:
+            self.toast("Select the one photo to print")
+            return
+        from .print_photo import print_photo
+        self.toast("Preparing the print…")
+        print_photo(self, photos[0], done=lambda msg: msg and self.toast(msg))
 
     def slideshow(self, shuffle=False):
         """Full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected."""
