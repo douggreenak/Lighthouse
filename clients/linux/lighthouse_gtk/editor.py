@@ -20,6 +20,9 @@ from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
+from .spot_overlay import SpotOverlay  # noqa: E402
+from .spot_panel import SpotPanel  # noqa: E402
+from . import spots as spots_mod  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
 from .presets import parse_list, revert_call, sections as preset_sections  # noqa: E402
@@ -129,6 +132,9 @@ class EditorPage(Gtk.Box):
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released)
         overlay.add_overlay(self.mask_view)
         overlay.add_controller(self.mask_view.gesture)
+        self.spot_view = SpotOverlay(self.picture, self._spot_panel, self._spots_changed)
+        overlay.add_overlay(self.spot_view)
+        overlay.add_controller(self.spot_view.gesture)
 
         split = Adw.OverlaySplitView(sidebar_position=Gtk.PackType.END,
                                      max_sidebar_width=340, min_sidebar_width=280,
@@ -175,6 +181,11 @@ class EditorPage(Gtk.Box):
         head.append(Gtk.Image(icon_name="edit-select-symbolic"))
         head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))
         box.append(Gtk.Expander(label_widget=head, child=self.local_panel))
+        self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled)
+        shead = Gtk.Box(spacing=8)
+        shead.append(Gtk.Image(icon_name="edit-clear-all-symbolic"))
+        shead.append(Gtk.Label(label="Spot removal", css_classes=["title-4"]))
+        box.append(Gtk.Expander(label_widget=shead, child=self.spot_panel))
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         done = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         done.connect("released", lambda *_a: GLib.idle_add(self._release_focus))
@@ -543,6 +554,8 @@ class EditorPage(Gtk.Box):
             history = []
         self.values = values_from_history(history)
         self.local_panel.set_adjustments(local_adj.from_history(history))
+        self.spot_panel.set_spots(spots_mod.from_history(history))
+        self.spot_view.queue_draw()
         nodes, kind = curve_mod.from_history(history)
         self.curve_panel.set_linked(nodes, kind)
         self.curve_panel.active = not curve_mod.is_identity(nodes)
@@ -669,7 +682,8 @@ class EditorPage(Gtk.Box):
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
-        stack = self._curve_stack() + stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
+        stack = (self._curve_stack() + stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
+                 + self.spot_panel.spots.entries())
         self.spinner.set_visible(True)
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
@@ -871,12 +885,14 @@ class EditorPage(Gtk.Box):
             cs = self.curve_panel.curves()
             self.curve_panel.active = not curve_mod.is_identity(cs["rgb"][0])
             self.curve_panel.active_channels = not all(curve_mod.is_identity(cs[c][0]) for c in curve_mod.CHANNELS[1:])
-        if not stack and not entries and not cstack:
+        spot_entries = self.spot_panel.spots.entries()
+        if not stack and not entries and not cstack and not spot_entries:
             return GLib.SOURCE_REMOVE
         for a in locals_:
             a.commit([e for e in entries if e["multi_priority"] == a.k])
         self.local_panel.adjustments = [a for a in locals_ if not a.removed]
-        stack = cstack + stack + entries
+        stack = cstack + stack + entries + spot_entries
+        self.spot_panel.spots.commit(spot_entries)
         fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=64,
                                height=64, stack=stack)
         gstack = [e for e in stack if e.get("multi_priority", 0) == 0]
@@ -899,9 +915,23 @@ class EditorPage(Gtk.Box):
         self._schedule_settle()
         self._schedule_commit()
 
+    def _spot_panel(self):
+        """The spot panel while spots can be placed on the picture (not while it is zoomed)."""
+        return None if self.zoomed or not hasattr(self, "spot_panel") else self.spot_panel
+
+    def _spots_changed(self):
+        self.spot_view.queue_draw()
+        self._request_preview(DRAG_SIZE)
+        self._schedule_settle()
+        self._schedule_commit()
+
+    def _spot_tool_toggled(self):
+        self.mask_view.queue_draw()
+        self.spot_view.queue_draw()
+
     def local_panel_adjustment(self):
         """The mask to draw on the picture: the selected local adjustment, unless the picture is zoomed or panned."""
-        if self.zoomed or not hasattr(self, "local_panel"):
+        if self.zoomed or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
             return None
         a = self.local_panel.selected
         return a if a is not None and not a.removed else None
