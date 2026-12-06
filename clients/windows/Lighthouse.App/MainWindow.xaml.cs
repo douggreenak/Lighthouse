@@ -88,7 +88,7 @@ public sealed partial class MainWindow : Window
                 case "--filter-rating" when next is not null && int.TryParse(next, out var fr): _filterRating = fr; break;
                 case "--filter-rejected": _filterRejected = true; break;
                 case "--zoom-steps" when next is not null: _zoomSteps = double.Parse(next, System.Globalization.CultureInfo.InvariantCulture); break;   // for screenshots: wheel notches from the center
-                case "--add-local" when next is not null: _addLocal = next; break;                              // for screenshots: add a "gradient" or "radial" adjustment with exposure +1.5
+                case "--add-local" when next is not null: _addLocal = next; break;                              // for screenshots: add a "gradient", "radial" or "brush" adjustment with exposure +1.5, or a "spot"
                 case "--lift-curve": _liftCurve = true; break;                                                    // for screenshots: lift the tone curve's middle
                 case "--undo": _undoAfter = true; break;                                                          // for screenshots: undo the last step
                 case "--preset" when next is not null: _presetName = next; break;                                  // for screenshots: apply a preset
@@ -128,7 +128,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(1500);
                 foreach (var (k, v) in _sets) _editor?.MoveSlider(k, v);
                 if (_zoomSteps != 0) { _editor?.ZoomForScreenshot(_zoomSteps); await Task.Delay(3500); }
-                if (_addLocal is not null) _editor?.AddLocalForScreenshot(_addLocal == "radial");
+                if (_addLocal == "brush") _editor?.AddBrushForScreenshot();
+                else if (_addLocal == "spot") _editor?.AddSpotForScreenshot();
+                else if (_addLocal is not null) _editor?.AddLocalForScreenshot(_addLocal == "radial");
                 if (_liftCurve) _editor?.LiftCurveForScreenshot();
                 if (_presetName is not null && _editor is not null) await _editor.ApplyPresetByNameAsync(_presetName);
                 if (_undoAfter && _editor is not null) { await Task.Delay(2500); await _editor.UndoNowAsync(); }

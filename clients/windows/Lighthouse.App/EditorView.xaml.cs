@@ -86,6 +86,26 @@ public sealed partial class EditorView : UserControl
         _session.LocalsChanged();
     }
 
+    /// <summary>Paint a brush stroke across the upper part with exposure +1.5 and show it (for screenshots).</summary>
+    public void AddBrushForScreenshot()
+    {
+        if (LocalAdjustment.New(false, _session.Locals, true) is not { } a) return;
+        a.Values["exposure.exposure"] = 1.5;
+        for (var i = 0; i <= 20; i++) a.Points.Add((0.15 + 0.7 * i / 20, 0.2 + 0.05 * Math.Sin(i / 3.0)));
+        _session.Locals.Add(a);
+        _maskLocal = a;
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
+    /// <summary>Clone the upper middle over the lower middle and show the spot (for screenshots).</summary>
+    public void AddSpotForScreenshot()
+    {
+        _session.Spots.Spots.Add(new Spot { TX = 0.5, TY = 0.8, SX = 0.5, SY = 0.15, Radius = 0.18, Algo = "clone" });
+        DrawMask();
+        _session.LocalsChanged();
+    }
+
     /// <summary>Lift the tone curve's middle and show it (for screenshots).</summary>
     public void LiftCurveForScreenshot()
     {
