@@ -125,7 +125,7 @@ modules:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBINARY_PACKAGE_BUILD=ON
       - -DLensFun_INCLUDE_DIR=/app/include/lensfun
-      - -DLensFun_LIBRARY=/app/lib/liblensfun.so
+      - -DLensFun_LIBRARY=/app/lib64/liblensfun.so
       - -DBUILD_GUI=OFF
       - -DUSE_MCP=ON
       - -DINSTALL_LIGHTHOUSE_GTK=ON
