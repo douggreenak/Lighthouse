@@ -327,6 +327,18 @@ public sealed partial class MainWindow : Window
         await new SurveyDialog(this, _engine, picked).ShowAsync(Content.XamlRoot);
     }
 
+    private void OnSlideshow(object sender, RoutedEventArgs e) => StartSlideshow(false);
+    private void OnSlideshowShuffle(object sender, RoutedEventArgs e) => StartSlideshow(true);
+
+    /// <summary>A full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected.</summary>
+    private void StartSlideshow(bool shuffle)
+    {
+        if (_engine is null) return;
+        var photos = SelectedPhotos() is { Count: > 1 } picked ? picked : _photos.ToList();
+        if (photos.Count == 0) { ShowToast("No photos to show.", InfoBarSeverity.Informational); return; }
+        _ = new SlideshowWindow(_engine, photos, shuffle);
+    }
+
     private async void OnCopySettings(object sender, RoutedEventArgs e) => await CopySettingsAsync();
     private async void OnPasteSettings(object sender, RoutedEventArgs e) => await PasteSettingsAsync();
     private async void OnResetEdits(object sender, RoutedEventArgs e) => await ResetEditsAsync();
