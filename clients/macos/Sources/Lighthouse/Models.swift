@@ -265,6 +265,10 @@ final class LibraryModel {
     func start() async {
         do {
             engine = try await Engine(configDir: configDir)
+            // another program changed the library (a second Lighthouse, a script): show it
+            engine?.onChange = { what in
+                if what.contains("external") { Task { @MainActor in LibraryModel.shared.externalChange() } }
+            }
             _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await reload()
             await loadPresets()
@@ -329,6 +333,17 @@ final class LibraryModel {
         if let name = options.preset { await editor.apply(Preset(name: name)) }
         if options.undo { try? await Task.sleep(nanoseconds: 2_500_000_000); editor.undo() }
         await editor.settle()
+    }
+
+    @ObservationIgnored private var externalTask: Task<Void, Never>?
+
+    /// A burst of outside edits is one refresh.
+    func externalChange() {
+        externalTask?.cancel()
+        externalTask = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled { await reload() }
+        }
     }
 
     func reload() async {

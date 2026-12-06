@@ -108,6 +108,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _engine = await EngineClient.StartAsync(_configDir);
+            _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
             if (_screenshot is null && Environment.GetEnvironmentVariable("LIGHTHOUSE_NO_UPDATE_CHECK") is null)
@@ -256,6 +257,23 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>List the current roll with the current filter, in the chosen order.</summary>
+    private DispatcherTimer? _externalTimer;
+
+    /// <summary>A burst of outside edits is one refresh, and the selection survives it.</summary>
+    private void ScheduleExternalReload()
+    {
+        _externalTimer?.Stop();
+        _externalTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _externalTimer.Tick += async (_, _) =>
+        {
+            _externalTimer?.Stop();
+            var ids = SelectedPhotos().Select(p => p.ImgId).ToHashSet();
+            await LoadPhotosAsync();
+            foreach (var p in _photos.Where(p => ids.Contains(p.ImgId))) PhotoGrid.SelectedItems.Add(p);
+        };
+        _externalTimer.Start();
+    }
+
     private async Task LoadPhotosAsync()
     {
         if (_engine is null) return;
