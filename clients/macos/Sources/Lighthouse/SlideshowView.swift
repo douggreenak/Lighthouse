@@ -74,6 +74,8 @@ struct SlideshowView: View {
 @MainActor
 enum SlideshowLauncher {
     private static var window: NSWindow?
+    /// The slideshow window while one is open (a screenshot of the app takes this one).
+    static var current: NSWindow? { window?.isVisible == true ? window : nil }
 
     static func start(photos: [Photo], engine: Engine?, shuffle: Bool) {
         guard !photos.isEmpty else { return }
