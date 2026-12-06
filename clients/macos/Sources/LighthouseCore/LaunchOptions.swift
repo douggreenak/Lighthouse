@@ -25,6 +25,7 @@ public struct LaunchOptions: Equatable, Sendable {
     public var sets: [SliderSetting] = []
     public var preset: String?
     public var undo = false
+    public var addLocal: String?            // for screenshots: "brush" paints a stroke with exposure +1.5, "spot" clones one area onto another
     public var reset = false
     public var section: String?             // the develop panel to open (basic, tone, hsl, ...)
     public var savePreset: String?
@@ -62,6 +63,7 @@ public struct LaunchOptions: Equatable, Sendable {
             else if let v = value(a, "--section") { o.section = v }
             else if let v = value(a, "--save-preset") { o.savePreset = v }
             else if a == "--undo" { o.undo = true }
+            else if let v = value(a, "--add-local") { o.addLocal = v }
             else if a == "--version" { o.showVersion = true }
             i += 1
         }

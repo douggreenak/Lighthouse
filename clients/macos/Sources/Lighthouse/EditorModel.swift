@@ -203,6 +203,20 @@ final class EditorModel {
         changed()
     }
 
+    /// Add a brush stroke (exposure +1.5) or a clone spot, for screenshots.
+    func addForScreenshot(_ kind: String) {
+        if kind == "spot" {
+            editSpots { $0.spots.append(Spot(tx: 0.5, ty: 0.8, sx: 0.5, sy: 0.15, radius: 0.18, algo: "clone")) }
+        } else if kind == "brush" {
+            addLocal(.brush)
+            guard let k = selectedLocal else { return }
+            editLocal(k) { a in
+                a.values["exposure.exposure"] = 1.5
+                a.points = (0...20).map { [0.15 + 0.7 * Double($0) / 20, 0.2 + 0.05 * sin(Double($0) / 3)] }
+            }
+        } else { addLocal(kind == "radial" ? .ellipse : .gradient) }
+    }
+
     func addLocal(_ kind: LocalAdjustment.Kind) {
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         locals.removeAll { $0.removed && $0.k == a.k }

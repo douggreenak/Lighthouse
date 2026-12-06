@@ -291,6 +291,7 @@ final class LibraryModel {
         try? await Task.sleep(nanoseconds: 1_000_000_000)   // let the viewer finish appearing
         if options.reset { await editor.resetEverything(); await editor.settle() }
         if options.zoom { editor.zoom100 = true }
+        if let kind = options.addLocal { editor.addForScreenshot(kind) }
         for s in options.sets {
             guard Develop.param(s.key) != nil else { FileHandle.standardError.write(Data("drive: unknown slider \(s.key) (use op.field, as in exposure.exposure)\n".utf8)); continue }
             editor.checkpoint(); editor.set(s.key, to: s.value)

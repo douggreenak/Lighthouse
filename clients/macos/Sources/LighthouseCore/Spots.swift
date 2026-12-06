@@ -8,6 +8,10 @@ public struct Spot: Equatable {
     public var radius = SpotSet.defaultRadius
     public var algo = "heal"
 
+    public init(tx: Double, ty: Double, sx: Double, sy: Double, radius: Double = SpotSet.defaultRadius, algo: String = "heal") {
+        self.tx = tx; self.ty = ty; self.sx = sx; self.sy = sy; self.radius = radius; self.algo = algo
+    }
+
     public func json() -> [String: Any] {
         ["target": [tx, ty], "source": [sx, sy], "radius": radius, "feather": 0.02, "algo": algo]
     }
