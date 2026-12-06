@@ -228,6 +228,29 @@ final class IngestTests: XCTestCase {
 }
 
 final class LightroomCollectionTests: XCTestCase {
+    func testSmartCollectionRulesAreEvaluated() {
+        let now = 1_800_000_000.0
+        let images = [
+            SmartRules.Image(id: 1, rating: 5, label: "Red", pick: 1, capture: now - 86400 * 3, touch: now - 3600, format: "DNG", keywords: 0, path: "/p/a.dng"),
+            SmartRules.Image(id: 2, rating: 0, label: "", pick: 0, capture: now - 86400 * 90, touch: now - 86400 * 10, format: "JPG", keywords: 2, path: "/p/b.jpg"),
+            SmartRules.Image(id: 3, rating: 3, label: "Blue", pick: -1, capture: nil, touch: nil, format: "MOV", keywords: 1, path: "/p/c.mov"),
+        ]
+        func rule(_ combine: String = "intersect", _ rules: String...) -> String {
+            "s = {\n" + rules.map { "\t{\n\($0)\t},\n" }.joined() + "\tcombine = \"\(combine)\",\n}"
+        }
+        XCTAssertEqual(SmartRules.members(rule("intersect", "criteria = \"rating\",\noperation = \">=\",\nvalue = 4,\n"), images: images, now: now), [1])
+        XCTAssertEqual(SmartRules.members(rule("intersect", "criteria = \"labelColor\",\noperation = \"==\",\nvalue = 1,\n"), images: images, now: now), [1])
+        XCTAssertEqual(SmartRules.members(rule("intersect", "criteria = \"keywords\",\noperation = \"empty\",\n"), images: images, now: now), [1])
+        XCTAssertEqual(SmartRules.members(rule("intersect", "criteria = \"captureTime\",\noperation = \"inLast\",\nvalue = 1,\nvalue_units = \"months\",\n"),
+                                          images: images, now: now), [1])
+        XCTAssertEqual(SmartRules.members(rule("intersect", "criteria = \"fileFormat\",\noperation = \"==\",\nvalue = \"VIDEO\",\n"), images: images, now: now), [3])
+        let two = ["criteria = \"rating\",\noperation = \">=\",\nvalue = 3,\n", "criteria = \"pick\",\noperation = \"==\",\nvalue = 1,\n"]
+        XCTAssertEqual(SmartRules.members(rule("intersect", two[0], two[1]), images: images, now: now), [1])
+        XCTAssertEqual(SmartRules.members(rule("union", two[0], two[1]), images: images, now: now), [1, 3])
+        XCTAssertNil(SmartRules.members(rule("intersect", "criteria = \"colorProfile\",\noperation = \"==\",\nvalue = \"sRGB\",\n"), images: images, now: now))
+        XCTAssertNil(SmartRules.members("s = {}", images: images, now: now))
+    }
+
     func testCollectionsAreReadWithTheirSetsAndSmartOnesListed() throws {
         let path = NSTemporaryDirectory() + "collections-\(UUID().uuidString).lrcat"
         defer { try? FileManager.default.removeItem(atPath: path) }

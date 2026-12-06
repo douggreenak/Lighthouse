@@ -370,6 +370,31 @@ public class IngestTests
 public class LightroomCollectionTests
 {
     [Fact]
+    public void SmartCollectionRulesAreEvaluated()
+    {
+        const double now = 1_800_000_000;
+        var images = new List<SmartRules.Image>
+        {
+            new(1, 5, "Red", 1, now - 86400 * 3, now - 3600, "DNG", 0, "/p/a.dng"),
+            new(2, 0, "", 0, now - 86400 * 90, now - 86400 * 10, "JPG", 2, "/p/b.jpg"),
+            new(3, 3, "Blue", -1, null, null, "MOV", 1, "/p/c.mov"),
+        };
+        static string Rule(string combine, params string[] rules) =>
+            "s = {\n" + string.Concat(rules.Select(r => "\t{\n" + r + "\t},\n")) + $"\tcombine = \"{combine}\",\n}}";
+        Assert.Equal([1L], SmartRules.Members(Rule("intersect", "criteria = \"rating\",\noperation = \">=\",\nvalue = 4,\n"), images, now));
+        Assert.Equal([1L], SmartRules.Members(Rule("intersect", "criteria = \"labelColor\",\noperation = \"==\",\nvalue = 1,\n"), images, now));
+        Assert.Equal([1L], SmartRules.Members(Rule("intersect", "criteria = \"keywords\",\noperation = \"empty\",\n"), images, now));
+        Assert.Equal([1L], SmartRules.Members(Rule("intersect",
+            "criteria = \"captureTime\",\noperation = \"inLast\",\nvalue = 1,\nvalue_units = \"months\",\n"), images, now));
+        Assert.Equal([3L], SmartRules.Members(Rule("intersect", "criteria = \"fileFormat\",\noperation = \"==\",\nvalue = \"VIDEO\",\n"), images, now));
+        var two = new[] { "criteria = \"rating\",\noperation = \">=\",\nvalue = 3,\n", "criteria = \"pick\",\noperation = \"==\",\nvalue = 1,\n" };
+        Assert.Equal([1L], SmartRules.Members(Rule("intersect", two), images, now));
+        Assert.Equal([1L, 3L], SmartRules.Members(Rule("union", two), images, now));
+        Assert.Null(SmartRules.Members(Rule("intersect", "criteria = \"colorProfile\",\noperation = \"==\",\nvalue = \"sRGB\",\n"), images, now));
+        Assert.Null(SmartRules.Members("s = {}", images, now));
+    }
+
+    [Fact]
     public void CollectionsAreReadWithTheirSetsAndSmartOnesListed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"collections-{Guid.NewGuid():N}.lrcat");

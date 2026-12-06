@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.develop import ALL  # noqa: E402
+from lighthouse_gtk.lr_import import smart_members  # noqa: E402
 from lighthouse_gtk.lightroom import parse_curve, parse_lua, parse_xmp, to_curves, to_values  # noqa: E402
 
 TABLE = {s.key: s for s in ALL}
@@ -79,6 +80,24 @@ def main():
     v, un = to_values(cg, TABLE)
     assert v["colorbalancergb.shadows_H"] == 210 and v["colorbalancergb.highlights_C"] == 20 and v["colorbalancergb.midtones_H"] == 40, v
     assert "colorbalancergb.global_H" not in v and not un, "neutral color grading is no edit"
+    now = 1_800_000_000.0
+    imgs = [{"id": 1, "rating": 5, "label": "Red", "pick": 1, "capture": now - 86400 * 3, "touch": now - 3600, "format": "DNG", "keywords": 0},
+            {"id": 2, "rating": None, "label": "", "pick": 0, "capture": now - 86400 * 90, "touch": now - 86400 * 10, "format": "JPG", "keywords": 2},
+            {"id": 3, "rating": 3, "label": "Blue", "pick": -1, "capture": None, "touch": None, "format": "MOV", "keywords": 1}]
+
+    def rule(*lines):
+        return "s = {\n" + "".join("\t{\n%s\t},\n" % "".join("\t\t%s,\n" % x for x in ln) for ln in lines) + '\tcombine = "intersect",\n}'
+    assert smart_members(rule(('criteria = "rating"', 'operation = ">="', "value = 4")), imgs, now) == [1]
+    assert smart_members(rule(('criteria = "labelColor"', 'operation = "=="', "value = 1")), imgs, now) == [1]
+    assert smart_members(rule(('criteria = "keywords"', 'operation = "empty"')), imgs, now) == [1]
+    assert smart_members(rule(('criteria = "captureTime"', 'operation = "inLast"', "value = 1", 'value_units = "months"')), imgs, now) == [1]
+    assert smart_members(rule(('criteria = "fileFormat"', 'operation = "=="', 'value = "VIDEO"')), imgs, now) == [3]
+    assert smart_members(rule(('criteria = "rating"', 'operation = ">="', "value = 3"),
+                              ('criteria = "pick"', 'operation = "=="', "value = 1")), imgs, now) == [1], "rules combine with and"
+    assert smart_members(rule(('criteria = "rating"', 'operation = ">="', "value = 3"),
+                              ('criteria = "pick"', 'operation = "=="', "value = 1")).replace("intersect", "union"), imgs, now) == [1, 3]
+    assert smart_members(rule(('criteria = "colorProfile"', 'operation = "=="', 'value = "sRGB"')), imgs, now) is None, "unknown rule"
+    assert smart_members("s = {}", imgs, now) is None
     print("lightroom test ok")
 
 

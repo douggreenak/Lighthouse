@@ -467,7 +467,50 @@ public static partial class Lightroom
                 list.Add(folder + r.GetString(3) + "." + r.GetString(4));
             }
         }
-        var smart = info.Values.Where(v => v.Kind.Contains("smart_collection")).Select(v => v.Name).Order(StringComparer.Ordinal).ToList();
+        // smart collections whose rules are understood are evaluated now and kept as ordinary collections
+        var contents = new Dictionary<long, string>();
+        var images = new List<SmartRules.Image>();
+        try
+        {
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = "SELECT collection, content FROM AgLibraryCollectionContent";
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) contents[r.GetInt64(0)] = r.IsDBNull(1) ? "" : r.GetString(1);
+            }
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = """
+                    SELECT i.id_local, i.rating, i.colorLabels, i.pick, i.captureTime, i.touchTime, i.fileFormat,
+                           (SELECT COUNT(*) FROM AgLibraryKeywordImage k WHERE k.image = i.id_local),
+                           rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension
+                    FROM Adobe_images i JOIN AgLibraryFile f ON f.id_local = i.rootFile
+                    JOIN AgLibraryFolder fo ON fo.id_local = f.folder JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+                    """;
+                using var r = cmd.ExecuteReader();
+                string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+                while (r.Read())
+                {
+                    var folder = S(8) + S(9);
+                    if (pathMap is { } m && folder.StartsWith(m.Old, StringComparison.Ordinal)) folder = m.New + folder[m.Old.Length..];
+                    images.Add(new SmartRules.Image(r.GetInt64(0), r.IsDBNull(1) ? 0 : r.GetDouble(1), S(2),
+                        r.IsDBNull(3) ? 0 : r.GetDouble(3), SmartRules.Seconds(S(4)),
+                        r.IsDBNull(5) ? null : r.GetDouble(5) + SmartRules.LightroomEpoch, S(6), r.GetInt32(7),
+                        folder + S(10) + "." + S(11)));
+                }
+            }
+        }
+        catch (SqliteException) { images.Clear(); }
+        var smart = new List<string>();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        foreach (var (id, rec) in info.Where(kv => kv.Value.Kind.Contains("smart_collection")).OrderBy(kv => kv.Value.Name, StringComparer.Ordinal))
+        {
+            var ids = SmartRules.Members(contents.GetValueOrDefault(id, ""), images, now);
+            if (ids is null) { smart.Add(rec.Name); continue; }
+            var byId = images.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First().Path);
+            result[PathOf(id)] = ids.Select(i => byId[i]).ToList();
+        }
+        smart.Sort(StringComparer.Ordinal);
         return (result, smart);
     }
 
@@ -493,5 +536,97 @@ public static partial class Lightroom
             done++; tagged += found.Count;
         }
         return (done, tagged);
+    }
+}
+
+/// <summary>Lightroom's smart collections are saved searches. The ones with simple rules are evaluated when a catalog
+/// is imported; anything else is left out and named in the import summary.</summary>
+public static class SmartRules
+{
+    public record Image(long Id, double Rating, string Label, double Pick, double? Capture, double? Touch,
+                        string Format, int Keywords, string Path);
+
+    public const double LightroomEpoch = 978307200.0;     // 2001-01-01 in Unix time; touchTime counts seconds from it
+    static readonly string[] Labels = ["", "Red", "Yellow", "Green", "Blue", "Purple"];
+    static readonly HashSet<string> Video = ["MOV", "MP4", "M4V", "AVI", "MTS", "MPG", "MPEG", "3GP", "VIDEO"];
+    static readonly Dictionary<string, double> UnitDays = new() { ["days"] = 1, ["weeks"] = 7, ["months"] = 30.44, ["years"] = 365.25 };
+
+    /// <summary>A catalog's local ISO capture time as Unix seconds.</summary>
+    public static double? Seconds(string text) =>
+        DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var d)
+            ? new DateTimeOffset(d).ToUnixTimeSeconds() : null;
+
+    /// <summary>The rules and how they combine from a smart collection's Lua table, or null when it holds anything but a flat list.</summary>
+    public static (List<Dictionary<string, string>> Rules, string Combine)? Parse(string text)
+    {
+        var eq = text.IndexOf('=');
+        var body = eq >= 0 ? text[(eq + 1)..] : text;
+        var rules = new List<Dictionary<string, string>>();
+        foreach (Match block in Regex.Matches(body, @"\{([^{}]*)\}"))
+        {
+            var rule = new Dictionary<string, string>();
+            foreach (Match f in Regex.Matches(block.Groups[1].Value, "(\\w+)\\s*=\\s*(\"[^\"]*\"|[-\\d.]+)"))
+            {
+                var v = f.Groups[2].Value;
+                rule[f.Groups[1].Value] = v.StartsWith('"') ? v[1..^1] : v;
+            }
+            if (rule.ContainsKey("criteria")) rules.Add(rule);
+        }
+        if (body.Count(c => c == '{') > 1 + rules.Count) return null;      // a group inside a group
+        var m = Regex.Match(body, "combine\\s*=\\s*\"(\\w+)\"");
+        return (rules, m.Success ? m.Groups[1].Value : "intersect");
+    }
+
+    static bool? Compare(double have, string op, double want) => op switch
+    {
+        "==" => have == want, "!=" => have != want, ">" => have > want, ">=" => have >= want,
+        "<" => have < want, "<=" => have <= want, _ => null,
+    };
+
+    /// <summary>True or false for one rule on one photo, or null when the rule is not understood.</summary>
+    static bool? Matches(Dictionary<string, string> rule, Image img, double now)
+    {
+        var op = rule.GetValueOrDefault("operation", "");
+        double? value = double.TryParse(rule.GetValueOrDefault("value"), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null;
+        switch (rule.GetValueOrDefault("criteria", ""))
+        {
+            case "rating": return value is { } r ? Compare(img.Rating, op, r) : null;
+            case "pick": return value is { } p ? Compare(img.Pick, op, p) : null;
+            case "labelColor":
+                if (value is not { } l || (op != "==" && op != "!=")) return null;
+                var name = l >= 1 && l < Labels.Length ? Labels[(int)l] : "";
+                return op == "==" ? img.Label == name : img.Label != name;
+            case "keywords":
+                return op switch { "empty" => img.Keywords == 0, "notEmpty" => img.Keywords > 0, _ => null };
+            case "fileFormat":
+                if (!rule.TryGetValue("value", out var v) || (op != "==" && op != "!=")) return null;
+                var fmt = img.Format.ToUpperInvariant();
+                var same = v.Equals("VIDEO", StringComparison.OrdinalIgnoreCase) ? Video.Contains(fmt) : fmt == v.ToUpperInvariant();
+                return op == "==" ? same : !same;
+            case "captureTime":
+            case "touchTime":
+                if (op != "inLast" || value is not { } amount || !UnitDays.TryGetValue(rule.GetValueOrDefault("value_units", ""), out var days)) return null;
+                var at = rule["criteria"] == "captureTime" ? img.Capture : img.Touch;
+                return at is { } w && now - days * 86400 * amount <= w && w <= now;
+            default: return null;
+        }
+    }
+
+    /// <summary>The ids of the photos a smart collection holds, or null when its rules are beyond this evaluator.</summary>
+    public static List<long>? Members(string text, IEnumerable<Image> images, double now)
+    {
+        if (Parse(text) is not { } parsed || parsed.Rules.Count == 0) return null;
+        var found = new List<long>();
+        foreach (var img in images)
+        {
+            var verdicts = new List<bool>();
+            foreach (var rule in parsed.Rules)
+            {
+                if (Matches(rule, img, now) is not { } verdict) return null;
+                verdicts.Add(verdict);
+            }
+            if (parsed.Combine == "union" ? verdicts.Contains(true) : !verdicts.Contains(false)) found.Add(img.Id);
+        }
+        return found;
     }
 }

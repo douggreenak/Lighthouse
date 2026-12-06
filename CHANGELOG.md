@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.0
+
+- Lightroom import: smart collections with simple rules (rating, color label, flag, keywords, file type, capture and modification date) now come across as collections holding the photos that match when you import. They are a snapshot and do not update afterwards. Smart collections with other rules are still named in the summary.
+
 ## 0.9.3
 
 - **Linux installer**: a `.deb` package that installs Lighthouse (application menu entry, icon, `lighthouse` command, clean removal with `apt remove lighthouse`). It starts the new GTK 4 interface when the system has libadwaita 1.6 or newer and the classic editor otherwise. The AppImage remains for other distributions.

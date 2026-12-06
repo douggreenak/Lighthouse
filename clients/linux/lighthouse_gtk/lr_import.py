@@ -133,16 +133,102 @@ JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
 """
 
 
+# Lightroom's smart collections are saved searches. The ones whose rules Lighthouse can evaluate are run when
+# the catalog is imported and kept as ordinary collections (a snapshot; they do not update by themselves).
+SMART_IMAGES = """
+SELECT i.id_local, i.rating, i.colorLabels, i.pick, i.captureTime, i.touchTime, i.fileFormat,
+       (SELECT COUNT(*) FROM AgLibraryKeywordImage k WHERE k.image = i.id_local),
+       rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension
+FROM Adobe_images i
+JOIN AgLibraryFile f ON f.id_local = i.rootFile
+JOIN AgLibraryFolder fo ON fo.id_local = f.folder
+JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+"""
+LABELS = {1: "Red", 2: "Yellow", 3: "Green", 4: "Blue", 5: "Purple"}
+VIDEO = {"MOV", "MP4", "M4V", "AVI", "MTS", "MPG", "MPEG", "3GP", "VIDEO"}
+UNIT_DAYS = {"days": 1, "weeks": 7, "months": 30.44, "years": 365.25}
+LIGHTROOM_EPOCH = 978307200            # 2001-01-01 in Unix time; touchTime counts seconds from it
+
+
+def parse_rules(text):
+    """(rules, combine) from a smart collection's Lua table, or None when it has anything but simple rules:
+    each rule is a dict with criteria, operation, value and value_units (all strings or numbers)."""
+    import re
+    body = text.split("=", 1)[1] if "=" in text else text
+    rules = []
+    for block in re.findall(r"\{([^{}]*)\}", body):
+        fields = dict(re.findall(r'(\w+)\s*=\s*("[^"]*"|[-\d.]+)', block))
+        if "criteria" not in fields:
+            continue
+        rules.append({k: (v[1:-1] if v.startswith('"') else float(v)) for k, v in fields.items()})
+    m = re.search(r'combine\s*=\s*"(\w+)"', body)
+    # a rule group inside a rule group is not read
+    if body.count("{") > 1 + len(rules):
+        return None
+    return rules, (m.group(1) if m else "intersect")
+
+
+def _compare(have, op, want):
+    return {"==": have == want, "!=": have != want, ">": have > want, ">=": have >= want,
+            "<": have < want, "<=": have <= want}.get(op)
+
+
+def rule_matches(rule, img, now):
+    """True or False for one rule on one image row (a dict), or None when the rule is not understood."""
+    crit, op, val = rule.get("criteria"), rule.get("operation"), rule.get("value")
+    if crit == "rating":
+        return _compare(float(img["rating"] or 0), op, float(val)) if val is not None else None
+    if crit == "labelColor":
+        return _compare((img["label"] or ""), op, LABELS.get(int(val), "")) if op in ("==", "!=") and val is not None else None
+    if crit == "pick":
+        return _compare(float(img["pick"] or 0), op, float(val)) if val is not None else None
+    if crit == "keywords":
+        return {"empty": img["keywords"] == 0, "notEmpty": img["keywords"] > 0}.get(op)
+    if crit == "fileFormat" and op in ("==", "!=") and isinstance(val, str):
+        fmt = (img["format"] or "").upper()
+        same = fmt in VIDEO if val.upper() == "VIDEO" else fmt == val.upper()
+        return same if op == "==" else not same
+    if crit in ("captureTime", "touchTime") and op == "inLast" and val is not None:
+        days = UNIT_DAYS.get(rule.get("value_units"))
+        when = img["capture"] if crit == "captureTime" else img["touch"]
+        if days is None or when is None:
+            return None if days is None else False
+        return now - days * 86400 * float(val) <= when <= now
+    return None
+
+
+def smart_members(rules_text, images, now):
+    """The image ids a smart collection holds, or None when its rules are beyond this evaluator."""
+    parsed = parse_rules(rules_text)
+    if not parsed or not parsed[0]:
+        return None
+    rules, combine = parsed
+    found = []
+    for img in images:
+        verdicts = [rule_matches(r, img, now) for r in rules]
+        if any(v is None for v in verdicts):
+            return None
+        if (all(verdicts) if combine != "union" else any(verdicts)):
+            found.append(img["id"])
+    return found
+
+
 def collections_from_catalog(catalog, path_map):
-    """(collections, smart): a dict of collection path -> photo paths, and the names of the smart
-    collections, which are saved searches Lightroom evaluates itself and so cannot be copied.
-    A collection inside a collection set is named "Set|Collection"."""
+    """(collections, smart): a dict of collection path -> photo paths, and the names of the smart collections
+    that could not be copied. A smart collection whose rules are understood is evaluated now and kept as an
+    ordinary collection. A collection inside a collection set is named "Set|Collection"."""
     db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
     try:
         rows = db.execute("SELECT id_local, name, creationId, parent FROM AgLibraryCollection").fetchall()
         members = db.execute(IMAGE_PATHS).fetchall()
     except sqlite3.OperationalError:
+        db.close()
         return {}, []                     # a catalog without collections
+    try:
+        contents = dict(db.execute("SELECT collection, content FROM AgLibraryCollectionContent").fetchall())
+        images = db.execute(SMART_IMAGES).fetchall()
+    except sqlite3.OperationalError:
+        contents, images = {}, []
     finally:
         db.close()
     by_id = {r[0]: r for r in rows}
@@ -155,16 +241,38 @@ def collections_from_catalog(catalog, path_map):
             cid = by_id[cid][3]
         return "|".join(reversed(names))
 
-    smart = sorted(r[1] for r in rows if "smart_collection" in (r[2] or ""))
     plain = {r[0] for r in rows if (r[2] or "") in ("com.adobe.ag.library.collection",)}
     out = {}
-    for cid, root, rel, base, ext in members:
-        if cid not in plain:
-            continue
+
+    def where(root, rel, base, ext):
         folder = (root or "") + (rel or "")
         if path_map and folder.startswith(path_map[0]):
             folder = path_map[1] + folder[len(path_map[0]):]
-        out.setdefault(path_of(cid), []).append(os.path.join(folder, "%s.%s" % (base, ext)))
+        return os.path.join(folder, "%s.%s" % (base, ext))
+
+    def unix(when):                       # a catalog's capture time is local ISO text; seconds are enough here
+        import datetime
+        try:
+            return datetime.datetime.fromisoformat(when).timestamp()
+        except (TypeError, ValueError):
+            return None
+
+    rows_img = [{"id": r[0], "rating": r[1], "label": r[2], "pick": r[3], "capture": unix(r[4]),
+                 "touch": (r[5] + LIGHTROOM_EPOCH) if r[5] is not None else None, "format": r[6], "keywords": r[7],
+                 "path": where(*r[8:12])} for r in images]
+    by_img = {r["id"]: r for r in rows_img}
+    import time
+    smart = []
+    for r in sorted((r for r in rows if "smart_collection" in (r[2] or "")), key=lambda r: r[1] or ""):
+        ids = smart_members(contents.get(r[0]) or "", rows_img, time.time())
+        if ids is None:
+            smart.append(r[1])
+        else:
+            out[path_of(r[0])] = [by_img[i]["path"] for i in ids]
+    for cid, root, rel, base, ext in members:
+        if cid not in plain:
+            continue
+        out.setdefault(path_of(cid), []).append(where(root, rel, base, ext))
     return out, smart
 
 

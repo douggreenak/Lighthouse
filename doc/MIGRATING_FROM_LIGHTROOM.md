@@ -40,6 +40,7 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 | Keywords | Tags, with the keyword tree as a hierarchy (catalog tool) |
 | Caption, copyright, GPS position | Written into the sidecar by the catalog tool |
 | Collections | Tags under "Lightroom collections", browsable in the sidebar |
+| Smart collections (simple rules) | Evaluated when you import, then kept as ordinary collections; they do not update afterwards |
 | Virtual copies (catalog import) | Versions of the photo, each with its own edits |
 | Exposure, Contrast, Highlights, Shadows, Whites, Blacks | Basic panel sliders, same ranges |
 | Texture, Clarity, Dehaze, Vibrance, Saturation | Basic panel sliders |
@@ -69,8 +70,8 @@ Settings you never touched (defaults, empty tables, switches that are off) are n
   Select subject.
 - **Spot removal and healing**, **black and white** conversion, **white balance tint**, **perspective and
   upright**, **lens corrections**, **calibration**.
-- **Smart collection rules** (the collections themselves, as a list of photos, do come across), **stacks**,
-  and the catalog's folder structure.
+- **Smart collections with rules beyond rating, color label, flag, keywords, file type and capture or
+  modification date**, **stacks**, and the catalog's folder structure.
 - **Snapshots, history steps and soft proofing.**
 
 ## Things to know

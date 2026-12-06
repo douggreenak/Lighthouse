@@ -448,8 +448,36 @@ public enum Lightroom {
             if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
             out[path(id), default: []].append(folder + text(st, 3) + "." + text(st, 4))
         })
-        let smart = info.values.filter { $0.kind.contains("smart_collection") }.map(\.name).sorted()
-        return (out, smart)
+        // smart collections whose rules are understood are evaluated now and kept as ordinary collections
+        var contents: [Int: String] = [:]
+        _ = rows("SELECT collection, content FROM AgLibraryCollectionContent", { st in contents[Int(sqlite3_column_int(st, 0))] = text(st, 1) })
+        var images: [SmartRules.Image] = []
+        _ = rows("""
+            SELECT i.id_local, i.rating, i.colorLabels, i.pick, i.captureTime, i.touchTime, i.fileFormat,
+                   (SELECT COUNT(*) FROM AgLibraryKeywordImage k WHERE k.image = i.id_local),
+                   rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension
+            FROM Adobe_images i JOIN AgLibraryFile f ON f.id_local = i.rootFile
+            JOIN AgLibraryFolder fo ON fo.id_local = f.folder JOIN AgLibraryRootFolder rf ON rf.id_local = fo.rootFolder
+            """, { st in
+            var folder = text(st, 8) + text(st, 9)
+            if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
+            images.append(SmartRules.Image(
+                id: Int(sqlite3_column_int(st, 0)), rating: sqlite3_column_double(st, 1), label: text(st, 2),
+                pick: sqlite3_column_double(st, 3), capture: SmartRules.seconds(text(st, 4)),
+                touch: sqlite3_column_type(st, 5) == SQLITE_NULL ? nil : sqlite3_column_double(st, 5) + SmartRules.lightroomEpoch,
+                format: text(st, 6), keywords: Int(sqlite3_column_int(st, 7)),
+                path: folder + text(st, 10) + "." + text(st, 11)))
+        })
+        var smart: [String] = []
+        for (id, rec) in info.sorted(by: { $0.value.name < $1.value.name }) where rec.kind.contains("smart_collection") {
+            if let ids = SmartRules.members(contents[id] ?? "", images: images, now: Date().timeIntervalSince1970) {
+                let byID = Dictionary(images.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
+                out[path(id)] = ids.compactMap { byID[$0] }
+            } else {
+                smart.append(rec.name)
+            }
+        }
+        return (out, smart.sorted())
     }
 
     /// Tag each collection's photos "Lightroom|Collections|<path>". Returns how many collections and photos were tagged.
@@ -472,5 +500,120 @@ public enum Lightroom {
             done += 1; tagged += found.count
         }
         return (done, tagged, log)
+    }
+}
+
+/// Lightroom's smart collections are saved searches. The ones with simple rules are evaluated when a catalog is
+/// imported; anything else is left out and named in the import summary.
+public enum SmartRules {
+    public struct Image {
+        public var id: Int
+        public var rating: Double
+        public var label: String
+        public var pick: Double
+        public var capture: Double?
+        public var touch: Double?
+        public var format: String
+        public var keywords: Int
+        public var path: String
+        public init(id: Int, rating: Double, label: String, pick: Double, capture: Double?, touch: Double?,
+                    format: String, keywords: Int, path: String) {
+            self.id = id; self.rating = rating; self.label = label; self.pick = pick; self.capture = capture
+            self.touch = touch; self.format = format; self.keywords = keywords; self.path = path
+        }
+    }
+
+    public static let lightroomEpoch = 978307200.0     // 2001-01-01 in Unix time; touchTime counts seconds from it
+    static let labels = [1: "Red", 2: "Yellow", 3: "Green", 4: "Blue", 5: "Purple"]
+    static let video: Set<String> = ["MOV", "MP4", "M4V", "AVI", "MTS", "MPG", "MPEG", "3GP", "VIDEO"]
+    static let unitDays: [String: Double] = ["days": 1, "weeks": 7, "months": 30.44, "years": 365.25]
+
+    private static let dateFormats: [DateFormatter] = ["yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss"].map {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = $0
+        return f
+    }
+
+    /// A catalog's local ISO capture time as Unix seconds.
+    public static func seconds(_ text: String) -> Double? {
+        for f in dateFormats { if let d = f.date(from: text) { return d.timeIntervalSince1970 } }
+        return nil
+    }
+
+    /// The rules and how they combine from a smart collection's Lua table, or nil when it holds anything but a flat list.
+    public static func parse(_ text: String) -> (rules: [[String: String]], combine: String)? {
+        let body = text.firstIndex(of: "=").map { String(text[text.index(after: $0)...]) } ?? text
+        let ns = body as NSString
+        let whole = NSRange(location: 0, length: ns.length)
+        guard let blocks = try? NSRegularExpression(pattern: "\\{([^{}]*)\\}"),
+              let fields = try? NSRegularExpression(pattern: "(\\w+)\\s*=\\s*(\"[^\"]*\"|[-\\d.]+)"),
+              let combineRe = try? NSRegularExpression(pattern: "combine\\s*=\\s*\"(\\w+)\"") else { return nil }
+        var rules: [[String: String]] = []
+        for m in blocks.matches(in: body, range: whole) {
+            let block = ns.substring(with: m.range(at: 1)) as NSString
+            var rule: [String: String] = [:]
+            for f in fields.matches(in: block as String, range: NSRange(location: 0, length: block.length)) {
+                var value = block.substring(with: f.range(at: 2))
+                if value.hasPrefix("\"") { value = String(value.dropFirst().dropLast()) }
+                rule[block.substring(with: f.range(at: 1))] = value
+            }
+            if rule["criteria"] != nil { rules.append(rule) }
+        }
+        if body.filter({ $0 == "{" }).count > 1 + rules.count { return nil }      // a group inside a group
+        var combine = "intersect"
+        if let m = combineRe.firstMatch(in: body, range: whole) { combine = ns.substring(with: m.range(at: 1)) }
+        return (rules, combine)
+    }
+
+    static func compare(_ have: Double, _ op: String, _ want: Double) -> Bool? {
+        switch op {
+        case "==": return have == want
+        case "!=": return have != want
+        case ">": return have > want
+        case ">=": return have >= want
+        case "<": return have < want
+        case "<=": return have <= want
+        default: return nil
+        }
+    }
+
+    /// True or false for one rule on one photo, or nil when the rule is not understood.
+    static func matches(_ rule: [String: String], _ img: Image, now: Double) -> Bool? {
+        let op = rule["operation"] ?? "", value = rule["value"].flatMap { Double($0) }
+        switch rule["criteria"] ?? "" {
+        case "rating": return value.flatMap { compare(img.rating, op, $0) }
+        case "pick": return value.flatMap { compare(img.pick, op, $0) }
+        case "labelColor":
+            guard let v = value, op == "==" || op == "!=" else { return nil }
+            return op == "==" ? img.label == (labels[Int(v)] ?? "") : img.label != (labels[Int(v)] ?? "")
+        case "keywords":
+            switch op { case "empty": return img.keywords == 0; case "notEmpty": return img.keywords > 0; default: return nil }
+        case "fileFormat":
+            guard let v = rule["value"], op == "==" || op == "!=" else { return nil }
+            let fmt = img.format.uppercased()
+            let same = v.uppercased() == "VIDEO" ? video.contains(fmt) : fmt == v.uppercased()
+            return op == "==" ? same : !same
+        case let crit where crit == "captureTime" || crit == "touchTime":
+            guard op == "inLast", let v = value, let days = unitDays[rule["value_units"] ?? ""] else { return nil }
+            guard let when = crit == "captureTime" ? img.capture : img.touch else { return false }
+            return now - days * 86400 * v <= when && when <= now
+        default: return nil
+        }
+    }
+
+    /// The ids of the photos a smart collection holds, or nil when its rules are beyond this evaluator.
+    public static func members(_ text: String, images: [Image], now: Double) -> [Int]? {
+        guard let parsed = parse(text), !parsed.rules.isEmpty else { return nil }
+        var found: [Int] = []
+        for img in images {
+            var verdicts: [Bool] = []
+            for r in parsed.rules {
+                guard let v = matches(r, img, now: now) else { return nil }
+                verdicts.append(v)
+            }
+            if parsed.combine == "union" ? verdicts.contains(true) : !verdicts.contains(false) { found.append(img.id) }
+        }
+        return found
     }
 }
