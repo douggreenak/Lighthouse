@@ -210,6 +210,18 @@ struct MaskOverlay: View {
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
                     Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
+                    if a.kind == .brush {
+                        // a press and drag on the photo paints the stroke
+                        Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mask"))
+                                .onChanged { v in
+                                    guard let cur = model.shownMask else { return }
+                                    var moved = cur
+                                    if MaskGeometry.paint(&moved, at: v.location, in: rect) { model.editLocal(cur.k) { $0 = moved } }
+                                })
+                            .accessibilityLabel("Paint the brush stroke on the photo")
+                    }
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture
                     ForEach(MaskGeometry.handles(a, in: rect).sorted { $0.key < $1.key }, id: \.key) { name, point in
                         Circle().fill(Color.white.opacity(0.001)).frame(width: 28, height: 28)
@@ -233,6 +245,17 @@ struct MaskOverlay: View {
     private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: inout GraphicsContext) {
         let hs = MaskGeometry.handles(a, in: r)
         var path = Path()
+        if a.kind == .brush {
+            guard let first = a.points.first else { return }
+            func at(_ q: [Double]) -> CGPoint { CGPoint(x: Double(r.minX) + q[0] * Double(r.width), y: Double(r.minY) + q[1] * Double(r.height)) }
+            path.move(to: at(first))
+            if a.points.count == 1 { path.addLine(to: CGPoint(x: at(first).x + 0.01, y: at(first).y)) }
+            for q in a.points.dropFirst() { path.addLine(to: at(q)) }
+            ctx.clip(to: Path(r))
+            ctx.stroke(path, with: .color(Color(red: 1, green: 0.25, blue: 0.25).opacity(0.35)),
+                       style: StrokeStyle(lineWidth: max(a.brushSize * Double(r.width) * 2, 2), lineCap: .round, lineJoin: .round))
+            return
+        }
         if a.kind == .gradient, let c = hs["anchor"], let rot = hs["rotate"] {
             let d = MaskGeometry.gradientDir(a.rotation)
             let len = Double(max(r.width, r.height)) * 2

@@ -35,6 +35,7 @@ public enum MaskGeometry {
 
     /// The points a user can grab, by name.
     public static func handles(_ a: LocalAdjustment, in r: CGRect) -> [String: CGPoint] {
+        if a.kind == .brush { return [:] }
         let c = px(r, a.x, a.y)
         if a.kind == .gradient {
             let d = gradientDir(a.rotation)
@@ -46,6 +47,23 @@ public enum MaskGeometry {
         return ["center": c,
                 "rx": CGPoint(x: Double(c.x) + ax.u.x * rx, y: Double(c.y) + ax.u.y * rx),
                 "ry": CGPoint(x: Double(c.x) + ax.v.x * ry, y: Double(c.y) + ax.v.y * ry)]
+    }
+
+    public static let brushStep = 0.006     // a painted point is kept when it is this far (fraction of the shorter side) from the last
+    public static let brushMax = 1000       // what the engine accepts in one stroke
+
+    /// Add the point under `p` to a brush's stroke unless it is too close to the last one. True when added.
+    @discardableResult
+    public static func paint(_ a: inout LocalAdjustment, at p: CGPoint, in r: CGRect) -> Bool {
+        guard a.kind == .brush, r.width > 0, r.height > 0, a.points.count < brushMax else { return false }
+        let fx = min(max(Double(p.x - r.minX) / Double(r.width), 0), 1)
+        let fy = min(max(Double(p.y - r.minY) / Double(r.height), 0), 1)
+        if let last = a.points.last {
+            let dx = (fx - last[0]) * Double(r.width), dy = (fy - last[1]) * Double(r.height)
+            if (dx * dx + dy * dy).squareRoot() < brushStep * unit(r) { return false }
+        }
+        a.points.append([fx, fy])
+        return true
     }
 
     /// The handle nearest to `p` within `reach` points, or nil.

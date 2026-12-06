@@ -4,7 +4,7 @@ import Foundation
 /// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
 /// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
 public struct LocalAdjustment: Identifiable, Equatable {
-    public enum Kind: String { case gradient, ellipse }
+    public enum Kind: String { case gradient, ellipse, brush }
 
     public static let maxCount = 6
     public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
@@ -22,6 +22,9 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public var softness: Double               // gradient compression, or ellipse border
     public var radiusX = 0.25, radiusY = 0.2  // ellipse only
     public var curvature = 0.0
+    /// A brush: the stroke the user painted ([x, y] fractions of the image), the brush radius as a fraction of the width.
+    public var points: [[Double]] = []
+    public var brushSize = 0.05, hardness = 0.5, flow = 1.0
     public var opacity = 100.0
     public var invert = false
     public var values: [String: Double] = [:]
@@ -38,9 +41,14 @@ public struct LocalAdjustment: Identifiable, Equatable {
 
     public func value(_ key: String) -> Double { values[key] ?? Develop.param(key)?.neutral ?? 0 }
 
+    /// A brush with nothing painted has no mask to send.
+    public var isEmpty: Bool { kind == .brush && points.isEmpty }
+
     public func mask() -> [String: Any] {
         var shape: [String: Any]
-        if kind == .gradient {
+        if kind == .brush {
+            shape = ["type": "brush", "points": points, "size": brushSize, "hardness": hardness, "density": flow]
+        } else if kind == .gradient {
             shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
         } else {
             shape = ["type": "ellipse", "center": [x, y], "radius": [radiusX, radiusY], "rotation": rotation, "border": softness]
@@ -53,7 +61,7 @@ public struct LocalAdjustment: Identifiable, Equatable {
         var out: [[String: Any]] = []
         for op in Self.ops {
             let mine = Self.sliders.filter { $0.op == op }
-            let on = !removed && mine.contains { !$0.isNeutral(value($0.key)) }
+            let on = !removed && !isEmpty && mine.contains { !$0.isNeutral(value($0.key)) }
             if on {
                 var params: [String: Any] = [:]
                 for (k, v) in Develop.fixed[op] ?? [:] { params[k] = v }
@@ -99,6 +107,12 @@ public struct LocalAdjustment: Identifiable, Equatable {
                     a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
                     a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
                     a.invert = m["invert"] as? Bool ?? false
+                    if a.kind == .brush {
+                        a.points = (s["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
+                        a.brushSize = (s["size"] as? NSNumber)?.doubleValue ?? a.brushSize
+                        a.hardness = (s["hardness"] as? NSNumber)?.doubleValue ?? a.hardness
+                        a.flow = (s["density"] as? NSNumber)?.doubleValue ?? a.flow
+                    }
                     func pair(_ name: String) -> (Double, Double)? {
                         guard let p = s[name] as? [NSNumber], p.count == 2 else { return nil }
                         return (p[0].doubleValue, p[1].doubleValue)

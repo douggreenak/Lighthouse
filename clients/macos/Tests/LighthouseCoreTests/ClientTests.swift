@@ -554,3 +554,35 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(s.contains("open '/Applications/It'\\''s.app'"))
     }
 }
+
+final class BrushTests: XCTestCase {
+    func testABrushSendsNothingUntilPaintedThenRoundTrips() throws {
+        var a = try XCTUnwrap(LocalAdjustment.new(.brush, among: []))
+        a.values["exposure.exposure"] = 1.0
+        XCTAssertTrue(a.isEmpty)
+        XCTAssertTrue(a.entries().isEmpty)
+
+        let rect = CGRect(x: 10, y: 20, width: 400, height: 300)
+        XCTAssertTrue(MaskGeometry.paint(&a, at: CGPoint(x: 50, y: 100), in: rect))
+        XCTAssertFalse(MaskGeometry.paint(&a, at: CGPoint(x: 50.5, y: 100), in: rect))   // too close to the last point
+        XCTAssertTrue(MaskGeometry.paint(&a, at: CGPoint(x: 150, y: 100), in: rect))
+        a.brushSize = 0.08; a.hardness = 0.7; a.flow = 0.6
+        let entries = a.entries()
+        XCTAssertEqual(entries.count, 1)
+        let mask = try XCTUnwrap(entries[0]["mask"] as? [String: Any])
+        let shape = try XCTUnwrap((mask["shapes"] as? [[String: Any]])?.first)
+        XCTAssertEqual(shape["type"] as? String, "brush")
+        XCTAssertEqual((shape["points"] as? [[Double]])?.count, 2)
+        XCTAssertTrue(MaskGeometry.handles(a, in: rect).isEmpty)
+
+        let history: [[String: Any]] = [["operation": "exposure", "multi_priority": 1, "enabled": true,
+                                         "fields": entries[0]["params"] as Any, "mask": mask]]
+        let back = LocalAdjustment.from(history: history)
+        XCTAssertEqual(back.count, 1)
+        XCTAssertEqual(back[0].kind, .brush)
+        XCTAssertEqual(back[0].points.count, 2)
+        XCTAssertEqual(back[0].points[0][0], 0.1, accuracy: 1e-9)
+        XCTAssertEqual(back[0].hardness, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(back[0].flow, 0.6, accuracy: 1e-9)
+    }
+}
