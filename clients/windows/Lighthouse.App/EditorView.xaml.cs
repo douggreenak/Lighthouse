@@ -306,6 +306,9 @@ public sealed partial class EditorView : UserControl
             b.Click += (_, _) => AddLocal(ellipse);
             add.Children.Add(b);
         }
+        var brush = new Button { Content = "Add brush" };
+        brush.Click += (_, _) => AddLocal(false, true);
+        add.Children.Add(brush);
         _localCards = new StackPanel { Spacing = 10 };
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
@@ -327,11 +330,12 @@ public sealed partial class EditorView : UserControl
         DrawMask();
     }
 
-    private void AddLocal(bool ellipse)
+    private void AddLocal(bool ellipse, bool brush = false)
     {
-        if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
+        if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
+        _maskLocal = a;
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -359,7 +363,7 @@ public sealed partial class EditorView : UserControl
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
-        var title = (a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var title = (a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
@@ -367,16 +371,36 @@ public sealed partial class EditorView : UserControl
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
         head.Children.Add(remove);
         card.Children.Add(head);
-        card.Children.Add(LocalRow(a.Ellipse ? "Center across" : "Position across", 0, 100, 1, a.X * 100, v => a.X = v / 100, 0, "%"));
-        card.Children.Add(LocalRow(a.Ellipse ? "Center down" : "Position down", 0, 100, 1, a.Y * 100, v => a.Y = v / 100, 0, "%"));
+        if (a.Brush)
+        {
+            card.Children.Add(new TextBlock
+            {
+                Text = a.Points.Count == 0 ? "Paint on the photo with the mouse." : "Paint on the photo to extend the stroke.",
+                TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+            card.Children.Add(LocalRow("Brush size", 1, 50, 1, a.BrushSize * 100, v => a.BrushSize = v / 100, 0, "%"));
+            card.Children.Add(LocalRow("Hardness", 0, 100, 1, a.Hardness * 100, v => a.Hardness = v / 100, 0, "%"));
+            card.Children.Add(LocalRow("Flow", 0, 100, 1, a.Flow * 100, v => a.Flow = v / 100, 0, "%"));
+            var clear = new Button { Content = "Clear the stroke" };
+            clear.Click += (_, _) => { a.Points.Clear(); RebuildLocals(); _session.LocalsChanged(); };
+            card.Children.Add(clear);
+        }
+        else
+        {
+            card.Children.Add(LocalRow(a.Ellipse ? "Center across" : "Position across", 0, 100, 1, a.X * 100, v => a.X = v / 100, 0, "%"));
+            card.Children.Add(LocalRow(a.Ellipse ? "Center down" : "Position down", 0, 100, 1, a.Y * 100, v => a.Y = v / 100, 0, "%"));
+        }
         if (a.Ellipse)
         {
             card.Children.Add(LocalRow("Width", 1, 100, 1, a.RadiusX * 100, v => a.RadiusX = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Height", 1, 100, 1, a.RadiusY * 100, v => a.RadiusY = v / 100, 0, "%"));
         }
-        var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
-        card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
-        card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
+        if (!a.Brush)
+        {
+            var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
+            card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
+            card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
+        }
         card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
         var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
         invert.Click += (_, _) => { a.Invert = invert.IsChecked == true; _session.LocalsChanged(); };
@@ -656,6 +680,19 @@ public sealed partial class EditorView : UserControl
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
         var white = new SolidColorBrush(Colors.White);
+        if (a.Brush)
+        {
+            if (a.Points.Count == 0) return;
+            var line = new Microsoft.UI.Xaml.Shapes.Polyline
+            {
+                Stroke = new SolidColorBrush(Color.FromArgb(90, 255, 64, 64)), StrokeThickness = Math.Max(a.BrushSize * r.W * 2, 2),
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            };
+            foreach (var (fx, fy) in a.Points) line.Points.Add(new Windows.Foundation.Point(r.X + fx * r.W, r.Y + fy * r.H));
+            if (a.Points.Count == 1) line.Points.Add(new Windows.Foundation.Point(r.X + a.Points[0].X * r.W + 0.01, r.Y + a.Points[0].Y * r.H));
+            MaskCanvas.Children.Add(line);
+            return;
+        }
         var c = hs[a.Ellipse ? "center" : "anchor"];
         if (!a.Ellipse)
         {
@@ -694,8 +731,9 @@ public sealed partial class EditorView : UserControl
     {
         if (ShownMask is not { } a) return false;
         var p = e.GetCurrentPoint(Scroller).Position;
-        _maskGrab = MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
+        _maskGrab = a.Brush ? "paint" : MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
         if (_maskGrab is null) return false;
+        if (a.Brush) { MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged(); }
         Scroller.CapturePointer(e.Pointer);
         e.Handled = true;
         return true;
@@ -705,7 +743,8 @@ public sealed partial class EditorView : UserControl
     {
         if (_maskGrab is null || ShownMask is not { } a) return;
         var p = e.GetCurrentPoint(Scroller).Position;
-        MaskGeometry.Drag(a, _maskGrab, p.X, p.Y, MaskRect());
+        if (a.Brush) { if (!MaskGeometry.Paint(a, p.X, p.Y, MaskRect())) return; }
+        else MaskGeometry.Drag(a, _maskGrab, p.X, p.Y, MaskRect());
         DrawMask();
         _session.LocalsChanged();
     }

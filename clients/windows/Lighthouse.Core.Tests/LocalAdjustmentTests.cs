@@ -4,6 +4,42 @@ using Xunit;
 
 namespace Lighthouse.Core.Tests;
 
+public class BrushTests
+{
+    [Fact]
+    public void ABrushSendsNothingUntilPaintedThenRoundTrips()
+    {
+        var a = LocalAdjustment.New(false, [], true)!;
+        a.Values["exposure.exposure"] = 1.0;
+        Assert.True(a.Empty);
+        Assert.Empty(a.Entries());
+
+        var rect = new MaskGeometry.Rect(10, 20, 400, 300);
+        Assert.True(MaskGeometry.Paint(a, 50, 100, rect));
+        Assert.False(MaskGeometry.Paint(a, 50.5, 100, rect));      // too close to the last point
+        Assert.True(MaskGeometry.Paint(a, 150, 100, rect));
+        a.BrushSize = 0.08; a.Hardness = 0.7; a.Flow = 0.6;
+        var e = Assert.Single(a.Entries());
+        var shape = (JsonObject)e["mask"]!["shapes"]![0]!;
+        Assert.Equal("brush", shape["type"]!.GetValue<string>());
+        Assert.Equal(2, ((JsonArray)shape["points"]!).Count);
+        Assert.Equal(0.08, shape["size"]!.GetValue<double>(), 9);
+        Assert.Empty(MaskGeometry.Handles(a, rect));
+
+        var history = new JsonArray(new JsonObject
+        {
+            ["operation"] = "exposure", ["multi_priority"] = 1, ["enabled"] = true,
+            ["fields"] = e["params"]!.DeepClone(), ["mask"] = e["mask"]!.DeepClone(),
+        });
+        var back = Assert.Single(LocalAdjustment.FromHistory(history));
+        Assert.True(back.Brush);
+        Assert.Equal(2, back.Points.Count);
+        Assert.Equal(0.1, back.Points[0].X, 9);
+        Assert.Equal(0.7, back.Hardness, 9);
+        Assert.Equal(0.6, back.Flow, 9);
+    }
+}
+
 public class LocalAdjustmentTests
 {
     [Fact]

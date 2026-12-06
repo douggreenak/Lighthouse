@@ -41,6 +41,7 @@ public static class MaskGeometry
     public static Dictionary<string, (double X, double Y)> Handles(LocalAdjustment a, Rect r)
     {
         var o = new Dictionary<string, (double, double)>();
+        if (a.Brush) return o;
         var c = Px(r, a.X, a.Y);
         if (!a.Ellipse)
         {
@@ -57,6 +58,23 @@ public static class MaskGeometry
             o["ry"] = (c.X + v.X * ry, c.Y + v.Y * ry);
         }
         return o;
+    }
+
+    public const double BrushStep = 0.006;   // a painted point is kept when it is this far (fraction of the shorter side) from the last
+    public const int BrushMax = 1000;        // what the engine accepts in one stroke
+
+    /// <summary>Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added.</summary>
+    public static bool Paint(LocalAdjustment a, double px, double py, Rect r)
+    {
+        if (!a.Brush || r.W <= 0 || r.H <= 0 || a.Points.Count >= BrushMax) return false;
+        double fx = Math.Clamp((px - r.X) / r.W, 0, 1), fy = Math.Clamp((py - r.Y) / r.H, 0, 1);
+        if (a.Points.Count > 0)
+        {
+            var (lx, ly) = a.Points[^1];
+            if (Math.Sqrt(Math.Pow((fx - lx) * r.W, 2) + Math.Pow((fy - ly) * r.H, 2)) < BrushStep * Unit(r)) return false;
+        }
+        a.Points.Add((fx, fy));
+        return true;
     }
 
     /// <summary>The handle nearest to (px, py) within <paramref name="reach"/> pixels, or null.</summary>

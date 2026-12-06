@@ -27,6 +27,14 @@ public sealed class LocalAdjustment
 
     public int K { get; }
     public bool Ellipse { get; set; }
+    /// <summary>A brush: the stroke the user painted, as fractions of the image, with the brush radius as a fraction of the width.</summary>
+    public bool Brush { get; set; }
+    public List<(double X, double Y)> Points { get; } = [];
+    public double BrushSize { get; set; } = 0.05;
+    public double Hardness { get; set; } = 0.5;
+    public double Flow { get; set; } = 1.0;
+    /// <summary>A brush with nothing painted has no mask to send.</summary>
+    public bool Empty => Brush && Points.Count == 0;
     public double X { get; set; } = 0.5;
     public double Y { get; set; } = 0.5;
     public double Rotation { get; set; }
@@ -40,10 +48,11 @@ public sealed class LocalAdjustment
     public Dictionary<string, double> Values { get; } = new();
     public HashSet<string> ActiveOps { get; private set; } = [];
 
-    public LocalAdjustment(int k, bool ellipse)
+    public LocalAdjustment(int k, bool ellipse, bool brush = false)
     {
         K = k;
         Ellipse = ellipse;
+        Brush = brush;
         Rotation = ellipse ? 90 : 0;
         Softness = ellipse ? 0.1 : 0.3;
     }
@@ -52,6 +61,19 @@ public sealed class LocalAdjustment
 
     public JsonObject Mask()
     {
+        if (Brush)
+        {
+            var pts = new JsonArray();
+            foreach (var (x, y) in Points) pts.Add(new JsonArray(x, y));
+            return new JsonObject
+            {
+                ["shapes"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "brush", ["points"] = pts, ["size"] = BrushSize, ["hardness"] = Hardness, ["density"] = Flow,
+                }),
+                ["opacity"] = Opacity, ["invert"] = Invert,
+            };
+        }
         var shape = Ellipse
             ? new JsonObject
             {
@@ -73,7 +95,7 @@ public sealed class LocalAdjustment
         foreach (var op in Ops)
         {
             var mine = Sliders.Where(p => p.Op == op).ToArray();
-            var on = !Removed && mine.Any(p => !p.IsNeutral(Value(p.Key)));
+            var on = !Removed && !Empty && mine.Any(p => !p.IsNeutral(Value(p.Key)));
             if (on)
             {
                 var ps = new JsonObject();
@@ -105,11 +127,11 @@ public sealed class LocalAdjustment
     public static List<JsonObject> Stack(IEnumerable<LocalAdjustment> all) => all.SelectMany(a => a.Entries()).ToList();
 
     /// <summary>A fresh adjustment in the lowest free instance, or null when all are used.</summary>
-    public static LocalAdjustment? New(bool ellipse, IEnumerable<LocalAdjustment> existing)
+    public static LocalAdjustment? New(bool ellipse, IEnumerable<LocalAdjustment> existing, bool brush = false)
     {
         var used = existing.Where(a => !a.Removed).Select(a => a.K).ToHashSet();
         for (var k = 1; k <= MaxCount; k++)
-            if (!used.Contains(k)) return new LocalAdjustment(k, ellipse);
+            if (!used.Contains(k)) return new LocalAdjustment(k, ellipse, brush);
         return null;
     }
 
@@ -131,6 +153,16 @@ public sealed class LocalAdjustment
             if (item["mask"]?["shapes"] is JsonArray { Count: > 0 } shapes && shapes[0] is JsonObject s)
             {
                 a.Ellipse = s["type"]?.GetValue<string>() == "ellipse";
+                a.Brush = s["type"]?.GetValue<string>() == "brush";
+                if (a.Brush)
+                {
+                    a.Points.Clear();
+                    foreach (var pt in s["points"] as JsonArray ?? [])
+                        if (pt is JsonArray { Count: 2 } xy) a.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
+                    a.BrushSize = s["size"]?.GetValue<double>() ?? a.BrushSize;
+                    a.Hardness = s["hardness"]?.GetValue<double>() ?? a.Hardness;
+                    a.Flow = s["density"]?.GetValue<double>() ?? a.Flow;
+                }
                 a.Opacity = item["mask"]!["opacity"]?.GetValue<double>() ?? 100;
                 a.Invert = item["mask"]!["invert"]?.GetValue<bool>() ?? false;
                 var c = s[a.Ellipse ? "center" : "anchor"] as JsonArray;
