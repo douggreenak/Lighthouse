@@ -17,6 +17,7 @@
 */
 
 #include "mcp/mcp_jsonrpc.h"
+#include "mcp/dt_bridge.h"
 #include "mcp/mcp_tools.h"
 
 #include <json-glib/json-glib.h>
@@ -133,6 +134,24 @@ static JsonNode *_tools_list_result(void)
   return n;
 }
 
+// { jsonrpc, method: "notifications/lighthouse/changed", params: { what, imgids? } }: the library
+// state that changed, so a window can refresh just that. no id, so nothing answers it
+static void _send_changed(FILE *out, JsonArray *what, JsonArray *imgids)
+{
+  JsonObject *params = json_object_new();
+  json_object_set_array_member(params, "what", json_array_ref(what));
+  if(imgids && json_array_get_length(imgids) > 0)
+    json_object_set_array_member(params, "imgids", json_array_ref(imgids));
+  JsonObject *o = json_object_new();
+  json_object_set_string_member(o, "jsonrpc", "2.0");
+  json_object_set_string_member(o, "method", "notifications/lighthouse/changed");
+  json_object_set_object_member(o, "params", params);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  _send_node(out, n);
+  json_node_unref(n);
+}
+
 static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
 {
   JsonObject *params = NULL;
@@ -160,7 +179,16 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
     _send_error(out, id, ERR_METHOD_NOT_FOUND, "unknown tool");
     return;
   }
+  // tell the client what changed after it has its answer; a failed call changed nothing
+  gboolean failed = FALSE;
+  JsonObject *ro = result && JSON_NODE_HOLDS_OBJECT(result) ? json_node_get_object(result) : NULL;
+  if(ro && json_object_has_member(ro, "isError")) failed = json_object_get_boolean_member(ro, "isError");
+  JsonArray *imgids = json_array_new();
+  JsonArray *what = failed ? json_array_new() : mcp_tools_changes(name, args, imgids);
   _send_result(out, id, result);
+  if(json_array_get_length(what) > 0) _send_changed(out, what, imgids);
+  json_array_unref(what);
+  json_array_unref(imgids);
 }
 
 // the answer to a preview that a newer request has made pointless
@@ -256,10 +284,31 @@ static gpointer _reader_thread(gpointer data)
   return NULL;
 }
 
-static gchar *_next_message(mcp_input_t *q)
+// how long the loop waits for a message before looking for edits made by another process
+#define CHANGE_POLL_USEC (750 * G_TIME_SPAN_MILLISECOND)
+
+static void _send_changed(FILE *out, JsonArray *what, JsonArray *imgids);
+
+// the next message, or NULL at end of input. while idle, a change to the library by another
+// process (a second window, the desktop app) is announced as { what: ["external"] }
+static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
 {
   g_mutex_lock(&q->lock);
-  while(g_queue_is_empty(&q->messages) && !q->eof) g_cond_wait(&q->ready, &q->lock);
+  while(g_queue_is_empty(&q->messages) && !q->eof)
+  {
+    if(g_cond_wait_until(&q->ready, &q->lock, g_get_monotonic_time() + CHANGE_POLL_USEC)) continue;
+    g_mutex_unlock(&q->lock);
+    const guint64 now = dt_bridge_db_version();
+    if(now && *seen && now != *seen)
+    {
+      JsonArray *what = json_array_new();
+      json_array_add_string_element(what, "external");
+      _send_changed(out, what, NULL);
+      json_array_unref(what);
+    }
+    if(now) *seen = now;
+    g_mutex_lock(&q->lock);
+  }
   gchar *msg = g_queue_pop_head(&q->messages);
   g_mutex_unlock(&q->lock);
   return msg;
@@ -322,7 +371,8 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
 
   gboolean done = FALSE;
   gchar *msg;
-  while(!done && (msg = _next_message(&q)))
+  guint64 seen = dt_bridge_db_version();
+  while(!done && (msg = _next_message(&q, out, &seen)))
   {
     JsonParser *parser = json_parser_new();
     GError *e = NULL;
@@ -379,6 +429,7 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
 
     g_object_unref(parser);
     g_free(msg);
+    seen = dt_bridge_db_version();   // what this call wrote is not an outside change
   }
 
   // the reader may still be blocked on stdin after a shutdown request; the

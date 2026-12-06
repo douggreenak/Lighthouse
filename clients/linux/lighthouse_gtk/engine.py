@@ -64,6 +64,10 @@ class Engine:
         self._pending = {}
         self._lock = threading.Lock()
         self._closed = False
+        # called from the reader thread with (what, imgids) when the library changes: what is a list of
+        # "images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for an edit
+        # made by another process
+        self.on_change = None
         # OpenCL compiles every GPU program on the first start of a library: 94 s measured on a
         # Windows PC. The previews are not GPU bound, so it stays off unless asked for.
         gpu = [] if os.environ.get("LIGHTHOUSE_OPENCL") == "1" else ["--disable-opencl"]
@@ -131,6 +135,13 @@ class Engine:
             try:
                 msg = json.loads(raw)
             except ValueError:
+                continue
+            if msg.get("method") == "notifications/lighthouse/changed" and self.on_change:
+                params = msg.get("params") or {}
+                try:
+                    self.on_change(list(params.get("what", [])), list(params.get("imgids", [])))
+                except Exception:   # a bad listener must not stop the replies
+                    pass
                 continue
             with self._lock:
                 fut = self._pending.pop(msg.get("id"), None)

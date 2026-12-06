@@ -717,6 +717,56 @@ JsonNode *mcp_tools_list_node(void)
   return node;
 }
 
+// which library state each tool can change. a tool that only reads is not listed
+static const struct { const char *tool; const char *what; } _changes[] = {
+  { "import_images",    "images,rolls" },
+  { "ingest_images",    "images,rolls" },
+  { "relink_film_roll", "images,rolls" },
+  { "duplicate_image",  "images" },
+  { "tag_images",       "tags" },
+  { "set_rating",       "ratings" },
+  { "set_color_label",  "labels" },
+  { "apply_style",      "history" },
+  { "reset_history",    "history" },
+  { "save_style",       "styles" },
+  { "import_style",     "styles" },
+};
+
+JsonArray *mcp_tools_changes(const char *name, JsonObject *args, JsonArray *imgids)
+{
+  JsonArray *what = json_array_new();
+  const char *list = NULL;
+  for(size_t i = 0; i < G_N_ELEMENTS(_changes); i++)
+    if(!g_strcmp0(name, _changes[i].tool)) list = _changes[i].what;
+  // a render of a stored photo with a stack commits it to the history
+  if(!list && !g_strcmp0(name, "render") && args && json_object_has_member(args, "stack")
+     && json_object_has_member(args, "input"))
+    list = "history";
+  if(!list) return what;
+
+  gchar **parts = g_strsplit(list, ",", -1);
+  for(char **p = parts; *p; p++) json_array_add_string_element(what, *p);
+  g_strfreev(parts);
+
+  if(args && imgids)
+  {
+    JsonObject *src = args;
+    if(!g_strcmp0(name, "render") && json_object_has_member(args, "input")
+       && JSON_NODE_HOLDS_OBJECT(json_object_get_member(args, "input")))
+      src = json_object_get_object_member(args, "input");
+    if(json_object_has_member(src, "imgid"))
+      json_array_add_int_element(imgids, json_object_get_int_member(src, "imgid"));
+    if(json_object_has_member(src, "imgids")
+       && JSON_NODE_HOLDS_ARRAY(json_object_get_member(src, "imgids")))
+    {
+      JsonArray *ids = json_object_get_array_member(src, "imgids");
+      for(guint i = 0; i < json_array_get_length(ids); i++)
+        json_array_add_int_element(imgids, json_array_get_int_element(ids, i));
+    }
+  }
+  return what;
+}
+
 JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean *found)
 {
   for(size_t i = 0; i < _n_handlers; i++)

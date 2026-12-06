@@ -116,7 +116,17 @@ public actor Engine {
         }
     }
 
+    /// Called when the library changes, with the kinds of state ("images", "ratings", "labels", "tags", "rolls",
+    /// "styles", "history", or "external" for another process's edit).
+    public nonisolated(unsafe) var onChange: (@Sendable ([String]) -> Void)?
+
     private func handle(line: String) {
+        if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+           note["method"] as? String == "notifications/lighthouse/changed" {
+            let what = ((note["params"] as? [String: Any])?["what"] as? [String]) ?? []
+            onChange?(what)
+            return
+        }
         guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = obj["id"] as? Int, let cont = waiting.removeValue(forKey: id) else { return }
         if let err = obj["error"] as? [String: Any] {

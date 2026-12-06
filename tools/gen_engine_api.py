@@ -38,6 +38,26 @@ Results are a `content` array. Text results hold JSON in `text`. Image results
 hold `{type:"image", mimeType:"image/png", data:<base64>}`. On failure
 `isError` is true and the text says why.
 
+## Change notifications
+
+After a call that changed the library, the engine sends a notification (no `id`, no reply expected):
+
+    <- {"jsonrpc":"2.0","method":"notifications/lighthouse/changed",
+        "params":{"what":["ratings"],"imgids":[12,13]}}
+
+`what` lists the kinds of state that changed, so a window can refresh only that:
+`images` (photos added or copied), `rolls` (film rolls), `ratings` (stars and rejects), `labels`
+(colour labels), `tags`, `history` (edits, styles applied, history reset or committed by a render),
+`styles`. `imgids` names the photos the call touched and is left out when it touched none. The
+notification follows the reply to the call that caused it. A call that fails, and a call that only
+reads, send none.
+
+When the library is changed by another process (a second window or the desktop app opening the same
+library), the engine notices within about a second and sends `{"what":["external"]}`: refresh
+everything. Edits made through this engine are never announced as external.
+
+Clients that do not care can ignore every message that has no `id`.
+
 ## Tools
 """
 

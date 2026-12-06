@@ -60,6 +60,19 @@
 // when set, every tool that would change the library refuses instead
 static gboolean _read_only = FALSE;
 
+guint64 dt_bridge_db_version(void)
+{
+  if(!darktable.db) return 0;
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  guint64 v = 0;
+  if(sqlite3_prepare_v2(db, "PRAGMA data_version", -1, &st, NULL) == SQLITE_OK
+     && sqlite3_step(st) == SQLITE_ROW)
+    v = (guint64)sqlite3_column_int64(st, 0);
+  sqlite3_finalize(st);
+  return v;
+}
+
 void dt_bridge_set_read_only(const gboolean on)
 {
   _read_only = on;

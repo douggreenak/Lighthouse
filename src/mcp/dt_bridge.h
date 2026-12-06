@@ -63,6 +63,11 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);
 
+/** a number that changes whenever another connection or process writes the library
+    database (sqlite's data_version); 0 if it cannot be read. writes made through this
+    engine do not change it, so a change between two calls is somebody else's edit */
+guint64 dt_bridge_db_version(void);
+
 /** drop the duplicate that previews keep between calls. every tool other than
     preview calls this first, so a client never sees the extra row */
 void dt_bridge_preview_release(void);

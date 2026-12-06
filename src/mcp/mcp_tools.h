@@ -30,3 +30,9 @@ JsonNode *mcp_tools_list_node(void);
 /** dispatch a `tools/call`, returning an MCP tool result { content, isError }
     if `name` is unknown, sets *found = FALSE and returns NULL */
 JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean *found);
+
+/** the kinds of library state a `tools/call` changed, for a change notification:
+    a subset of "images", "ratings", "labels", "tags", "rolls", "styles" and
+    "history". `imgids` receives the photos named by the call (may stay empty).
+    both arrays are the caller's to free */
+JsonArray *mcp_tools_changes(const char *name, JsonObject *arguments, JsonArray *imgids);

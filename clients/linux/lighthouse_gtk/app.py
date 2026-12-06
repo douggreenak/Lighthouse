@@ -128,6 +128,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                          default_width=1280, default_height=800)
         self.engine = engine
         self.project = project
+        self._external_timer = 0
+        engine.on_change = self._engine_changed
         self.loader = ThumbLoader(engine)
         self.rolls = []
         self.filter = LibraryFilter()
@@ -851,6 +853,23 @@ class LibraryWindow(Adw.ApplicationWindow):
         self._tag = row.tag
         self._view = getattr(row, "view", None)
         self.reload()
+
+    def _engine_changed(self, what, _imgids):
+        """The engine says the library changed (called off the main thread); only another process's edit needs a refresh."""
+        if "external" in what:
+            GLib.idle_add(self._schedule_external_reload)
+
+    def _schedule_external_reload(self):
+        if self._external_timer:
+            GLib.source_remove(self._external_timer)
+
+        def fire():
+            self._external_timer = 0
+            self.reload()
+            return GLib.SOURCE_REMOVE
+
+        self._external_timer = GLib.timeout_add(400, fire)   # a burst of edits is one refresh
+        return GLib.SOURCE_REMOVE
 
     def reload(self):
         """List the current film roll through the filter, in the chosen order."""
