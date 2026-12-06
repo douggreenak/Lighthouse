@@ -6,45 +6,11 @@ Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-des
 
 ![Lighthouse for Windows, editing](doc/screenshots/win_native_editor.jpg)
 
-![Lighthouse for GNOME, library](doc/screenshots/linux_native_library.jpg)
-
-## Screenshots
-
-All screenshots use public-domain and CC0 landscape photos, credited in [doc/screenshots/CREDITS.md](doc/screenshots/CREDITS.md).
-
-**Library**: a grid with star ratings, color labels, file names and EXIF, read from XMP sidecars.
-
-![Library grid](doc/screenshots/01_library.jpg)
-
-With the collections, image information, metadata editor and tagging panels open:
-
-![Library with panels](doc/screenshots/02_library_panels.jpg)
-
-**Culling**: compare selected photos at a larger size.
-
-![Culling view](doc/screenshots/09_culling.jpg)
-
-**Darkroom**: the Basic panel on a fresh photo, then after a few adjustments (shadows +70, contrast 1.9, vibrance +45%).
-
-![Darkroom, before](doc/screenshots/03_darkroom_basic.jpg)
-
-![Darkroom, after](doc/screenshots/04_darkroom_edited.jpg)
-
-The tone curve, color and detail tabs:
-
-![Tone curve tab](doc/screenshots/05_darkroom_tone.jpg)
-
-![Color tab](doc/screenshots/06_darkroom_color.jpg)
-
-![Detail tab](doc/screenshots/07_darkroom_detail.jpg)
-
-A very different subject, a night sky with the Basic panel:
-
-![Night sky](doc/screenshots/08_darkroom_night.jpg)
-
 See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
 
 ## Native clients
+
+The screenshots use public-domain and CC0 landscape photos, credited in [doc/screenshots/CREDITS.md](doc/screenshots/CREDITS.md).
 
 Lighthouse looks like a native app on each system. The engine runs as its own process, `lighthouse-engine`, and each platform has a native front end on top of it. See [doc/NATIVE_UI_PLAN.md](doc/NATIVE_UI_PLAN.md).
 

@@ -1,6 +1,6 @@
 # Sample photo credits
 
-The screenshots in this folder show twelve landscape photos from Wikimedia Commons, all marked CC0 or public domain there. Resized copies of the photos, with sidecars, are in [../sample-photos](../sample-photos). The author of each image is named on its Commons file page.
+The screenshots in this folder show landscape photos; they use some of these twelve landscape photos from Wikimedia Commons, all marked CC0 or public domain there. Resized copies of the photos, with sidecars, are in [../sample-photos](../sample-photos). The author of each image is named on its Commons file page.
 
 | Name in the screenshots | Commons file | License |
 |---|---|---|
