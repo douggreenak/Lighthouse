@@ -118,7 +118,7 @@ I tested this against a synthetic catalog, and confirmed that Lighthouse imports
 
 Download a package from the [releases page](https://github.com/douggreenak/Lighthouse/releases) when one is attached:
 
-- Linux: the `.AppImage` (make it executable and run it)
+- Linux: the `.AppImage` (make it executable and run it). A Flatpak is built by the `Flatpak` workflow (download `Lighthouse-flatpak` from its run and `flatpak install --user Lighthouse.flatpak`); it is not on Flathub yet
 - Windows: `Lighthouse-X.Y.Z-win64-setup.exe`, a normal installer (you choose: just for you, no administrator needed, or for all users; Start menu entry and an uninstaller). `Lighthouse-native-win64.zip` is the same app as a folder you can unzip anywhere. Either one updates itself from the app
 - macOS: the `.dmg` for your Mac (`arm64` for Apple Silicon, `x86_64` for Intel; macOS 15 or newer). It holds the native Lighthouse app, not darktable's window.
 
