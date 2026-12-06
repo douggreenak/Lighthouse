@@ -70,7 +70,16 @@ def main():
     cs = to_curves(x)
     assert list(cs) == ["blue"], "a flat curve is no edit"
     assert parse_curve("0,0;0,255") is None and parse_curve("junk") is None
-    print("lightroom test ok")
+    cg = {"SplitToningShadowHue": "210", "SplitToningShadowSaturation": "30", "ColorGradeMidtoneHue": "40", "ColorGradeMidtoneSat": "10",
+      "SplitToningHighlightHue": "50", "SplitToningHighlightSaturation": "20", "ColorGradeGlobalHue": "0", "ColorGradeGlobalSat": "0"}
+TABLE.update({k: type("S", (), {"lo": lo, "hi": hi, "neutral": 0.0})() for k, lo, hi in [
+    ("colorbalancergb.shadows_H", 0, 360), ("colorbalancergb.shadows_C", 0, 100), ("colorbalancergb.midtones_H", 0, 360),
+    ("colorbalancergb.midtones_C", 0, 100), ("colorbalancergb.highlights_H", 0, 360), ("colorbalancergb.highlights_C", 0, 100),
+    ("colorbalancergb.global_H", 0, 360), ("colorbalancergb.global_C", 0, 100), ("colorbalancergb.shadows_Y", -100, 100)]})
+v, un = to_values(cg, TABLE)
+assert v["colorbalancergb.shadows_H"] == 210 and v["colorbalancergb.highlights_C"] == 20 and v["colorbalancergb.midtones_H"] == 40, v
+assert "colorbalancergb.global_H" not in v and not un, "neutral color grading is no edit"
+print("lightroom test ok")
 
 
 if __name__ == "__main__":
