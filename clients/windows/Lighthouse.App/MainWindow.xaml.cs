@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly List<(string Key, double Value)> _sets = [];
     private string? _addLocal;
     private bool _slideshow;
+    private string? _printTest;     // for testing: develop the first photo for printing into this file, and do not open the print dialog
     private string? _mapAt;          // for screenshots: "lat,lon" gives the first photo that position and opens the map
     private double _zoomSteps;
     private bool _liftCurve;
@@ -83,6 +84,7 @@ public sealed partial class MainWindow : Window
                 case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;
                 case "--section" when next is not null: EditorView.InitialSection = next; break;                 // for screenshots: the panel to open
                 case "--slideshow": _slideshow = true; break;
+                case "--print-test" when next is not null: _printTest = next; break;
                 case "--map" when next is not null: _mapAt = next; break;
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
@@ -132,6 +134,12 @@ public sealed partial class MainWindow : Window
                 PhotoGrid.SelectedItems.Add(_photos[0]);
                 var map = new MapWindow(_engine, () => SelectedPhotos().Select(p => p.ImgId).ToList(), _ => { });
                 if (_screenshot is not null) await map.CaptureAsync(Path.ChangeExtension(_screenshot, ".map.png"), 15000);
+            }
+            if (_printTest is not null && _photos.Count > 0 && _engine is not null)
+            {
+                await Task.Delay(1500);
+                var r = await _engine.CallAsync("export_images", PrintOptions.Arguments(_photos[0].ImgId, _printTest));
+                File.WriteAllText(_printTest + ".txt", r.IsError ? "error " + r.Text : $"ok {new FileInfo(_printTest).Length}");
             }
             if (_slideshow && _photos.Count > 0)
             {

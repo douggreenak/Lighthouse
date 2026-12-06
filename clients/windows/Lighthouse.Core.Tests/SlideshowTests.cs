@@ -97,3 +97,17 @@ public class LocationTests
         Assert.Contains("function setPlacing", html);
     }
 }
+
+public class PrintOptionTests
+{
+    [Fact]
+    public void The_print_file_is_a_large_jpeg_of_one_photo()
+    {
+        var a = PrintOptions.Arguments(7, @"C:\t\p.jpg");
+        Assert.Equal(7, a["input"]!["imgid"]!.GetValue<int>());
+        Assert.Equal("jpeg", a["format"]!.GetValue<string>());
+        Assert.Equal(PrintOptions.LongEdge, a["width"]!.GetValue<int>());
+        Assert.True(a["high_quality"]!.GetValue<bool>());
+        Assert.Equal("lighthouse-print-7.jpg", PrintOptions.FileName(7));
+    }
+}
