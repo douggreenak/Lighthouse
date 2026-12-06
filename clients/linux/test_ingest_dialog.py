@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""The import dialog's presets: saved settings come back when the preset is chosen (needs a display + engine).
+
+usage: test_mask_overlay.py ENGINE_BINARY IMAGE [SCREENSHOT.png]
+"""
+import os
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from lighthouse_gtk import app as A, local_overlay as geo  # noqa: E402
+from lighthouse_gtk.engine import Engine  # noqa: E402
+
+binary, image = sys.argv[1:3]
+shot = sys.argv[3] if len(sys.argv) > 3 else None
+tmp = tempfile.mkdtemp()
+shutil.copy(image, tmp + "/a.jpg")
+eng = Engine(tmp + "/cfg", binary)
+eng.call("import_images", folder=tmp).result(120)
+os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
+
+
+def pump(ms):
+    end = GLib.get_monotonic_time() + ms * 1000
+    ctx = GLib.MainContext.default()
+    while GLib.get_monotonic_time() < end:
+        ctx.iteration(False)
+
+
+class App(Adw.Application):
+    def do_activate(self):
+        import tempfile
+        from lighthouse_gtk.ingest import IngestDialog
+        from lighthouse_gtk.ingest_presets import IngestPresets
+        w = A.LibraryWindow(self, eng)
+        w.present()
+        pump(2000)
+        store = IngestPresets(os.path.join(tempfile.mkdtemp(), "p.json"))
+        store.save("Wedding", destination="/photos/wed", rename="{name}.{ext}", backup="/bak", keywords="wedding, 2026")
+        dlg = IngestDialog(w, store)
+        dlg.present(w)
+        pump(1500)
+        assert dlg.preset_row.get_selected() == 1, "the last preset used comes back"
+        assert dlg.paths["destination"] == "/photos/wed" and dlg.paths["backup"] == "/bak"
+        assert dlg.rename.get_text() == "{name}.{ext}" and dlg.keywords.get_text() == "wedding, 2026"
+        assert dlg.delete_btn.get_sensitive()
+        dlg.preset_row.set_selected(0)
+        pump(300)
+        assert not dlg.delete_btn.get_sensitive()
+        dlg.rename.set_text("{date}_{name}.{ext}")
+        dlg.paths["destination"] = "/photos/trip"
+        dlg.preset_row.set_selected(1)
+        dlg._delete_preset(None)
+        assert store.names() == [] and dlg.preset_row.get_selected() == 0
+        print("ingest dialog presets ok")
+        self.quit()
+
+
+App().run([])
