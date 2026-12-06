@@ -1,6 +1,6 @@
 import Foundation
 
-public let lighthouseVersion = "0.7.1"
+public let lighthouseVersion = "0.8.0"
 
 /// Command-line options, the same as `lighthouse-gtk`:
 /// `--configdir DIR`, `--import-dir FOLDER`, `--version`, and
