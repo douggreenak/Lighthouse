@@ -707,3 +707,30 @@ final class LocationTests: XCTestCase {
         XCTAssertEqual(Location.parse("[]"), [])
     }
 }
+
+
+final class MaskNudgeTests: XCTestCase {
+    func testMovesAndStaysOnThePicture() {
+        let g = LocalAdjustment(k: 0, kind: .gradient)
+        let n = MaskGeometry.nudge(g, dx: 1, dy: 0)
+        XCTAssertEqual(n.x, g.x + MaskGeometry.nudgeStep, accuracy: 1e-9)
+        XCTAssertEqual(n.y, g.y)
+        XCTAssertEqual(MaskGeometry.nudge(g, dx: 1, dy: 0, fine: true).x, g.x + MaskGeometry.nudgeStep / 5, accuracy: 1e-9)
+        var edge = g; edge.x = 0.999
+        XCTAssertEqual(MaskGeometry.nudge(edge, dx: 1, dy: 0).x, 1)
+    }
+
+    func testTurnsAndSizes() {
+        let g = LocalAdjustment(k: 0, kind: .gradient)
+        XCTAssertEqual(MaskGeometry.nudge(g, dx: -1, dy: 0, resize: true).rotation, 355, accuracy: 1e-9)
+        let e = LocalAdjustment(k: 0, kind: .ellipse)
+        let big = MaskGeometry.nudge(e, dx: 0, dy: -1, resize: true)
+        XCTAssertGreaterThan(big.radiusX, e.radiusX)
+        XCTAssertLessThan(MaskGeometry.nudge(e, dx: 0, dy: 1, resize: true).radiusY, e.radiusY)
+    }
+
+    func testBrushStaysPut() {
+        let b = LocalAdjustment(k: 0, kind: .brush)
+        XCTAssertEqual(MaskGeometry.nudge(b, dx: 1, dy: 0).x, b.x)
+    }
+}

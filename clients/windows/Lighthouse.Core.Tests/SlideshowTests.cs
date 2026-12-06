@@ -111,3 +111,42 @@ public class PrintOptionTests
         Assert.Equal("lighthouse-print-7.jpg", PrintOptions.FileName(7));
     }
 }
+
+
+public class MaskNudgeTests
+{
+    [Fact]
+    public void Moves_and_stays_on_the_picture()
+    {
+        var g = new LocalAdjustment(0, false);
+        Assert.True(MaskGeometry.Nudge(g, 1, 0));
+        Assert.Equal(0.5 + MaskGeometry.NudgeStep, g.X, 9);
+        Assert.Equal(0.5, g.Y);
+        var f = new LocalAdjustment(0, false);
+        MaskGeometry.Nudge(f, 1, 0, fine: true);
+        Assert.Equal(0.5 + MaskGeometry.NudgeStep / 5, f.X, 9);
+        g.X = 0.999; MaskGeometry.Nudge(g, 1, 0);
+        Assert.Equal(1, g.X);
+    }
+
+    [Fact]
+    public void Turns_and_sizes()
+    {
+        var g = new LocalAdjustment(0, false);
+        MaskGeometry.Nudge(g, -1, 0, resize: true);
+        Assert.Equal(355, g.Rotation, 9);
+        var e = new LocalAdjustment(0, true);
+        var before = e.RadiusX;
+        MaskGeometry.Nudge(e, 0, -1, resize: true);
+        Assert.True(e.RadiusX > before);
+        MaskGeometry.Nudge(e, 0, 1, resize: true); MaskGeometry.Nudge(e, 0, 1, resize: true);
+        Assert.True(e.RadiusX < before);
+    }
+
+    [Fact]
+    public void A_brush_stays_put()
+    {
+        var b = new LocalAdjustment(0, false) { Brush = true };
+        Assert.False(MaskGeometry.Nudge(b, 1, 0));
+    }
+}

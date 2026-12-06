@@ -120,4 +120,34 @@ public static class MaskGeometry
                 break;
         }
     }
+
+    /// <summary>A keyboard step moves a mask this far (a fraction of the image); a fine step a fifth of it.</summary>
+    public const double NudgeStep = 0.01;
+    /// <summary>Degrees a keyboard step turns a mask.</summary>
+    public const double TurnStep = 5.0;
+
+    /// <summary>Move the mask one keyboard step: dx, dy are -1, 0 or 1. With <paramref name="resize"/>, left and right turn
+    /// the mask and up and down grow or shrink a radial one (a gradient has no size). A brush stroke does not move.
+    /// Returns false when nothing could change.</summary>
+    public static bool Nudge(LocalAdjustment a, int dx, int dy, bool resize = false, bool fine = false)
+    {
+        if (a.Brush) return false;
+        var k = fine ? 0.2 : 1.0;
+        if (resize)
+        {
+            var wrap = a.Ellipse ? 180.0 : 360.0;
+            var rot = (a.Rotation + dx * TurnStep * k) % wrap;
+            a.Rotation = rot < 0 ? rot + wrap : rot;
+            if (a.Ellipse && dy != 0)
+            {
+                var f = 1 - dy * 0.05 * k;       // up grows
+                a.RadiusX = Math.Clamp(a.RadiusX * f, 0.01, 1);
+                a.RadiusY = Math.Clamp(a.RadiusY * f, 0.01, 1);
+            }
+            return true;
+        }
+        a.X = Math.Clamp(a.X + dx * NudgeStep * k, 0, 1);
+        a.Y = Math.Clamp(a.Y + dy * NudgeStep * k, 0, 1);
+        return true;
+    }
 }

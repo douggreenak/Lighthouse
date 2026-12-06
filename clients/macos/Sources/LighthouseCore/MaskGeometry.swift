@@ -104,4 +104,32 @@ public enum MaskGeometry {
         }
         return out
     }
+
+    /// A keyboard step moves a mask this far (a fraction of the image); a fine step a fifth of it.
+    public static let nudgeStep = 0.01
+    /// Degrees a keyboard step turns a mask.
+    public static let turnStep = 5.0
+
+    /// The mask moved one keyboard step: `dx`, `dy` are -1, 0 or 1. With `resize`, left and right turn the mask and up
+    /// and down grow or shrink a radial one (a gradient has no size). A brush stroke does not move.
+    public static func nudge(_ a: LocalAdjustment, dx: Int, dy: Int, resize: Bool = false, fine: Bool = false) -> LocalAdjustment {
+        var out = a
+        if a.kind == .brush { return out }
+        let k = fine ? 0.2 : 1.0
+        if resize {
+            let wrap = a.kind == .gradient ? 360.0 : 180.0
+            var rot = (a.rotation + Double(dx) * turnStep * k).truncatingRemainder(dividingBy: wrap)
+            if rot < 0 { rot += wrap }
+            out.rotation = rot
+            if a.kind == .ellipse, dy != 0 {
+                let f = 1 - Double(dy) * 0.05 * k       // up grows
+                out.radiusX = min(max(a.radiusX * f, 0.01), 1)
+                out.radiusY = min(max(a.radiusY * f, 0.01), 1)
+            }
+            return out
+        }
+        out.x = min(max(a.x + Double(dx) * nudgeStep * k, 0), 1)
+        out.y = min(max(a.y + Double(dy) * nudgeStep * k, 0), 1)
+        return out
+    }
 }

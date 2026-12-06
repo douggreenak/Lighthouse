@@ -123,6 +123,21 @@ struct EditorView: View {
     // MARK: - keys and toolbar
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        // Option and the arrows move the selected local mask; with Shift they turn and size it (Command for fine steps)
+        if press.modifiers.contains(.option) {
+            let step: (Int, Int)? = switch press.key {
+            case .leftArrow: (-1, 0)
+            case .rightArrow: (1, 0)
+            case .upArrow: (0, -1)
+            case .downArrow: (0, 1)
+            default: nil
+            }
+            if let (dx, dy) = step, let cur = model.shownMask {
+                let moved = MaskGeometry.nudge(cur, dx: dx, dy: dy, resize: press.modifiers.contains(.shift), fine: press.modifiers.contains(.command))
+                model.editLocal(cur.k) { $0 = moved }
+                return .handled
+            }
+        }
         switch press.key {
         case .escape: onClose(); return .handled
         case .leftArrow, .upArrow: onNeighbor(-1); return .handled

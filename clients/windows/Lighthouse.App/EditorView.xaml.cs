@@ -1073,6 +1073,14 @@ public sealed partial class EditorView : UserControl
         if (focus is TextBox) return;
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        // Alt and the arrows move the selected local mask; with Shift they turn and size it (Ctrl for fine steps)
+        var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (alt && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down && ShownMask is { } mask)
+        {
+            var (dx, dy) = e.Key switch { VirtualKey.Left => (-1, 0), VirtualKey.Right => (1, 0), VirtualKey.Up => (0, -1), _ => (0, 1) };
+            if (MaskGeometry.Nudge(mask, dx, dy, shift, ctrl)) { e.Handled = true; DrawMask(); _session.LocalsChanged(); RebuildLocals(); }
+            return;
+        }
         if (ctrl)
         {
             if (e.Key == VirtualKey.Z) { e.Handled = true; await (shift ? _session.RedoAsync() : _session.UndoAsync()); }
