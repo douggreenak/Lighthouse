@@ -42,7 +42,7 @@ A very different subject, a night sky with the Basic panel:
 
 ![Night sky](doc/screenshots/08_darkroom_night.jpg)
 
-See the [roadmap](ROADMAP.md) for where the project is headed.
+See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
 
 ## Native clients
 

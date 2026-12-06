@@ -1,0 +1,80 @@
+# Release notes
+
+The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
+
+## 0.9.2
+
+- **Pick flag**: press P to flag a photo, as in Lightroom. A flag mark shows on the thumbnail, the right-click menu has Flag as pick, and the sidebar has a Flagged filter. The flag is saved as the tag `Lighthouse|Flagged`, so it travels with the XMP sidecar.
+- Lightroom import: photos picked in Lightroom become flagged. Settings that were never touched (empty tables, defaults, off switches) are no longer listed as having no equivalent. Tested against real Lightroom Classic 15 catalogs.
+
+## 0.9.1
+
+- The editor window, its About box, `--version` text and links say Lighthouse; the documentation no longer explains darktable or the name beyond a credit line in the README.
+
+## 0.9.0
+
+- **Select subject**: click the subject and Lighthouse outlines it as a mask for a local adjustment. It runs on your own computer; the model (a few hundred MB) is downloaded once from GitHub, after you agree. Not in the Intel Mac build.
+- **Map** of the photos that have a GPS position, and place photos by clicking the map (Apple Maps on macOS, OpenStreetMap elsewhere).
+- **Slideshow** (full screen, shuffle, speed) and **print** (Linux, macOS, Windows).
+- Named import presets: destination, rename pattern, second copy, develop preset and keywords.
+- Move, turn and size the selected mask from the keyboard.
+- A change made to the library by another program shows up in the open window.
+
+## 0.8.0
+
+- **Brush masks**: paint a stroke on the photo, with size, hardness and flow.
+- **Spot removal**: click a blemish to heal or clone it, and drag the source circle.
+- Much faster previews: JPEG previews, 1600 px in 165 ms instead of 750 ms.
+- Linux: quick filters (rejected, labels, stars) with counts, and a thumbnail size slider.
+
+## 0.7.1
+
+- Windows: a real installer (per user, or all users with a permission prompt) beside the zip.
+
+## 0.7.0
+
+- A new Lighthouse icon replaces the old one everywhere.
+- Lightroom tone curves (combined and per channel) come across on import; red, green and blue curves beside the combined one.
+- Search, thumbnail size, drag-and-drop import, photo menu, before and after, clipping overlay and crop shapes on Linux and Windows.
+- The macOS disk image holds the native Lighthouse app (Apple Silicon and Intel).
+
+## 0.6.0
+
+- Welcome screen with recent projects; a project is a file with its library beside it.
+- Cull mode: show only undecided photos; decided ones leave and the editor moves on.
+- Windows: a more modern look (rounded cards, page header, photo tiles).
+- Drag the selected mask on the photo, in all three apps.
+
+## 0.5.0
+
+- **Local adjustments**: linear gradients and radial masks with sliders for exposure, contrast, highlights, shadows, saturation, clarity and texture; drag the mask on the photo.
+- **Tone curve** panel in all three apps, and Lightroom crop edges map to the crop sliders.
+- **Import with options**: copy, rename, a second copy, a preset and keywords.
+- **Survey view** to compare a few photos side by side, zoomed and panned together.
+- Auto sync: edits to one selected photo follow onto the rest; paste only one panel of copied settings.
+- Lightroom: collections become tags, virtual copies become versions, presets (.xmp and .lrtemplate) apply.
+- In-app updates from GitHub releases with a checksum.
+- Library backups (daily) and restore; accessible names for photos, sliders and buttons.
+- One view: the open photo sits above the library strip.
+
+## 0.4.0
+
+- HSL panel: hue, saturation and luminance for eight colors, in all three apps.
+- Copy and paste settings between photos.
+- Check the library for photos whose files went missing, and relink a folder that moved.
+- Faster color conversion in the engine.
+
+## 0.3.0
+
+**Native apps for all three systems.** Linux (GTK 4 and libadwaita), macOS (SwiftUI) and Windows (WinUI 3), each on top of the same engine.
+
+- Library grid with ratings, color labels, filters and sorting; rate, reject and label from the keyboard.
+- Viewer with the Basic panel, a live histogram, undo and redo, zoom to 100% and panning, presets (apply, search, save).
+- Export, and import of Lightroom develop settings and collections from XMP sidecars or a catalog.
+- A Lighthouse icon and name throughout.
+- Windows: a run-anywhere folder with the engine beside it.
+
+## 0.2.0
+
+First release under the Lighthouse name: a new icon and name, the editor with a Lightroom-style Basic panel, and the headless engine (`lighthouse-engine`) that the native apps are built on.
+
