@@ -77,7 +77,7 @@ enum SlideshowLauncher {
     /// The slideshow window while one is open (a screenshot of the app takes this one).
     static var current: NSWindow? { window?.isVisible == true ? window : nil }
 
-    static func start(photos: [Photo], engine: Engine?, shuffle: Bool) {
+    static func start(photos: [Photo], engine: Engine?, shuffle: Bool, fullScreen: Bool = true) {
         guard !photos.isEmpty else { return }
         window?.close()
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
@@ -91,7 +91,7 @@ enum SlideshowLauncher {
         w.center()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        w.toggleFullScreen(nil)
+        if fullScreen { w.toggleFullScreen(nil) }
         window = w
     }
 }

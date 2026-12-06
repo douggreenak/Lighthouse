@@ -213,9 +213,9 @@ final class LibraryModel {
     var selectedPhotos: [Photo] { photos.filter { selection.contains($0.id) } }
 
     /// A full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected.
-    func startSlideshow(shuffle: Bool) {
+    func startSlideshow(shuffle: Bool, fullScreen: Bool = true) {
         let chosen = selectedPhotos.count > 1 ? selectedPhotos : photos
-        SlideshowLauncher.start(photos: chosen, engine: engine, shuffle: shuffle)
+        SlideshowLauncher.start(photos: chosen, engine: engine, shuffle: shuffle, fullScreen: fullScreen)
     }
 
     /// The selection, or every photo shown when nothing is selected.
@@ -284,7 +284,7 @@ final class LibraryModel {
             FileHandle.standardError.write(Data("drive: \(message ?? "no message")\n".utf8))
         }
         guard let first = photos.first else { return }
-        if options.slideshow { startSlideshow(shuffle: false); try? await Task.sleep(nanoseconds: 5_000_000_000); return }
+        if options.slideshow { startSlideshow(shuffle: false, fullScreen: false); try? await Task.sleep(nanoseconds: 5_000_000_000); return }
         if let keys = options.cull { for c in keys { _ = handleRatingKey(String(c), for: [first]) } }
         guard options.openFirst else { return }
         if let id = options.section {      // the panels remember which are open; show only this one
