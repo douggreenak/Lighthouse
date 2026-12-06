@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include "common/darktable.h"
+#include "control/conf.h"
+#include "common/debug.h"
 
 #ifdef HAVE_AI
 #include "ai/backend.h"
@@ -43,9 +45,21 @@ static const char *_status_name(const dt_ai_model_status_t s)
   }
 }
 
+// AI starts switched off in darktable. A client that calls these has asked for it, so switch it on
+// and make sure the registry (the model directories and the catalog) is loaded.
+static gboolean _ensure_ai(void)
+{
+  if(!darktable.ai_registry) return FALSE;
+  dt_conf_set_bool("plugins/ai/enabled", TRUE);     // the backend checks this setting too
+  dt_ai_registry_set_enabled(TRUE);
+  dt_ai_models_init_lazy();
+  if(dt_ai_models_get_count() == 0) dt_ai_models_load_registry();
+  return TRUE;
+}
+
 char *dt_bridge_ai_models_json(char **err)
 {
-  if(!darktable.ai_registry) { _err(err, "the AI models registry is not available"); return NULL; }
+  if(!_ensure_ai()) { _err(err, "the AI models registry is not available"); return NULL; }
   dt_ai_models_refresh_status();
   JsonBuilder *b = json_builder_new();
   json_builder_begin_array(b);
@@ -80,7 +94,7 @@ char *dt_bridge_ai_models_json(char **err)
 
 char *dt_bridge_ai_download_json(const char *model_id, char **err)
 {
-  if(!darktable.ai_registry || !model_id || !model_id[0])
+  if(!_ensure_ai() || !model_id || !model_id[0])
   {
     _err(err, "give a model id (see list_ai_models)");
     return NULL;
@@ -122,7 +136,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   JsonArray *pts = points_jsonarray;
   const guint np = pts ? json_array_get_length(pts) : 0;
   if(np < 1 || np > 32) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
-  if(!darktable.ai_registry) { _err(err, "AI is not available in this build"); return NULL; }
+  if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
 
   char *model = model_id && model_id[0] ? g_strdup(model_id) : dt_ai_models_get_active_for_task("mask");
   if(!model || !model[0])
@@ -197,11 +211,21 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   const size_t n = (size_t)mw * mh;
   float *inv = g_try_malloc(n * sizeof(float));
   if(!inv) { g_free(mask); _err(err, "out of memory"); goto done; }
-  for(size_t i = 0; i < n; i++) inv[i] = 1.0f - mask[i];
+  float mx = 0, mn = 1;
+  size_t above = 0;
+  for(size_t i = 0; i < n; i++)
+  {
+    mx = fmaxf(mx, mask[i]);
+    mn = fminf(mn, mask[i]);
+    if(mask[i] > 0.5f) above++;
+    inv[i] = 1.0f - mask[i];
+  }
+  dt_print(DT_DEBUG_AI, "[segment] mask range %.3f..%.3f, %.1f%% above 0.5", mn, mx, 100.0 * above / n);
   g_free(mask);
   GList *signs = NULL;
   GList *forms = ras2forms(inv, mw, mh, NULL, 0.5f, 50, 1.0, &signs);
   g_free(inv);
+  dt_print(DT_DEBUG_AI, "[segment] %dx%d mask, %d outlines", mw, mh, g_list_length(forms));
 
   // the biggest outer outline (holes and specks are left out)
   dt_masks_form_t *best = NULL;

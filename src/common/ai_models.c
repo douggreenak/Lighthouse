@@ -160,14 +160,14 @@ static size_t _curl_write_string(void *ptr, size_t size, size_t nmemb, void *use
   return bytes;
 }
 
-// Extract the leading "X.Y.Z" from darktable_package_version (which
-// can look like "5.5.0+156~gabcdef-dirty" or just "5.4.0").
+// The model repository (darktable-org/darktable-ai) lists which model release suits which darktable
+// version. Lighthouse numbers its own releases but is built on darktable 5.7, whose models it uses, so
+// ask for the upstream version it is based on.
+#define DT_AI_UPSTREAM_VERSION "5.7.0"
+
 static char *_get_darktable_version_prefix(void)
 {
-  int major = 0, minor = 0, patch = 0;
-  if(sscanf(darktable_package_version, "%d.%d.%d", &major, &minor, &patch) == 3)
-    return g_strdup_printf("%d.%d.%d", major, minor, patch);
-  return NULL;
+  return g_strdup(DT_AI_UPSTREAM_VERSION);
 }
 
 // Resolve the model-repo release tag for the current darktable version
