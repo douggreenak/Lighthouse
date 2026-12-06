@@ -415,6 +415,9 @@ jobs:
           retention-days: 7
 
   macOSIntel:
+    # Homebrew has no Intel bottles any more, so this builds every library from source and hits the 6 hour limit.
+    # It only runs when started by hand; the Intel disk image is made with packaging/macosx/6_make_lighthouse_app_from_install.sh
+    if: github.event_name == 'workflow_dispatch'
     name: Lighthouse macOS (Intel)
     runs-on: ${{ matrix.build.os }}
     strategy:
