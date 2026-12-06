@@ -586,3 +586,42 @@ final class BrushTests: XCTestCase {
         XCTAssertEqual(back[0].flow, 0.6, accuracy: 1e-9)
     }
 }
+
+final class SpotTests: XCTestCase {
+    func testPlacingMovingAndEntries() throws {
+        let r = CGRect(x: 10, y: 20, width: 400, height: 300)
+        var s = SpotSet()
+        XCTAssertTrue(s.entries().isEmpty)
+        let a = try XCTUnwrap(s.add(at: CGPoint(x: 110, y: 120), in: r))
+        XCTAssertEqual(s.spots[a].tx, 0.25, accuracy: 1e-9)
+        XCTAssertGreaterThan(s.spots[a].sx, s.spots[a].tx)
+        let edge = try XCTUnwrap(s.add(at: CGPoint(x: 400, y: 120), in: r))
+        XCTAssertLessThan(s.spots[edge].sx, s.spots[edge].tx)
+        XCTAssertNil(s.add(at: CGPoint(x: 5, y: 5), in: r))
+        XCTAssertEqual(s.hitSource(at: CGPoint(x: 10 + s.spots[a].sx * 400, y: 20 + s.spots[a].sy * 300), in: r), 0)
+        s.moveSource(0, to: CGPoint(x: 210, y: 220), in: r)
+        XCTAssertEqual(s.spots[0].sx, 0.5, accuracy: 1e-9)
+
+        var sent = s.entries()
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual((sent[0]["spots"] as? [[String: Any]])?.count, 2)
+        s.commit(sent)
+        XCTAssertTrue(s.active)
+        s.spots = []
+        sent = s.entries()
+        XCTAssertEqual(sent[0]["enabled"] as? Bool, false)
+        s.commit(sent)
+        XCTAssertTrue(s.entries().isEmpty)
+    }
+
+    func testReadsTheHistoryBack() {
+        let history: [[String: Any]] = [["operation": "retouch", "multi_priority": 0, "enabled": true,
+            "spots": [["algo": "clone", "target": [0.3, 0.4], "source": [0.6, 0.4], "radius": 0.05],
+                      ["algo": "fill", "target": [0.1, 0.1], "radius": 0.02]]]]
+        let back = SpotSet.from(history: history)
+        XCTAssertTrue(back.active)
+        XCTAssertEqual(back.spots.count, 1)
+        XCTAssertEqual(back.spots[0].algo, "clone")
+        XCTAssertEqual(back.spots[0].radius, 0.05, accuracy: 1e-9)
+    }
+}

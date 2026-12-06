@@ -53,9 +53,11 @@ final class EditorModel {
         return list
     }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
+    var spotSet = SpotSet()                // spot removal: heal and clone circles
+    var placingSpots = false               // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
-        guard !zoom100, let k = selectedLocal else { return nil }
+        guard !zoom100, !placingSpots, let k = selectedLocal else { return nil }
         return locals.first { $0.k == k && !$0.removed }
     }
     var redoCount = 0
@@ -108,6 +110,9 @@ final class EditorModel {
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
             locals = LocalAdjustment.from(history: history)
+            let (algo, radius) = (spotSet.algo, spotSet.radius)
+            spotSet = SpotSet.from(history: history)
+            spotSet.algo = algo; spotSet.radius = radius
             selectedLocal = locals.first { !$0.removed }?.k
             let chans = ToneCurve.channels(fromHistory: history)
             curves = [ToneCurve.from(history: history), chans[0], chans[1], chans[2]]
@@ -192,6 +197,12 @@ final class EditorModel {
 
     // MARK: - local adjustments
 
+    /// Change the spots (placing one, moving a source, removing them) and preview and save the result.
+    func editSpots(_ change: (inout SpotSet) -> Void) {
+        change(&spotSet)
+        changed()
+    }
+
     func addLocal(_ kind: LocalAdjustment.Kind) {
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         locals.removeAll { $0.removed && $0.k == a.k }
@@ -237,7 +248,7 @@ final class EditorModel {
     private func requestPreview() {
         seq += 1
         let mine = seq
-        let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals)
+        let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
         let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
         busy = true
         Task {
@@ -294,16 +305,18 @@ final class EditorModel {
         let stack = Develop.stack(for: values, activeOps: activeOps)
         let localEntries = LocalAdjustment.stack(locals)
         let curveEntries = self.curveEntries()
-        guard !stack.isEmpty || !localEntries.isEmpty || !curveEntries.isEmpty else { return }
+        let spotEntries = spotSet.entries()
+        guard !stack.isEmpty || !localEntries.isEmpty || !curveEntries.isEmpty || !spotEntries.isEmpty else { return }
         if !curveEntries.isEmpty {
             curves[0].active = !curves[0].isIdentity
             channelsActive = curves[1...].contains { !$0.isIdentity }
         }
         activeOps = activeOps.union(Develop.opsOn(stack)).subtracting(Develop.opsOff(stack))
         for i in locals.indices { locals[i].commit(localEntries) }
+        spotSet.commit(spotEntries)
         locals.removeAll { $0.removed }
         _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
-                                              "stack": curveEntries + stack + localEntries])
+                                              "stack": curveEntries + stack + localEntries + spotEntries])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }

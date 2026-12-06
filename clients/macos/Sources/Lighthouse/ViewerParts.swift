@@ -207,6 +207,9 @@ struct MaskOverlay: View {
     var body: some View {
         GeometryReader { geo in
             let rect = MaskGeometry.fit(view: geo.size, image: imageSize)
+            if !model.zoom100, rect.width > 0 {
+                SpotLayer(model: model, rect: rect)
+            }
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
                     Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
@@ -278,6 +281,52 @@ struct MaskOverlay: View {
             let dot = Path(ellipseIn: CGRect(x: h.x - 6, y: h.y - 6, width: 12, height: 12))
             ctx.fill(dot, with: .color(.accentColor))
             ctx.stroke(dot, with: .color(.white), lineWidth: 1.5)
+        }
+    }
+}
+
+/// The spots drawn on the picture (a circle on each target, a dashed circle on its source), and the gesture that places them.
+struct SpotLayer: View {
+    @Bindable var model: EditorModel
+    let rect: CGRect
+    @State private var grab: Int?
+
+    var body: some View {
+        ZStack {
+            Canvas { ctx, _ in
+                var c = ctx
+                c.clip(to: Path(rect))
+                let unit = Double(min(rect.width, rect.height))
+                for s in model.spotSet.spots {
+                    let t = CGPoint(x: Double(rect.minX) + s.tx * Double(rect.width), y: Double(rect.minY) + s.ty * Double(rect.height))
+                    let o = CGPoint(x: Double(rect.minX) + s.sx * Double(rect.width), y: Double(rect.minY) + s.sy * Double(rect.height))
+                    let r = max(s.radius * unit, 3)
+                    var line = Path(); line.move(to: t); line.addLine(to: o)
+                    c.stroke(line, with: .color(.white.opacity(0.6)), lineWidth: 1)
+                    for (p, dashed) in [(t, false), (o, true)] {
+                        let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                        c.stroke(ring, with: .color(.black.opacity(0.55)), lineWidth: 4)
+                        c.stroke(ring, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [5, 4] : []))
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            if model.placingSpots {
+                Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mask"))
+                        .onChanged { v in
+                            if grab == nil, v.translation == .zero {
+                                // the press: grab a source circle, or place a new spot
+                                if let i = model.spotSet.hitSource(at: v.startLocation, in: rect) { grab = i }
+                                else { model.editSpots { $0.add(at: v.startLocation, in: rect) }; grab = -1 }
+                            } else if let i = grab, i >= 0 {
+                                model.editSpots { $0.moveSource(i, to: v.location, in: rect) }
+                            }
+                        }
+                        .onEnded { _ in grab = nil })
+                    .accessibilityLabel("Click to place a spot on the photo")
+            }
         }
     }
 }

@@ -22,6 +22,8 @@ struct DevelopPanel: View {
                 Divider()
                 LocalSection(model: model)
                 Divider()
+                SpotSection(model: model)
+                Divider()
             }
         }
     }
@@ -358,6 +360,50 @@ struct CurveSection: View {
                 Image(systemName: "point.topleft.down.curvedto.point.bottomright.up").frame(width: 18)
                     .foregroundStyle(model.curve.isIdentity ? Color.secondary : Color.accentColor)
                 Text("Tone curve").font(.headline)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+/// Spot removal: click a blemish on the photo to heal or clone it; drag the dashed circle to choose what it copies.
+struct SpotSection: View {
+    @Bindable var model: EditorModel
+    @AppStorage("section.spots") private var open = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle("Place spots on the photo", isOn: $model.placingSpots).toggleStyle(.button).font(.callout)
+                    .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
+                Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in model.spotSet.algo = v })) {
+                    Text("Heal").tag("heal")
+                    Text("Clone").tag("clone")
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Spot size")
+                        Spacer()
+                        Text(String(format: "%.0f", model.spotSet.radius * 100) + "%").foregroundStyle(.secondary).monospacedDigit()
+                    }.font(.callout)
+                    Slider(value: Binding(get: { model.spotSet.radius * 100 }, set: { v in model.spotSet.radius = v / 100 }), in: 1...20, step: 1)
+                        .accessibilityLabel("Spot size")
+                }
+                Text(model.spotSet.spots.isEmpty ? "No spots yet." : "\(model.spotSet.spots.count) spot\(model.spotSet.spots.count == 1 ? "" : "s")")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Remove all spots") { model.editSpots { $0.spots = [] } }
+                    .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.spots.isEmpty)
+            }
+            .padding(.top, 8).padding(.bottom, 14)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "bandage").frame(width: 18)
+                    .foregroundStyle(model.spotSet.spots.isEmpty ? Color.secondary : Color.accentColor)
+                Text("Spot removal").font(.headline)
                 Spacer()
             }
             .contentShape(Rectangle())
