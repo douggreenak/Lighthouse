@@ -234,6 +234,15 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.filter_btn.set_label("Filter")
         self.filter_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Filter and sort"])
         header.pack_end(self.filter_btn)
+        self.tile_px = THUMB // 2 + 24
+        self.size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 90, 320, 10)
+        self.size_scale.set_value(self.tile_px)
+        self.size_scale.set_draw_value(False)
+        self.size_scale.set_size_request(110, -1)
+        self.size_scale.set_tooltip_text("Thumbnail size")
+        self.size_scale.update_property([Gtk.AccessibleProperty.LABEL], ["Thumbnail size"])
+        self.size_scale.connect("value-changed", lambda sc: self.set_tile_size(int(sc.get_value())))
+        header.pack_end(self.size_scale)
 
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", self._cell_setup)
@@ -275,12 +284,25 @@ class LibraryWindow(Adw.ApplicationWindow):
         return Adw.NavigationPage(title="Photos", child=view)
 
     # -- grid cells -----------------------------------------------------
+    def set_tile_size(self, px):
+        """Make the thumbnails px wide, in the cells already on screen and in those made later."""
+        self.tile_px = px
+        cell = self.grid.get_first_child()
+        while cell is not None:
+            overlay = cell.get_first_child()
+            if isinstance(overlay, Gtk.Overlay):
+                overlay.set_size_request(px, px)
+                if overlay.get_child() is not None:
+                    overlay.get_child().set_size_request(px, px)
+            cell = cell.get_next_sibling()
+        self.grid.queue_resize()
+
     def _cell_setup(self, _f, item):
-        overlay = Gtk.Overlay(width_request=THUMB // 2 + 24, height_request=THUMB // 2 + 24,
+        overlay = Gtk.Overlay(width_request=self.tile_px, height_request=self.tile_px,
                               margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         overlay.add_css_class("thumb")
         pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True)
-        pic.set_size_request(THUMB // 2 + 24, THUMB // 2 + 24)
+        pic.set_size_request(self.tile_px, self.tile_px)
         overlay.set_child(pic)
         info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=6)
         info.add_css_class("thumb-info")
