@@ -29,6 +29,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Path = info["path"]?.GetValue<string>() ?? "";
         Rating = info["rating"]?.GetValue<int>() ?? 0;
         Rejected = info["rejected"]?.GetValue<bool>() ?? false;
+        Flagged = info["flagged"]?.GetValue<bool>() ?? false;
         Labels = (info["color_labels"] as JsonArray ?? new JsonArray())
             .Select(l => l?.GetValue<string>()?.ToLowerInvariant() ?? "")
             .Where(LabelColors.ContainsKey).ToList();
@@ -38,21 +39,23 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public string Path { get; }
     public int Rating { get; private set; }
     public bool Rejected { get; private set; }
+    public bool Flagged { get; private set; }
     public IReadOnlyList<string> Labels { get; private set; }
 
     public IReadOnlyList<Brush> LabelBrushes =>
         Labels.Select(l => (Brush)new SolidColorBrush(LabelColors[l])).ToList();
 
     /// <summary>What culling needs to know about this photo.</summary>
-    public PhotoState State => new(ImgId, Rating, Rejected, Labels);
+    public PhotoState State => new(ImgId, Rating, Rejected, Labels, Flagged);
 
     /// <summary>Show a new rating, reject flag and labels at once, before the engine has been asked.</summary>
     public void Apply(PhotoState state)
     {
         Rating = state.Rating;
         Rejected = state.Rejected;
+        Flagged = state.Flagged;
         Labels = state.Labels.Where(LabelColors.ContainsKey).ToList();
-        foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Stars), nameof(LabelBrushes), nameof(AccessibleName) })
+        foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Flagged), nameof(Stars), nameof(LabelBrushes), nameof(AccessibleName) })
             PropertyChanged?.Invoke(this, new(n));
     }
 
@@ -62,15 +65,15 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public string Name => System.IO.Path.GetFileName(Path);
 
     /// <summary>Five stars, or "rejected": the engine keeps the stars of a rejected photo.</summary>
-    public string Stars => Rejected || Rating < 0 ? "rejected"
-        : new string('★', Rating) + new string('☆', 5 - Rating);
+    public string Stars => (Flagged ? "\u2691 " : "") + (Rejected || Rating < 0 ? "rejected"
+        : new string('★', Rating) + new string('☆', 5 - Rating));
 
     /// <summary>What a screen reader says for the thumbnail: "name, 3 stars, red label".</summary>
     public string AccessibleName =>
         string.Join(", ", new[] { Name, Rejected || Rating < 0 ? "rejected" : Rating == 0 ? "no stars" : $"{Rating} star{(Rating == 1 ? "" : "s")}" }
-            .Concat(Labels.Select(l => l + " label")));
+            .Concat(Labels.Select(l => l + " label")).Concat(Flagged ? ["flagged"] : []));
 
-    public string CaptionTooltip => "Keys 0-5 rate, X rejects, 6-9 label";
+    public string CaptionTooltip => "Keys 0-5 rate, P flags, X rejects, 6-9 label";
 
     public ImageSource? Thumbnail
     {

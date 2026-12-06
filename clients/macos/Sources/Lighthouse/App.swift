@@ -103,6 +103,7 @@ struct LighthouseApp: App {
                         }
                     }
                 }
+                Button("Flag as Pick (P)") { lib.toggleFlag(for: lib.contextPhotos) }
                 Button("Reject (X)") { lib.toggleReject(for: lib.contextPhotos) }
                 Menu("Color Label") {
                     ForEach(Array(labelColors.enumerated()), id: \.element) { i, c in

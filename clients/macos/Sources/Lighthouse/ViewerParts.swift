@@ -21,6 +21,12 @@ struct RatingBar: View {
                     .accessibilityLabel("Rate \(n) star\(n == 1 ? "" : "s")")
                 }
             }
+            Button { library.toggleFlag(for: [photo]) } label: {
+                Image(systemName: photo.flagged ? "flag.fill" : "flag")
+                    .foregroundStyle(photo.flagged ? Color.blue : Color.secondary)
+            }
+            .buttonStyle(.plain).help(photo.flagged ? "Remove the flag (P)" : "Flag as a pick (P)")
+            .accessibilityLabel(photo.flagged ? "Remove the flag" : "Flag as a pick")
             Button { library.toggleReject(for: [photo]) } label: {
                 Image(systemName: photo.rejected ? "flag.slash.fill" : "flag.slash")
                     .foregroundStyle(photo.rejected ? Color.red : Color.secondary)

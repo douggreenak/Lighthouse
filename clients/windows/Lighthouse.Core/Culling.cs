@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Lighthouse.Core;
 
 /// <summary>What a photo says about its rating, as far as culling cares.</summary>
-public sealed record PhotoState(int ImgId, int Rating, bool Rejected, IReadOnlyList<string> Labels);
+public sealed record PhotoState(int ImgId, int Rating, bool Rejected, IReadOnlyList<string> Labels, bool Flagged = false);
 
 /// <summary>An engine call: a tool and its arguments.</summary>
 public sealed record EngineCall(string Tool, JsonObject Arguments);
@@ -12,6 +12,8 @@ public abstract record CullAction
 {
     public sealed record Rating(int Stars) : CullAction;
     public sealed record Reject : CullAction;
+    /// <summary>The pick flag, a tag: all flagged means take it off, otherwise flag them all.</summary>
+    public sealed record Flag : CullAction;
     public sealed record Label(string Color) : CullAction;
 }
 
@@ -23,6 +25,9 @@ public abstract record CullAction
 /// </summary>
 public static class Culling
 {
+    /// <summary>The pick flag is a tag, so it travels with the XMP sidecar.</summary>
+    public const string FlagTag = "Lighthouse|Flagged";
+
     public static readonly IReadOnlyDictionary<char, string> LabelKeys = new Dictionary<char, string>
     {
         ['6'] = "red", ['7'] = "yellow", ['8'] = "green", ['9'] = "blue",   // as in Lightroom
@@ -33,6 +38,7 @@ public static class Culling
     {
         if (c is >= '0' and <= '5') return new CullAction.Rating(c - '0');
         if (c is 'x' or 'X') return new CullAction.Reject();
+        if (c is 'p' or 'P') return new CullAction.Flag();
         return LabelKeys.TryGetValue(c, out var color) ? new CullAction.Label(color) : null;
     }
 
@@ -68,6 +74,13 @@ public static class Culling
                     foreach (var p in photos) after[p.ImgId] = p with { Rejected = true };
                 }
                 break;
+            case CullAction.Flag:
+            {
+                var off = photos.All(p => p.Flagged);
+                calls.Add(new("tag_images", new() { ["imgids"] = Ids(photos.Select(p => p.ImgId)), ["tags"] = new JsonArray(FlagTag), ["remove"] = off }));
+                foreach (var p in photos) after[p.ImgId] = p with { Flagged = !off };
+                break;
+            }
             case CullAction.Label l:
                 calls.Add(new("set_color_label", new() { ["imgids"] = Ids(photos.Select(p => p.ImgId)), ["color"] = l.Color, ["toggle"] = true }));
                 foreach (var p in photos)

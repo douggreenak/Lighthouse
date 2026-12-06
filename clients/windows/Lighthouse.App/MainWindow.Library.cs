@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     private LibraryFilter ViewFilter() => _view switch
     {
         "rejected" => _filter with { Rejected = true },
+        "flagged" => _filter with { Flagged = true },
         { } v when v.StartsWith("label:") => _filter with { Color = v[6..] },
         { } v when v.StartsWith("stars:") => _filter with { Rating = int.Parse(v[6..]) },
         _ => _filter,
@@ -26,13 +27,14 @@ public sealed partial class MainWindow
     {
         if (_engine is null) return;
         var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
-        int rejected = 0;
+        int rejected = 0, flagged = 0;
         var labels = LibraryFilter.Colors.ToDictionary(c => c, _ => 0);
         var stars = new int[6];
         foreach (var im in all)
         {
             var rej = im?["rejected"]?.GetValue<bool>() ?? false;
             if (rej) rejected++;
+            if (im?["flagged"]?.GetValue<bool>() ?? false) flagged++;
             foreach (var l in im?["color_labels"] as JsonArray ?? [])
                 if (l?.GetValue<string>()?.ToLowerInvariant() is { } c && labels.ContainsKey(c)) labels[c]++;
             if (!rej)
@@ -41,7 +43,8 @@ public sealed partial class MainWindow
         NavigationViewItem Item(string text, string tag, Symbol icon, int count) =>
             new() { Content = text, Tag = "view:" + tag, Icon = new SymbolIcon(icon), InfoBadge = new InfoBadge { Value = count } };
         Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Quick filters" });
-        Nav.MenuItems.Add(Item("Rejected", "rejected", Symbol.Flag, rejected));
+        Nav.MenuItems.Add(Item("Flagged", "flagged", Symbol.Flag, flagged));
+        Nav.MenuItems.Add(Item("Rejected", "rejected", Symbol.Cancel, rejected));
         foreach (var c in LibraryFilter.Colors)
             Nav.MenuItems.Add(Item(char.ToUpper(c[0]) + c[1..] + " label", "label:" + c, Symbol.Tag, labels[c]));
         for (var n = 5; n >= 1; n--)
@@ -117,6 +120,7 @@ public sealed partial class MainWindow
             colors.Items.Add(Item(char.ToUpper(c[0]) + c[1..], () => CullAsync(targets, action)));
         }
         menu.Items.Add(colors);
+        menu.Items.Add(Item(targets.All(t => t.Flagged) ? "Remove flag" : "Flag as pick", () => CullAsync(targets, new CullAction.Flag())));
         menu.Items.Add(Item(targets.All(t => t.Rejected) ? "Remove reject" : "Reject", () => CullAsync(targets, new CullAction.Reject())));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item("Copy settings", CopySettingsAsync));

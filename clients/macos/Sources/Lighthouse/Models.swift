@@ -9,6 +9,7 @@ final class Photo: Identifiable {
     let path: String
     var rating: Int
     var rejected: Bool
+    var flagged: Bool        // the pick flag: tagged Lighthouse|Flagged
     var labels: [String]
     var thumbnail: NSImage?
     @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
@@ -16,9 +17,10 @@ final class Photo: Identifiable {
     var name: String { (path as NSString).lastPathComponent }
     var url: URL { URL(fileURLWithPath: path) }
 
-    init(id: Int, path: String, rating: Int, labels: [String], rejected: Bool = false) {
+    init(id: Int, path: String, rating: Int, labels: [String], rejected: Bool = false, flagged: Bool = false) {
         self.id = id; self.path = path; self.rating = rating; self.labels = labels
         self.rejected = rejected || rating < 0
+        self.flagged = flagged
     }
 }
 
@@ -202,6 +204,7 @@ final class LibraryModel {
         switch characters.lowercased() {
         case "0", "1", "2", "3", "4", "5": setRating(Int(characters)!, for: photos)
         case "x": toggleReject(for: photos)
+        case "p": toggleFlag(for: photos)
         case "6": toggleLabel("red", for: photos)
         case "7": toggleLabel("yellow", for: photos)
         case "8": toggleLabel("green", for: photos)
@@ -369,7 +372,8 @@ final class LibraryModel {
                 allPhotos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
                                             rating: $0["rating"] as? Int ?? 0,
                                             labels: $0["color_labels"] as? [String] ?? [],
-                                            rejected: $0["rejected"] as? Bool ?? false) }
+                                            rejected: $0["rejected"] as? Bool ?? false,
+                                            flagged: $0["flagged"] as? Bool ?? false) }
                 selection.formIntersection(allPhotos.map(\.id))
             }
         } catch {
@@ -631,6 +635,17 @@ final class LibraryModel {
             advance(to: next, deciding: true)
             tell("set_rating", ["imgids": todo.map(\.id), "reject": true])
         }
+    }
+
+    static let flagTag = "Lighthouse|Flagged"
+    var flaggedCount: Int { allPhotos.filter(\.flagged).count }
+
+    /// Flag as a pick, or take the flag off when every one has it.
+    func toggleFlag(for photos: [Photo]) {
+        guard !photos.isEmpty else { return }
+        let off = photos.allSatisfy(\.flagged)
+        for p in photos { p.flagged = !off }
+        tell("tag_images", ["imgids": photos.map(\.id), "tags": [Self.flagTag], "remove": off])
     }
 
     func toggleLabel(_ color: String, for photos: [Photo]) {

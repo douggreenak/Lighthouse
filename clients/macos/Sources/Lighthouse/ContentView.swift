@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SidebarItem: Hashable {
-    case all, rejected, roll(FilmRoll), label(String), stars(Int), tag(String)
+    case all, flagged, rejected, roll(FilmRoll), label(String), stars(Int), tag(String)
 }
 
 struct ExportRequest: Identifiable {
@@ -154,6 +154,7 @@ struct ContentView: View {
         List(selection: $sidebarSelection) {
             Section("Library") {
                 Label("All Photos", systemImage: "photo.on.rectangle").badge(library.allPhotos.count).tag(SidebarItem.all)
+                Label("Flagged", systemImage: "flag.fill").badge(library.flaggedCount).tag(SidebarItem.flagged)
                 Label("Rejected", systemImage: "flag.slash").badge(library.rejectedCount).tag(SidebarItem.rejected)
             }
             Section("Folders") {
@@ -196,6 +197,7 @@ struct ContentView: View {
         case .label(let c): f.colors = [c]
         case .stars(let n): f.minRating = n
         case .rejected: f.rejects = .only
+        case .flagged: tag = LibraryModel.flagTag
         default: break
         }
         library.filter = f
@@ -271,6 +273,7 @@ struct ContentView: View {
     private var title: String {
         switch sidebarSelection {
         case .roll(let r): return r.name
+        case .flagged: return "Flagged"
         case .rejected: return "Rejected"
         case .tag(let t): return t.replacingOccurrences(of: "|", with: " › ")
         case .label(let c): return c.capitalized + " label"
@@ -321,6 +324,7 @@ struct ContentView: View {
             Divider()
             Button("None") { library.clearLabels(for: t) }
         }
+        Button(t.allSatisfy(\.flagged) ? "Remove flag" : "Flag as pick") { library.toggleFlag(for: t) }
         Button(t.allSatisfy(\.rejected) ? "Remove reject" : "Reject") { library.toggleReject(for: t) }
         Divider()
         Button("Copy Settings") { Task { await library.copySettings(from: photo) } }
@@ -442,6 +446,7 @@ struct PhotoCell: View {
                     }
                 }
                 Spacer()
+                if photo.flagged { Image(systemName: "flag.fill").font(.system(size: 10)).accessibilityLabel("flagged") }
                 ForEach(photo.labels, id: \.self) { Circle().fill(labelColor($0)).frame(width: 9, height: 9) }
             }
             .foregroundStyle(.white)

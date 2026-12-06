@@ -126,6 +126,22 @@ public class CullingTests
         Assert.IsType<CullAction.Reject>(Culling.ActionFor('x'));
         Assert.Equal(new CullAction.Label("blue"), Culling.ActionFor('9'));
         Assert.Null(Culling.ActionFor('q'));
+        Assert.IsType<CullAction.Flag>(Culling.ActionFor('p'));
+    }
+
+    [Fact]
+    public void FlaggingToggles()
+    {
+        var a = new PhotoState(1, 0, false, [], false);
+        var b = new PhotoState(2, 0, false, [], true);
+        var (calls, after) = Culling.Plan([a, b], new CullAction.Flag());
+        Assert.Equal("tag_images", calls[0].Tool);
+        Assert.False(calls[0].Arguments["remove"]!.GetValue<bool>());
+        Assert.True(after[1].Flagged && after[2].Flagged);
+        var (calls2, after2) = Culling.Plan([b], new CullAction.Flag());
+        Assert.True(calls2[0].Arguments["remove"]!.GetValue<bool>());
+        Assert.False(after2[2].Flagged);
+        Assert.Equal(Culling.FlagTag, new LibraryFilter(Flagged: true).Query()["tag"]!.GetValue<string>());
     }
 
     [Fact]

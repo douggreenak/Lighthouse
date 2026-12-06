@@ -4,14 +4,14 @@ namespace Lighthouse.Core;
 
 /// <summary>The library filter and sort: what to ask the engine for, and how to order the answer.</summary>
 public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Rejected = false, string Sort = "import", bool Unrated = false,
-    string Text = "", bool Ascending = true)
+    string Text = "", bool Ascending = true, bool Flagged = false)
 {
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
         [("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"), ("label", "Color label")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
-    public bool Active => Rating > 0 || Color is not null || Rejected || Unrated || Text.Trim().Length > 0;
+    public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Unrated || Text.Trim().Length > 0;
 
     /// <summary>Arguments for the engine's list_images.</summary>
     public JsonObject Query(int? filmRoll = null, string? tag = null)
@@ -22,6 +22,7 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
         if (Rating > 0) q["rating"] = Rating;
         if (Color is not null) q["color"] = Color;
         if (Rejected) q["rejected"] = true;
+        if (Flagged) q["tag"] = Culling.FlagTag;
         return q;
     }
 
