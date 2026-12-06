@@ -1,0 +1,34 @@
+# Keyboard shortcuts
+
+On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt`.
+
+## Library and viewer
+
+| Keys | What it does |
+|---|---|
+| `0` to `5` | Star rating (`0` clears). |
+| `X` | Reject or unreject. |
+| `P` | Flag or unflag as a pick. |
+| `6` `7` `8` `9` | Color label red, yellow, green, blue (toggle). |
+| `N` | Survey the selected photos. |
+| `Ctrl+A` | Select all. |
+| `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo. |
+| `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
+| `Esc` | Close the viewer. |
+
+## Local masks
+
+| Keys | What it does |
+|---|---|
+| `Alt` + arrows | Move the selected mask. |
+| `Alt+Shift` + arrows | Turn it, or make a radial mask larger or smaller. |
+| add `Ctrl` | Smaller steps. |
+
+## Slideshow
+
+| Keys | What it does |
+|---|---|
+| Space | Play, pause. |
+| Left, right | Previous, next. |
+| `+` `-` | Faster, slower. |
+| `Esc` | Leave. |

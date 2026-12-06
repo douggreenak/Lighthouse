@@ -36,14 +36,21 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 | Lightroom | In Lighthouse |
 |---|---|
 | Star rating, color label, reject flag | Same, as sidecars or from the catalog |
-| Keywords | Tags (sidecar import) |
+| Pick flag | The flag (`P`), written by the catalog tool as the tag `Lighthouse|Flagged` |
+| Keywords | Tags, with the keyword tree as a hierarchy (catalog tool) |
+| Caption, copyright, GPS position | Written into the sidecar by the catalog tool |
+| Collections | Tags under "Lightroom collections", browsable in the sidebar |
 | Virtual copies (catalog import) | Versions of the photo, each with its own edits |
 | Exposure, Contrast, Highlights, Shadows, Whites, Blacks | Basic panel sliders, same ranges |
 | Texture, Clarity, Dehaze, Vibrance, Saturation | Basic panel sliders |
 | Temperature | White balance (raw files; a relative value on a JPEG is reported, not applied) |
+| Tone curves, combined and red, green, blue | Tone curve panel |
+| HSL: hue, saturation and luminance for eight colors | Color panel |
+| Color grading (shadows, midtones, highlights, global hue and saturation, shadow luminance) | Color balance sliders |
+| Crop | Crop sliders (the crop angle is reported, not applied) |
 | Sharpening amount and radius, noise reduction (luminance, color) | Detail panel |
 | Vignette (amount, midpoint, feather), Grain (amount, size) | Effects panel |
-| HSL: hue, saturation and luminance for eight colors | Color panel |
+| Presets (`.xmp` and `.lrtemplate`) | Apply a Lightroom preset |
 
 The sliders use Lightroom's own scales where there is a counterpart, so a value usually carries over one
 to one. The engine is not Adobe's, though, and a module like Highlights or Dehaze is not the same algorithm
@@ -52,23 +59,25 @@ and check it.
 
 ## What does not come across (yet)
 
-These are reported by name in the import summary rather than dropped silently.
+The import summary lists by name the settings that have no counterpart, so nothing is dropped silently.
+Settings you never touched (defaults, empty tables, switches that are off) are not listed.
 
-- **Masks and local adjustments** (brushes, gradients, radial filters, AI masks), healing and spot removal.
-- **Tone curves** (parametric and point curves), color grading wheels, calibration, split toning.
-- **Crop and rotation**, lens corrections and transform/upright.
-- **Collections, smart collections and stacks**, and the catalog's folder structure.
+- **Local adjustments:** graduated filters, radial filters, brushes. Lighthouse has all three, but the
+  import does not read Lightroom's mask data yet.
+- **AI masks** (subject, sky, background) and Lightroom's **camera profiles**, Enhance and AI denoise.
+  Lighthouse cannot reproduce these; a photo that uses them will look different. Lighthouse has its own
+  Select subject.
+- **Spot removal and healing**, **black and white** conversion, **white balance tint**, **perspective and
+  upright**, **lens corrections**, **calibration**.
+- **Smart collection rules** (the collections themselves, as a list of photos, do come across), **stacks**,
+  and the catalog's folder structure.
 - **Snapshots, history steps and soft proofing.**
-- **Develop presets with these features** apply only the part that maps.
-
-The engine can do more than these clients show (parametric masks, curves beyond the tone curve and many
-modules); that editor is still in the application.
 
 ## Things to know
 
-- Import works from a real catalog only as far as it has been tested: the catalog reader is checked
-  against a catalog built to Lightroom's schema, and has not yet been run on a large real catalog
-  (see issue #7). Try it on a copy of the catalog and report what breaks.
+- The catalog import has been run on two real Lightroom Classic 15 catalogs (small ones). It reads the
+  catalog without changing it. Try it on a copy of a large catalog and report what breaks.
+- A Lightroom pick flag arrives only through the catalog tool.
 
 ## Where things are
 

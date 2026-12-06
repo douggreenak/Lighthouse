@@ -1,0 +1,24 @@
+# Culling photos
+
+Select photos in the grid and press a key. It works on the open photo too.
+
+| Key | What it does |
+|---|---|
+| `0` to `5` | Set the star rating (`0` clears it). |
+| `X` | Reject. Press again to take the reject off; the photo gets its stars back. |
+| `P` | Flag as a pick. Press again to unflag. |
+| `6` `7` `8` `9` | Color label red, yellow, green, blue. Pressing again takes it off. |
+
+The right-click menu has the same actions.
+
+## Flags
+
+The pick flag is stored as the tag `Lighthouse|Flagged`, so it is kept with the photo's sidecar. The **Flagged** entry in the sidebar shows only flagged photos. A flag mark shows on the thumbnail.
+
+## Cull mode
+
+Turn on *Undecided only* in the filters. Only photos with no star rating and not rejected are shown. When you rate or reject one it leaves the list, and an open photo moves on to the next undecided one, so you can work through a shoot with the keyboard.
+
+## Survey
+
+Select a few photos and press `N`, or choose *Survey* from the menu, to see them side by side. Zoom and pan apply to all of them together, so you can compare sharpness or detail. Rate, reject and label from here too.

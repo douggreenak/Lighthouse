@@ -1,0 +1,40 @@
+# Getting started
+
+## The first time
+
+Lighthouse opens on a welcome screen with your recent projects. A **project** is a file you save where you like, with its library kept beside it, so you can keep one project per shoot, per year or for everything. Choose *New Project*, or *Open Project* for one you made before.
+
+## Import photos
+
+Choose *Import* in the toolbar and pick a folder, or drag a folder or files onto the window. Your photos are not moved or changed; Lighthouse remembers where they are.
+
+*Import with options* (the arrow next to Import) can also:
+
+- copy the photos to a destination folder,
+- rename them with a pattern,
+- make a second copy on another drive,
+- apply a develop preset,
+- add keywords.
+
+Save the combination as a **named import preset** to reuse it.
+
+## Look through the library
+
+The grid shows each photo with its stars and color label. Use the search box for part of a file name, the sidebar for folders, collections and quick filters (Flagged, Rejected, a color, a star rating), and the sort menu. The size slider changes the thumbnails.
+
+## Edit a photo
+
+Double-click a photo. The picture opens above the library strip, with the panels on the right.
+
+1. Move a slider in the **Basic** panel: white balance, exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation.
+2. Use the other panels for the tone curve, color (HSL), detail (sharpening and noise reduction), lens and geometry, and effects.
+3. *Before* shows the photo without your edits. *Clipping* marks blown highlights and crushed shadows. Undo and redo step back and forward.
+
+Edits are saved as you go, in the library. The original file is never changed. *Export* writes a finished copy.
+
+## Next
+
+- [Culling photos](culling.html)
+- [Editing in depth](editing.html)
+- [Local adjustments](local.html)
+- [Moving from Lightroom](lightroom.html)
