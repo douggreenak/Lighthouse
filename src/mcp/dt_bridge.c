@@ -1844,12 +1844,31 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
   // start from the source's current edits every time: the user may have
   // changed them (a commit) since the last preview, and the previous stack
   // must not carry over
+  const gint64 t0 = g_get_monotonic_time();
   dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
+  const gint64 t1 = g_get_monotonic_time();
 
   int history_end = -1;
   cairo_surface_t *surf = NULL;
+  gint64 t2 = t1;
   if(_commit_stack(_scratch.dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
+  {
+    t2 = g_get_monotonic_time();
     surf = _render_to_surface(_scratch.dup, size, size, -1, err);
+  }
+  const gint64 t3 = g_get_monotonic_time();
+  const char *timing = g_getenv("LIGHTHOUSE_TIMING");
+  if(timing)
+  {
+    // a file to append to, so the numbers do not mix with the engine's own messages
+    FILE *f = g_fopen(timing, "a");
+    if(f)
+    {
+      fprintf(f, "preview %d: copy history %.0f ms, stack %.0f ms, render %.0f ms\n", size, (t1 - t0) / 1000.0,
+              (t2 - t1) / 1000.0, (t3 - t2) / 1000.0);
+      fclose(f);
+    }
+  }
   _xmp_unmute(&mute);
 
   if(!surf) return FALSE;
