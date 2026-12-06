@@ -35,6 +35,15 @@ class MaskOverlay(Gtk.DrawingArea):
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
         # the gesture sits on the overlay container; the drawing area fills it, so the coordinates agree
+        if a.shape["type"] == "brush":
+            # a press on the picture starts a stroke; the points keep coming from the drag
+            self._grab = "paint"
+            self._start = (x, y)
+            geo.paint(a.shape, x, y, self._rect())
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.queue_draw()
+            self.moved()
+            return
         self._grab = geo.hit(a.shape, self._rect(), x, y)
         if self._grab is None:
             gesture.set_state(Gtk.EventSequenceState.DENIED)
@@ -45,6 +54,11 @@ class MaskOverlay(Gtk.DrawingArea):
     def _update(self, _g, dx, dy):
         a = self.get_adjustment()
         if a is None or self._grab is None:
+            return
+        if self._grab == "paint":
+            if geo.paint(a.shape, self._start[0] + dx, self._start[1] + dy, self._rect()):
+                self.queue_draw()
+                self.moved()
             return
         shape = geo.drag(a.shape, self._grab, self._start[0] + dx, self._start[1] + dy, self._rect())
         a.shape.clear()
@@ -75,6 +89,20 @@ class MaskOverlay(Gtk.DrawingArea):
 
         cr.rectangle(*rect)
         cr.clip()
+        if shape["type"] == "brush":
+            pts = [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in shape["points"]]
+            if pts:
+                cr.set_line_cap(1)
+                cr.set_line_join(1)
+                cr.move_to(*pts[0])
+                for q in pts[1:]:
+                    cr.line_to(*q)
+                if len(pts) == 1:
+                    cr.line_to(pts[0][0] + 0.01, pts[0][1])
+                cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
+                cr.set_line_width(max(shape["size"] * rect[2] * 2, 2))
+                cr.stroke()
+            return
         if shape["type"] == "gradient":
             ax, ay = hs["anchor"]
             dx, dy = geo.gradient_dir(shape["rotation"])

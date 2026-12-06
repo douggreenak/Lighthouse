@@ -40,6 +40,8 @@ def ellipse_axes(rotation):
 
 def handles(shape, rect):
     """{name: (px, py)} for the points a user can grab."""
+    if shape["type"] == "brush":
+        return {}
     if shape["type"] == "gradient":
         ax, ay = _px(rect, *shape["anchor"])
         dx, dy = gradient_dir(shape["rotation"])
@@ -89,3 +91,21 @@ def drag(shape, handle, px, py, rect):
             angle = math.degrees(math.atan2(vy, vx))
             out["rotation"] = (angle if handle == "rx" else angle - 90) % 180
     return out
+
+
+BRUSH_STEP = 0.006       # a painted point is kept when it is this far (fraction of the image's shorter side) from the last
+BRUSH_MAX = 1000         # what the engine accepts in one stroke
+
+
+def paint(shape, px, py, rect):
+    """Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added."""
+    if rect[2] <= 0 or rect[3] <= 0 or shape["type"] != "brush" or len(shape["points"]) >= BRUSH_MAX:
+        return False
+    fx, fy = _clamp01((px - rect[0]) / rect[2]), _clamp01((py - rect[1]) / rect[3])
+    pts = shape["points"]
+    if pts:
+        lx, ly = pts[-1]
+        if math.hypot((fx - lx) * rect[2], (fy - ly) * rect[3]) < BRUSH_STEP * _unit(rect):
+            return False
+    pts.append([fx, fy])
+    return True

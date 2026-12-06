@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from .develop import ALL, FIXED, neutral_values
 
 MAX_ADJUSTMENTS = 6
-KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial")) 
+KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brush"))
 KEYS = ("exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
         "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine")
 _BY_KEY = {s.key: s for s in ALL}
@@ -20,6 +20,9 @@ _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
 
 def default_shape(kind):
+    if kind == "brush":
+        # points are what the user painted, as fractions of the image; size is the brush radius as a fraction of the width
+        return {"type": "brush", "points": [], "size": 0.05, "hardness": 0.5, "density": 1.0}
     if kind == "ellipse":
         return {"type": "ellipse", "center": [0.5, 0.5], "radius": [0.25, 0.2], "rotation": 90.0, "border": 0.1}
     return {"type": "gradient", "anchor": [0.5, 0.5], "rotation": 0.0, "compression": 0.3, "curvature": 0.0}
@@ -42,6 +45,10 @@ class Adjustment:
     def value(self, key):
         return self.values.get(key, _BY_KEY[key].neutral)
 
+    def empty(self):
+        """A brush with nothing painted yet has no mask to send."""
+        return self.shape["type"] == "brush" and not self.shape["points"]
+
     def mask(self):
         return {"shapes": [dict(self.shape)], "opacity": self.opacity, "invert": self.invert}
 
@@ -50,7 +57,7 @@ class Adjustment:
         out = []
         for op in _OPS:
             mine = [s for s in SLIDERS if s.op == op]
-            on = not self.removed and any(not s.is_neutral(self.value(s.key)) for s in mine)
+            on = not self.removed and not self.empty() and any(not s.is_neutral(self.value(s.key)) for s in mine)
             if on:
                 params = dict(FIXED.get(op, {}))
                 # a module's other fields stay at their defaults; only the sliders we own are set

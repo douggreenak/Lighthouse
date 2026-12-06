@@ -111,7 +111,7 @@ class LocalPanel(Gtk.Box):
         pick.connect("pressed", lambda *_a: self.select(a))
         card.add_controller(pick)
         head = Gtk.Box(spacing=8)
-        title = ("Linear gradient %d" if a.kind == "gradient" else "Radial %d") % a.k
+        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d"}[a.kind] % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
         rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
         rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
@@ -128,7 +128,17 @@ class LocalPanel(Gtk.Box):
                 self.changed()
             return apply
 
-        if a.kind == "gradient":
+        if a.kind == "brush":
+            hint = ("Paint on the photo with the mouse." if not a.shape["points"]
+                    else "Paint on the photo to extend the stroke.")
+            inner.append(Gtk.Label(label=hint, xalign=0, wrap=True, css_classes=["dim-label"]))
+            inner.append(_row("Brush size", 1, 50, 1, a.shape["size"] * 100, shape("size", None, 0.01), 0, "%"))
+            inner.append(_row("Hardness", 0, 100, 1, a.shape["hardness"] * 100, shape("hardness", None, 0.01), 0, "%"))
+            inner.append(_row("Flow", 0, 100, 1, a.shape["density"] * 100, shape("density", None, 0.01), 0, "%"))
+            clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
+            clear.connect("clicked", lambda _b: (a.shape["points"].clear(), self.refresh(), self.on_selected(), self.changed()))
+            inner.append(clear)
+        elif a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))
             inner.append(_row("Position down", 0, 100, 1, a.shape["anchor"][1] * 100, shape("anchor", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", -180, 180, 1, a.shape["rotation"] - (360 if a.shape["rotation"] > 180 else 0),
