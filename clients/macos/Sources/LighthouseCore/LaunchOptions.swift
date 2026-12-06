@@ -1,6 +1,12 @@
 import Foundation
 
-public let lighthouseVersion = "0.8.0"
+/// The version of this build. A packaged app carries it in its Info.plist, which the packaging script takes from the
+/// newest release tag, so it cannot fall behind the release the way a number typed here did (0.8.0 was shown as out of
+/// date by the update check on 0.9.x). The fallback is for a build run from the source tree.
+public let lighthouseVersion: String = {
+    if let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !v.isEmpty { return v }
+    return "0.0.0"
+}()
 
 /// Command-line options, the same as `lighthouse-gtk`:
 /// `--configdir DIR`, `--import-dir FOLDER`, `--version`, and

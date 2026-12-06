@@ -5,6 +5,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 ## 0.9.2
 
 - **Pick flag**: press P to flag a photo, as in Lightroom. A flag mark shows on the thumbnail, the right-click menu has Flag as pick, and the sidebar has a Flagged filter. The flag is saved as the tag `Lighthouse|Flagged`, so it travels with the XMP sidecar.
+- macOS: a freshly downloaded app no longer says an update is available when it is already the newest. The app had its version number typed in and still said 0.8.0; it now reads the version from the app itself.
 - Lightroom import: photos picked in Lightroom become flagged. Settings that were never touched (empty tables, defaults, off switches) are no longer listed as having no equivalent. Tested against real Lightroom Classic 15 catalogs.
 
 ## 0.9.1
