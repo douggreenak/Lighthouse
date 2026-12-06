@@ -962,7 +962,12 @@ public sealed partial class EditorView : UserControl
         await ShowAsync();
     }
 
-    private async void OnClipClick(object sender, RoutedEventArgs e) => await ShowAsync();
+    private async void OnClipClick(object sender, RoutedEventArgs e)
+    {
+        _session.Lossless = ClipButton.IsChecked == true;
+        if (_session.Lossless) _session.RequestPreview();   // the picture on screen may be a JPEG
+        await ShowAsync();
+    }
 
     private void BuildAspectMenu()
     {

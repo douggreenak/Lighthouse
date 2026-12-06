@@ -102,7 +102,7 @@ class EditorPage(Gtk.Box):
         self.before_btn.connect("toggled", self._on_before)
         header.pack_start(self.before_btn)
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
-        self.clip_btn.connect("toggled", lambda _b: self._show_preview())
+        self.clip_btn.connect("toggled", self._on_clip)
         header.pack_start(self.clip_btn)
         crop_pop = Gtk.Popover()
         crop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
@@ -685,7 +685,9 @@ class EditorPage(Gtk.Box):
         stack = (self._curve_stack() + stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
                  + self.spot_panel.spots.entries())
         self.spinner.set_visible(True)
-        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, stack=stack)
+        # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
+        fmt = "png" if self.clip_btn.get_active() else "jpeg"
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
 
     def _preview_done(self, seq, fut):
@@ -706,6 +708,11 @@ class EditorPage(Gtk.Box):
         if seq == self._seq:
             self.spinner.set_visible(False)
         return GLib.SOURCE_REMOVE
+
+    def _on_clip(self, _btn):
+        self._show_preview()
+        if self.clip_btn.get_active():
+            self._request_preview()    # the picture on screen may be a JPEG, whose clipped pixels are no longer exact
 
     def _show_preview(self):
         """Show the newest preview, or the unedited photo, with clipping painted when asked."""

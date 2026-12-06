@@ -134,7 +134,7 @@ public sealed class SurveyDialog
     {
         try
         {
-            var r = await _engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = _big ? 2400 : Size });
+            var r = await _engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = _big ? 2400 : Size, ["format"] = "jpeg" });
             if (r.IsError || r.ImageBytes is not { } bytes) return;
             var bmp = new BitmapImage();
             using var stream = new InMemoryRandomAccessStream();

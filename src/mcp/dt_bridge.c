@@ -44,6 +44,8 @@
 #include <cairo/cairo.h>
 #include <json-glib/json-glib.h>
 #include <glib/gstdio.h>
+#include <stdio.h>
+#include <jpeglib.h>
 #include <limits.h>
 #include <time.h>
 #include <utime.h>
@@ -1710,6 +1712,54 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
   return ok;
 }
 
+// a cairo RGB24 surface (B, G, R, unused per pixel on little-endian) as a JPEG in memory
+static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t **out, size_t *out_len)
+{
+  cairo_surface_flush(surf);
+  const int w = cairo_image_surface_get_width(surf);
+  const int h = cairo_image_surface_get_height(surf);
+  const int stride = cairo_image_surface_get_stride(surf);
+  const unsigned char *data = cairo_image_surface_get_data(surf);
+  if(!data || w <= 0 || h <= 0) return FALSE;
+
+  struct jpeg_compress_struct cinfo;
+  struct jpeg_error_mgr jerr;
+  cinfo.err = jpeg_std_error(&jerr);
+  jpeg_create_compress(&cinfo);
+  unsigned char *mem = NULL;
+  unsigned long mem_len = 0;
+  jpeg_mem_dest(&cinfo, &mem, &mem_len);
+  cinfo.image_width = w;
+  cinfo.image_height = h;
+  cinfo.input_components = 3;
+  cinfo.in_color_space = JCS_RGB;
+  jpeg_set_defaults(&cinfo);
+  jpeg_set_quality(&cinfo, quality, TRUE);
+  jpeg_start_compress(&cinfo, TRUE);
+  unsigned char *row = g_malloc((size_t)w * 3);
+  while(cinfo.next_scanline < cinfo.image_height)
+  {
+    const uint32_t *px = (const uint32_t *)(data + (size_t)cinfo.next_scanline * stride);
+    for(int x = 0; x < w; x++)
+    {
+      row[3 * x] = (px[x] >> 16) & 0xff;
+      row[3 * x + 1] = (px[x] >> 8) & 0xff;
+      row[3 * x + 2] = px[x] & 0xff;
+    }
+    JSAMPROW rp = row;
+    jpeg_write_scanlines(&cinfo, &rp, 1);
+  }
+  g_free(row);
+  jpeg_finish_compress(&cinfo);
+  jpeg_destroy_compress(&cinfo);
+  // the library allocated with malloc; hand over a glib copy so the caller frees it like the PNG bytes
+  *out = g_malloc(mem_len);
+  memcpy(*out, mem, mem_len);
+  *out_len = mem_len;
+  free(mem);
+  return TRUE;
+}
+
 // cache file for an image at a size; the name carries a checksum of the
 // decoded history, so editing the image makes the old file unreachable. the
 // stored history hash is not used: a stack render does not refresh it
@@ -1816,7 +1866,7 @@ void dt_bridge_preview_sweep(void)
   _xmp_unmute(&mute);
 }
 
-gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
+gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                                uint8_t **png_out, size_t *png_len, char **err)
 {
   if(imgid <= 0) { _seterr(err, "preview: imgid is required"); return FALSE; }
@@ -1857,6 +1907,31 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
     surf = _render_to_surface(_scratch.dup, size, size, -1, err);
   }
   const gint64 t3 = g_get_monotonic_time();
+  _xmp_unmute(&mute);
+
+  if(!surf) return FALSE;
+  gboolean ok = FALSE;
+  if(jpeg)
+  {
+    // a PNG of a 1600 px preview takes about 0.6 s to compress, six times the render; a JPEG takes a few ms
+    ok = _encode_jpeg(surf, 90, png_out, png_len);
+    if(!ok) _seterr(err, "JPEG encoding failed");
+  }
+  else
+  {
+    GByteArray *buf = g_byte_array_new();
+    if(cairo_surface_write_to_png_stream(surf, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
+    {
+      *png_len = buf->len;
+      *png_out = g_byte_array_free(buf, FALSE);
+      ok = TRUE;
+    }
+    else
+    {
+      g_byte_array_free(buf, TRUE);
+      _seterr(err, "PNG encoding failed");
+    }
+  }
   const char *timing = g_getenv("LIGHTHOUSE_TIMING");
   if(timing)
   {
@@ -1864,26 +1939,10 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
     FILE *f = g_fopen(timing, "a");
     if(f)
     {
-      fprintf(f, "preview %d: copy history %.0f ms, stack %.0f ms, render %.0f ms\n", size, (t1 - t0) / 1000.0,
-              (t2 - t1) / 1000.0, (t3 - t2) / 1000.0);
+      fprintf(f, "preview %d: copy history %.0f ms, stack %.0f ms, render %.0f ms, encode %.0f ms\n", size, (t1 - t0) / 1000.0,
+              (t2 - t1) / 1000.0, (t3 - t2) / 1000.0, (g_get_monotonic_time() - t3) / 1000.0);
       fclose(f);
     }
-  }
-  _xmp_unmute(&mute);
-
-  if(!surf) return FALSE;
-  GByteArray *buf = g_byte_array_new();
-  gboolean ok = FALSE;
-  if(cairo_surface_write_to_png_stream(surf, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
-  {
-    *png_len = buf->len;
-    *png_out = g_byte_array_free(buf, FALSE);
-    ok = TRUE;
-  }
-  else
-  {
-    g_byte_array_free(buf, TRUE);
-    _seterr(err, "PNG encoding failed");
   }
   cairo_surface_destroy(surf);
   return ok;

@@ -243,6 +243,9 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_retouch_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+          python3 "${SRC_DIR}/clients/linux/test_preview_format.py" \
+                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
+                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           python3 "${SRC_DIR}/clients/linux/test_local_engine.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"

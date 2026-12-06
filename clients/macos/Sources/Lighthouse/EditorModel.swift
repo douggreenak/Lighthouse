@@ -16,7 +16,7 @@ final class EditorModel {
     var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
     var histogram: Histogram?
     var clipping: NSImage?
-    var showClipping = false { didSet { Task { await updateClipping() } } }
+    var showClipping = false { didSet { Task { await updateClipping() }; if showClipping { requestPreview() } } }
     var info: PhotoInfo?
     var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 }; requestPreview() } } }
     /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
@@ -253,7 +253,7 @@ final class EditorModel {
         busy = true
         Task {
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "stack": stack]) }
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "stack": stack]) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription

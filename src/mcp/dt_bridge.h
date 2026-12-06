@@ -61,7 +61,7 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
     returns, so the image, its history and its sidecar are untouched. `size` is
     the longest side in pixels */
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
-                               uint8_t **png_out, size_t *png_len, char **err);
+                               gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);
 
 /** drop the duplicate that previews keep between calls. every tool other than
     preview calls this first, so a client never sees the extra row */

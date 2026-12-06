@@ -85,7 +85,7 @@ struct SurveyView: View {
 
     private func load(_ photo: Photo) async {
         guard images[photo.id] == nil, let engine = library.engine,
-              let r = try? await engine.call("preview", ["imgid": photo.id, "size": bigLoaded ? 2400 : 900]),
+              let r = try? await engine.call("preview", ["imgid": photo.id, "size": bigLoaded ? 2400 : 900, "format": "jpeg"]),
               let data = r.imageData, let img = NSImage(data: data) else { return }
         images[photo.id] = img
     }

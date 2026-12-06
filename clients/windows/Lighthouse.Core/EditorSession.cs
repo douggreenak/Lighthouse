@@ -40,6 +40,8 @@ public sealed class EditorSession
     public Dictionary<string, double> Values { get; private set; } = DevelopTable.NeutralValues();
     public HashSet<string> ActiveOps { get; private set; } = [];
     public List<LocalAdjustment> Locals { get; private set; } = [];
+    /// <summary>Ask the engine for PNG previews (exact pixels, for the clipping overlay) instead of faster JPEG ones.</summary>
+    public bool Lossless { get; set; }
     public SpotSet Spots { get; private set; } = new();
     /// <summary>The combined curve, then red, green and blue; <see cref="Curve"/> is the one on screen.</summary>
     public ToneCurve[] Curves { get; private set; } = [new(), new(), new(), new()];
@@ -336,6 +338,7 @@ public sealed class EditorSession
             res = await _engine.CallAsync("preview", new()
             {
                 ["imgid"] = ImgId, ["size"] = size, ["stack"] = FullStack(),
+                ["format"] = Lossless ? "png" : "jpeg",   // a JPEG is several times faster to make; clipping paint needs exact pixels
             });
         }
         catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }

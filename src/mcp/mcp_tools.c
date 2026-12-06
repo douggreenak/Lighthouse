@@ -73,12 +73,12 @@ static gboolean _arg_bool(JsonObject *args, const char *key, gboolean fallback)
 }
 
 // image result: { content:[{ type:image, mimeType:image/png, data:<base64> }] }
-static JsonNode *_image_result(const uint8_t *png, size_t len)
+static JsonNode *_image_result(const uint8_t *png, size_t len, const char *mime)
 {
   gchar *b64 = g_base64_encode(png, len);
   JsonObject *block = json_object_new();
   json_object_set_string_member(block, "type", "image");
-  json_object_set_string_member(block, "mimeType", "image/png");
+  json_object_set_string_member(block, "mimeType", mime);
   json_object_set_string_member(block, "data", b64);
   g_free(b64);
 
@@ -217,7 +217,7 @@ static JsonNode *_tool_render(JsonObject *args)
     g_free(err);
     return r;
   }
-  JsonNode *r = _image_result(png, len);
+  JsonNode *r = _image_result(png, len, "image/png");
   g_free(png);
   return r;
 }
@@ -238,7 +238,7 @@ static JsonNode *_tool_thumbnail(JsonObject *args)
     g_free(err);
     return r;
   }
-  JsonNode *r = _image_result(png, len);
+  JsonNode *r = _image_result(png, len, "image/png");
   g_free(png);
   // tell the caller whether the cache answered, so tests and clients can see it
   JsonObject *res = json_node_get_object(r);
@@ -255,14 +255,17 @@ static JsonNode *_tool_preview(JsonObject *args)
   uint8_t *png = NULL;
   size_t len = 0;
   char *err = NULL;
-  if(!dt_bridge_preview_png(imgid, _arg_int(args, "size", 1024), stack, &png, &len,
+  const char *fmt = args && json_object_has_member(args, "format") ? json_object_get_string_member(args, "format") : "png";
+  const gboolean jpeg = !g_strcmp0(fmt, "jpeg");
+  if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
+  if(!dt_bridge_preview_png(imgid, _arg_int(args, "size", 1024), stack, jpeg, &png, &len,
                             &err))
   {
     JsonNode *r = _text_result(err ? err : "preview failed", TRUE);
     g_free(err);
     return r;
   }
-  JsonNode *r = _image_result(png, len);
+  JsonNode *r = _image_result(png, len, jpeg ? "image/jpeg" : "image/png");
   g_free(png);
   return r;
 }

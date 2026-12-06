@@ -123,7 +123,7 @@ class SurveyPage(Adw.NavigationPage):
             if data:
                 GLib.idle_add(self._show, pic, data)
 
-        self.window.engine.call("preview", imgid=photo.imgid, size=size).add_done_callback(done)
+        self.window.engine.call("preview", imgid=photo.imgid, size=size, format="jpeg").add_done_callback(done)
 
     @staticmethod
     def _show(pic, data):

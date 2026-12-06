@@ -106,6 +106,7 @@
       "properties": {
         "imgid": { "type": "integer", "description": "library image id" },
         "size": { "type": "integer", "description": "longest side in pixels, 64 to 2048, default 1024" },
+        "format": { "type": "string", "enum": ["png", "jpeg"], "description": "image encoding, default png. jpeg (quality 90) is several times faster to produce at large sizes: a 1600 px PNG takes about 0.6 s to compress, a JPEG a few ms" },
         "stack": {
           "type": "array",
           "description": "same entries as render: {operation, params or blob_hex, multi_priority?, enabled?, before?, after?}",
