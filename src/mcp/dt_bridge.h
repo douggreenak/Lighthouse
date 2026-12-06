@@ -135,6 +135,9 @@ gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,
                                void *imgids_jsonarray, char **err);
 
 /** set a star rating, or the reject flag, on a list of images */
+char *dt_bridge_list_locations_json(int film_roll);
+gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
+                                gboolean clear, char **err);
 gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
                               gboolean reject, char **err);
 

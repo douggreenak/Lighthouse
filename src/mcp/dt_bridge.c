@@ -3525,6 +3525,65 @@ gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
   return TRUE;
 }
 
+// the photos that have a position, for a map; film_roll 0 means every roll
+char *dt_bridge_list_locations_json(int film_roll)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  sqlite3_stmt *st = NULL;
+  const char *q =
+    "SELECT id, filename, latitude, longitude FROM main.images"
+    " WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (?1 = 0 OR film_id = ?1)"
+    " ORDER BY id";
+  if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, film_roll);
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "imgid");
+      json_builder_add_int_value(b, sqlite3_column_int(st, 0));
+      json_builder_set_member_name(b, "filename");
+      json_builder_add_string_value(b, (const char *)sqlite3_column_text(st, 1));
+      json_builder_set_member_name(b, "latitude");
+      json_builder_add_double_value(b, sqlite3_column_double(st, 2));
+      json_builder_set_member_name(b, "longitude");
+      json_builder_add_double_value(b, sqlite3_column_double(st, 3));
+      json_builder_end_object(b);
+    }
+    sqlite3_finalize(st);
+  }
+  json_builder_end_array(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
+                                gboolean clear, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot set a location");
+    return FALSE;
+  }
+  if(!clear && (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180))
+  {
+    _seterr(err, "latitude must be -90..90 and longitude -180..180");
+    return FALSE;
+  }
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return FALSE;
+  // darktable stores "no position" as NaN
+  dt_image_geoloc_t g = { clear ? NAN : longitude, clear ? NAN : latitude, NAN };
+  dt_image_set_locations(l, &g, FALSE);
+  for(GList *i = l; i; i = g_list_next(i))
+    dt_image_write_sidecar_file(GPOINTER_TO_INT(i->data));
+  g_list_free(l);
+  return TRUE;
+}
+
 gboolean dt_bridge_set_color_label(void *imgids_jsonarray, const char *color,
                                    gboolean toggle, char **err)
 {

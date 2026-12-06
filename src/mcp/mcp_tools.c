@@ -362,6 +362,28 @@ static JsonNode *_tool_set_rating(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_list_locations(JsonObject *args)
+{
+  return _json_text_or_err(dt_bridge_list_locations_json(_arg_int(args, "film_roll", 0)), NULL);
+}
+
+static JsonNode *_tool_set_location(JsonObject *args)
+{
+  char *err = NULL;
+  const gboolean clear = _arg_bool(args, "clear", FALSE);
+  double lat = 0, lon = 0;
+  if(!clear)
+  {
+    if(!json_object_has_member(args, "latitude") || !json_object_has_member(args, "longitude"))
+      return _text_result("latitude and longitude are required (or clear:true)", TRUE);
+    lat = json_object_get_double_member(args, "latitude");
+    lon = json_object_get_double_member(args, "longitude");
+  }
+  if(!dt_bridge_set_location(_arg_array(args, "imgids"), lat, lon, clear, &err))
+  { JsonNode *r = _text_result(err ? err : "error", TRUE); g_free(err); return r; }
+  return _text_result("{\"ok\":true}", FALSE);
+}
+
 static JsonNode *_tool_set_color_label(JsonObject *args)
 {
   char *err = NULL;
@@ -642,6 +664,8 @@ static const mcp_handler_t _handlers[] = {
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },
   { "set_color_label",  _tool_set_color_label },
+  { "list_locations",   _tool_list_locations },
+  { "set_location",     _tool_set_location },
   { "get_metadata",     _tool_get_metadata },
   { "get_conf",         _tool_get_conf },
   { "list_conf",        _tool_list_conf },
@@ -725,6 +749,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "duplicate_image",  "images" },
   { "tag_images",       "tags" },
   { "set_rating",       "ratings" },
+  { "set_location",     "images" },
   { "set_color_label",  "labels" },
   { "apply_style",      "history" },
   { "reset_history",    "history" },

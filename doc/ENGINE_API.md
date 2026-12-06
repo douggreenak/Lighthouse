@@ -139,6 +139,25 @@ add files to the library so they can be edited, rated and exported by imgid. thi
 | `folder` | string | no | import every file in this directory |
 | `recursive` | boolean | no | with 'folder', descend into subdirectories too |
 
+### `list_locations`
+
+The photos that have a GPS position (from the file, or set with set_location): imgid, filename, latitude and longitude in degrees. Pass `film_roll` to limit it to one roll. A client draws these on a map.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `film_roll` | integer | no | only this film roll (see list_film_rolls); omit for the whole library |
+
+### `set_location`
+
+Give photos a GPS position (a pin dropped on a map), or with `clear` remove it. Written to the library and to each photo's XMP sidecar; the file itself is not touched.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | the photos |
+| `latitude` | number | no | degrees, -90 to 90 (north is positive) |
+| `longitude` | number | no | degrees, -180 to 180 (east is positive) |
+| `clear` | boolean | no | remove the position instead of setting one |
+
 ### `list_film_rolls`
 
 the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls
