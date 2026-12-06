@@ -552,7 +552,7 @@ jobs:
     needs: [AppImage, Windows, macOS, WindowsClient]
     steps:
       - name: Release notes
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           sparse-checkout: doc/release-notes
       - name: Write the release body
