@@ -37,7 +37,6 @@ modules:
       - -DBUILD_TESTS=OFF
       - -DBUILD_LENSTOOL=OFF
       - -DBUILD_DOC=OFF
-      - -DLIB_SUFFIX=      # lensfun would otherwise use /app/lib64, which pkg-config and the runtime do not search
       - -DBUILD_FOR_SSE=0
       - -DBUILD_FOR_SSE2=0
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -121,6 +120,11 @@ modules:
   - name: lighthouse
     buildsystem: cmake-ninja
     builddir: true
+    build-options:
+      env:
+        # the cmake dependencies above install into lib64
+        PKG_CONFIG_PATH: /app/lib64/pkgconfig:/app/lib/pkgconfig:/app/share/pkgconfig
+        LD_LIBRARY_PATH: /app/lib64:/app/lib
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBINARY_PACKAGE_BUILD=ON
