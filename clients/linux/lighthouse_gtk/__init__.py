@@ -1,2 +1,2 @@
 """Lighthouse for GNOME: a GTK 4 + libadwaita client for the Lighthouse engine."""
-__version__ = "0.9.1"
+__version__ = "0.9.2"
