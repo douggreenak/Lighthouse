@@ -62,3 +62,38 @@ public class SlideshowTests
         Assert.Equal("0 / 0", e.Position);
     }
 }
+
+public class LocationTests
+{
+    [Fact]
+    public void Parses_rows_and_drops_unusable_ones()
+    {
+        var rows = Location.Parse("""
+            [{"imgid":1,"filename":"a.jpg","latitude":64.8,"longitude":-147.7},
+             {"imgid":2,"filename":"b.jpg","latitude":95,"longitude":0},
+             {"imgid":3,"filename":"c.jpg"}]
+            """);
+        Assert.Single(rows);
+        Assert.Equal(new Location(1, "a.jpg", 64.8, -147.7), rows[0]);
+    }
+
+    [Fact]
+    public void Not_json_gives_nothing()
+    {
+        Assert.Empty(Location.Parse("oops"));
+        Assert.Empty(Location.Parse(""));
+        Assert.Empty(Location.Parse(null));
+        Assert.Empty(Location.Parse("[]"));
+    }
+
+    [Fact]
+    public void The_map_page_loads_leaflet_and_talks_to_the_window()
+    {
+        var html = Location.MapHtml();
+        Assert.Contains("leaflet", html);
+        Assert.Contains("tile.openstreetmap.org", html);
+        Assert.Contains("OpenStreetMap", html);
+        Assert.Contains("function setPins", html);
+        Assert.Contains("function setPlacing", html);
+    }
+}

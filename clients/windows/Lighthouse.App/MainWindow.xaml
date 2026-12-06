@@ -70,6 +70,7 @@
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
+                                <MenuFlyoutItem Text="Map…" Click="OnMap" />
                                 <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />
                                 <MenuFlyoutItem Text="Shuffled slideshow" Click="OnSlideshowShuffle" />
                                 <MenuFlyoutItem Text="Close project…" Click="OnCloseProject" />
