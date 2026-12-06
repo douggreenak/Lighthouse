@@ -46,7 +46,12 @@ public sealed class MapWindow : Window
         // OpenStreetMap's tile servers refuse a client that does not say what it is
         _web.CoreWebView2.Settings.UserAgent += " Lighthouse/" + (typeof(MapWindow).Assembly.GetName().Version?.ToString(3) ?? "0") + " (photo library; https://github.com/douggreenak/Lighthouse)";
         _web.CoreWebView2.WebMessageReceived += (_, e) => OnMessage(e.TryGetWebMessageAsString());
-        _web.NavigateToString(Location.MapHtml());
+        // a page with a real origin sends a Referer, which the tile servers also look for (a string page has none)
+        var dir = Path.Combine(Path.GetTempPath(), "LighthouseMap");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "map.html"), Location.MapHtml());
+        _web.CoreWebView2.SetVirtualHostNameToFolderMapping("lighthouse.map", dir, Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+        _web.CoreWebView2.Navigate("https://lighthouse.map/map.html");
     }
 
     /// <summary>For screenshots: the map as a PNG file, once it has had time to load its tiles.</summary>
