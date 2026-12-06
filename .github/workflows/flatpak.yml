@@ -1,0 +1,44 @@
+name: Flatpak
+
+# Builds the native client and its engine as a Flatpak. On demand, when the packaging changes, and on a release tag.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    paths:
+      - packaging/flatpak/**
+      - .github/workflows/flatpak.yml
+      - clients/linux/**
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak-builder and the GNOME SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --install-deps-from=flathub --force-clean \
+              --repo=repo build-dir packaging/flatpak/io.github.douggreenak.Lighthouse.yml
+      - name: Bundle
+        run: |
+          flatpak build-bundle repo Lighthouse.flatpak io.github.douggreenak.Lighthouse
+      - name: The engine starts inside it
+        run: |
+          flatpak --user install -y --noninteractive --bundle Lighthouse.flatpak
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+            | flatpak run --command=lighthouse-engine io.github.douggreenak.Lighthouse \
+                --core --configdir /tmp/lh-cfg --cachedir /tmp/lh-cfg/cache --disable-opencl \
+            | tee /tmp/init.json
+          grep -q protocolVersion /tmp/init.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lighthouse-flatpak
+          path: Lighthouse.flatpak
