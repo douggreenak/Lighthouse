@@ -19,6 +19,13 @@ LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast
 _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
 
+def mask_model(models):
+    """The model to use for subject selection from a list_ai_models answer: the default one for the task, or
+    the first. None when the engine has none."""
+    ours = [m for m in models if m.get("task") == "mask"]
+    return next((m for m in ours if m.get("default")), ours[0] if ours else None)
+
+
 def default_shape(kind):
     if kind == "brush":
         # points are what the user painted, as fractions of the image; size is the brush radius as a fraction of the width

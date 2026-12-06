@@ -6,16 +6,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib  # noqa: E402
 
 from .engine import EngineError  # noqa: E402
-
-TASK = "mask"
-
-
-def mask_model(models):
-    """The model to use for subject selection from a list_ai_models answer: the default one for the task, or
-    the first. None when the engine has none (a build without AI support answers an error instead)."""
-    ours = [m for m in models if m.get("task") == TASK]
-    return next((m for m in ours if m.get("default")), ours[0] if ours else None)
-
+from .local import mask_model  # noqa: E402
 
 class SubjectFlow:
     def __init__(self, editor):

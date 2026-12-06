@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk import local, local_overlay as ov  # noqa: E402
-from lighthouse_gtk.subject import mask_model  # noqa: E402
+from lighthouse_gtk.local import mask_model  # noqa: E402
 
 models = [{"id": "d", "task": "denoise", "default": True}, {"id": "a", "task": "mask"},
           {"id": "b", "task": "mask", "default": True}]
