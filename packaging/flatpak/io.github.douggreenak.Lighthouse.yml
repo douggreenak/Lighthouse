@@ -37,6 +37,7 @@ modules:
       - -DBUILD_TESTS=OFF
       - -DBUILD_LENSTOOL=OFF
       - -DBUILD_DOC=OFF
+      - -DLIB_SUFFIX=      # lensfun would otherwise use /app/lib64, which pkg-config and the runtime do not search
       - -DBUILD_FOR_SSE=0
       - -DBUILD_FOR_SSE2=0
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
