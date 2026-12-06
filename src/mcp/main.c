@@ -29,6 +29,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #ifdef _WIN32
 #include "win/main_wrapper.h" // provides wmain() for the -municode CRT entry
@@ -96,6 +99,31 @@ int main(int argc, char **argv)
     g_ptr_array_add(m, (gpointer)"--conf");
     g_ptr_array_add(m, (gpointer)"write_sidecar_files=never");
   }
+#ifdef __APPLE__
+  // inside Lighthouse.app the engine is in Contents/MacOS and its data and modules are in Contents/Resources;
+  // look there when the caller did not say where they are
+  gchar *bundle_data = NULL, *bundle_modules = NULL;
+  if(!_has_flag(core, n_core, "--datadir") && !_has_flag(core, n_core, "--moduledir"))
+  {
+    char exe[PATH_MAX] = { 0 };
+    uint32_t exe_len = sizeof(exe);
+    char real[PATH_MAX];
+    if(_NSGetExecutablePath(exe, &exe_len) == 0 && realpath(exe, real))
+    {
+      gchar *macos = g_path_get_dirname(real);
+      bundle_data = g_build_filename(macos, "..", "Resources", "share", "darktable", NULL);
+      bundle_modules = g_build_filename(macos, "..", "Resources", "lib", "darktable", NULL);
+      g_free(macos);
+      if(g_file_test(bundle_data, G_FILE_TEST_IS_DIR) && g_file_test(bundle_modules, G_FILE_TEST_IS_DIR))
+      {
+        g_ptr_array_add(m, (gpointer)"--datadir");
+        g_ptr_array_add(m, bundle_data);
+        g_ptr_array_add(m, (gpointer)"--moduledir");
+        g_ptr_array_add(m, bundle_modules);
+      }
+    }
+  }
+#endif
   for(int i = 0; i < n_core; i++) g_ptr_array_add(m, core[i]);
   const int m_argc = m->len;
   char **m_arg = (char **)m->pdata;
