@@ -666,13 +666,69 @@ public sealed partial class MainWindow : Window
             panel.Children.Add(row);
             return text;
         }
+        // the preset row goes first, so the folder rows below are added after it
+        var saved = new IngestPresets(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lighthouse", "ingest-presets.json"));
+        var presetNames = new List<string> { "None" };
+        presetNames.AddRange(saved.Items().Select(p => p.Name));
+        var presetBox = new ComboBox { Header = "Preset", ItemsSource = presetNames, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var nameBox = new TextBox { PlaceholderText = "Name to save as", Width = 150, VerticalAlignment = VerticalAlignment.Bottom };
+        var saveButton = new Button { Content = "Save" };
+        var deleteButton = new Button { Content = "Delete", IsEnabled = false };
+        var presetRow = new Grid { ColumnSpacing = 8 };
+        presetRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        presetRow.Children.Add(presetBox);
+        Grid.SetColumn(nameBox, 1); presetRow.Children.Add(nameBox);
+        Grid.SetColumn(saveButton, 2); presetRow.Children.Add(saveButton);
+        Grid.SetColumn(deleteButton, 3); presetRow.Children.Add(deleteButton);
+        saveButton.VerticalAlignment = deleteButton.VerticalAlignment = VerticalAlignment.Bottom;
+        panel.Children.Add(presetRow);
         FolderRow("Copy from…", f => source = f);
-        FolderRow("Copy to…", f => destination = f);
-        FolderRow("Second copy (optional)…", f => backup = f);
+        var destinationText = FolderRow("Copy to…", f => destination = f);
+        var backupText = FolderRow("Second copy (optional)…", f => backup = f);
         var rename = new TextBox { Header = "Rename as ({name} {ext} {seq} {date} {year} {month} {day})", Text = Ingest.DefaultRename };
         var keywords = new TextBox { Header = "Keywords (comma separated)" };
         var style = new ComboBox { Header = "Develop preset", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = presets, SelectedIndex = 0 };
         foreach (var c in new UIElement[] { rename, keywords, style }) panel.Children.Add(c);
+        string StyleName() => style.SelectedIndex > 0 ? presets[style.SelectedIndex] : "";
+        void ApplyPreset(IngestPreset p)
+        {
+            destination = p.Destination; backup = p.Backup;
+            destinationText.Text = destination.Length > 0 ? destination : "Choose a folder…";
+            backupText.Text = backup.Length > 0 ? backup : "Choose a folder…";
+            rename.Text = p.Rename.Length > 0 ? p.Rename : Ingest.DefaultRename;
+            keywords.Text = p.Keywords;
+            style.SelectedIndex = Math.Max(presets.IndexOf(p.Style), 0);
+        }
+        presetBox.SelectionChanged += (_, _) =>
+        {
+            deleteButton.IsEnabled = presetBox.SelectedIndex > 0;
+            nameBox.Text = presetBox.SelectedIndex > 0 ? presetNames[presetBox.SelectedIndex] : "";
+            if (presetBox.SelectedIndex > 0 && saved.Get(presetNames[presetBox.SelectedIndex]) is { } p) ApplyPreset(p);
+        };
+        IngestPreset Current(string name) => new(name, destination, rename.Text, backup, StyleName(), keywords.Text);
+        saveButton.Click += (_, _) =>
+        {
+            // WinUI shows one dialog at a time, so the name is typed in the row instead of asked for
+            var name = nameBox.Text.Trim();
+            if (name.Length == 0 && presetBox.SelectedIndex > 0) name = presetNames[presetBox.SelectedIndex];
+            if (name.Length == 0) { nameBox.Focus(FocusState.Programmatic); return; }
+            saved.Save(Current(name));
+            presetNames.Clear(); presetNames.Add("None"); presetNames.AddRange(saved.Items().Select(p => p.Name));
+            presetBox.ItemsSource = null; presetBox.ItemsSource = presetNames;
+            presetBox.SelectedIndex = presetNames.IndexOf(name);
+        };
+        deleteButton.Click += (_, _) =>
+        {
+            if (presetBox.SelectedIndex <= 0) return;
+            saved.Remove(presetNames[presetBox.SelectedIndex]);
+            presetNames.Clear(); presetNames.Add("None"); presetNames.AddRange(saved.Items().Select(p => p.Name));
+            presetBox.ItemsSource = null; presetBox.ItemsSource = presetNames;
+            presetBox.SelectedIndex = 0;
+        };
+        if (saved.Last() is { Length: > 0 } last && presetNames.IndexOf(last) is > 0 and var lastAt) presetBox.SelectedIndex = lastAt;
         var dialog = new ContentDialog
         {
             Title = "Import with options", Content = panel, PrimaryButtonText = "Import", CloseButtonText = "Cancel",
@@ -680,7 +736,8 @@ public sealed partial class MainWindow : Window
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         if (source.Length == 0 || destination.Length == 0) { ShowToast("Choose where to copy from and to.", InfoBarSeverity.Informational); return; }
-        var args = Ingest.Arguments(source, destination, rename.Text, backup, style.SelectedIndex > 0 ? presets[style.SelectedIndex] : "", keywords.Text);
+        saved.Remember(presetBox.SelectedIndex > 0 ? presetNames[presetBox.SelectedIndex] : "");
+        var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text);
         Busy.IsActive = true;
         try
         {

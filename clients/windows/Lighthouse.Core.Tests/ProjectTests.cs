@@ -67,3 +67,32 @@ public class ProjectTests
         Assert.Equal("3 days ago", RecentProjects.Ago(0, 86400 * 3));
     }
 }
+
+public class IngestPresetTests
+{
+    [Fact]
+    public void Presets_are_saved_replaced_removed_and_remembered()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "lhp" + Guid.NewGuid().ToString("N"));
+        var p = new IngestPresets(Path.Combine(d, "sub", "ingest.json"));
+        Assert.Empty(p.Items());
+        Assert.Equal("", p.Last());
+        p.Save(new IngestPreset("Wedding", "/photos/wed", "{date}_{seq}.{ext}", "/bak", "Warm", "wedding, 2026"));
+        p.Save(new IngestPreset("Travel", "/photos/trip"));
+        Assert.Equal(["Wedding", "Travel"], p.Items().Select(x => x.Name));
+        Assert.Equal("/bak", p.Get("Wedding")!.Backup);
+        Assert.Equal("", p.Get("Travel")!.Rename);
+        Assert.Equal("Travel", p.Last());
+        p.Save(new IngestPreset("Wedding", "/new"));             // same name replaces and moves to the end
+        Assert.Equal(["Travel", "Wedding"], p.Items().Select(x => x.Name));
+        Assert.Equal("/new", p.Get("Wedding")!.Destination);
+        p.Save(new IngestPreset("  "));
+        Assert.Equal(2, p.Items().Count);
+        p.Remember("Travel");
+        Assert.Equal("Travel", new IngestPresets(p.Items().Count > 0 ? Path.Combine(d, "sub", "ingest.json") : "").Last());
+        p.Remove("Travel");
+        Assert.Equal("", p.Last());
+        File.WriteAllText(Path.Combine(d, "sub", "ingest.json"), "not json");
+        Assert.Empty(p.Items());
+    }
+}

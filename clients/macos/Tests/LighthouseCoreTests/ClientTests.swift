@@ -625,3 +625,31 @@ final class SpotTests: XCTestCase {
         XCTAssertEqual(back.spots[0].radius, 0.05, accuracy: 1e-9)
     }
 }
+
+
+final class IngestPresetTests: XCTestCase {
+    func testPresetsAreSavedReplacedRemovedAndRemembered() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lhp" + UUID().uuidString)
+        let file = dir.appendingPathComponent("sub").appendingPathComponent("ingest.json")
+        let p = IngestPresets(store: file)
+        XCTAssertTrue(p.items().isEmpty)
+        XCTAssertEqual(p.last(), "")
+        p.save(IngestPreset(name: "Wedding", destination: "/photos/wed", rename: "{date}_{seq}.{ext}", backup: "/bak", style: "Warm", keywords: "wedding, 2026"))
+        p.save(IngestPreset(name: "Travel", destination: "/photos/trip"))
+        XCTAssertEqual(p.items().map(\.name), ["Wedding", "Travel"])
+        XCTAssertEqual(p.get("Wedding")?.backup, "/bak")
+        XCTAssertEqual(p.get("Travel")?.rename, "")
+        XCTAssertEqual(p.last(), "Travel")
+        p.save(IngestPreset(name: "Wedding", destination: "/new"))        // same name replaces and moves to the end
+        XCTAssertEqual(p.items().map(\.name), ["Travel", "Wedding"])
+        XCTAssertEqual(p.get("Wedding")?.destination, "/new")
+        p.save(IngestPreset(name: "  "))
+        XCTAssertEqual(p.items().count, 2)
+        p.remember("Travel")
+        XCTAssertEqual(IngestPresets(store: file).last(), "Travel")
+        p.remove("Travel")
+        XCTAssertEqual(p.last(), "")
+        try "not json".write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(p.items().isEmpty)
+    }
+}
