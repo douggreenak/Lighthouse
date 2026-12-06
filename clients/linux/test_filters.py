@@ -29,6 +29,16 @@ def main():
     f = LibraryFilter(text=" a2 ")
     assert f.active and [i["imgid"] for i in f.order(ims)] == [4], "search matches part of a file name, any case"
     assert not LibraryFilter(text="  ").active
+    from lighthouse_gtk.filters import apply_view, view_counts
+    assert apply_view({"film_roll": 3}, "rejected") == {"film_roll": 3, "rejected": True}
+    assert apply_view({}, "label:red") == {"color": "red"}
+    assert apply_view({"rating": 4}, "stars:2") == {"rating": 4}, "the stricter rating wins"
+    assert apply_view({"rating": 1}, "stars:3") == {"rating": 3}
+    assert apply_view({"x": 1}, None) == {"x": 1}
+    c = view_counts([{"rating": 3, "color_labels": ["Red"]}, {"rating": 5, "rejected": True, "color_labels": ["red", "blue"]},
+                     {"rating": 1}])
+    assert c["rejected"] == 1 and c["label:red"] == 2 and c["label:blue"] == 1, c
+    assert c["stars:1"] == 2 and c["stars:3"] == 1 and c["stars:4"] == 0, "rejected photos do not count as starred"
     print("filters test ok")
 
 

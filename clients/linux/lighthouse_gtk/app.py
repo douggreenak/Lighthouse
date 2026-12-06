@@ -12,6 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 from . import __version__  # noqa: E402
 from .app_text import describe_photo, rating_text  # noqa: E402
 from .culling import action_for, plan  # noqa: E402
+from . import filters  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
@@ -805,8 +806,25 @@ class LibraryWindow(Adw.ApplicationWindow):
                 (r["name"], r["images"], r["film_roll"]) for r in self.rolls]:
             row = Adw.ActionRow(title=label)
             row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
-            row.roll, row.tag = roll, None
+            row.roll, row.tag, row.view = roll, None, None
             self.roll_list.append(row)
+        try:
+            counts = filters.view_counts(self.engine.call("list_images").result(60).json)
+        except EngineError:
+            counts = {}
+        if counts:
+            head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
+                label="Quick filters", xalign=0, css_classes=["heading", "dim-label"],
+                margin_top=12, margin_start=12, margin_bottom=4))
+            head.roll = head.tag = head.view = None
+            self.roll_list.append(head)
+            quick = [("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
+                    [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
+            for title, view in quick:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(title))
+                row.add_suffix(Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"]))
+                row.roll, row.tag, row.view = None, None, view
+                self.roll_list.append(row)
         try:
             tags = [t for t in self.engine.call("list_tags").result(30).json if t["count"] > 0]
         except EngineError:
@@ -815,12 +833,12 @@ class LibraryWindow(Adw.ApplicationWindow):
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
                 label="Collections and keywords", xalign=0, css_classes=["heading", "dim-label"],
                 margin_top=12, margin_start=12, margin_bottom=4))
-            head.roll = head.tag = None
+            head.roll = head.tag = head.view = None
             self.roll_list.append(head)
             for t in tags:
                 row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")))
                 row.add_suffix(Gtk.Label(label=str(t["count"]), css_classes=["dim-label"]))
-                row.roll, row.tag = None, t["name"]
+                row.roll, row.tag, row.view = None, t["name"], None
                 self.roll_list.append(row)
         self.roll_list.select_row(self.roll_list.get_row_at_index(0))
 
@@ -831,12 +849,14 @@ class LibraryWindow(Adw.ApplicationWindow):
             return
         self._roll = row.roll
         self._tag = row.tag
+        self._view = getattr(row, "view", None)
         self.reload()
 
     def reload(self):
         """List the current film roll through the filter, in the chosen order."""
         try:
-            images = self.engine.call("list_images", **self.filter.query(self._roll, getattr(self, "_tag", None))).result(120).json
+            images = self.engine.call("list_images", **filters.apply_view(
+                self.filter.query(self._roll, getattr(self, "_tag", None)), getattr(self, "_view", None))).result(120).json
         except EngineError as e:
             self._error(str(e))
             return

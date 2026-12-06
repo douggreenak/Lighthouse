@@ -52,3 +52,32 @@ class LibraryFilter:
             return sorted(images, key=lambda im: (bool(im.get("rejected")), -im.get("rating", 0),
                                                   im["imgid"]))
         return sorted(images, key=lambda im: im["imgid"])
+
+
+def apply_view(args, view):
+    """The list_images arguments narrowed by a sidebar quick filter: "rejected", "label:red" or "stars:3"."""
+    out = dict(args)
+    if view == "rejected":
+        out["rejected"] = True
+    elif view and view.startswith("label:"):
+        out["color"] = view[6:]
+    elif view and view.startswith("stars:"):
+        out["rating"] = max(int(view[6:]), out.get("rating", 0))
+    return out
+
+
+def view_counts(images):
+    """How many photos each quick filter would show: {"rejected": n, "label:red": n, ..., "stars:5": n}."""
+    counts = {"rejected": 0, **{"label:" + c: 0 for c in COLORS}, **{"stars:%d" % n: 0 for n in range(1, 6)}}
+    for im in images:
+        rejected = bool(im.get("rejected"))
+        if rejected:
+            counts["rejected"] += 1
+        for label in im.get("color_labels", []):
+            key = "label:" + str(label).lower()
+            if key in counts:
+                counts[key] += 1
+        if not rejected:
+            for n in range(1, min(im.get("rating", 0), 5) + 1):
+                counts["stars:%d" % n] += 1
+    return counts
