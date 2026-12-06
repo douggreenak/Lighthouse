@@ -254,11 +254,11 @@ static int usage(const char *argv0)
 // Trying to keep the length of the text within 80 columns
 // Using 2-4 spaces for the indentation of the inline help
 
-  printf("darktable %s [%s %s %s]\n"
+  printf("Lighthouse %s [%s %s %s]\n"
          "Copyright (C) 2012-%s Johannes Hanika and other contributors.\n\n"
-         "<https://www.darktable.org>\n"
-         "darktable is an open source photography workflow application and\n"
-         "non-destructive raw developer for photographers.\n"
+         "<https://github.com/douggreenak/Lighthouse>\n"
+         "Lighthouse is an open source photo library and\n"
+         "non-destructive raw editor.\n"
          "GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>\n"
          "This is free software: you are free to change and redistribute it.\n"
          "There is NO WARRANTY, to the extent permitted by law.\n\n",
@@ -1032,7 +1032,7 @@ static char *_get_version_string(void)
 #endif
 
 char *version = g_strdup_printf(
-               "darktable %s [%s %s %s]\n"
+               "Lighthouse %s [%s %s %s]\n"
                "Copyright (C) 2012-%s Johannes Hanika and other contributors.\n\n"
                "Compile options:\n"
                "%s%s%s%s%s%s%s%s%s\n"
