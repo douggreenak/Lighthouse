@@ -207,7 +207,7 @@ List images in the library with their rating and color labels, optionally filter
 
 ### `get_history`
 
-Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). An instance with a drawn gradient or ellipse mask also has `mask` in the same shape a render stack entry takes.
+Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). An instance with a drawn gradient, ellipse or brush mask also has `mask` in the same shape a render stack entry takes.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
