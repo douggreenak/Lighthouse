@@ -848,6 +848,11 @@ class EditorPage(Gtk.Box):
             if action:
                 self.window.cull([self.photo], action)
                 return True
+        # Alt and the arrows move the selected local mask; with Shift they turn and size it (Ctrl for fine steps)
+        arrows = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
+        if state & Gdk.ModifierType.ALT_MASK and keyval in arrows:
+            return self.mask_view.nudge(*arrows[keyval], resize=bool(state & Gdk.ModifierType.SHIFT_MASK),
+                                        fine=bool(state & Gdk.ModifierType.CONTROL_MASK))
         # undo and redo work wherever the focus is, a slider included
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z, Gdk.KEY_y):
             if keyval == Gdk.KEY_y or state & Gdk.ModifierType.SHIFT_MASK:

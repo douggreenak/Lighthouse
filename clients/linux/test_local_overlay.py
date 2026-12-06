@@ -27,6 +27,18 @@ def pure():
     assert near(h["anchor"][0], 150) and near(h["anchor"][1], 100)
     assert near(h["rotate"][0], 150) and near(h["rotate"][1], 100 - ov.ROTATE_REACH), "rotation 0 is full toward the top"
     assert ov.hit(g, rect, 152, 98) == "anchor" and ov.hit(g, rect, 10, 10) is None
+    n = ov.nudge(g, 1, 0)
+    assert near(n["anchor"][0], g["anchor"][0] + ov.NUDGE) and n["anchor"][1] == g["anchor"][1] and g["anchor"][0] != n["anchor"][0]
+    assert near(ov.nudge(g, 1, 0, fine=True)["anchor"][0], g["anchor"][0] + ov.NUDGE / 5)
+    assert ov.nudge(g, -1, 0, resize=True)["rotation"] == (g["rotation"] - ov.TURN) % 360
+    assert ov.nudge(ov.nudge(g, -1, 0), -1, 0)["anchor"][0] >= 0
+    edge = dict(g, anchor=[0.999, 0.5]); assert ov.nudge(edge, 1, 0)["anchor"][0] == 1.0, "stays on the picture"
+    rad = local.default_shape("ellipse")
+    big = ov.nudge(rad, 0, -1, resize=True)
+    assert big["radius"][0] > rad["radius"][0] and big["radius"][1] > rad["radius"][1]
+    assert ov.nudge(rad, 0, 1, resize=True)["radius"][0] < rad["radius"][0]
+    br = local.default_shape("brush")
+    assert ov.nudge(br, 1, 0) == br
     moved = ov.drag(g, "anchor", 30, 50, rect)
     assert near(moved["anchor"][0], 0.1) and near(moved["anchor"][1], 0.25) and g["anchor"] == [0.5, 0.5]
     assert ov.drag(g, "anchor", -50, 900, rect)["anchor"] == [0.0, 1.0], "clamped to the picture"

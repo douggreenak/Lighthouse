@@ -93,6 +93,29 @@ def drag(shape, handle, px, py, rect):
     return out
 
 
+NUDGE = 0.01             # a keyboard step moves a mask this far (fraction of the image); a fine one a fifth of it
+TURN = 5.0               # degrees a keyboard step turns a mask
+
+
+def nudge(shape, dx, dy, resize=False, fine=False):
+    """A copy of `shape` moved one keyboard step: dx, dy are -1, 0 or 1. With `resize`, left and right turn the mask
+    and up and down grow or shrink it (a radial mask's radii; a gradient has no size, so up and down do nothing)."""
+    out = {k: (list(v) if isinstance(v, list) else v) for k, v in shape.items()}
+    kind = shape["type"]
+    if kind == "brush":
+        return out
+    key = "anchor" if kind == "gradient" else "center"
+    if resize:
+        out["rotation"] = (shape["rotation"] + dx * TURN * (0.2 if fine else 1)) % (360 if kind == "gradient" else 180)
+        if kind != "gradient" and dy:
+            f = 1 - dy * 0.05 * (0.2 if fine else 1)     # up grows
+            out["radius"] = [min(max(r * f, 0.01), 1.0) for r in shape["radius"]]
+        return out
+    step = NUDGE * (0.2 if fine else 1)
+    out[key] = [_clamp01(shape[key][0] + dx * step), _clamp01(shape[key][1] + dy * step)]
+    return out
+
+
 BRUSH_STEP = 0.006       # a painted point is kept when it is this far (fraction of the image's shorter side) from the last
 BRUSH_MAX = 1000         # what the engine accepts in one stroke
 

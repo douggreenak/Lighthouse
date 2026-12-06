@@ -66,6 +66,19 @@ class MaskOverlay(Gtk.DrawingArea):
         self.queue_draw()
         self.moved()
 
+    def nudge(self, dx, dy, resize=False, fine=False):
+        """Move or turn the selected mask one keyboard step. False when there is nothing to move."""
+        a = self.get_adjustment()
+        if a is None or a.shape["type"] == "brush":
+            return False
+        shape = geo.nudge(a.shape, dx, dy, resize, fine)
+        a.shape.clear()
+        a.shape.update(shape)
+        self.queue_draw()
+        self.moved()
+        self.released()
+        return True
+
     def _end(self, *_a):
         if self._grab is not None:
             self._grab = None
