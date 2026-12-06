@@ -20,6 +20,7 @@ from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
+from .subject import SubjectFlow  # noqa: E402
 from .spot_overlay import SpotOverlay  # noqa: E402
 from .spot_panel import SpotPanel  # noqa: E402
 from . import spots as spots_mod  # noqa: E402
@@ -176,7 +177,8 @@ class EditorPage(Gtk.Box):
         chead.append(Gtk.Image(icon_name="media-playlist-shuffle-symbolic"))
         chead.append(Gtk.Label(label="Tone curve", css_classes=["title-4"]))
         box.append(Gtk.Expander(label_widget=chead, child=self.curve_panel))
-        self.local_panel = LocalPanel(self._local_changed, self._mask_selected)
+        self.subject = SubjectFlow(self)
+        self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
         head = Gtk.Box(spacing=8)
         head.append(Gtk.Image(icon_name="edit-select-symbolic"))
         head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))

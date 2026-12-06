@@ -80,12 +80,13 @@ def stack(adjustments):
     return [e for a in adjustments for e in a.entries()]
 
 
-def new_adjustment(existing, kind):
-    """A fresh adjustment in the lowest free instance, or None when all are used."""
+def new_adjustment(existing, kind, shape=None):
+    """A fresh adjustment in the lowest free instance, or None when all are used. `shape` is given for a subject
+    (an outline traced by the AI); otherwise it is the default shape of `kind`."""
     used = {a.k for a in existing if not a.removed}
     for k in range(1, MAX_ADJUSTMENTS + 1):
         if k not in used:
-            return Adjustment(k, default_shape(kind))
+            return Adjustment(k, dict(shape) if shape else default_shape(kind))
     return None
 
 

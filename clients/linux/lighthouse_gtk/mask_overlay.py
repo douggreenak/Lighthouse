@@ -17,6 +17,7 @@ class MaskOverlay(Gtk.DrawingArea):
         self.picture, self.get_adjustment, self.moved, self.released = picture, get_adjustment, moved, released
         self._grab = None
         self._start = (0.0, 0.0)
+        self.pick = None          # while choosing a subject: called with the clicked point (fractions of the image)
         self.set_draw_func(self._draw)
         # on the container above, so a press that misses every handle falls through to the picture
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -30,6 +31,15 @@ class MaskOverlay(Gtk.DrawingArea):
         return geo.fit_rect(self.get_width(), self.get_height(), w, h)
 
     def _begin(self, gesture, x, y):
+        if self.pick is not None:
+            rect = self._rect()
+            if rect[2] > 0 and rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3]:
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+                pick, self.pick = self.pick, None
+                pick((x - rect[0]) / rect[2], (y - rect[1]) / rect[3])
+            else:
+                gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
         a = self.get_adjustment()
         if a is None:
             gesture.set_state(Gtk.EventSequenceState.DENIED)
@@ -115,6 +125,18 @@ class MaskOverlay(Gtk.DrawingArea):
                 cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
                 cr.set_line_width(max(shape["size"] * rect[2] * 2, 2))
                 cr.stroke()
+            return
+        if shape["type"] == "path":
+            nodes = shape["nodes"]
+            if len(nodes) >= 3:
+                def at(fx, fy):
+                    return rect[0] + fx * rect[2], rect[1] + fy * rect[3]
+                cr.move_to(*at(nodes[0][0], nodes[0][1]))
+                for i, nd in enumerate(nodes):
+                    nxt = nodes[(i + 1) % len(nodes)]
+                    cr.curve_to(*at(nd[4], nd[5]), *at(nxt[2], nxt[3]), *at(nxt[0], nxt[1]))
+                cr.close_path()
+                stroke()
             return
         if shape["type"] == "gradient":
             ax, ay = hs["anchor"]

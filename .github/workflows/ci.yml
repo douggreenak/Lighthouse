@@ -203,6 +203,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_ingest_presets.py"
           python3 "${SRC_DIR}/clients/linux/test_slideshow.py"
           python3 "${SRC_DIR}/clients/linux/test_mapmath.py"
+          python3 "${SRC_DIR}/clients/linux/test_subject.py"
           python3 "${SRC_DIR}/clients/linux/test_printing.py"
           python3 "${SRC_DIR}/clients/linux/test_curve.py"
           python3 "${SRC_DIR}/clients/linux/test_updater.py"

@@ -32,11 +32,12 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
 class LocalPanel(Gtk.Box):
     """`changed()` is called after any edit; the editor then previews and saves `adjustments`."""
 
-    def __init__(self, changed, selected=None):
+    def __init__(self, changed, selected=None, subject=None):
         """`selected()` is called when another adjustment becomes the one drawn on the picture."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
         self.on_selected = selected or (lambda: None)
+        self.on_subject = subject
         self.selected = None             # the adjustment whose mask is drawn on the picture
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -45,6 +46,11 @@ class LocalPanel(Gtk.Box):
             b = Gtk.Button(label="Add " + label.lower(), css_classes=["flat"])
             b.connect("clicked", lambda _b, kind=kind: self._add(kind))
             add.append(b)
+        if subject:
+            pick = Gtk.Button(label="Select subject", css_classes=["flat"],
+                              tooltip_text="Click the subject and Lighthouse outlines it (runs on this computer)")
+            pick.connect("clicked", lambda _b: self.on_subject())
+            add.append(pick)
         self.append(add)
         self.append(self.cards)
 
@@ -64,15 +70,20 @@ class LocalPanel(Gtk.Box):
         """The mask was moved on the picture: show its new numbers in the sliders."""
         self._rebuild()
 
-    def _add(self, kind):
-        a = local.new_adjustment(self.adjustments, kind)
+    def add_subject(self, shape):
+        """A subject outlined by the AI becomes a new adjustment. False when all six are used."""
+        return self._add("path", shape)
+
+    def _add(self, kind, shape=None):
+        a = local.new_adjustment(self.adjustments, kind, shape)
         if a is None:
-            return
+            return False
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a
         self._rebuild()
         self.on_selected()
         self.changed()
+        return True
 
     def _remove(self, a):
         a.removed = True
@@ -111,7 +122,7 @@ class LocalPanel(Gtk.Box):
         pick.connect("pressed", lambda *_a: self.select(a))
         card.add_controller(pick)
         head = Gtk.Box(spacing=8)
-        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d"}[a.kind] % a.k
+        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d"}[a.kind] % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
         rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
         rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
@@ -138,6 +149,9 @@ class LocalPanel(Gtk.Box):
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
             clear.connect("clicked", lambda _b: (a.shape["points"].clear(), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)
+        elif a.kind == "path":
+            inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "
+                                         "adjusts everything else.", xalign=0, wrap=True, css_classes=["dim-label"]))
         elif a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))
             inner.append(_row("Position down", 0, 100, 1, a.shape["anchor"][1] * 100, shape("anchor", 1, 0.01), 0, "%"))

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Select subject end to end: click the subject, get an outline, it becomes a local adjustment that edits only that
+subject (needs a display and an engine built with AI and the model downloaded).
+
+usage: test_subject_page.py ENGINE_BINARY IMAGE [SCREENSHOT.png]
+"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib  # noqa: E402
+
+from lighthouse_gtk import app as A  # noqa: E402
+from lighthouse_gtk.engine import Engine  # noqa: E402
+
+binary, image = sys.argv[1:3]
+shot = sys.argv[3] if len(sys.argv) > 3 else None
+tmp = tempfile.mkdtemp()
+os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
+shutil.copy(image, tmp + "/p0.jpg")
+eng = Engine(tmp + "/cfg", binary)
+eng.call("import_images", folder=tmp).result(120)
+
+
+def pump(ms):
+    end = GLib.get_monotonic_time() + ms * 1000
+    ctx = GLib.MainContext.default()
+    while GLib.get_monotonic_time() < end:
+        ctx.iteration(False)
+
+
+class App(Adw.Application):
+    def do_activate(self):
+        try:
+            self._run()
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            os._exit(1)
+
+    def _run(self):
+        w = A.LibraryWindow(self, eng)
+        w.set_default_size(1200, 800)
+        w.present()
+        pump(3000)
+        w.open_editor(w.store.get_item(0))
+        pump(5000)
+        ed = w.editor
+        ed.subject.start()
+        pump(3000)                                         # the model is already downloaded: it arms at once
+        assert ed.mask_view.pick is not None, "waiting for a click"
+        rect = ed.mask_view._rect()
+        ed.mask_view.pick, pick = None, ed.mask_view.pick
+        pick(0.5, 0.35)                                    # the mountain
+        pump(15000)
+        adj = ed.local_panel.adjustments
+        assert len(adj) == 1 and adj[0].kind == "path" and len(adj[0].shape["nodes"]) >= 3, adj
+        adj[0].values["exposure.exposure"] = 1.5
+        ed._local_changed()
+        pump(4000)
+        ed.local_panel.refresh()
+        if shot:
+            subprocess.run(["import", "-window", "root", shot], check=False)
+        print("subject page ok", len(adj[0].shape["nodes"]), "nodes")
+        self.quit()
+
+
+App().run([])
