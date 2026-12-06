@@ -39,6 +39,8 @@ CSS = b"""
               border-radius: 0 0 8px 8px; }
 .stars { letter-spacing: 1px; font-size: 0.85em; }
 .viewer-surface { background: @view_bg_color; }
+.slideshow { background: black; }
+.slideshow-caption { color: rgba(255,255,255,0.8); background: rgba(0,0,0,0.45); border-radius: 6px; padding: 4px 10px; }
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
@@ -196,6 +198,8 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.add_action(act)
         photo_menu.append_submenu("Paste only…", only)
         photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
+        photo_menu.append("Slideshow (selected, or all in view)", "win.slideshow")
+        photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Check for updates…", "win.check-updates")
         photo_menu.append("Check library for missing photos…", "win.check-library")
@@ -209,6 +213,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
+                              ("slideshow", lambda *_a: self.slideshow()),
+                              ("slideshow-shuffle", lambda *_a: self.slideshow(True)),
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
@@ -428,6 +434,17 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.toast("Select two or more photos to survey")
             return
         self.nav.push(SurveyPage(self, photos))
+
+    def slideshow(self, shuffle=False):
+        """Full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected."""
+        from .slideshow import SlideshowPage
+        photos = self.picked_photos()
+        if len(photos) < 2:
+            photos = [self.store.get_item(i) for i in range(self.store.get_n_items())]
+        if not photos:
+            self.toast("No photos to show")
+            return
+        self.nav.push(SlideshowPage(self, photos, shuffle=shuffle))
 
     # -- copy and paste settings -----------------------------------------
     def copy_settings(self):
