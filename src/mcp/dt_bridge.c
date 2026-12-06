@@ -1085,9 +1085,55 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       form = dt_masks_create(DT_MASKS_ELLIPSE);
       form->points = g_list_append(NULL, e);
     }
+    else if(type && !strcmp(type, "brush"))
+    {
+      // a stroke: a list of [x, y] points (fractions of the image) joined by a smooth curve, `size` the brush
+      // radius as a fraction of the image, `hardness` and `density` 0..1
+      JsonArray *pts = json_object_has_member(s, "points") ? json_object_get_array_member(s, "points") : NULL;
+      const guint n = pts ? json_array_get_length(pts) : 0;
+      if(n < 1 || n > 1000) { _seterr(err, "a brush shape needs 1 to 1000 'points'"); return FALSE; }
+      const float size = CLAMP((float)_num(s, "size", 0.05), 0.001f, 0.5f);
+      const float hardness = CLAMP((float)_num(s, "hardness", 0.5), 0.0f, 1.0f);
+      const float density = CLAMP((float)_num(s, "density", 1.0), 0.0f, 1.0f);
+      form = dt_masks_create(DT_MASKS_BRUSH);
+      for(guint k = 0; k < n; k++)
+      {
+        JsonArray *pt = json_array_get_array_element(pts, k);
+        if(!pt || json_array_get_length(pt) != 2)
+        {
+          _seterr(err, "brush point %u must be [x, y]", k);
+          g_list_free_full(form->points, free);
+          form->points = NULL;
+          dt_masks_free_form(form);
+          return FALSE;
+        }
+        dt_masks_point_brush_t *bp = calloc(1, sizeof(*bp));
+        bp->corner[0] = CLAMP((float)json_array_get_double_element(pt, 0), 0.0f, 1.0f);
+        bp->corner[1] = CLAMP((float)json_array_get_double_element(pt, 1), 0.0f, 1.0f);
+        bp->ctrl1[0] = bp->ctrl2[0] = bp->corner[0];
+        bp->ctrl1[1] = bp->ctrl2[1] = bp->corner[1];
+        bp->border[0] = bp->border[1] = size;
+        bp->density = density;
+        bp->hardness = hardness;
+        bp->state = DT_MASKS_POINT_STATE_NORMAL;
+        form->points = g_list_append(form->points, bp);
+      }
+      if(n == 1)
+      {
+        // darktable's brush needs two points to have a path; a dab is a stroke of almost no length
+        dt_masks_point_brush_t *first = form->points->data;
+        dt_masks_point_brush_t *second = malloc(sizeof(*second));
+        *second = *first;
+        second->corner[0] = CLAMP(first->corner[0] + 0.002f, 0.0f, 1.0f);
+        if(second->corner[0] == first->corner[0]) second->corner[0] = first->corner[0] - 0.002f;
+        second->ctrl1[0] = second->ctrl2[0] = second->corner[0];
+        form->points = g_list_append(form->points, second);
+      }
+      dt_masks_brush_init_ctrl_points(form);
+    }
     else
     {
-      _seterr(err, "mask shape %u: type must be 'gradient' or 'ellipse'", i);
+      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse' or 'brush'", i);
       return FALSE;
     }
     dt_masks_assign_unique_name(dev, form);
@@ -2718,7 +2764,8 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       const void *p = g_bytes_get_data(r->pts, &len);
       const gboolean grad = (r->type & DT_MASKS_GRADIENT) && len >= sizeof(dt_masks_point_gradient_t);
       const gboolean ell = (r->type & DT_MASKS_ELLIPSE) && len >= sizeof(dt_masks_point_ellipse_t);
-      if(!grad && !ell) continue;
+      const gboolean brush = (r->type & DT_MASKS_BRUSH) && len >= sizeof(dt_masks_point_brush_t);
+      if(!grad && !ell && !brush) continue;
       if(!opened)
       {
         json_builder_set_member_name(b, "mask");
@@ -2748,6 +2795,28 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_add_double_value(b, g->compression);
         json_builder_set_member_name(b, "curvature");
         json_builder_add_double_value(b, g->curvature);
+      }
+      else if(brush)
+      {
+        const dt_masks_point_brush_t *br = p;
+        const int cnt = (int)(len / sizeof(dt_masks_point_brush_t));
+        json_builder_add_string_value(b, "brush");
+        json_builder_set_member_name(b, "points");
+        json_builder_begin_array(b);
+        for(int k = 0; k < cnt; k++)
+        {
+          json_builder_begin_array(b);
+          json_builder_add_double_value(b, br[k].corner[0]);
+          json_builder_add_double_value(b, br[k].corner[1]);
+          json_builder_end_array(b);
+        }
+        json_builder_end_array(b);
+        json_builder_set_member_name(b, "size");
+        json_builder_add_double_value(b, br->border[0]);
+        json_builder_set_member_name(b, "hardness");
+        json_builder_add_double_value(b, br->hardness);
+        json_builder_set_member_name(b, "density");
+        json_builder_add_double_value(b, br->density);
       }
       else
       {

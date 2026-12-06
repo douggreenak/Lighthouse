@@ -1069,6 +1069,8 @@ void dt_masks_normalize_flexi_groups(dt_develop_t *dev);
 
 /** we create a completely new form. */
 dt_masks_form_t *dt_masks_create(dt_masks_type_t type);
+/** give a brush's points smooth control handles (catmull-rom like) */
+void dt_masks_brush_init_ctrl_points(dt_masks_form_t *form);
 /** we create a completely new form and add it to darktable.develop->allforms. */
 dt_masks_form_t *dt_masks_create_ext(dt_masks_type_t type);
 /** replace dev->forms with forms */

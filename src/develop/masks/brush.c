@@ -435,6 +435,12 @@ static void _brush_init_ctrl_points(dt_masks_form_t *form)
   }
 }
 
+// the same smoothing for callers that build a brush from a list of points (the engine's mask API)
+void dt_masks_brush_init_ctrl_points(dt_masks_form_t *form)
+{
+  _brush_init_ctrl_points(form);
+}
+
 
 /** fill the gap between 2 points with an arc of circle */
 /** this function is here because we can have gap in border, esp. if
