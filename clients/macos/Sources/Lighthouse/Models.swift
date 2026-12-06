@@ -212,6 +212,12 @@ final class LibraryModel {
 
     var selectedPhotos: [Photo] { photos.filter { selection.contains($0.id) } }
 
+    /// Print the one selected photo.
+    func printSelected() {
+        guard let photo = selectedPhotos.first, selectedPhotos.count == 1 else { message = "Select the one photo to print"; return }
+        Task { let text = await PrintPhoto.run(photo, engine: engine); if !text.isEmpty { message = text } }
+    }
+
     /// A full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected.
     func startSlideshow(shuffle: Bool, fullScreen: Bool = true) {
         let chosen = selectedPhotos.count > 1 ? selectedPhotos : photos
@@ -271,6 +277,11 @@ final class LibraryModel {
     /// The launch options that act for a person: import Lightroom edits, cull, open the first photo, edit, apply a preset, undo.
     private func drive() async {
         await driveSteps()
+        if let pdf = options.printPDF {
+            let text = await PrintPhoto.run(first, engine: engine, pdf: URL(fileURLWithPath: pdf))
+            FileHandle.standardError.write(Data("drive: print to \(pdf): \(text.isEmpty ? "done" : text)\n".utf8))
+            return
+        }
         if options.slideshow { FileHandle.standardError.write(Data("drive: slideshow steps done\n".utf8)) }
         if let path = options.screenshot, options.isDriving {
             try? await Task.sleep(nanoseconds: UInt64(min(options.screenshotDelay, 3) * 1_000_000_000))
