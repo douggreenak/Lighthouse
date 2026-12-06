@@ -277,11 +277,6 @@ final class LibraryModel {
     /// The launch options that act for a person: import Lightroom edits, cull, open the first photo, edit, apply a preset, undo.
     private func drive() async {
         await driveSteps()
-        if let pdf = options.printPDF {
-            let text = await PrintPhoto.run(first, engine: engine, pdf: URL(fileURLWithPath: pdf))
-            FileHandle.standardError.write(Data("drive: print to \(pdf): \(text.isEmpty ? "done" : text)\n".utf8))
-            return
-        }
         if options.slideshow { FileHandle.standardError.write(Data("drive: slideshow steps done\n".utf8)) }
         if let path = options.screenshot, options.isDriving {
             try? await Task.sleep(nanoseconds: UInt64(min(options.screenshotDelay, 3) * 1_000_000_000))
@@ -296,6 +291,11 @@ final class LibraryModel {
             FileHandle.standardError.write(Data("drive: \(message ?? "no message")\n".utf8))
         }
         guard let first = photos.first else { return }
+        if let pdf = options.printPDF {
+            let text = await PrintPhoto.run(first, engine: engine, pdf: URL(fileURLWithPath: pdf))
+            FileHandle.standardError.write(Data("drive: print to \(pdf): \(text.isEmpty ? "done" : text)\n".utf8))
+            return
+        }
         if options.slideshow { startSlideshow(shuffle: false, fullScreen: false); try? await Task.sleep(nanoseconds: 5_000_000_000); return }
         if let keys = options.cull { for c in keys { _ = handleRatingKey(String(c), for: [first]) } }
         guard options.openFirst else { return }
