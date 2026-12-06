@@ -271,6 +271,7 @@ final class LibraryModel {
     /// The launch options that act for a person: import Lightroom edits, cull, open the first photo, edit, apply a preset, undo.
     private func drive() async {
         await driveSteps()
+        if options.slideshow { FileHandle.standardError.write(Data("drive: slideshow steps done\n".utf8)) }
         if let path = options.screenshot, options.isDriving {
             try? await Task.sleep(nanoseconds: UInt64(min(options.screenshotDelay, 3) * 1_000_000_000))
             AppDelegate.saveScreenshot(path)
