@@ -29,6 +29,7 @@ PAGES = [
     ("more", "Map, slideshow, print, export", "docs-site/content/more.md"),
     ("lightroom", "Moving from Lightroom", "doc/MIGRATING_FROM_LIGHTROOM.md"),
     ("shortcuts", "Keyboard shortcuts", "docs-site/content/shortcuts.md"),
+    ("limits", "Known limits", "docs-site/content/limits.md"),
     ("troubleshooting", "Troubleshooting", "docs-site/content/troubleshooting.md"),
     ("changelog", "Release notes", "CHANGELOG.md"),
     ("engine-api", "Engine API (developers)", "doc/ENGINE_API.md"),

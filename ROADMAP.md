@@ -6,37 +6,38 @@ Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/iss
 
 ## Where we are
 
-Released: v0.4.0 (HSL panel, copy and paste settings, library health, faster previews). Before that, v0.3.0 (native clients for Linux, macOS and Windows), v0.2.0 and v0.1.0.
+Lighthouse 1.0 is the first release that covers a Lightroom Classic workflow end to end on all three systems: import, cull, edit (including local adjustments, healing and subject selection), export, and bring a Lightroom catalog across. The latest release is on the [releases page](https://github.com/douggreenak/Lighthouse/releases); what changed in each is in [CHANGELOG.md](CHANGELOG.md).
 
-- The engine has cached thumbnails, a live `preview` that skips stale requests, and refuses a second engine on one library. Preview is about 0.5 s at 512 px, short of the 100 ms goal (#46).
-- A GTK 4 + libadwaita client for Linux: library, viewer, seven edit panels with 81 sliders, undo and redo, histogram, culling keys, filters, presets, 100% zoom and pan, export.
-- A SwiftUI client for macOS, run and driven on a real Mac: the same, plus filters, histogram, presets with undo, and Lightroom import.
-- A WinUI 3 client for Windows with the same features as the other two (library, viewer with 81 sliders, histogram, undo, presets, zoom, culling keys, filters, export, Lightroom import). Run on a real Windows PC against the real engine; light mode and clicking through the menus are still unchecked.
+- A native client for each system: GTK 4 + libadwaita on Linux, SwiftUI on macOS, WinUI 3 on Windows, over one headless engine with a documented API ([doc/ENGINE_API.md](doc/ENGINE_API.md)).
+- Installers: a `.deb` and an AppImage for Linux, a `.dmg` for each Mac architecture, a Windows installer. None is signed or notarized, by choice.
+- Documentation site: https://douggreenak.github.io/Lighthouse/
 
-Still true of v0.2.0:
+### What 1.0 means
 
-- The full desktop editor under the Lighthouse name, theme and icon, with a Lightroom-style Basic panel.
-- `tools/lrcat2xmp.py` carries ratings, labels and keywords over from a Lightroom catalog (tested on a synthetic catalog only).
-- Installers for Linux, Windows and macOS, built by CI and never installed on a real machine yet.
+Lighthouse 1.0 is a promise about what works, not about what is missing. The limits, stated up front:
+
+- **Not signed.** macOS and Windows warn on first run. The install page says how to get past it.
+- **Lightroom import is partial.** Ratings, labels, flags, keywords, collections, simple smart collections, virtual copies, crops, curves, color grading, HSL and the basic sliders come across. Local adjustments, spot removal, black and white, AI masks and camera profiles do not; the import names them. See [doc/MIGRATING_FROM_LIGHTROOM.md](doc/MIGRATING_FROM_LIGHTROOM.md).
+- **Subject selection only.** Sky and background masks are not in (#53). Subject selection is not in the Intel Mac build.
+- **Accessibility is partly done.** Every control has an accessible name and the sliders work from the keyboard, but painting a brush, placing spots and dragging crop or mask handles need a pointer, and no screen reader pass has been done (#45).
+- **Preview speed.** About 0.1 s for a JPEG at 512 px; raw files and larger sizes are slower (#46).
+- **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and one Windows PC.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
 
 ## Milestones
 
 | Milestone | Focus | Status |
 |---|---|---|
-| [v0.3 Foundations](https://github.com/douggreenak/Lighthouse/milestone/1) | Engine API (thumbnails, live preview, events), CI and tests, install testing | in progress |
-| [v0.4 Linux native client](https://github.com/douggreenak/Lighthouse/milestone/2) | GTK 4 + libadwaita: library, viewer, edit panels, export, Flatpak | client done, packaging left |
-| [v0.5 macOS native client](https://github.com/douggreenak/Lighthouse/milestone/3) | SwiftUI with Liquid Glass, same scope | client done, signing left |
-| [v0.6 Windows native client](https://github.com/douggreenak/Lighthouse/milestone/4) | WinUI 3 with Mica, same scope | started, never run |
-| [v0.7 Lightroom migration](https://github.com/douggreenak/Lighthouse/milestone/5) | Develop settings, collections, presets, virtual copies | planned |
-| [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, tether, sync | planned |
+| v0.3 to v0.6 | Engine API, the three native clients | done |
+| v0.7 Lightroom migration | Develop settings, collections, presets, virtual copies | done as far as the notes above say |
+| [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, slideshow, culling | done |
+| [v1.1 Polish](https://github.com/douggreenak/Lighthouse/milestone/7) | Sky and background masks, card detection, preview speed, screen reader pass | planned |
 
 ## Next up, in order
 
-1. **Get the clients into people's hands.** Nothing native can be installed yet: Flatpak (#19), signed and notarized macOS build (#25), Windows installer (#30), and an install test of what CI already builds (#8).
-2. **Finish the native clients.** Windows and macOS are run on real machines against the real engine (issues #26 to #29 closed). Left: light mode and menu flyouts on Windows, signing and installers (#25, #30), and a macOS build for Intel as well as arm64.
-3. **Preview speed (#46).** About 0.5 s at 512 px against a 100 ms goal. The cost is rebuilding the pixelpipe on every call; keeping one pipe per open photo and changing only the modules that moved is the way to get there.
-4. **Lightroom migration (#31 to #35).** The reason most people will try this. Develop settings first, because a catalog without its edits is not a migration.
-5. **Local adjustments and healing (#36, #38).** The largest functional gap in daily use. The engine has masks and retouch; the work is a native editing surface for them. Local adjustments (#36) are in: gradient and radial masks driven by sliders in all three clients. Still to do: dragging masks on the photo, brush masks, and healing (#38).
+1. **Lightroom local adjustments on import.** The reason many people will try this and the largest gap in the importer. Needs a catalog that contains graduated filters, radial filters and brushes to build against.
+2. **Preview speed (#46).** A persistent develop and pipe per open photo.
+3. **Accessibility (#45).** Keyboard operation of the picture-area tools, then a pass with Orca, NVDA and VoiceOver.
+4. **Sky and background masks (#53)** and **card detection (#54).**
 
 ## Ideas for making it better
 
