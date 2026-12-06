@@ -70,6 +70,7 @@
               "blob_hex": { "type": "string" },
               "multi_priority": { "type": "integer", "description": "which instance of the module; 0 is the main one. A local adjustment is its own instance (1, 2, ...)" },
               "create": { "type": "boolean", "description": "with multi_priority above 0: add that instance when the image does not have it yet" },
+              "spots": { "type": "array", "description": "retouch only: spot removal and healing. Each spot is {target:[x,y], source:[x,y] (clone and heal), radius (fraction of the shorter side), feather, algo: clone|heal|blur|fill, blur_radius, color:[r,g,b] (fill)}; coordinates are fractions of the image. Replaces the instance's earlier spots", "items": { "type": "object" } },
               "mask": { "type": "object", "description": "limit this instance to part of the picture. shapes: a list of {type:'gradient', anchor:[x,y], rotation (degrees; 0 affects above the anchor), compression (0.001-1, small is a sharp edge), curvature} or {type:'ellipse', center:[x,y], radius:[rx,ry], rotation, border (feather)} or {type:'brush', points:[[x,y],...] (1 to 1000, joined by a smooth curve), size (radius, fraction of the image width), hardness 0-1, density 0-1}; coordinates are fractions of the image. opacity 0-100, invert swaps inside and outside. Replaces the instance's earlier mask", "properties": { "shapes": { "type": "array", "items": { "type": "object" } }, "opacity": { "type": "number" }, "invert": { "type": "boolean" } }, "required": ["shapes"] },
               "curve": { "type": ["object", "array"], "description": "rgbcurve only: set a channel's tone curve, or an array of them (one per channel). nodes is 2 to 20 points [x, y], x rising within 0-1; channel 0 is the linked curve (mode linked) or red (mode independent), 1 and 2 green and blue; type is cubic, catmull or monotone; mode is linked (one curve for all channels, the default) or independent. get_history reports it back as `curves`, each with its mode", "properties": { "channel": { "type": "integer" }, "mode": { "type": "string", "enum": ["linked", "independent"] }, "nodes": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } }, "type": { "type": "string" } }, "required": ["nodes"] },
               "enabled": { "type": "boolean" }
@@ -266,7 +267,7 @@
   },
   {
     "name": "get_history",
-    "description": "Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). An instance with a drawn gradient, ellipse or brush mask also has `mask` in the same shape a render stack entry takes.",
+    "description": "Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). A retouch instance also lists its `spots`. An instance with a drawn gradient, ellipse or brush mask also has `mask` in the same shape a render stack entry takes.",
     "inputSchema": {
       "type": "object",
       "properties": { "imgid": { "type": "integer" } },

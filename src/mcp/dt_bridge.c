@@ -1228,6 +1228,82 @@ static gboolean _apply_curve(const char *op, uint8_t *blob, size_t size, JsonObj
   return TRUE;
 }
 
+
+// retouch (spot removal and healing): the first part of its parameters is the table of forms, one circle per spot
+// (src/iop/retouch.c:74, :99). The mirror below must match it; the size is checked against the module's own
+typedef struct
+{
+  int formid, scale, algorithm, blur_type;
+  float blur_radius;
+  int fill_mode;
+  float fill_color[3];
+  float fill_brightness;
+  int distort_mode;
+} _rt_form_t;
+#define _RT_FORMS 300
+
+// entry "spots": [{target:[x,y], source:[x,y], radius, feather, algo: clone|heal|blur|fill, blur_radius, color:[r,g,b]}]
+// coordinates are fractions of the image, radius a fraction of its shorter side. Replaces the instance's earlier spots
+static gboolean _apply_spots(dt_develop_t *dev, dt_iop_module_t *mod, JsonArray *spots, char **err)
+{
+  const guint n = json_array_get_length(spots);
+  if(n < 1 || n > _RT_FORMS) { _seterr(err, "'spots' needs 1 to %d spots", _RT_FORMS); return FALSE; }
+  if(g_strcmp0(mod->op, "retouch") || (size_t)mod->params_size < _RT_FORMS * sizeof(_rt_form_t))
+  {
+    _seterr(err, "'spots' is only supported for retouch");
+    return FALSE;
+  }
+  _rt_form_t *rt = (_rt_form_t *)mod->params;
+  memset(rt, 0, _RT_FORMS * sizeof(_rt_form_t));
+  _clear_module_mask(dev, mod);
+  dt_masks_module_group_create(dev, mod);
+  for(guint i = 0; i < n; i++)
+  {
+    JsonObject *s = json_array_get_object_element(spots, i);
+    if(!s) { _seterr(err, "spot %u must be an object", i); return FALSE; }
+    const char *algo = json_object_has_member(s, "algo") ? json_object_get_string_member(s, "algo") : "heal";
+    int a;
+    if(!g_strcmp0(algo, "clone")) a = 1;
+    else if(!g_strcmp0(algo, "heal")) a = 2;
+    else if(!g_strcmp0(algo, "blur")) a = 3;
+    else if(!g_strcmp0(algo, "fill")) a = 4;
+    else { _seterr(err, "spot %u: algo must be clone, heal, blur or fill", i); return FALSE; }
+    dt_masks_point_circle_t *c = calloc(1, sizeof(*c));
+    float source[2] = { 0, 0 };
+    if(!_pair(s, "target", c->center, err) || ((a == 1 || a == 2) && !_pair(s, "source", source, err)))
+    {
+      free(c);
+      return FALSE;
+    }
+    c->radius = CLAMP((float)_num(s, "radius", 0.03), 0.002f, 0.5f);
+    c->border = CLAMP((float)_num(s, "feather", 0.02), 0.0f, 0.5f);
+    dt_masks_form_t *form = dt_masks_create(DT_MASKS_CIRCLE | ((a == 1 || a == 2) ? DT_MASKS_CLONE : DT_MASKS_NON_CLONE));
+    form->points = g_list_append(NULL, c);
+    form->source[0] = source[0];
+    form->source[1] = source[1];
+    dt_masks_assign_unique_name(dev, form);
+    dev->forms = g_list_append(dev->forms, form);
+    dt_masks_group_insert_point(dev, mod, form);
+    rt[i].formid = form->formid;
+    rt[i].scale = 0;
+    rt[i].algorithm = a;
+    rt[i].distort_mode = 2;
+    rt[i].blur_type = 0;
+    rt[i].blur_radius = (float)CLAMP(_num(s, "blur_radius", 10.0), 0.1, 200.0);
+    if(json_object_has_member(s, "color"))
+    {
+      JsonArray *col = json_object_get_array_member(s, "color");
+      if(col && json_array_get_length(col) == 3)
+      {
+        rt[i].fill_mode = 1;
+        for(int k = 0; k < 3; k++) rt[i].fill_color[k] = (float)json_array_get_double_element(col, k);
+      }
+    }
+  }
+  dt_dev_add_masks_history_item_ext(dev, mod, TRUE, TRUE);
+  return TRUE;
+}
+
 static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
 {
   const char *op = json_object_has_member(entry, "operation")
@@ -1371,6 +1447,12 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
     JsonNode *mn = json_object_get_member(entry, "mask");
     if(!JSON_NODE_HOLDS_OBJECT(mn)) { _seterr(err, "'mask' for '%s' must be an object", op); return FALSE; }
     if(!_apply_mask(dev, mod, json_node_get_object(mn), err)) return FALSE;
+  }
+  if(json_object_has_member(entry, "spots"))
+  {
+    JsonArray *sp = json_object_get_array_member(entry, "spots");
+    if(!sp) { _seterr(err, "'spots' for '%s' must be an array", op); return FALSE; }
+    if(!_apply_spots(dev, mod, sp, err)) return FALSE;
   }
   dt_dev_add_history_item_ext(dev, mod, enabled, TRUE);
   return TRUE;
@@ -2849,6 +2931,69 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
   g_array_free(members, TRUE);
 }
 
+
+// the spots of a retouch step, in the shape an entry's "spots" takes: each form listed in the parameters' table, with
+// its circle and clone source read from the step's saved forms
+static void _history_spots_json(sqlite3 *db, const int imgid, const int num, const void *blob, const int blen,
+                                JsonBuilder *b)
+{
+  if(!blob || (size_t)blen < _RT_FORMS * sizeof(_rt_form_t)) return;
+  const _rt_form_t *rt = blob;
+  gboolean opened = FALSE;
+  for(int i = 0; i < _RT_FORMS; i++)
+  {
+    if(rt[i].algorithm < 1 || rt[i].algorithm > 4 || !dt_is_valid_maskid(rt[i].formid)) continue;
+    sqlite3_stmt *st = NULL;
+    const char *q = "SELECT form, points, source FROM main.masks_history WHERE imgid = ?1 AND num = ?2 AND formid = ?3";
+    if(sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK) continue;
+    sqlite3_bind_int(st, 1, imgid);
+    sqlite3_bind_int(st, 2, num);
+    sqlite3_bind_int(st, 3, rt[i].formid);
+    if(sqlite3_step(st) == SQLITE_ROW && (sqlite3_column_int(st, 0) & DT_MASKS_CIRCLE)
+       && (size_t)sqlite3_column_bytes(st, 1) >= sizeof(dt_masks_point_circle_t))
+    {
+      const dt_masks_point_circle_t *c = sqlite3_column_blob(st, 1);
+      const int slen = sqlite3_column_bytes(st, 2);
+      const float *src = slen >= (int)(2 * sizeof(float)) ? sqlite3_column_blob(st, 2) : NULL;
+      if(!opened)
+      {
+        json_builder_set_member_name(b, "spots");
+        json_builder_begin_array(b);
+        opened = TRUE;
+      }
+      static const char *names[] = { "", "clone", "heal", "blur", "fill" };
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "algo");
+      json_builder_add_string_value(b, names[rt[i].algorithm]);
+      json_builder_set_member_name(b, "target");
+      json_builder_begin_array(b);
+      json_builder_add_double_value(b, c->center[0]);
+      json_builder_add_double_value(b, c->center[1]);
+      json_builder_end_array(b);
+      if(src && (rt[i].algorithm == 1 || rt[i].algorithm == 2))
+      {
+        json_builder_set_member_name(b, "source");
+        json_builder_begin_array(b);
+        json_builder_add_double_value(b, src[0]);
+        json_builder_add_double_value(b, src[1]);
+        json_builder_end_array(b);
+      }
+      json_builder_set_member_name(b, "radius");
+      json_builder_add_double_value(b, c->radius);
+      json_builder_set_member_name(b, "feather");
+      json_builder_add_double_value(b, c->border);
+      if(rt[i].algorithm == 3)
+      {
+        json_builder_set_member_name(b, "blur_radius");
+        json_builder_add_double_value(b, rt[i].blur_radius);
+      }
+      json_builder_end_object(b);
+    }
+    sqlite3_finalize(st);
+  }
+  if(opened) json_builder_end_array(b);
+}
+
 char *dt_bridge_get_history_json(int imgid, char **err)
 {
   // an empty array would otherwise read as "this image has no edits"
@@ -2942,6 +3087,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
       json_builder_end_array(b);
     }
     _history_mask_json(db, imgid, num, sqlite3_column_blob(st, 7), sqlite3_column_bytes(st, 7), b);
+    if(op && !strcmp(op, "retouch")) _history_spots_json(db, imgid, num, blob, blen, b);
     json_builder_end_object(b);
   }
   sqlite3_finalize(st);
