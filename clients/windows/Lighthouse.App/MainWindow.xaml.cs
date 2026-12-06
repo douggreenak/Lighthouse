@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
     private bool _zoomFirst;
     private readonly List<(string Key, double Value)> _sets = [];
     private string? _addLocal;
+    private bool _slideshow;
     private double _zoomSteps;
     private bool _liftCurve;
     private string? _presetName;
@@ -80,6 +81,7 @@ public sealed partial class MainWindow : Window
                 case "--screenshot" when next is not null: _screenshot = next; break;
                 case "--screenshot-delay" when next is not null && double.TryParse(next, out var d): _screenshotDelay = d; break;
                 case "--section" when next is not null: EditorView.InitialSection = next; break;                 // for screenshots: the panel to open
+                case "--slideshow": _slideshow = true; break;
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
                 case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,
@@ -119,6 +121,12 @@ public sealed partial class MainWindow : Window
                 _syncingFilter = false;
                 OnFilterChanged(this, new RoutedEventArgs());
                 await Task.Delay(1500);
+            }
+            if (_slideshow && _photos.Count > 0)
+            {
+                await Task.Delay(1500);
+                StartSlideshow(false);       // for testing: the slideshow over the whole library
+                await Task.Delay(12000);
             }
             if (_openFirst && _photos.Count > 0)
             {
