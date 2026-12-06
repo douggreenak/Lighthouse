@@ -6,7 +6,7 @@
   <name>Lighthouse</name>
   <summary>Photo library and non-destructive raw editor</summary>
   <description>
-    <p>Lighthouse is a photo library and non-destructive raw editor for people who want a Lightroom Classic style workflow without a subscription. It is built on darktable's engine.</p>
+    <p>Lighthouse is a photo library and non-destructive raw editor for people who want a Lightroom Classic style workflow without a subscription.</p>
     <p>Import and cull photos, rate and label them, edit with sliders, tone curve, masks and spot removal, copy edits between photos, and export.</p>
   </description>
   <launchable type="desktop-id">io.github.douggreenak.Lighthouse.desktop</launchable>

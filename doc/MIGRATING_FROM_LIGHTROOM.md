@@ -46,7 +46,7 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 | HSL: hue, saturation and luminance for eight colors | Color panel |
 
 The sliders use Lightroom's own scales where there is a counterpart, so a value usually carries over one
-to one. The engine is darktable, though, and a module like Highlights or Dehaze is not the same algorithm
+to one. The engine is not Adobe's, though, and a module like Highlights or Dehaze is not the same algorithm
 as Adobe's, so the same number will not look pixel-identical. Treat an imported edit as a starting point
 and check it.
 
@@ -61,8 +61,8 @@ These are reported by name in the import summary rather than dropped silently.
 - **Snapshots, history steps and soft proofing.**
 - **Develop presets with these features** apply only the part that maps.
 
-For the things darktable does that these clients do not (masks, healing, curves), the full darktable
-editor is still in the application.
+The engine can do more than these clients show (parametric masks, curves beyond the tone curve and many
+modules); that editor is still in the application.
 
 ## Things to know
 

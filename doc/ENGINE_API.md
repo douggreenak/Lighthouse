@@ -53,7 +53,7 @@ A client that asked for notifications should ignore any message that has no `id`
 
 ### `list_modules`
 
-List all darktable processing modules with their current param version and whether they expose introspection.
+List all the engine processing modules with their current param version and whether they expose introspection.
 
 No arguments.
 
@@ -93,7 +93,7 @@ Develop a raw (by input.path or input.imgid) through the base pipeline plus an o
 | `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 1024x1024 |
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 1024x1024 |
 | `stack` | array of object | no | edits layered on top of the base state and written to the image's own history, so they persist; run the server with --read-only, or against an in-memory library, to render without committing |
-| `disable_tone_mappers` | boolean | no | switch off whichever tone mapper darktable auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it |
+| `disable_tone_mappers` | boolean | no | switch off whichever tone mapper the engine auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. applied before `stack`, so the two compose: history_end picks the base state and stack adds edits on top of it. WARNING: combined with a stack this rewrites the image's history -- entries past history_end are dropped for good. on its own it changes nothing |
 
 ### `thumbnail`
@@ -126,12 +126,12 @@ Like render, but returns per-channel statistics (min/max/mean/p1/p50/p99 + clip 
 | `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 512x512 |
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 512x512 |
 | `stack` | array of object | no | edits layered on top of the base state and written to the image's own history, so they persist; run the server with --read-only, or against an in-memory library, to render without committing |
-| `disable_tone_mappers` | boolean | no | switch off whichever tone mapper darktable auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it |
+| `disable_tone_mappers` | boolean | no | switch off whichever tone mapper the engine auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. applied before `stack`, so the two compose: history_end picks the base state and stack adds edits on top of it. WARNING: combined with a stack this rewrites the image's history -- entries past history_end are dropped for good. on its own it changes nothing |
 
 ### `import_images`
 
-add files to the library so they can be edited, rated and exported by imgid. this is the way images should enter darktable: rendering by input.path instead imports the file only for that one request and then removes it again, keeping nothing. give 'paths', or a 'folder' to add a whole shoot
+add files to the library so they can be edited, rated and exported by imgid. this is the way images should enter the engine: rendering by input.path instead imports the file only for that one request and then removes it again, keeping nothing. give 'paths', or a 'folder' to add a whole shoot
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -184,7 +184,7 @@ Select a subject: click on it (and, to refine, click what to leave out) and get 
 
 ### `list_film_rolls`
 
-the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls
+the library's film rolls: `name` as the engine displays it, the full `folder` path, and the image count. a film roll is the engine's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls
 
 No arguments.
 
@@ -228,7 +228,7 @@ Copy photos from a card or folder into a destination folder, then import the cop
 
 ### `list_tags`
 
-The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' ("Lightroom|Collections|Trips"); darktable's own internal tags are left out.
+The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' ("Lightroom|Collections|Trips"); the internal tags are left out.
 
 No arguments.
 
@@ -291,7 +291,7 @@ camera, lens, exposure and sensor data for one image: ISO, shutter, aperture, fo
 
 ### `list_conf`
 
-list darktable's declared configuration settings with their current value, type, default and allowed range. read-only: a setting is changed by restarting the server with --conf key=value, which keeps every result within one session comparable
+list the engine's declared configuration settings with their current value, type, default and allowed range. read-only: a setting is changed by restarting the server with --conf key=value, which keeps every result within one session comparable
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -327,7 +327,7 @@ set or toggle a color label on one or more images
 
 ### `list_styles`
 
-List saved darktable styles as { total, styles: [{name, description}] }. total counts every match, so a 'limit' that cut the list short is visible.
+List saved the engine styles as { total, styles: [{name, description}] }. total counts every match, so a 'limit' that cut the list short is visible.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -373,18 +373,18 @@ Import a .dtstyle file into the styles database.
 
 ### `export_images`
 
-Develop and write image files: one image via input, or several via imgids. names a target with out_path/out_dir, or leaves it to darktable's configured export location. reports the paths written, and under skipped/skipped_paths any target left alone because a file was already there and darktable's conflict policy says to skip.
+Develop and write image files: one image via input, or several via imgids. names a target with out_path/out_dir, or leaves it to the engine's configured export location. reports the paths written, and under skipped/skipped_paths any target left alone because a file was already there and the engine's conflict policy says to skip.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `input` | object | no |  |
-| `out_path` | string | no | destination file for a single image. omit out_path and out_dir to let darktable choose, which by default is $(FILE_FOLDER)/darktable_exported/ beside each source file |
-| `format` | string | no | output format: jpeg, png, tiff, webp, jxl, avif, exr, pfm, ppm, j2k (whichever your build has). inferred from out_path's extension when omitted, else darktable's configured export format, which ships as jpeg |
+| `out_path` | string | no | destination file for a single image. omit out_path and out_dir to let the engine choose, which by default is $(FILE_FOLDER)/darktable_exported/ beside each source file |
+| `format` | string | no | output format: jpeg, png, tiff, webp, jxl, avif, exr, pfm, ppm, j2k (whichever your build has). inferred from out_path's extension when omitted, else the engine's configured export format, which ships as jpeg |
 | `quality` | integer | no | encoder quality for the lossy formats (jpeg, webp, jxl, avif); the format's configured default is used when omitted |
 | `upscale` | boolean | no | allow the export to be larger than the source image |
 | `high_quality` | boolean | no | high quality resampling: slower, better on big downscales |
-| `imgids` | array of integer | no | export every one of these instead of a single input; pair with out_dir, or omit it to use darktable's configured export location |
-| `out_dir` | string | no | destination directory for imgids; each file is named after its source. omit it and every image goes where darktable's own export would put it |
-| `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as darktable's own export does |
-| `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as darktable's own export does |
+| `imgids` | array of integer | no | export every one of these instead of a single input; pair with out_dir, or omit it to use the engine's configured export location |
+| `out_dir` | string | no | destination directory for imgids; each file is named after its source. omit it and every image goes where the engine's own export would put it |
+| `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
+| `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image |

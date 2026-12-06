@@ -85,7 +85,7 @@ for something you did not see working.
   (`macos client: ...`); end the message with the Co-Authored-By trailer your
   harness gives you. Every commit should build. Never push to the `upstream`
   remote (it is push-disabled); use `gh ... -R douggreenak/Lighthouse`.
-- `AGENTS.md` at the repo root is darktable's upstream guidance for the C code;
+- `AGENTS.md` at the repo root is upstream's guidance for the C code;
   where it says humans commit, the owner's standing instruction above wins.
 - Keep user-visible text honest: do not claim Liquid Glass or anything else
   works until you have seen it.
@@ -96,7 +96,7 @@ The Mac client goes further than `clients/linux`: filter bar (stars, color,
 rejects, file name), sort, grid size, sidebar quick filters, 0-5, X and 6-9
 keys, a Photo menu, context menu, drag-and-drop import, Show in Finder, a
 filmstrip, 100% zoom, before/after (`\`), clipping overlay (J), histogram,
-photo info, undo/redo, presets (darktable styles: apply, save, import),
+photo info, undo/redo, presets (styles: apply, save, import),
 copy/paste settings, reset, and the Basic, Tone Equalizer, Color Grading,
 Detail, Effects and Geometry panels (crop aspect presets included).
 

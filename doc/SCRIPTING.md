@@ -1,6 +1,6 @@
 # Scripting Lighthouse
 
-darktable has a Lua API. Lighthouse does not carry it into the native clients: the three clients
+The engine has a Lua API. Lighthouse does not carry it into the native clients: the three clients
 (GTK, SwiftUI, WinUI) have no Lua host, and a script that pokes at one client's widgets could not run in the
 others. What carries over is the part that matters for automation, and it is the same on every platform:
 

@@ -22,7 +22,7 @@ talks JSON-RPC. No GTK in the engine path, so each UI is written once, natively.
 
 ```
  SwiftUI app  --\
- WinUI 3 app  ---+-- JSON-RPC over stdio --> lighthouse-engine (libdarktable)
+ WinUI 3 app  ---+-- JSON-RPC over stdio --> lighthouse-engine (the engine library)
  GTK4 app     --/
 ```
 

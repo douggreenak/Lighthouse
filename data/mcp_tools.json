@@ -1,7 +1,7 @@
 [
   {
     "name": "list_modules",
-    "description": "List all darktable processing modules with their current param version and whether they expose introspection.",
+    "description": "List all the engine processing modules with their current param version and whether they expose introspection.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
   },
   {
@@ -78,7 +78,7 @@
             "required": ["operation"]
           }
         },
-        "disable_tone_mappers": { "description": "switch off whichever tone mapper darktable auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it", "type": "boolean" },
+        "disable_tone_mappers": { "description": "switch off whichever tone mapper the engine auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it", "type": "boolean" },
         "history_end": { "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. applied before `stack`, so the two compose: history_end picks the base state and stack adds edits on top of it. WARNING: combined with a stack this rewrites the image's history -- entries past history_end are dropped for good. on its own it changes nothing", "type": "integer" }
       },
       "required": ["input"],
@@ -133,7 +133,7 @@
         "width": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 512x512", "type": "integer" },
         "height": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained, which then limits by the other alone but never enlarges past the image's own size; give both to upscale. with neither given, defaults to 512x512", "type": "integer" },
         "stack": { "description": "edits layered on top of the base state and written to the image's own history, so they persist; run the server with --read-only, or against an in-memory library, to render without committing", "type": "array", "items": { "type": "object" } },
-        "disable_tone_mappers": { "description": "switch off whichever tone mapper darktable auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it", "type": "boolean" },
+        "disable_tone_mappers": { "description": "switch off whichever tone mapper the engine auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it", "type": "boolean" },
         "history_end": { "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. applied before `stack`, so the two compose: history_end picks the base state and stack adds edits on top of it. WARNING: combined with a stack this rewrites the image's history -- entries past history_end are dropped for good. on its own it changes nothing", "type": "integer" }
       },
       "required": ["input"],
@@ -142,7 +142,7 @@
   },
   {
     "name": "import_images",
-    "description": "add files to the library so they can be edited, rated and exported by imgid. this is the way images should enter darktable: rendering by input.path instead imports the file only for that one request and then removes it again, keeping nothing. give 'paths', or a 'folder' to add a whole shoot",
+    "description": "add files to the library so they can be edited, rated and exported by imgid. this is the way images should enter the engine: rendering by input.path instead imports the file only for that one request and then removes it again, keeping nothing. give 'paths', or a 'folder' to add a whole shoot",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -215,7 +215,7 @@
   },
   {
     "name": "list_film_rolls",
-    "description": "the library's film rolls: `name` as darktable displays it, the full `folder` path, and the image count. a film roll is darktable's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls",
+    "description": "the library's film rolls: `name` as the engine displays it, the full `folder` path, and the image count. a film roll is the engine's unit for an imported folder. list them to discover what list_images can filter on -- `film_roll` for an exact id, or `folder` for a substring that also spans a parent directory holding several rolls",
     "inputSchema": { "type": "object", "properties": {} }
   },
   {
@@ -268,7 +268,7 @@
   },
   {
     "name": "list_tags",
-    "description": "The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' (\"Lightroom|Collections|Trips\"); darktable's own internal tags are left out.",
+    "description": "The tags (keywords) in the library with how many photos carry each. A hierarchy is written with '|' (\"Lightroom|Collections|Trips\"); the internal tags are left out.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
   },
   {
@@ -348,7 +348,7 @@
   },
   {
     "name": "list_conf",
-    "description": "list darktable's declared configuration settings with their current value, type, default and allowed range. read-only: a setting is changed by restarting the server with --conf key=value, which keeps every result within one session comparable",
+    "description": "list the engine's declared configuration settings with their current value, type, default and allowed range. read-only: a setting is changed by restarting the server with --conf key=value, which keeps every result within one session comparable",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -395,7 +395,7 @@
   },
   {
     "name": "list_styles",
-    "description": "List saved darktable styles as { total, styles: [{name, description}] }. total counts every match, so a 'limit' that cut the list short is visible.",
+    "description": "List saved the engine styles as { total, styles: [{name, description}] }. total counts every match, so a 'limit' that cut the list short is visible.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -457,7 +457,7 @@
   },
   {
     "name": "export_images",
-    "description": "Develop and write image files: one image via input, or several via imgids. names a target with out_path/out_dir, or leaves it to darktable's configured export location. reports the paths written, and under skipped/skipped_paths any target left alone because a file was already there and darktable's conflict policy says to skip.",
+    "description": "Develop and write image files: one image via input, or several via imgids. names a target with out_path/out_dir, or leaves it to the engine's configured export location. reports the paths written, and under skipped/skipped_paths any target left alone because a file was already there and the engine's conflict policy says to skip.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -468,15 +468,15 @@
             "imgid": { "type": "integer" }
           }
         },
-        "out_path": { "description": "destination file for a single image. omit out_path and out_dir to let darktable choose, which by default is $(FILE_FOLDER)/darktable_exported/ beside each source file", "type": "string" },
-        "format": { "description": "output format: jpeg, png, tiff, webp, jxl, avif, exr, pfm, ppm, j2k (whichever your build has). inferred from out_path's extension when omitted, else darktable's configured export format, which ships as jpeg", "type": "string" },
+        "out_path": { "description": "destination file for a single image. omit out_path and out_dir to let the engine choose, which by default is $(FILE_FOLDER)/darktable_exported/ beside each source file", "type": "string" },
+        "format": { "description": "output format: jpeg, png, tiff, webp, jxl, avif, exr, pfm, ppm, j2k (whichever your build has). inferred from out_path's extension when omitted, else the engine's configured export format, which ships as jpeg", "type": "string" },
         "quality": { "description": "encoder quality for the lossy formats (jpeg, webp, jxl, avif); the format's configured default is used when omitted", "type": "integer" },
         "upscale": { "description": "allow the export to be larger than the source image", "type": "boolean" },
         "high_quality": { "description": "high quality resampling: slower, better on big downscales", "type": "boolean" },
-        "imgids": { "description": "export every one of these instead of a single input; pair with out_dir, or omit it to use darktable's configured export location", "type": "array", "items": { "type": "integer" } },
-        "out_dir": { "description": "destination directory for imgids; each file is named after its source. omit it and every image goes where darktable's own export would put it", "type": "string" },
-        "width": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as darktable's own export does", "type": "integer" },
-        "height": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as darktable's own export does", "type": "integer" },
+        "imgids": { "description": "export every one of these instead of a single input; pair with out_dir, or omit it to use the engine's configured export location", "type": "array", "items": { "type": "integer" } },
+        "out_dir": { "description": "destination directory for imgids; each file is named after its source. omit it and every image goes where the engine's own export would put it", "type": "string" },
+        "width": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does", "type": "integer" },
+        "height": { "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does", "type": "integer" },
         "history_end": { "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image", "type": "integer" }
       },
       "required": [],
