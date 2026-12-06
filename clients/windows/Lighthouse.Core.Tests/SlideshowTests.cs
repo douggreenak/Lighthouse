@@ -150,3 +150,46 @@ public class MaskNudgeTests
         Assert.False(MaskGeometry.Nudge(b, 1, 0));
     }
 }
+
+public class SubjectTests
+{
+    private const string Outline = """{"type":"path","border":0.003,"nodes":[[0.1,0.1,0.1,0.1,0.1,0.1],[0.9,0.1,0.9,0.1,0.9,0.1],[0.5,0.9,0.5,0.9,0.5,0.9]]}""";
+
+    [Fact]
+    public void The_default_mask_model_is_chosen()
+    {
+        var list = System.Text.Json.Nodes.JsonNode.Parse("""[{"id":"d","task":"denoise","default":true},{"id":"a","task":"mask"},{"id":"b","task":"mask","default":true,"status":"downloaded"}]""");
+        Assert.Equal(("b", true), LocalAdjustment.MaskModel(list));
+        Assert.Equal(("a", false), LocalAdjustment.MaskModel(System.Text.Json.Nodes.JsonNode.Parse("""[{"id":"a","task":"mask"}]""")));
+        Assert.Null(LocalAdjustment.MaskModel(System.Text.Json.Nodes.JsonNode.Parse("""[{"id":"d","task":"denoise"}]""")));
+    }
+
+    [Fact]
+    public void A_subject_becomes_an_adjustment_with_its_outline()
+    {
+        var a = LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse(Outline), []);
+        Assert.NotNull(a);
+        Assert.True(a!.Path);
+        Assert.Equal(3, a.Nodes.Count);
+        a.Values["exposure.exposure"] = 1;
+        var shape = a.Entries()[0]["mask"]!["shapes"]![0]!;
+        Assert.Equal("path", shape["type"]!.GetValue<string>());
+        Assert.Equal(3, shape["nodes"]!.AsArray().Count);
+        Assert.Empty(MaskGeometry.Handles(a, new MaskGeometry.Rect(0, 0, 100, 100)));
+        Assert.False(MaskGeometry.Nudge(a, 1, 0));
+        Assert.Null(LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse("""{"type":"brush"}"""), []));
+        var six = Enumerable.Range(1, 6).Select(k => new LocalAdjustment(k, false)).ToList();
+        Assert.Null(LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse(Outline), six));
+    }
+
+    [Fact]
+    public void A_saved_subject_reads_back()
+    {
+        var h = System.Text.Json.Nodes.JsonNode.Parse("[{\"operation\":\"exposure\",\"multi_priority\":1,\"enabled\":true,\"fields\":{\"exposure\":1.0},\"mask\":{\"shapes\":[" + Outline + "],\"opacity\":80,\"invert\":true}}]");
+        var back = LocalAdjustment.FromHistory(h);
+        Assert.Single(back);
+        Assert.True(back[0].Path);
+        Assert.Equal(3, back[0].Nodes.Count);
+        Assert.Equal(80, back[0].Opacity);
+    }
+}

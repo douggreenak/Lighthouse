@@ -41,7 +41,7 @@ public static class MaskGeometry
     public static Dictionary<string, (double X, double Y)> Handles(LocalAdjustment a, Rect r)
     {
         var o = new Dictionary<string, (double, double)>();
-        if (a.Brush) return o;
+        if (a.Brush || a.Path) return o;
         var c = Px(r, a.X, a.Y);
         if (!a.Ellipse)
         {
@@ -131,7 +131,7 @@ public static class MaskGeometry
     /// Returns false when nothing could change.</summary>
     public static bool Nudge(LocalAdjustment a, int dx, int dy, bool resize = false, bool fine = false)
     {
-        if (a.Brush) return false;
+        if (a.Brush || a.Path) return false;
         var k = fine ? 0.2 : 1.0;
         if (resize)
         {

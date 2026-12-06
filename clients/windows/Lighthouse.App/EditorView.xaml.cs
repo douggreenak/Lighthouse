@@ -331,6 +331,10 @@ public sealed partial class EditorView : UserControl
         var brush = new Button { Content = "Add brush" };
         brush.Click += (_, _) => AddLocal(false, true);
         add.Children.Add(brush);
+        var subject = new Button { Content = "Select subject" };
+        ToolTipService.SetToolTip(subject, "Click the subject and Lighthouse outlines it (runs on this computer)");
+        subject.Click += async (_, _) => await StartSubject();
+        add.Children.Add(subject);
         _localCards = new StackPanel { Spacing = 10 };
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
@@ -350,6 +354,62 @@ public sealed partial class EditorView : UserControl
         if (_maskLocal is null || !_session.Locals.Contains(_maskLocal) || _maskLocal.Removed)
             _maskLocal = _session.Locals.FirstOrDefault(a => !a.Removed);
         DrawMask();
+    }
+
+    // -- select subject -----------------------------------------------------
+    private bool _pickingSubject;
+    private bool _subjectBusy;
+
+    private async Task StartSubject()
+    {
+        if (_subjectBusy) return;
+        if (_session.Zoomed) { StatusText.Text = "Zoom out to the whole photo to select a subject"; return; }
+        _subjectBusy = true;
+        try
+        {
+            var r = await _engine.CallAsync("list_ai_models");
+            if (r.IsError) { StatusText.Text = "Subject selection is not available in this engine"; return; }
+            if (LocalAdjustment.MaskModel(JsonNode.Parse(r.Text)) is not { } m) { StatusText.Text = "This engine has no subject selection model"; return; }
+            if (!m.Downloaded)
+            {
+                var ask = new ContentDialog
+                {
+                    Title = "Download the subject selection model?", XamlRoot = XamlRoot, PrimaryButtonText = "Download", CloseButtonText = "Not now",
+                    DefaultButton = ContentDialogButton.Primary,
+                    Content = new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs a model file (a few hundred MB) downloaded once from GitHub.",
+                    },
+                };
+                if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+                StatusText.Text = "Downloading the model\u2026 this takes a minute";
+                var d = await _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = m.Id });
+                if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
+            }
+            _pickingSubject = true;
+            StatusText.Text = "Click the subject";
+        }
+        finally { _subjectBusy = false; }
+    }
+
+    private async Task PickSubject(double fx, double fy)
+    {
+        _pickingSubject = false;
+        StatusText.Text = "Finding the subject\u2026";
+        var r = await _engine.CallAsync("segment", new JsonObject
+        {
+            ["imgid"] = Photo.ImgId, ["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy }),
+        });
+        if (r.IsError) { StatusText.Text = "Could not select a subject: " + r.Text; return; }
+        if (LocalAdjustment.Subject(JsonNode.Parse(r.Text)?["shape"], _session.Locals) is not { } a)
+        { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
+        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
+        _session.Locals.Add(a);
+        _maskLocal = a;
+        StatusText.Text = "";
+        RebuildLocals();
+        _session.LocalsChanged();
     }
 
     private void AddLocal(bool ellipse, bool brush = false)
@@ -448,7 +508,7 @@ public sealed partial class EditorView : UserControl
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
-        var title = (a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var title = (a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
@@ -456,7 +516,15 @@ public sealed partial class EditorView : UserControl
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
         head.Children.Add(remove);
         card.Children.Add(head);
-        if (a.Brush)
+        if (a.Path)
+        {
+            card.Children.Add(new TextBlock
+            {
+                Text = "The outline of the subject you clicked. Mask strength softens it; Invert adjusts everything else.",
+                TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        }
+        else if (a.Brush)
         {
             card.Children.Add(new TextBlock
             {
@@ -480,7 +548,7 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Width", 1, 100, 1, a.RadiusX * 100, v => a.RadiusX = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Height", 1, 100, 1, a.RadiusY * 100, v => a.RadiusY = v / 100, 0, "%"));
         }
-        if (!a.Brush)
+        if (!a.Brush && !a.Path)
         {
             var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
@@ -766,6 +834,21 @@ public sealed partial class EditorView : UserControl
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
         var white = new SolidColorBrush(Colors.White);
+        if (a.Path)
+        {
+            if (a.Nodes.Count < 3) return;
+            var fig = new PathFigure { IsClosed = true, StartPoint = new Windows.Foundation.Point(r.X + a.Nodes[0][0] * r.W, r.Y + a.Nodes[0][1] * r.H) };
+            Windows.Foundation.Point At(double x, double y) => new(r.X + x * r.W, r.Y + y * r.H);
+            for (var i = 0; i < a.Nodes.Count; i++)
+            {
+                var n = a.Nodes[i]; var m = a.Nodes[(i + 1) % a.Nodes.Count];
+                fig.Segments.Add(new BezierSegment { Point1 = At(n[4], n[5]), Point2 = At(m[2], m[3]), Point3 = At(m[0], m[1]) });
+            }
+            var geo = new PathGeometry(); geo.Figures.Add(fig);
+            foreach (var (brush, w) in new[] { (new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), 4.0), (white, 1.5) })
+                MaskCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geo, Stroke = brush, StrokeThickness = w, StrokeLineJoin = PenLineJoin.Round });
+            return;
+        }
         if (a.Brush)
         {
             if (a.Points.Count == 0) return;
@@ -826,6 +909,15 @@ public sealed partial class EditorView : UserControl
             e.Handled = true;
             DrawMask();
             _session.LocalsChanged();
+            return true;
+        }
+        if (_pickingSubject && _pixelWidth > 0)
+        {
+            var q = e.GetCurrentPoint(Scroller).Position;
+            var rect = MaskRect();
+            if (q.X < rect.X || q.X > rect.X + rect.W || q.Y < rect.Y || q.Y > rect.Y + rect.H) return false;
+            e.Handled = true;
+            _ = PickSubject((q.X - rect.X) / rect.W, (q.Y - rect.Y) / rect.H);
             return true;
         }
         if (ShownMask is not { } a) return false;

@@ -30,6 +30,10 @@ public sealed class LocalAdjustment
     /// <summary>A brush: the stroke the user painted, as fractions of the image, with the brush radius as a fraction of the width.</summary>
     public bool Brush { get; set; }
     public List<(double X, double Y)> Points { get; } = [];
+    /// <summary>A subject outlined by the AI: closed Bezier nodes [x, y, c1x, c1y, c2x, c2y], fractions of the image.</summary>
+    public bool Path { get; set; }
+    public List<double[]> Nodes { get; } = [];
+    public double PathBorder { get; set; } = 0.003;
     public double BrushSize { get; set; } = 0.05;
     public double Hardness { get; set; } = 0.5;
     public double Flow { get; set; } = 1.0;
@@ -61,6 +65,16 @@ public sealed class LocalAdjustment
 
     public JsonObject Mask()
     {
+        if (Path)
+        {
+            var nodes = new JsonArray();
+            foreach (var n in Nodes) nodes.Add(new JsonArray(n.Select(v => (JsonNode)v).ToArray()));
+            return new JsonObject
+            {
+                ["shapes"] = new JsonArray(new JsonObject { ["type"] = "path", ["nodes"] = nodes, ["border"] = PathBorder }),
+                ["opacity"] = Opacity, ["invert"] = Invert,
+            };
+        }
         if (Brush)
         {
             var pts = new JsonArray();
@@ -135,6 +149,32 @@ public sealed class LocalAdjustment
         return null;
     }
 
+    /// <summary>A subject: the shape a segment answer carries, as a new adjustment. Null when all are used or the shape is no outline.</summary>
+    public static LocalAdjustment? Subject(JsonNode? shape, IEnumerable<LocalAdjustment> existing)
+    {
+        if (shape?["type"]?.GetValue<string>() != "path" || shape["nodes"] is not JsonArray raw || raw.Count < 3) return null;
+        var nodes = new List<double[]>();
+        foreach (var n in raw)
+        {
+            if (n is not JsonArray { Count: 6 } a) return null;
+            nodes.Add(a.Select(v => v!.GetValue<double>()).ToArray());
+        }
+        if (New(false, existing) is not { } adj) return null;
+        adj.Path = true;
+        adj.Nodes.AddRange(nodes);
+        adj.PathBorder = shape["border"]?.GetValue<double>() ?? adj.PathBorder;
+        return adj;
+    }
+
+    /// <summary>The model to use for subject selection from a list_ai_models answer: the default mask model, else the first.</summary>
+    public static (string Id, bool Downloaded)? MaskModel(JsonNode? list)
+    {
+        var ours = (list as JsonArray ?? []).Where(m => m?["task"]?.GetValue<string>() == "mask").ToList();
+        var m = ours.FirstOrDefault(x => x?["default"]?.GetValue<bool>() == true) ?? ours.FirstOrDefault();
+        if (m?["id"]?.GetValue<string>() is not { } id) return null;
+        return (id, m["status"]?.GetValue<string>() == "downloaded");
+    }
+
     /// <summary>The adjustments saved in a get_history result: enabled instances above 0 that carry a mask.</summary>
     public static List<LocalAdjustment> FromHistory(JsonNode? history)
     {
@@ -154,6 +194,14 @@ public sealed class LocalAdjustment
             {
                 a.Ellipse = s["type"]?.GetValue<string>() == "ellipse";
                 a.Brush = s["type"]?.GetValue<string>() == "brush";
+                a.Path = s["type"]?.GetValue<string>() == "path";
+                if (a.Path)
+                {
+                    a.Nodes.Clear();
+                    foreach (var n in s["nodes"] as JsonArray ?? [])
+                        if (n is JsonArray { Count: 6 } v) a.Nodes.Add(v.Select(x => x!.GetValue<double>()).ToArray());
+                    a.PathBorder = s["border"]?.GetValue<double>() ?? a.PathBorder;
+                }
                 if (a.Brush)
                 {
                     a.Points.Clear();
