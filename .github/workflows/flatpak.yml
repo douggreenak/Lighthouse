@@ -4,6 +4,7 @@ name: Flatpak
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ['v*']
     paths:
       - packaging/flatpak/**
