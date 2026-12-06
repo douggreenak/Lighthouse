@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 0.9.3
+
+- **Linux installer**: a `.deb` package that installs Lighthouse (application menu entry, icon, `lighthouse` command, clean removal with `apt remove lighthouse`). It starts the new GTK 4 interface when the system has libadwaita 1.6 or newer and the classic editor otherwise. The AppImage remains for other distributions.
+
 ## 0.9.2
 
 - **Pick flag**: press P to flag a photo, as in Lightroom. A flag mark shows on the thumbnail, the right-click menu has Flag as pick, and the sidebar has a Flagged filter. The flag is saved as the tag `Lighthouse|Flagged`, so it travels with the XMP sidecar.

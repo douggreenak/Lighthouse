@@ -182,10 +182,27 @@ jobs:
         run: |
           cd src
           bash tools/appimage-build-script.sh
+      - name: Build the .deb
+        run: |
+          cd src
+          V="${GITHUB_REF_NAME#v}"
+          case "$V" in [0-9]*) ;; *) V="0.0.0+${GITHUB_SHA::7}" ;; esac
+          bash tools/make-deb.sh AppDir "$V" build
+      - name: Install the .deb and start the engine from it
+        run: |
+          sudo apt-get install -y ./src/build/Lighthouse-*.deb
+          test -x /usr/bin/lighthouse && test -f /usr/share/applications/io.github.douggreenak.Lighthouse.desktop
+          req='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          out=$(echo "$req" | timeout 60 lighthouse-engine --core --configdir "$RUNNER_TEMP/lh-cfg" --cachedir "$RUNNER_TEMP/lh-cfg/cache" --disable-opencl 2>&1 | head -c 800 || true)
+          echo "$out" | head -c 600
+          echo "$out" | grep -q '"result"' || { echo "the installed engine did not answer"; exit 1; }
+          sudo apt-get remove -y lighthouse
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ github.workspace }}/src/build/Lighthouse-*.AppImage*
+          path: |
+            ${{ github.workspace }}/src/build/Lighthouse-*.AppImage*
+            ${{ github.workspace }}/src/build/Lighthouse-*.deb
           name: artifact-appimage-${{ runner.arch }}
           retention-days: 7
 

@@ -18,7 +18,17 @@ The app is not signed or notarized, so macOS will refuse to open it at first. Co
 
 ## Linux
 
-Download the `.AppImage`, make it executable and run it:
+**Debian, Ubuntu, Linux Mint and other Debian-based systems:** download `Lighthouse-X.Y.Z-amd64.deb` and install it:
+
+```bash
+sudo apt install ./Lighthouse-*.deb
+```
+
+Or double-click the file and choose your software installer. Lighthouse appears in the application menu, and `lighthouse` starts it from a terminal. To remove it: `sudo apt remove lighthouse`.
+
+The package carries the libraries it needs. It starts the new GTK 4 interface when the system has libadwaita 1.6 or newer (`sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`, installed for you as recommended packages) and the classic editor otherwise. `lighthouse-classic` always starts the classic editor.
+
+**Any other distribution:** download the `.AppImage`. It needs no installation:
 
 ```bash
 chmod +x Lighthouse-*.AppImage
