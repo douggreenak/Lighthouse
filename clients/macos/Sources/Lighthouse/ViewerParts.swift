@@ -210,6 +210,15 @@ struct MaskOverlay: View {
             if !model.zoom100, rect.width > 0 {
                 SpotLayer(model: model, rect: rect)
             }
+            if model.pickingSubject, rect.width > 0 {
+                Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .onTapGesture(coordinateSpace: .local) { p in
+                        // the tap is in the rectangle's own space
+                        model.pickSubject(Double(p.x / rect.width), Double(p.y / rect.height))
+                    }
+                    .accessibilityLabel("Click the subject")
+            }
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
                     Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
@@ -248,6 +257,20 @@ struct MaskOverlay: View {
     private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: inout GraphicsContext) {
         let hs = MaskGeometry.handles(a, in: r)
         var path = Path()
+        if a.kind == .path {
+            guard a.nodes.count >= 3 else { return }
+            func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: Double(r.minX) + x * Double(r.width), y: Double(r.minY) + y * Double(r.height)) }
+            path.move(to: at(a.nodes[0][0], a.nodes[0][1]))
+            for (i, n) in a.nodes.enumerated() {
+                let m = a.nodes[(i + 1) % a.nodes.count]
+                path.addCurve(to: at(m[0], m[1]), control1: at(n[4], n[5]), control2: at(m[2], m[3]))
+            }
+            path.closeSubpath()
+            ctx.clip(to: Path(r))
+            ctx.stroke(path, with: .color(.black.opacity(0.55)), lineWidth: 4)
+            ctx.stroke(path, with: .color(.white.opacity(0.95)), lineWidth: 1.5)
+            return
+        }
         if a.kind == .brush {
             guard let first = a.points.first else { return }
             func at(_ q: [Double]) -> CGPoint { CGPoint(x: Double(r.minX) + q[0] * Double(r.width), y: Double(r.minY) + q[1] * Double(r.height)) }

@@ -232,6 +232,62 @@ final class EditorModel {
         changed()
     }
 
+    // MARK: - select subject
+
+    var subjectOffer: String?      // a model that must be downloaded first: the user is asked
+    var pickingSubject = false     // the next click on the photo outlines the subject under it
+
+    func startSubject() {
+        guard !busyWithSubject else { return }
+        if zoom100 { status = "Zoom out to the whole photo to select a subject"; return }
+        busyWithSubject = true
+        Task {
+            defer { busyWithSubject = false }
+            guard let r = try? await engine.call("list_ai_models"), !r.isError,
+                  let list = (try? r.decodeJSON()) as? [[String: Any]] else {
+                status = "Subject selection is not available in this engine"; return
+            }
+            guard let m = LocalAdjustment.maskModel(list) else { status = "This engine has no subject selection model"; return }
+            if m.downloaded { armSubject() } else { subjectOffer = m.id }
+        }
+    }
+    private var busyWithSubject = false
+
+    func downloadSubjectModel() {
+        guard let id = subjectOffer else { return }
+        subjectOffer = nil
+        status = "Downloading the model\u{2026} this takes a minute"
+        busyWithSubject = true
+        Task {
+            defer { busyWithSubject = false }
+            let r = try? await engine.call("download_ai_model", ["model": id])
+            if let r, !r.isError { armSubject() } else { status = "Could not download the model: \(r?.text ?? "the engine stopped")" }
+        }
+    }
+
+    private func armSubject() {
+        pickingSubject = true
+        status = "Click the subject"
+    }
+
+    /// The user clicked at (`fx`, `fy`), fractions of the image: outline what is there.
+    func pickSubject(_ fx: Double, _ fy: Double) {
+        pickingSubject = false
+        status = "Finding the subject\u{2026}"
+        Task {
+            let r = try? await engine.call("segment", ["imgid": photo.id, "points": [["x": fx, "y": fy]]])
+            guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any], let shape = obj["shape"] as? [String: Any] else {
+                status = "Could not select a subject: \(r?.text ?? "the engine stopped")"; return
+            }
+            guard let a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
+            locals.removeAll { $0.removed && $0.k == a.k }
+            locals.append(a)
+            selectedLocal = a.k
+            status = ""
+            changed()
+        }
+    }
+
     func removeLocal(_ k: Int) {
         if let i = locals.firstIndex(where: { $0.k == k }) { locals[i].removed = true }
         changed()

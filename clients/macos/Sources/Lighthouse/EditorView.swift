@@ -46,6 +46,13 @@ struct EditorView: View {
         .confirmationDialog("Reset all edits of \(photo.name)?", isPresented: $confirmReset) {
             Button("Reset edits", role: .destructive) { Task { await model.resetEverything() } }
         } message: { Text("This removes every edit from the photo's history.") }
+        .alert("Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
+                                                                              set: { if !$0 { model.subjectOffer = nil } })) {
+            Button("Download") { model.downloadSubjectModel() }
+            Button("Not now", role: .cancel) { model.subjectOffer = nil }
+        } message: {
+            Text("Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs a model file (a few hundred MB) downloaded once from GitHub.")
+        }
         .task { await model.load(); focused = true }
         .onAppear { library.opened = photo }
         .onDisappear { Task { await model.commit() } }   // an edit still waiting is not lost

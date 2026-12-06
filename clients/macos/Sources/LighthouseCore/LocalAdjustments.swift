@@ -4,7 +4,7 @@ import Foundation
 /// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
 /// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
 public struct LocalAdjustment: Identifiable, Equatable {
-    public enum Kind: String { case gradient, ellipse, brush }
+    public enum Kind: String { case gradient, ellipse, brush, path }
 
     public static let maxCount = 6
     public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
@@ -25,6 +25,9 @@ public struct LocalAdjustment: Identifiable, Equatable {
     /// A brush: the stroke the user painted ([x, y] fractions of the image), the brush radius as a fraction of the width.
     public var points: [[Double]] = []
     public var brushSize = 0.05, hardness = 0.5, flow = 1.0
+    /// A subject outlined by the AI: closed Bezier nodes [x, y, c1x, c1y, c2x, c2y], fractions of the image.
+    public var nodes: [[Double]] = []
+    public var pathBorder = 0.003
     public var opacity = 100.0
     public var invert = false
     public var values: [String: Double] = [:]
@@ -46,7 +49,9 @@ public struct LocalAdjustment: Identifiable, Equatable {
 
     public func mask() -> [String: Any] {
         var shape: [String: Any]
-        if kind == .brush {
+        if kind == .path {
+            shape = ["type": "path", "nodes": nodes, "border": pathBorder]
+        } else if kind == .brush {
             shape = ["type": "brush", "points": points, "size": brushSize, "hardness": hardness, "density": flow]
         } else if kind == .gradient {
             shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
@@ -91,6 +96,23 @@ public struct LocalAdjustment: Identifiable, Equatable {
         return LocalAdjustment(k: k, kind: kind)
     }
 
+    /// A subject: the `shape` a `segment` answer carries, as a new adjustment. Nil when all are used or the shape is no outline.
+    public static func subject(_ shape: [String: Any], among existing: [LocalAdjustment]) -> LocalAdjustment? {
+        guard shape["type"] as? String == "path",
+              let raw = shape["nodes"] as? [[NSNumber]], raw.count >= 3, raw.allSatisfy({ $0.count == 6 }),
+              var a = new(.path, among: existing) else { return nil }
+        a.nodes = raw.map { $0.map(\.doubleValue) }
+        a.pathBorder = (shape["border"] as? NSNumber)?.doubleValue ?? a.pathBorder
+        return a
+    }
+
+    /// The model to use for subject selection from a `list_ai_models` answer: the default mask model, else the first.
+    public static func maskModel(_ json: [[String: Any]]) -> (id: String, downloaded: Bool)? {
+        let ours = json.filter { $0["task"] as? String == "mask" }
+        guard let m = ours.first(where: { $0["default"] as? Bool == true }) ?? ours.first, let id = m["id"] as? String else { return nil }
+        return (id, m["status"] as? String == "downloaded")
+    }
+
     /// The adjustments saved in a get_history result: enabled instances above 0 that carry a mask.
     public static func from(history: [[String: Any]]) -> [LocalAdjustment] {
         var latest: [String: [String: Any]] = [:]
@@ -107,6 +129,10 @@ public struct LocalAdjustment: Identifiable, Equatable {
                     a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
                     a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
                     a.invert = m["invert"] as? Bool ?? false
+                    if a.kind == .path {
+                        a.nodes = (s["nodes"] as? [[NSNumber]])?.filter { $0.count == 6 }.map { $0.map(\.doubleValue) } ?? []
+                        a.pathBorder = (s["border"] as? NSNumber)?.doubleValue ?? a.pathBorder
+                    }
                     if a.kind == .brush {
                         a.points = (s["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
                         a.brushSize = (s["size"] as? NSNumber)?.doubleValue ?? a.brushSize

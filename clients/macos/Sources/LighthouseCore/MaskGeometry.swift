@@ -35,7 +35,7 @@ public enum MaskGeometry {
 
     /// The points a user can grab, by name.
     public static func handles(_ a: LocalAdjustment, in r: CGRect) -> [String: CGPoint] {
-        if a.kind == .brush { return [:] }
+        if a.kind == .brush || a.kind == .path { return [:] }
         let c = px(r, a.x, a.y)
         if a.kind == .gradient {
             let d = gradientDir(a.rotation)
@@ -114,7 +114,7 @@ public enum MaskGeometry {
     /// and down grow or shrink a radial one (a gradient has no size). A brush stroke does not move.
     public static func nudge(_ a: LocalAdjustment, dx: Int, dy: Int, resize: Bool = false, fine: Bool = false) -> LocalAdjustment {
         var out = a
-        if a.kind == .brush { return out }
+        if a.kind == .brush || a.kind == .path { return out }
         let k = fine ? 0.2 : 1.0
         if resize {
             let wrap = a.kind == .gradient ? 360.0 : 180.0

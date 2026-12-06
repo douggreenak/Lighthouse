@@ -734,3 +734,44 @@ final class MaskNudgeTests: XCTestCase {
         XCTAssertEqual(MaskGeometry.nudge(b, dx: 1, dy: 0).x, b.x)
     }
 }
+
+final class SubjectTests: XCTestCase {
+    private let outline: [String: Any] = ["type": "path", "border": 0.003,
+        "nodes": [[0.1, 0.1, 0.1, 0.1, 0.1, 0.1], [0.9, 0.1, 0.9, 0.1, 0.9, 0.1], [0.5, 0.9, 0.5, 0.9, 0.5, 0.9]]]
+
+    func testModelChoice() {
+        let list: [[String: Any]] = [["id": "d", "task": "denoise", "default": true], ["id": "a", "task": "mask"],
+                                     ["id": "b", "task": "mask", "default": true, "status": "downloaded"]]
+        XCTAssertEqual(LocalAdjustment.maskModel(list)?.id, "b")
+        XCTAssertEqual(LocalAdjustment.maskModel(list)?.downloaded, true)
+        XCTAssertEqual(LocalAdjustment.maskModel(Array(list[..<2]))?.id, "a")
+        XCTAssertNil(LocalAdjustment.maskModel([list[0]]))
+    }
+
+    func testSubjectBecomesAdjustment() {
+        guard var a = LocalAdjustment.subject(outline, among: []) else { return XCTFail("no adjustment") }
+        XCTAssertEqual(a.kind, .path)
+        XCTAssertEqual(a.nodes.count, 3)
+        a.values["exposure.exposure"] = 1
+        let e = a.entries()
+        let shape = ((e.first?["mask"] as? [String: Any])?["shapes"] as? [[String: Any]])?.first
+        XCTAssertEqual(shape?["type"] as? String, "path")
+        XCTAssertEqual((shape?["nodes"] as? [[Double]])?.count, 3)
+        XCTAssertTrue(MaskGeometry.handles(a, in: CGRect(x: 0, y: 0, width: 100, height: 100)).isEmpty)
+        let moved = MaskGeometry.nudge(a, dx: 1, dy: 0)
+        XCTAssertEqual(moved.nodes, a.nodes)
+        XCTAssertNil(LocalAdjustment.subject(["type": "brush"], among: []))
+        let six = (1...6).map { LocalAdjustment(k: $0, kind: .gradient) }
+        XCTAssertNil(LocalAdjustment.subject(outline, among: six))
+    }
+
+    func testFromHistory() {
+        let item: [String: Any] = ["operation": "exposure", "multi_priority": 1, "enabled": true, "fields": ["exposure": 1.0],
+                                   "mask": ["shapes": [outline], "opacity": 80, "invert": true]]
+        let back = LocalAdjustment.from(history: [item])
+        XCTAssertEqual(back.count, 1)
+        XCTAssertEqual(back[0].kind, .path)
+        XCTAssertEqual(back[0].nodes.count, 3)
+        XCTAssertEqual(back[0].opacity, 80)
+    }
+}

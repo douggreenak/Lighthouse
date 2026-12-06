@@ -197,6 +197,8 @@ struct LocalSection: View {
                     Button("Add linear gradient") { model.addLocal(.gradient) }
                     Button("Add radial") { model.addLocal(.ellipse) }
                     Button("Add brush") { model.addLocal(.brush) }
+                    Button("Select subject") { model.startSubject() }
+                        .help("Click the subject and Lighthouse outlines it (runs on this computer)")
                 }
                 .buttonStyle(.borderless).font(.callout)
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
@@ -241,13 +243,16 @@ struct LocalCard: View {
         if let a {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
+                    Text(a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
                     Spacer()
                     Button { model.removeLocal(k) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless).help("Remove this adjustment")
-                        .accessibilityLabel("Remove \(a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
+                        .accessibilityLabel("Remove \(a.kind == .path ? "subject" : a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
                 }
-                if a.kind == .brush {
+                if a.kind == .path {
+                    Text("The outline of the subject you clicked. Mask strength softens it; Invert adjusts everything else.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if a.kind == .brush {
                     Text(a.points.isEmpty ? "Paint on the photo with the mouse." : "Paint on the photo to extend the stroke.")
                         .font(.callout).foregroundStyle(.secondary)
                     slider("Brush size", { $0.brushSize * 100 }, { $0.brushSize = $1 / 100 }, in: 1...50, unit: "%")
