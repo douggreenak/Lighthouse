@@ -551,6 +551,15 @@ jobs:
     runs-on: ubuntu-latest
     needs: [AppImage, Windows, macOS, WindowsClient]
     steps:
+      - name: Release notes
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: doc/release-notes
+      - name: Write the release body
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if [ -f "doc/release-notes/$v.md" ]; then cp "doc/release-notes/$v.md" body.md
+          else echo "See CHANGELOG.md for what changed." > body.md; fi
       - name: Download artifacts
         uses: actions/download-artifact@v8
       - name: Rename packages to Lighthouse
@@ -567,10 +576,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           allowUpdates: true
-          omitBodyDuringUpdate: true
+          bodyFile: body.md
           omitNameDuringUpdate: true
           omitPrereleaseDuringUpdate: true
-          generateReleaseNotes: true
           tag: ${{ github.ref_name }}
           artifacts: |
             artifact-appimage-*/*
