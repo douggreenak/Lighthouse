@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.2
 
 - JPEG XL: `.jxl` files open in the library and the editor, and Export can write JPEG XL. (The Intel Mac download does not read JPEG XL yet.)
 - Loading wheels: a thumbnail that has not arrived yet shows a spinning wheel on the Mac, Windows and Linux apps, and the library shows one while photos are being imported.
