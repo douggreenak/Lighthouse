@@ -95,6 +95,7 @@ struct FilmstripCell: View {
         ZStack {
             Rectangle().fill(.quaternary)
             if let img = photo.thumbnail { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).accessibilityLabel(photo.name) }
+            else if !photo.thumbnailFailed { ProgressView().controlSize(.mini) }
         }
         .frame(width: 78, height: 60)
         .clipShape(RoundedRectangle(cornerRadius: 5))

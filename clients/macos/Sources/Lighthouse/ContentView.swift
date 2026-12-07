@@ -259,6 +259,7 @@ struct ContentView: View {
         .navigationSubtitle(library.importing ? "Importing…" : subtitle(n))
         .toolbar {
             ToolbarItemGroup {
+                if library.importing { ProgressView().controlSize(.small).help("Importing photos") }
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Add photos from a folder (⇧⌘I)")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {
@@ -430,6 +431,8 @@ struct PhotoCell: View {
             if let img = photo.thumbnail {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
                     .accessibilityLabel(photo.name)
+            } else if !photo.thumbnailFailed {
+                ProgressView().controlSize(.small).frame(maxHeight: .infinity).accessibilityLabel("Loading \(photo.name)")
             }
             HStack(spacing: 6) {
                 if photo.rejected {

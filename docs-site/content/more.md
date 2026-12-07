@@ -14,7 +14,7 @@ Full screen, from the selected or visible photos. Space plays and pauses, the ar
 
 ## Export
 
-*Export…* writes finished copies of the selected photos: choose the format (JPEG, PNG, TIFF and others the engine supports), the size and where to save.
+*Export…* writes finished copies of the selected photos: choose the format (JPEG, PNG, TIFF, WebP and JPEG XL), the size and where to save.
 
 ## Backups
 

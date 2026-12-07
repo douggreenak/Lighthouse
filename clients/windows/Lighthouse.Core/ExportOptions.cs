@@ -5,7 +5,7 @@ namespace Lighthouse.Core;
 public static class ExportOptions
 {
     public static readonly (string Title, string Id, bool Lossy)[] Formats =
-        [("JPEG", "jpeg", true), ("PNG", "png", false), ("TIFF", "tiff", false), ("WebP", "webp", true)];
+        [("JPEG", "jpeg", true), ("PNG", "png", false), ("TIFF", "tiff", false), ("WebP", "webp", true), ("JPEG XL", "jxl", true)];
     public static readonly (string Title, int LongEdge)[] Sizes =
         [("Original size", 0), ("3840 px", 3840), ("2560 px", 2560), ("1920 px", 1920), ("1080 px", 1080)];
 

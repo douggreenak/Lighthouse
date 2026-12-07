@@ -4043,6 +4043,8 @@ static dt_imageio_module_format_t *_pick_format(const char *format_name,
   // darktable knows jpeg by that name, not by the common abbreviation
   if(!g_strcmp0(want, "jpg")) want = "jpeg";
   if(!g_strcmp0(want, "tif")) want = "tiff";
+  // the module registers as jpegxl; the extension and the documented name are jxl
+  if(!g_strcmp0(want, "jxl")) want = "jpegxl";
 
   dt_imageio_module_format_t *fmt = dt_imageio_get_format_by_name(want);
   if(!fmt) _seterr(err, "export_images: unknown format '%s'", want);

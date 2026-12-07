@@ -21,8 +21,8 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(Set(a.keys), ["imgids", "out_dir", "format"])
     }
 
-    func testOnlyJpegAndWebpAreLossy() {
-        XCTAssertEqual(ExportFormat.allCases.filter(\.isLossy), [.jpeg, .webp])
+    func testOnlyJpegWebpAndJpegXLAreLossy() {
+        XCTAssertEqual(ExportFormat.allCases.filter(\.isLossy), [.jpeg, .webp, .jxl])
     }
 
     func testDrivingOptions() {

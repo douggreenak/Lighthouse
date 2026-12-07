@@ -12,6 +12,7 @@ final class Photo: Identifiable {
     var flagged: Bool        // the pick flag: tagged Lighthouse|Flagged
     var labels: [String]
     var thumbnail: NSImage?
+    var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
     @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
     @ObservationIgnored var queued = false
     var name: String { (path as NSString).lastPathComponent }
@@ -429,6 +430,7 @@ final class LibraryModel {
     /// An edit was saved: the cached thumbnail is out of date.
     func photoEdited(_ photo: Photo) {
         photo.thumbnail = nil
+        photo.thumbnailFailed = false
         photo.queued = false
         if photo.wanted { loader.want(photo) }
     }
@@ -803,6 +805,8 @@ final class ThumbnailLoader {
             if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 400]),
                let data = r.imageData, let image = NSImage(data: data) {
                 photo.thumbnail = image
+            } else if photo.wanted {
+                photo.thumbnailFailed = true
             }
         }
         worker = nil

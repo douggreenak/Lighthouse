@@ -1,10 +1,10 @@
 import Foundation
 
 public enum ExportFormat: String, CaseIterable, Identifiable, Sendable {
-    case jpeg, png, tiff, webp
+    case jpeg, png, tiff, webp, jxl
     public var id: String { rawValue }
-    public var title: String { rawValue == "jpeg" ? "JPEG" : rawValue == "webp" ? "WebP" : rawValue.uppercased() }
-    public var isLossy: Bool { self == .jpeg || self == .webp }
+    public var title: String { rawValue == "jpeg" ? "JPEG" : rawValue == "webp" ? "WebP" : rawValue == "jxl" ? "JPEG XL" : rawValue.uppercased() }
+    public var isLossy: Bool { self == .jpeg || self == .webp || self == .jxl }
 }
 
 public struct ExportOptions: Sendable {

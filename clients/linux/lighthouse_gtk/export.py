@@ -10,7 +10,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 FORMATS = [("JPEG", "jpeg", True), ("PNG", "png", False), ("TIFF", "tiff", False),
-           ("WebP", "webp", True)]
+           ("WebP", "webp", True), ("JPEG XL", "jxl", True)]
 SIZES = [("Original size", 0), ("3840 px", 3840), ("2560 px", 2560), ("1920 px", 1920),
          ("1080 px", 1080)]
 

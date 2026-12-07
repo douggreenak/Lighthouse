@@ -60,7 +60,9 @@ public sealed class PhotoItem : INotifyPropertyChanged
     }
 
     /// <summary>The picture changed: forget the thumbnail so the next scroll into view loads a new one.</summary>
-    public void Invalidate() => _requested = false;
+    public void Invalidate() { _requested = false; _failed = false; PropertyChanged?.Invoke(this, new(nameof(Loading))); }
+
+    private void Fail() { _failed = true; PropertyChanged?.Invoke(this, new(nameof(Loading))); }
 
     public string Name => System.IO.Path.GetFileName(Path);
 
@@ -78,8 +80,13 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public ImageSource? Thumbnail
     {
         get => _thumbnail;
-        private set { _thumbnail = value; PropertyChanged?.Invoke(this, new(nameof(Thumbnail))); }
+        private set { _thumbnail = value; PropertyChanged?.Invoke(this, new(nameof(Thumbnail))); PropertyChanged?.Invoke(this, new(nameof(Loading))); }
     }
+
+    private bool _failed;
+
+    /// <summary>True while the thumbnail has not arrived (and the engine has not said it cannot make one): the tile shows a wheel.</summary>
+    public bool Loading => _thumbnail is null && !_failed;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -91,7 +98,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
         try
         {
             var r = await engine.CallAsync("thumbnail", new JsonObject { ["imgid"] = ImgId, ["size"] = ThumbSize });
-            if (r.IsError || r.ImageBytes is not { } bytes) return;
+            if (r.IsError || r.ImageBytes is not { } bytes) { Fail(); return; }
             var bmp = new BitmapImage();
             using var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(bytes.AsBuffer());

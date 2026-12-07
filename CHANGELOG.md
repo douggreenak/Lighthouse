@@ -4,6 +4,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## Unreleased
 
+- JPEG XL: `.jxl` files open in the library and the editor, and Export can write JPEG XL. (The Intel Mac download does not read JPEG XL yet.)
+- Loading wheels: a thumbnail that has not arrived yet shows a spinning wheel on the Mac, Windows and Linux apps, and the library shows one while photos are being imported.
+- macOS: moving a slider is smoother. While a slider moves the picture is redrawn at a smaller size, decoded off the main thread, and the sharp full-size picture and histogram follow once the slider stops.
 - Lightroom catalog import: local adjustments now come across. A brush (with its strokes) or a radial filter that moves exposure, contrast, highlights, shadows, saturation, clarity or texture becomes a local adjustment with the same mask. The brush size and radial feather are mapped approximately; other mask kinds (linear gradients, AI masks, range masks) are named in the import summary.
 
 ## 1.0.1

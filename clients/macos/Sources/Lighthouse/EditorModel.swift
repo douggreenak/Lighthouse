@@ -1,3 +1,4 @@
+import ImageIO
 import AppKit
 import LighthouseCore
 import Observation
@@ -301,9 +302,19 @@ final class EditorModel {
     }
 
     private func changed() {
-        requestPreview()
+        requestPreview(draft: true)
         scheduleCommit()
+        // a slider in motion shows small, quick previews; the full-size one follows when it has been still for a moment
+        refine?.cancel()
+        refine = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.requestPreview() }
+        }
     }
+
+    @ObservationIgnored private var refine: Task<Void, Never>?
+    /// The long edge of a preview shown while an edit is still changing.
+    static let draftSize = 800
 
     /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
     func crop(toAspect ratio: Double?) {
@@ -322,12 +333,13 @@ final class EditorModel {
 
     // MARK: - preview
 
-    private func requestPreview() {
+    private func requestPreview(draft: Bool = false) {
         seq += 1
         let mine = seq
         let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
-        let size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
-        busy = true
+        var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
+        if draft { size = min(size, Self.draftSize) }
+        busy = !draft
         Task {
             let r: ToolResult
             do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "stack": stack]) }
@@ -339,17 +351,27 @@ final class EditorModel {
             if mine == seq { busy = false }
             guard !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
             if r.isError { status = r.text; return }
-            if let data = r.imageData, let img = NSImage(data: data) {
+            // decode off the main thread: a slider in motion asks for a new picture many times a second
+            if let data = r.imageData, let img = await Task.detached(operation: { EditorModel.decode(data) }).value {
+                guard mine >= shown else { return }
                 shown = mine
                 image = img
                 status = ""
                 lastData = data
+                if draft { return }              // the histogram and clipping wait for the full-size picture
                 histogram = await Task.detached { Histogram.from(imageData: data) }.value
                 if showClipping { await updateClipping() }
             } else {
                 status = "could not show the preview"
             }
         }
+    }
+
+    nonisolated static func decode(_ data: Data) -> NSImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     private func loadBefore() async {

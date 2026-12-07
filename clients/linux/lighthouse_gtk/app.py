@@ -55,6 +55,7 @@ class Photo(GObject.Object):
     rejected = GObject.Property(type=bool, default=False)
     flagged = GObject.Property(type=bool, default=False)
     texture = GObject.Property(type=object)
+    failed = GObject.Property(type=bool, default=False)   # the engine could not make a thumbnail: stop showing the spinner
 
     def __init__(self, imgid, path, rating, labels, rejected=False, flagged=False):
         super().__init__()
@@ -112,17 +113,25 @@ class ThumbLoader:
             try:
                 res = self.engine.call("thumbnail", imgid=photo.imgid, size=THUMB).result(120)
             except EngineError:
+                GLib.idle_add(self._set_failed, photo)
                 continue
             data = res.image_bytes
             if data:
                 GLib.idle_add(self._set_texture, photo, data)
+            else:
+                GLib.idle_add(self._set_failed, photo)
 
     @staticmethod
     def _set_texture(photo, data):
         try:
             photo.texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
         except GLib.Error:
-            pass
+            photo.failed = True
+        return GLib.SOURCE_REMOVE
+
+    @staticmethod
+    def _set_failed(photo):
+        photo.failed = True
         return GLib.SOURCE_REMOVE
 
 
@@ -236,6 +245,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.add_action(sync)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
+        self.busy_spinner = Adw.Spinner(visible=False, width_request=16, height_request=16)
+        header.pack_end(self.busy_spinner)
         # icon names differ between themes (GNOME's newer one has funnel-symbolic); a
         # missing one draws a placeholder, so take the first the theme has, or say it in words
         theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
@@ -327,13 +338,18 @@ class LibraryWindow(Adw.ApplicationWindow):
         info.append(stars)
         info.append(dots)
         overlay.add_overlay(info)
+        spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=24, height_request=24)
+        overlay.add_overlay(spinner)
         item.set_child(overlay)
-        item._widgets = (pic, stars, dots)
+        item._widgets = (pic, stars, dots, spinner)
 
     def _cell_bind(self, _f, item):
         photo = item.get_item()
-        pic, stars, dots = item._widgets
+        pic, stars, dots, spinner = item._widgets
         pic.set_paintable(photo.texture)
+
+        def loading(*_a):
+            spinner.set_visible(photo.texture is None and not photo.failed)
 
         def render(*_a):
             stars.set_text(("\u2691 " if photo.flagged else "") + rating_text(photo.rating, photo.rejected))
@@ -354,9 +370,12 @@ class LibraryWindow(Adw.ApplicationWindow):
                                 [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels, photo.flagged)])
 
         render()
+        loading()
         # a key press can change the photo while the cell is on screen
         item._handlers = [
             photo.connect("notify::texture", lambda p, _x, pic=pic: pic.set_paintable(p.texture)),
+            photo.connect("notify::texture", loading),
+            photo.connect("notify::failed", loading),
             photo.connect("notify::rating", render),
             photo.connect("notify::rejected", render),
             photo.connect("notify::labels", render),
@@ -838,6 +857,7 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def photo_edited(self, photo):
         """An edit was saved: the cached thumbnail is out of date."""
+        photo.failed = False
         photo.texture = None
         photo.queued = False
         if photo.wanted:
@@ -1060,8 +1080,14 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def import_folder(self, folder):
         self.count_label.set_text("Importing...")
+        self.busy_spinner.set_visible(True)
         self.engine.call("import_images", folder=folder, recursive=True).add_done_callback(
-            lambda _f: GLib.idle_add(self.refresh))
+            lambda _f: GLib.idle_add(self._import_finished))
+
+    def _import_finished(self):
+        self.busy_spinner.set_visible(False)
+        self.refresh()
+        return GLib.SOURCE_REMOVE
 
     # -- updates ----------------------------------------------------------
     def check_updates(self, silent=False):
