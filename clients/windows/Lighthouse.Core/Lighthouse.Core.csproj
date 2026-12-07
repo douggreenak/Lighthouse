@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Lighthouse.Core</RootNamespace>
     <!-- the release workflow passes -p:Version=<tag>; this is what a plain build reports -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
   </PropertyGroup>
 
   <ItemGroup>
