@@ -301,8 +301,11 @@ public static partial class Lightroom
     /// <summary>One photo's settings. <c>Copy</c> is null for the photo itself, and a virtual copy's name for a virtual copy.</summary>
     public sealed record Entry(string Path, Dictionary<string, string> Crs, string? Copy = null);
 
+    /// <summary>Where a catalog entry carries the raw settings text (for the masks) and the picture's aspect, beside the plain settings.</summary>
+    internal const string LocalKey = "_local", AspectKey = "_aspect";
+
     private const string CatalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, {0}
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, {0}, i.fileWidth, i.fileHeight
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -349,8 +352,15 @@ public static partial class Lightroom
         {
             var folder = (rows.IsDBNull(0) ? "" : rows.GetString(0)) + (rows.IsDBNull(1) ? "" : rows.GetString(1));
             if (pathMap is { } map && folder.StartsWith(map.Old, StringComparison.Ordinal)) folder = map.New + folder[map.Old.Length..];
-            all.Add(new Entry(Path.Combine(folder, $"{rows.GetString(2)}.{rows.GetString(3)}"),
-                              ParseLua(rows.IsDBNull(4) ? "" : rows.GetString(4)), rows.IsDBNull(5) ? null : rows.GetString(5)));
+            var text = rows.IsDBNull(4) ? "" : rows.GetString(4);
+            var crs = ParseLua(text);
+            if (text.Contains("MaskGroupBasedCorrections", StringComparison.Ordinal))
+            {
+                double w = rows.IsDBNull(6) ? 0 : rows.GetDouble(6), h = rows.IsDBNull(7) ? 0 : rows.GetDouble(7);
+                crs[LocalKey] = text;
+                crs[AspectKey] = (w > 0 && h > 0 ? w / h : 1.5).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            all.Add(new Entry(Path.Combine(folder, $"{rows.GetString(2)}.{rows.GetString(3)}"), crs, rows.IsDBNull(5) ? null : rows.GetString(5)));
         }
         return all;
     }
@@ -386,11 +396,22 @@ public static partial class Lightroom
             {
                 done["not in library"]++; log?.Invoke("not in library: " + path); continue;
             }
+            crs = new Dictionary<string, string>(crs);
+            crs.Remove("MaskGroupBasedCorrections");
+            var locals = new List<LocalAdjustment>();
+            var unread = new List<string>();
+            if (crs.Remove(LocalKey, out var lua))
+            {
+                var aspect = crs.Remove(AspectKey, out var a) && double.TryParse(a, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var ar) ? ar : 1.5;
+                (locals, unread) = LightroomLocal.Adjustments(lua, aspect);
+            }
             var (values, unmapped) = ToValues(crs);
+            unmapped.AddRange(unread.Select(u => "local mask " + u));
             var file = Path.GetFileName(path);
             if (unmapped.Count > 0) log?.Invoke($"{file}: no equivalent for {string.Join(", ", unmapped)}");
             var curves = CurveStack(crs);
-            if (values.Count == 0 && curves.Count == 0) { done["nothing to apply"]++; continue; }
+            if (values.Count == 0 && curves.Count == 0 && locals.Count == 0) { done["nothing to apply"]++; continue; }
             if (copy is not null)
             {
                 if (hasCopies.Contains(Path.GetFullPath(path))) { done["skipped"]++; log?.Invoke("already has virtual copies, left alone: " + file); continue; }
@@ -411,13 +432,19 @@ public static partial class Lightroom
                 var res = await engine.CallAsync("render", new()
                 {
                     ["input"] = new JsonObject { ["imgid"] = imgid }, ["width"] = 64, ["height"] = 64,
-                    ["stack"] = WithCurves(curves, DevelopTable.StackFor(all)),
+                    ["stack"] = WithLocals(WithCurves(curves, DevelopTable.StackFor(all)), locals),
                 });
                 if (res.IsError) { log?.Invoke($"could not apply to {file}: {res.Text}"); continue; }
             }
             done["applied"]++;
         }
         return done;
+    }
+
+    private static JsonArray WithLocals(JsonArray stack, List<LocalAdjustment> locals)
+    {
+        foreach (var e in LocalAdjustment.Stack(locals)) stack.Add(e);
+        return stack;
     }
 
     private static JsonArray WithCurves(List<JsonNode> curves, JsonArray stack)

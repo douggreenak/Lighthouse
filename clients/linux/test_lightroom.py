@@ -103,6 +103,50 @@ def main():
     assert un == ["GrayMixer"], un
     v, un = to_values({"ConvertToGrayscale": "False"}, TABLE)
     assert not v and not un
+    from lighthouse_gtk import lr_local
+    brush = """s = { MaskGroupBasedCorrections = { { CorrectionActive = true,
+CorrectionAmount = 1,
+CorrectionMasks = { { MaskInverted = false,
+Masks = { { Dabs = { "d 0.475595 0.143125",
+"d 0.494292 0.154181" },
+Flow = 1,
+Radius = 0.098521,
+What = "Mask/Paint" } },
+What = "Mask/Aggregate" } },
+LocalCurveRefineSaturation = 100,
+LocalExposure2012 = 0.25,
+What = "Correction" },
+{ CorrectionActive = true,
+CorrectionAmount = 1,
+CorrectionMasks = { { Angle = 0,
+Bottom = 0.75,
+Feather = 50,
+Flipped = true,
+Left = 0.25,
+MaskInverted = false,
+Right = 0.75,
+Top = 0.25,
+What = "Mask/CircularGradient" } },
+LocalContrast2012 = 20,
+What = "Correction" },
+{ CorrectionActive = true,
+CorrectionMasks = { { What = "Mask/Image" } },
+LocalExposure2012 = 1,
+What = "Correction" } } }"""
+    found, unread = lr_local.adjustments(brush, 16 / 9, TABLE)
+    assert unread == ["Mask/Image"], unread
+    assert len(found) == 2, found
+    shapes, invert, vals = found[0]
+    assert shapes[0]["type"] == "brush" and shapes[0]["points"][0] == [0.475595, 0.143125] and not invert
+    assert abs(shapes[0]["size"] - 0.098521) < 1e-9 and vals == {"exposure.exposure": 0.25}, found[0]
+    shapes, invert, vals = found[1]
+    r = shapes[0]
+    assert r["type"] == "ellipse" and r["center"] == [0.5, 0.5] and not invert, r
+    # half the width of the oval is a quarter of the picture's width, in units of its shorter side
+    assert abs(r["radius"][0] - 0.25 * 16 / 9) < 1e-9 and abs(r["radius"][1] - 0.25) < 1e-9, r
+    entries = lr_local.stack(found)
+    assert [(e["operation"], e["multi_priority"]) for e in entries] == [("exposure", 1), ("colorbalancergb", 2)], entries
+    assert "mask" in entries[0] and entries[1]["mask"]["invert"] is False
     print("lightroom test ok")
 
 

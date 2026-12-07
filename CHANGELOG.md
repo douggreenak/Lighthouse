@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- Lightroom catalog import: local adjustments now come across. A brush (with its strokes) or a radial filter that moves exposure, contrast, highlights, shadows, saturation, clarity or texture becomes a local adjustment with the same mask. The brush size and radial feather are mapped approximately; other mask kinds (linear gradients, AI masks, range masks) are named in the import summary.
+
 ## 1.0.1
 
 - Lightroom import: a photo converted to black and white in Lightroom now arrives with its color taken out (before, the switch was ignored and it arrived in color). The black and white mixer is named in the import summary, not applied.

@@ -4,11 +4,13 @@ import sqlite3
 
 from .develop import ALL, stack_for
 from . import curve as curve_mod
+from . import lr_local
 from .lightroom import parse_lua, parse_xmp, to_curves, to_values
 
 TABLE = {s.key: s for s in ALL}
+LOCAL_KEY = "_local"      # the catalog's masks and the picture's aspect, carried beside the plain settings
 CATALOG_QUERY = """
-SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %s
+SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %s, i.fileWidth, i.fileHeight
 FROM Adobe_imageDevelopSettings d
 JOIN Adobe_images i ON i.id_local = d.image
 JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -63,11 +65,24 @@ def from_catalog(catalog, path_map):
         copy = "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END"
     else:
         copy = "NULL"
-    for root, rel, base, ext, text, copy_name in db.execute(CATALOG_QUERY % copy):
+    for root, rel, base, ext, text, copy_name, width, height in db.execute(CATALOG_QUERY % copy):
         folder = (root or "") + (rel or "")
         if path_map and folder.startswith(path_map[0]):
             folder = path_map[1] + folder[len(path_map[0]):]
-        yield os.path.join(folder, "%s.%s" % (base, ext)), parse_lua(text or ""), copy_name
+        crs = parse_lua(text or "")
+        if "MaskGroupBasedCorrections" in (text or ""):
+            crs[LOCAL_KEY] = (text, (width / height) if width and height else 1.5)
+        yield os.path.join(folder, "%s.%s" % (base, ext)), crs, copy_name
+
+
+def split_local(crs):
+    """(local-adjustment stack entries, names not read) from a settings dict; takes the masks out of it."""
+    found = crs.pop(LOCAL_KEY, None)
+    crs.pop("MaskGroupBasedCorrections", None)
+    if not found:
+        return [], []
+    adjusts, unread = lr_local.adjustments(found[0], found[1], TABLE)
+    return lr_local.stack(adjusts), ["local mask " + n for n in unread]
 
 
 def apply(eng, source, dry_run=False, force=False, out=print):
@@ -83,13 +98,14 @@ def apply(eng, source, dry_run=False, force=False, out=print):
             done["not in library"] += 1
             out("not in library: " + path)
             continue
+        local, unread = split_local(crs)
         if copy is not None:
             if real in has_copies:
                 done["skipped"] += 1
                 out("already has virtual copies, left alone: " + os.path.basename(path))
                 continue
             values, _unmapped = to_values(crs, TABLE)
-            if not values and not curve_stack(crs):
+            if not values and not curve_stack(crs) and not local:
                 continue
             if dry_run:
                 done["virtual copies"] += 1
@@ -101,10 +117,11 @@ def apply(eng, source, dry_run=False, force=False, out=print):
             imgid = made.json["imgid"]
             done["virtual copies"] += 1
         values, unmapped = to_values(crs, TABLE)
+        unmapped += unread
         if unmapped:
             out("%s: no equivalent for %s" % (os.path.basename(path), ", ".join(unmapped)))
         curves = curve_stack(crs)
-        if not values and not curves:
+        if not values and not curves and not local:
             done["nothing to apply"] += 1
             continue
         if not force and copy is None and is_edited(eng.call("get_history", imgid=imgid).result(30).json):
@@ -112,7 +129,7 @@ def apply(eng, source, dry_run=False, force=False, out=print):
             out("already edited, left alone: " + os.path.basename(path))
             continue
         if not dry_run:
-            stack = curves + stack_for({**{k: s.neutral for k, s in TABLE.items()}, **values}, set())
+            stack = curves + stack_for({**{k: s.neutral for k, s in TABLE.items()}, **values}, set()) + local
             res = eng.call("render", input={"imgid": imgid}, width=64, height=64,
                            stack=stack).result(120)
             if res.is_error:

@@ -228,6 +228,53 @@ final class IngestTests: XCTestCase {
 }
 
 final class LightroomCollectionTests: XCTestCase {
+    func testLocalAdjustmentsAreReadFromTheCatalog() {
+        let lua = """
+        s = { MaskGroupBasedCorrections = { { CorrectionActive = true,
+        CorrectionAmount = 1,
+        CorrectionMasks = { { MaskInverted = false,
+        Masks = { { Dabs = { "d 0.475595 0.143125",
+        "d 0.494292 0.154181" },
+        Flow = 1,
+        Radius = 0.098521,
+        What = "Mask/Paint" } },
+        What = "Mask/Aggregate" } },
+        LocalCurveRefineSaturation = 100,
+        LocalExposure2012 = 0.25,
+        What = "Correction" },
+        { CorrectionActive = true,
+        CorrectionAmount = 1,
+        CorrectionMasks = { { Angle = 0,
+        Bottom = 0.75,
+        Feather = 50,
+        Flipped = true,
+        Left = 0.25,
+        MaskInverted = false,
+        Right = 0.75,
+        Top = 0.25,
+        What = "Mask/CircularGradient" } },
+        LocalContrast2012 = 20,
+        What = "Correction" },
+        { CorrectionActive = true,
+        CorrectionMasks = { { What = "Mask/Image" } },
+        LocalExposure2012 = 1,
+        What = "Correction" } } }
+        """
+        let (found, unread) = LightroomLocal.adjustments(lua, aspect: 16.0 / 9)
+        XCTAssertEqual(unread, ["Mask/Image"])
+        XCTAssertEqual(found.count, 2)
+        XCTAssertEqual(found[0].kind, .brush)
+        XCTAssertEqual(found[0].points.first ?? [], [0.475595, 0.143125])
+        XCTAssertEqual(found[0].brushSize, 0.098521, accuracy: 1e-9)
+        XCTAssertEqual(found[0].values, ["exposure.exposure": 0.25])
+        XCTAssertEqual(found[1].kind, .ellipse)
+        XCTAssertEqual(found[1].x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(found[1].radiusX, 0.25 * 16 / 9, accuracy: 1e-9)
+        XCTAssertEqual(found[1].radiusY, 0.25, accuracy: 1e-9)
+        XCTAssertFalse(found[1].invert)
+        XCTAssertEqual(LocalAdjustment.stack(found).compactMap { $0["multi_priority"] as? Int }, [1, 2])
+    }
+
     func testBlackAndWhiteTakesTheColorOut() {
         let (v, un) = Lightroom.toValues(["ConvertToGrayscale": "True", "GrayMixerRed": "-20"])
         XCTAssertEqual(v["colorbalancergb.saturation_global"], -100)

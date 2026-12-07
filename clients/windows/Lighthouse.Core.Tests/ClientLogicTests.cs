@@ -382,6 +382,55 @@ public class LightroomCollectionTests
     }
 
     [Fact]
+    public void LocalAdjustmentsAreReadFromTheCatalog()
+    {
+        const string lua = """
+            s = { MaskGroupBasedCorrections = { { CorrectionActive = true,
+            CorrectionAmount = 1,
+            CorrectionMasks = { { MaskInverted = false,
+            Masks = { { Dabs = { "d 0.475595 0.143125",
+            "d 0.494292 0.154181" },
+            Flow = 1,
+            Radius = 0.098521,
+            What = "Mask/Paint" } },
+            What = "Mask/Aggregate" } },
+            LocalCurveRefineSaturation = 100,
+            LocalExposure2012 = 0.25,
+            What = "Correction" },
+            { CorrectionActive = true,
+            CorrectionAmount = 1,
+            CorrectionMasks = { { Angle = 0,
+            Bottom = 0.75,
+            Feather = 50,
+            Flipped = true,
+            Left = 0.25,
+            MaskInverted = false,
+            Right = 0.75,
+            Top = 0.25,
+            What = "Mask/CircularGradient" } },
+            LocalContrast2012 = 20,
+            What = "Correction" },
+            { CorrectionActive = true,
+            CorrectionMasks = { { What = "Mask/Image" } },
+            LocalExposure2012 = 1,
+            What = "Correction" } } }
+            """;
+        var (found, unread) = LightroomLocal.Adjustments(lua, 16.0 / 9);
+        Assert.Equal(["Mask/Image"], unread);
+        Assert.Equal(2, found.Count);
+        Assert.True(found[0].Brush);
+        Assert.Equal((0.475595, 0.143125), found[0].Points[0]);
+        Assert.Equal(0.098521, found[0].BrushSize, 9);
+        Assert.Equal(0.25, found[0].Values["exposure.exposure"]);
+        Assert.True(found[1].Ellipse);
+        Assert.Equal(0.5, found[1].X, 9);
+        Assert.Equal(0.25 * 16 / 9, found[1].RadiusX, 9);
+        Assert.Equal(0.25, found[1].RadiusY, 9);
+        Assert.False(found[1].Invert);
+        Assert.Equal([1, 2], LocalAdjustment.Stack(found).Select(e => e["multi_priority"]!.GetValue<int>()).ToArray());
+    }
+
+    [Fact]
     public void SmartCollectionRulesAreEvaluated()
     {
         const double now = 1_800_000_000;

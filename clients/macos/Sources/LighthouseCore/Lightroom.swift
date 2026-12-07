@@ -321,8 +321,11 @@ public enum Lightroom {
         return out
     }
 
+    /// Where a catalog entry carries the raw settings text (for the masks) and the picture's aspect, beside the plain settings.
+    static let localKey = "_local", aspectKey = "_aspect"
+
     private static let catalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %@
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %@, i.fileWidth, i.fileHeight
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -352,7 +355,13 @@ public enum Lightroom {
             var folder = text(0) + text(1)
             if let map = pathMap, folder.hasPrefix(map.old) { folder = map.new + folder.dropFirst(map.old.count) }
             let copy: String? = sqlite3_column_type(stmt, 5) == SQLITE_NULL ? nil : text(5)
-            out.append(Entry(path: folder + text(2) + "." + text(3), crs: parseLua(text(4)), copy: copy))
+            var crs = parseLua(text(4))
+            if text(4).contains("MaskGroupBasedCorrections") {
+                let w = sqlite3_column_double(stmt, 6), h = sqlite3_column_double(stmt, 7)
+                crs[localKey] = text(4)
+                crs[aspectKey] = String(w > 0 && h > 0 ? w / h : 1.5)
+            }
+            out.append(Entry(path: folder + text(2) + "." + text(3), crs: crs, copy: copy))
         }
         return out
     }
@@ -386,10 +395,16 @@ public enum Lightroom {
             guard var id = ids[key] else {
                 counts["not in library"]! += 1; log.append("not in library: " + e.path); continue
             }
-            let (values, unmapped) = toValues(e.crs)
+            var crs = e.crs
+            let lua = crs.removeValue(forKey: localKey)
+            let aspect = crs.removeValue(forKey: aspectKey).flatMap(Double.init) ?? 1.5
+            crs.removeValue(forKey: "MaskGroupBasedCorrections")
+            let (locals, unread) = lua.map { LightroomLocal.adjustments($0, aspect: aspect) } ?? ([], [])
+            let (values, plain) = toValues(crs)
+            let unmapped = plain + unread.map { "local mask " + $0 }
             if !unmapped.isEmpty { log.append("\(file): no equivalent for \(unmapped.joined(separator: ", "))") }
-            let curves = curveStack(e.crs)
-            if values.isEmpty && curves.isEmpty { counts["nothing to apply"]! += 1; continue }
+            let curves = curveStack(crs)
+            if values.isEmpty && curves.isEmpty && locals.isEmpty { counts["nothing to apply"]! += 1; continue }
             if e.copy != nil {
                 if hasCopies.contains(key) { counts["skipped"]! += 1; log.append("already has virtual copies, left alone: " + file); continue }
                 if dryRun { counts["virtual copies"]! += 1; continue }
@@ -408,7 +423,7 @@ public enum Lightroom {
                 var all = Develop.neutralValues()
                 for (k, v) in values { all[k] = v }
                 let r = try? await engine.call("render", ["input": ["imgid": id], "width": 64, "height": 64,
-                                                          "stack": curves + Develop.stack(for: all)])
+                                                          "stack": curves + Develop.stack(for: all) + LocalAdjustment.stack(locals)])
                 if r == nil || r!.isError { log.append("could not apply to \(file): \(r?.text ?? "engine error")"); continue }
             }
             counts["applied"]! += 1

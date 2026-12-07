@@ -52,6 +52,7 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 | Sharpening amount and radius, noise reduction (luminance, color) | Detail panel |
 | Vignette (amount, midpoint, feather), Grain (amount, size) | Effects panel |
 | Black and white (the switch) | Saturation and chroma at -100; the black and white mixer is reported, not applied |
+| Local adjustments: brush and radial filter (catalog import) | Local adjustments with the same sliders (exposure, contrast, highlights, shadows, saturation, clarity, texture); the brush size and the radial feather are approximate |
 | Presets (`.xmp` and `.lrtemplate`) | Apply a Lightroom preset |
 
 The sliders use Lightroom's own scales where there is a counterpart, so a value usually carries over one
@@ -64,8 +65,9 @@ and check it.
 The import summary lists by name the settings that have no counterpart, so nothing is dropped silently.
 Settings you never touched (defaults, empty tables, switches that are off) are not listed.
 
-- **Local adjustments:** graduated filters, radial filters, brushes. Lighthouse has all three, but the
-  import does not read Lightroom's mask data yet.
+- **Linear gradients** and local adjustments read from sidecars (only the catalog import reads brushes and
+  radial filters), and local sliders beyond the seven listed above. Lighthouse has linear gradients, but the
+  import has not been checked against a Lightroom linear gradient yet.
 - **AI masks** (subject, sky, background) and Lightroom's **camera profiles**, Enhance and AI denoise.
   Lighthouse cannot reproduce these; a photo that uses them will look different. Lighthouse has its own
   Select subject.
