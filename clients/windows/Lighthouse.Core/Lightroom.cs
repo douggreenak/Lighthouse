@@ -254,7 +254,7 @@ public static partial class Lightroom
     /// Slider values (only those that differ from neutral) and the settings with no slider here.
     /// Values are clamped to each slider's range.
     /// </summary>
-    static readonly string[] GrayMixer = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"].Select(c => "GrayMixer" + c).ToArray();
+    static readonly string[] GrayMixer = new[] { "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }.Select(c => "GrayMixer" + c).ToArray();
 
     public static (Dictionary<string, double> Values, List<string> Unmapped) ToValues(IReadOnlyDictionary<string, string> crs)
     {
