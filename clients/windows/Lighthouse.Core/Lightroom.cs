@@ -305,7 +305,7 @@ public static partial class Lightroom
     internal const string LocalKey = "_local", AspectKey = "_aspect";
 
     private const string CatalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, {0}, i.fileWidth, i.fileHeight
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, {0}, {1}
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -345,7 +345,8 @@ public static partial class Lightroom
         var copyColumn = cols.IsSupersetOf(["masterImage", "copyName"])
             ? "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END" : "NULL";
         using var cmd = db.CreateCommand();
-        cmd.CommandText = string.Format(CatalogQuery, copyColumn);
+        cmd.CommandText = string.Format(CatalogQuery, copyColumn,
+            cols.IsSupersetOf(["fileWidth", "fileHeight"]) ? "i.fileWidth, i.fileHeight" : "NULL, NULL");
         using var rows = cmd.ExecuteReader();
         var all = new List<Entry>();
         while (rows.Read())
@@ -396,21 +397,21 @@ public static partial class Lightroom
             {
                 done["not in library"]++; log?.Invoke("not in library: " + path); continue;
             }
-            crs = new Dictionary<string, string>(crs);
-            crs.Remove("MaskGroupBasedCorrections");
+            var plain = new Dictionary<string, string>(crs);
+            plain.Remove("MaskGroupBasedCorrections");
             var locals = new List<LocalAdjustment>();
             var unread = new List<string>();
-            if (crs.Remove(LocalKey, out var lua))
+            if (plain.Remove(LocalKey, out var lua))
             {
-                var aspect = crs.Remove(AspectKey, out var a) && double.TryParse(a, System.Globalization.NumberStyles.Float,
+                var aspect = plain.Remove(AspectKey, out var a) && double.TryParse(a, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var ar) ? ar : 1.5;
                 (locals, unread) = LightroomLocal.Adjustments(lua, aspect);
             }
-            var (values, unmapped) = ToValues(crs);
+            var (values, unmapped) = ToValues(plain);
             unmapped.AddRange(unread.Select(u => "local mask " + u));
             var file = Path.GetFileName(path);
             if (unmapped.Count > 0) log?.Invoke($"{file}: no equivalent for {string.Join(", ", unmapped)}");
-            var curves = CurveStack(crs);
+            var curves = CurveStack(plain);
             if (values.Count == 0 && curves.Count == 0 && locals.Count == 0) { done["nothing to apply"]++; continue; }
             if (copy is not null)
             {

@@ -325,7 +325,7 @@ public enum Lightroom {
     static let localKey = "_local", aspectKey = "_aspect"
 
     private static let catalogQuery = """
-        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %@, i.fileWidth, i.fileHeight
+        SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %@, %@
         FROM Adobe_imageDevelopSettings d
         JOIN Adobe_images i ON i.id_local = d.image
         JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -347,7 +347,8 @@ public enum Lightroom {
         let copyColumn = cols.isSuperset(of: ["masterImage", "copyName"])
             ? "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END" : "NULL"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, String(format: catalogQuery, copyColumn), -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, String(format: catalogQuery, copyColumn,
+                                                                   cols.isSuperset(of: ["fileWidth", "fileHeight"]) ? "i.fileWidth, i.fileHeight" : "NULL, NULL"), -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
         func text(_ col: Int32) -> String { sqlite3_column_text(stmt, col).map { String(cString: $0) } ?? "" }
         var out: [Entry] = []

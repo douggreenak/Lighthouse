@@ -10,7 +10,7 @@ from .lightroom import parse_lua, parse_xmp, to_curves, to_values
 TABLE = {s.key: s for s in ALL}
 LOCAL_KEY = "_local"      # the catalog's masks and the picture's aspect, carried beside the plain settings
 CATALOG_QUERY = """
-SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %s, i.fileWidth, i.fileHeight
+SELECT rf.absolutePath, fo.pathFromRoot, f.baseName, f.extension, d.text, %s, %s
 FROM Adobe_imageDevelopSettings d
 JOIN Adobe_images i ON i.id_local = d.image
 JOIN AgLibraryFile f ON f.id_local = i.rootFile
@@ -65,7 +65,8 @@ def from_catalog(catalog, path_map):
         copy = "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END"
     else:
         copy = "NULL"
-    for root, rel, base, ext, text, copy_name, width, height in db.execute(CATALOG_QUERY % copy):
+    size = "i.fileWidth, i.fileHeight" if {"fileWidth", "fileHeight"} <= cols else "NULL, NULL"
+    for root, rel, base, ext, text, copy_name, width, height in db.execute(CATALOG_QUERY % (copy, size)):
         folder = (root or "") + (rel or "")
         if path_map and folder.startswith(path_map[0]):
             folder = path_map[1] + folder[len(path_map[0]):]
