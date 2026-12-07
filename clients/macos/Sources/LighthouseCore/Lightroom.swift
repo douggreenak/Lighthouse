@@ -96,7 +96,7 @@ public enum Lightroom {
         "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
         "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
-        "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+        "ConvertToGrayscale", "GrayMixerRed", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua", "GrayMixerBlue", "GrayMixerPurple", "GrayMixerMagenta", "Look", "RawFileName", "SidecarForExtension",
     ]
 
     public static let curveNames = ["ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue"]
@@ -282,8 +282,17 @@ public enum Lightroom {
                 unmapped.insert(name)
             }
         }
+        if (crs["ConvertToGrayscale"] ?? "").lowercased() == "true" {
+            // a black and white photo: no color left. The channel mixer behind Lightroom's B&W look has no counterpart
+            for key in ["colorbalancergb.saturation_global", "colorbalancergb.chroma_global"] {
+                if let slider = Develop.param(key) { values[key] = slider.lo }
+            }
+            if grayMixer.contains(where: { (number(crs[$0] ?? "") ?? 0) != 0 }) { unmapped.insert("GrayMixer") }
+        }
         return (values, unmapped.sorted())
     }
+
+    static let grayMixer = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"].map { "GrayMixer" + $0 }
 
     /// One photo's settings. `copy` is nil for the photo itself, and a virtual copy's name for a virtual copy.
     public struct Entry: Sendable {

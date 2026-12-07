@@ -104,7 +104,7 @@ public static partial class Lightroom
         "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
         "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
         "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
-        "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+        "ConvertToGrayscale", "GrayMixerRed", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua", "GrayMixerBlue", "GrayMixerPurple", "GrayMixerMagenta", "Look", "RawFileName", "SidecarForExtension",
         "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
     ];
 
@@ -254,6 +254,8 @@ public static partial class Lightroom
     /// Slider values (only those that differ from neutral) and the settings with no slider here.
     /// Values are clamped to each slider's range.
     /// </summary>
+    static readonly string[] GrayMixer = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"].Select(c => "GrayMixer" + c).ToArray();
+
     public static (Dictionary<string, double> Values, List<string> Unmapped) ToValues(IReadOnlyDictionary<string, string> crs)
     {
         var table = DevelopTable.All.ToDictionary(p => p.Key);
@@ -285,6 +287,13 @@ public static partial class Lightroom
             }
             else if (raw is "false" || (n is { } nn && nn == (Untouched.TryGetValue(name, out var d) ? d : 0))) { }   // an off switch or an untouched setting
             else if (raw is not ("0" or "0.0" or "+0" or "")) unmapped.Add(name);
+        }
+        if (crs.TryGetValue("ConvertToGrayscale", out var gray) && gray.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            // a black and white photo: no color left. The channel mixer behind Lightroom's B&W look has no counterpart
+            foreach (var key in new[] { "colorbalancergb.saturation_global", "colorbalancergb.chroma_global" })
+                if (table.TryGetValue(key, out var slider)) values[key] = slider.Lo;
+            if (GrayMixer.Any(n => crs.TryGetValue(n, out var g) && Number(g) is { } x && x != 0)) unmapped.Add("GrayMixer");
         }
         return (values, unmapped.ToList());
     }

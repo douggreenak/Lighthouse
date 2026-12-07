@@ -370,6 +370,18 @@ public class IngestTests
 public class LightroomCollectionTests
 {
     [Fact]
+    public void BlackAndWhiteTakesTheColorOut()
+    {
+        var (v, un) = Lightroom.ToValues(new Dictionary<string, string> { ["ConvertToGrayscale"] = "True", ["GrayMixerRed"] = "-20" });
+        Assert.Equal(-100, v["colorbalancergb.saturation_global"]);
+        Assert.Equal(-100, v["colorbalancergb.chroma_global"]);
+        Assert.Equal(["GrayMixer"], un);
+        var (none, noneUn) = Lightroom.ToValues(new Dictionary<string, string> { ["ConvertToGrayscale"] = "False" });
+        Assert.Empty(none);
+        Assert.Empty(noneUn);
+    }
+
+    [Fact]
     public void SmartCollectionRulesAreEvaluated()
     {
         const double now = 1_800_000_000;

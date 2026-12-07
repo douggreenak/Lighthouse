@@ -228,6 +228,15 @@ final class IngestTests: XCTestCase {
 }
 
 final class LightroomCollectionTests: XCTestCase {
+    func testBlackAndWhiteTakesTheColorOut() {
+        let (v, un) = Lightroom.toValues(["ConvertToGrayscale": "True", "GrayMixerRed": "-20"])
+        XCTAssertEqual(v["colorbalancergb.saturation_global"], -100)
+        XCTAssertEqual(v["colorbalancergb.chroma_global"], -100)
+        XCTAssertEqual(un, ["GrayMixer"])
+        let (none, noneUn) = Lightroom.toValues(["ConvertToGrayscale": "False"])
+        XCTAssertTrue(none.isEmpty && noneUn.isEmpty)
+    }
+
     func testSmartCollectionRulesAreEvaluated() {
         let now = 1_800_000_000.0
         let images = [

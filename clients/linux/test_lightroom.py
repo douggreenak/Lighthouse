@@ -98,6 +98,11 @@ def main():
                               ('criteria = "pick"', 'operation = "=="', "value = 1")).replace("intersect", "union"), imgs, now) == [1, 3]
     assert smart_members(rule(('criteria = "colorProfile"', 'operation = "=="', 'value = "sRGB"')), imgs, now) is None, "unknown rule"
     assert smart_members("s = {}", imgs, now) is None
+    v, un = to_values({"ConvertToGrayscale": "True", "GrayMixerRed": "-20"}, TABLE)
+    assert v["colorbalancergb.saturation_global"] == -100 and v["colorbalancergb.chroma_global"] == -100, v
+    assert un == ["GrayMixer"], un
+    v, un = to_values({"ConvertToGrayscale": "False"}, TABLE)
+    assert not v and not un
     print("lightroom test ok")
 
 

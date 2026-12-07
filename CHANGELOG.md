@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.1
+
+- Lightroom import: a photo converted to black and white in Lightroom now arrives with its color taken out (before, the switch was ignored and it arrived in color). The black and white mixer is named in the import summary, not applied.
+
 ## 1.0.0
 
 **Lighthouse 1.0** is a free photo library and non-destructive raw editor for Linux, Windows and macOS, with a native app on each system.

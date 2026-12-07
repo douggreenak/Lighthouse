@@ -71,7 +71,7 @@ BOOKKEEPING = {
     "AlreadyApplied", "HasCrop", "CropConstrainToWarp", "WhiteBalance", "ToneCurveName2012",
     "LensProfileEnable", "LensManualDistortionAmount", "PerspectiveUpright",
     "UprightVersion", "UprightCenterMode", "AutoLateralCA", "OverrideLookVignette",
-    "ConvertToGrayscale", "Look", "RawFileName", "SidecarForExtension",
+    "ConvertToGrayscale", "GrayMixerRed", "GrayMixerOrange", "GrayMixerYellow", "GrayMixerGreen", "GrayMixerAqua", "GrayMixerBlue", "GrayMixerPurple", "GrayMixerMagenta", "Look", "RawFileName", "SidecarForExtension",
     "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
 }
 
@@ -189,6 +189,9 @@ def to_curves(crs):
     return out
 
 
+GRAY_MIXER = tuple("GrayMixer" + c for c in ("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"))
+
+
 def to_values(crs, table):
     """(values, unmapped) for a settings dict.
 
@@ -229,6 +232,13 @@ def to_values(crs, table):
             continue                          # an off switch or an untouched setting
         elif raw not in ("0", "0.0", "+0", ""):
             unmapped.append(name)
+    if str(crs.get("ConvertToGrayscale", "")).lower() == "true":
+        # a black and white photo: no color left. The channel mixer behind Lightroom's B&W look has no counterpart
+        for key in ("colorbalancergb.saturation_global", "colorbalancergb.chroma_global"):
+            if key in table:
+                values[key] = table[key].lo
+        if any((_number(crs.get(n)) or 0) != 0 for n in GRAY_MIXER):
+            unmapped.append("GrayMixer")
     return values, sorted(set(unmapped))
 
 

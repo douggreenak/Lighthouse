@@ -51,6 +51,7 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 | Crop | Crop sliders (the crop angle is reported, not applied) |
 | Sharpening amount and radius, noise reduction (luminance, color) | Detail panel |
 | Vignette (amount, midpoint, feather), Grain (amount, size) | Effects panel |
+| Black and white (the switch) | Saturation and chroma at -100; the black and white mixer is reported, not applied |
 | Presets (`.xmp` and `.lrtemplate`) | Apply a Lightroom preset |
 
 The sliders use Lightroom's own scales where there is a counterpart, so a value usually carries over one
@@ -68,7 +69,7 @@ Settings you never touched (defaults, empty tables, switches that are off) are n
 - **AI masks** (subject, sky, background) and Lightroom's **camera profiles**, Enhance and AI denoise.
   Lighthouse cannot reproduce these; a photo that uses them will look different. Lighthouse has its own
   Select subject.
-- **Spot removal and healing**, **black and white** conversion, **white balance tint**, **perspective and
+- **Spot removal and healing**, the **black and white mixer** (the switch itself comes across), **white balance tint**, **perspective and
   upright**, **lens corrections**, **calibration**.
 - **Smart collections with rules beyond rating, color label, flag, keywords, file type and capture or
   modification date**, **stacks**, and the catalog's folder structure.
