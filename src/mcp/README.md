@@ -203,7 +203,7 @@ takes a stack and never changes the image. Library images only: it needs an
 Renders a library image with `stack` layered on its current edits and keeps
 nothing: the stack is applied to a duplicate row that is deleted before the
 call returns, so the image, its history and its sidecar are untouched (use
-`render` to commit an edit). `size` is the longest side, 64 to 2048, default
+`render` to commit an edit). `size` is the longest side, 64 to 8192, default
 1024.
 
 Cancellation: requests are read by a separate thread, so the server can see

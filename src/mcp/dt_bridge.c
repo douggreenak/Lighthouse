@@ -1961,7 +1961,7 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
 {
   if(imgid <= 0) { _seterr(err, "preview: imgid is required"); return FALSE; }
   if(size < 64) size = 64;
-  if(size > 2048) size = 2048;
+  if(size > 8192) size = 8192; // a client at 100% zoom asks for the photo's own pixel size
 
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   _xmp_mute(&mute);

@@ -894,7 +894,11 @@ public sealed partial class EditorView : UserControl
         }
     }
 
-    private void OnScrollerSize(object sender, SizeChangedEventArgs e) => DrawMask();
+    private void OnScrollerSize(object sender, SizeChangedEventArgs e)
+    {
+        _session.FitPixels = (int)(Math.Max(e.NewSize.Width, e.NewSize.Height) * (XamlRoot?.RasterizationScale ?? 1.0));
+        DrawMask();
+    }
 
     private bool MaskBegin(PointerRoutedEventArgs e)
     {

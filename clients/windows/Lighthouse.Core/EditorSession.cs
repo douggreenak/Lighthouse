@@ -14,7 +14,7 @@ public sealed class EditorSession
 {
     public const int PreviewSize = 1600;     // the sharp picture, shown once the slider stops
     public const int DragSize = 640;         // while a slider moves: about 3x quicker from the engine
-    public const int ZoomMin = 2400, ZoomMax = 6000;
+    public const int ZoomMin = 2400, ZoomMax = 8192;
     public const int UndoLimit = 100;
 
     private readonly IEngine _engine;
@@ -80,6 +80,13 @@ public sealed class EditorSession
     public int LongEdge { get; private set; }
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
+    /// <summary>The long edge, in screen pixels, of the area the photo is shown in; the view sets it.</summary>
+    public int FitPixels { get; set; }
+
+    /// <summary>The preview's long edge when the whole photo is shown: as many pixels as the screen gives it
+    /// (a high-density screen has more than the window's size), never more than the photo has.</summary>
+    public int FitSize => Math.Max(PreviewSize, Math.Min(FitPixels, Math.Min(LongEdge > 0 ? LongEdge : PreviewSize, ZoomMax)));
+
     public int FullSize => Math.Min(Math.Max(LongEdge, ZoomMin), ZoomMax);
 
     /// <summary>A preview picture (PNG bytes) is ready to show.</summary>
@@ -322,10 +329,10 @@ public sealed class EditorSession
     private async Task SettleAsync(CancellationTokenSource cts)
     {
         try { await Task.Delay(_settleMs, cts.Token); } catch (OperationCanceledException) { return; }
-        RequestPreview(PreviewSize);
+        RequestPreview();
     }
 
-    public void RequestPreview(int size = PreviewSize) => _ = PreviewAsync(size);
+    public void RequestPreview(int size = 0) => _ = PreviewAsync(size > 0 ? size : FitSize);
 
     private async Task PreviewAsync(int size)
     {

@@ -24,6 +24,17 @@ final class EditorModel {
     var zoomLevel = 1.0
     var fitLevel = 1.0            // the zoom at which the whole photo fits the window; set by the view
     static let maxZoom = 16.0
+    /// The longest preview the engine makes.
+    static let maxPreview = 8192
+
+    /// The preview's long edge when the whole photo is shown: as many pixels as the screen gives it
+    /// (a Retina screen has twice the window's size in points), never more than the photo has.
+    private var fitSize: Int {
+        let edge = max(info?.width ?? 0, info?.height ?? 0)
+        guard edge > 0, fitLevel != 1.0 else { return 1600 }      // 1.0 is what it is before the view has measured
+        let shown = Int(fitLevel * Double(edge) * (NSScreen.main?.backingScaleFactor ?? 2))
+        return max(1600, min(shown, edge, Self.maxPreview))
+    }
 
     /// Zoom by `steps` notches of 1.25x. Below the fit size it goes back to Fit.
     func zoomBy(_ steps: Double) {
@@ -370,7 +381,7 @@ final class EditorModel {
         seq += 1
         let mine = seq
         let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
-        var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
+        var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), Self.maxPreview) : fitSize
         if draft {
             size = min(size, Self.draftSize)
             // one draft render at a time: while it runs, further changes only note that a newer picture is wanted

@@ -32,7 +32,7 @@ PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
 ZOOM_LIMIT = 16.0                 # the most you can zoom in: 1600%
-ZOOM_MIN, ZOOM_MAX = 2400, 6000   # long edge of the picture at 100%: the photo's own size, within these
+ZOOM_MIN, ZOOM_MAX = 2400, 8192   # long edge of the picture at 100%: the photo's own size, within these
 COMMIT_DELAY_MS = 1200
 UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
 UNDO_LIMIT = 100
@@ -676,10 +676,18 @@ class EditorPage(Gtk.Box):
 
     def _settle(self):
         self._settle_id = 0
-        self._request_preview(PREVIEW_SIZE)
+        self._request_preview()
         return GLib.SOURCE_REMOVE
 
-    def _request_preview(self, size=PREVIEW_SIZE):
+    def fit_size(self):
+        """The long edge, in pixels, of the picture when the whole photo is shown: as many pixels as the
+        screen gives it (a high-density screen has more than the window's size), never more than the photo has."""
+        shown = max(self.scroller.get_width(), self.scroller.get_height()) * self.get_scale_factor()
+        return max(PREVIEW_SIZE, min(int(shown), self.long_edge or PREVIEW_SIZE, ZOOM_MAX))
+
+    def _request_preview(self, size=None):
+        if size is None:
+            size = self.fit_size()
         if self.zoomed:
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
