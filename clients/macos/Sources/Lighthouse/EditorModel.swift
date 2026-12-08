@@ -147,6 +147,37 @@ final class EditorModel {
         changed()
     }
 
+    // a slider in motion changes many times per frame. The first change goes straight in; the rest
+    // are held and applied together every 60 ms, so the editor does one round of work per interval
+    @ObservationIgnored private var heldValues: [String: Double] = [:]
+    @ObservationIgnored private var coolDown: Task<Void, Never>?
+
+    func setWhileDragging(_ key: String, to value: Double) {
+        if coolDown == nil { set(key, to: value); startCoolDown() } else { heldValues[key] = value }
+    }
+
+    /// The slider was let go: apply what is held now.
+    func finishDragging() {
+        coolDown?.cancel()
+        coolDown = nil
+        applyHeld()
+    }
+
+    private func startCoolDown() {
+        coolDown = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let self, !Task.isCancelled else { return }
+            self.coolDown = nil
+            if !self.heldValues.isEmpty { self.applyHeld(); self.startCoolDown() }
+        }
+    }
+
+    private func applyHeld() {
+        let held = heldValues
+        heldValues = [:]
+        for (k, v) in held { set(k, to: v) }
+    }
+
     func reset(_ section: DevSection) {
         checkpoint()
         for p in section.params { values[p.key] = p.neutral }
@@ -313,6 +344,8 @@ final class EditorModel {
     }
 
     @ObservationIgnored private var refine: Task<Void, Never>?
+    @ObservationIgnored private var draftInFlight = false
+    @ObservationIgnored private var draftWanted = false
     /// The long edge of a preview shown while an edit is still changing.
     static let draftSize = 800
 
@@ -338,9 +371,20 @@ final class EditorModel {
         let mine = seq
         let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
         var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), 6000) : 1600
-        if draft { size = min(size, Self.draftSize) }
-        busy = !draft
+        if draft {
+            size = min(size, Self.draftSize)
+            // one draft render at a time: while it runs, further changes only note that a newer picture is wanted
+            if draftInFlight { draftWanted = true; return }
+            draftInFlight = true
+        }
+        if busy == draft { busy = !draft }
         Task {
+            defer {
+                if draft {
+                    draftInFlight = false
+                    if draftWanted { draftWanted = false; requestPreview(draft: true) }
+                }
+            }
             let r: ToolResult
             do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "stack": stack]) }
             catch {
@@ -356,7 +400,7 @@ final class EditorModel {
                 guard mine >= shown else { return }
                 shown = mine
                 image = img
-                status = ""
+                if !status.isEmpty { status = "" }
                 lastData = data
                 if draft { return }              // the histogram and clipping wait for the full-size picture
                 histogram = await Task.detached { Histogram.from(imageData: data) }.value

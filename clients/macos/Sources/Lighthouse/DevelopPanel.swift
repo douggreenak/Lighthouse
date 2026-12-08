@@ -97,9 +97,13 @@ struct SectionView: View {
 struct DevSlider: View {
     let param: DevParam
     @Bindable var model: EditorModel
+    /// The value under the thumb while it is being dragged. It lives here, not in the model, so
+    /// dragging redraws this one slider and not every slider in the panel.
+    @State private var live: Double?
+    @State private var dragging = false
 
     var body: some View {
-        let value = model.values[param.key] ?? param.neutral
+        let value = live ?? model.values[param.key] ?? param.neutral
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(param.label)
@@ -111,9 +115,11 @@ struct DevSlider: View {
                     .monospacedDigit()
             }
             .font(.callout)
-            Slider(value: Binding(get: { value }, set: { model.set(param.key, to: $0) }),
+            Slider(value: Binding(get: { value }, set: { v in
+                if dragging { live = v; model.setWhileDragging(param.key, to: v) } else { model.set(param.key, to: v) }
+            }),
                    in: param.lo...param.hi, step: param.step) { editing in
-                if editing { model.checkpoint() }
+                if editing { dragging = true; model.checkpoint() } else { dragging = false; model.finishDragging(); live = nil }
             }
             .accessibilityLabel(param.label)
             .accessibilityValue(param.show(value))
