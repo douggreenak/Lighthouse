@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- Faster thumbnails: a picture you have not edited gets its library thumbnail from darktable's own thumbnail cache instead of a full render. On a 4K JPEG that took about 300 ms and now takes about 80 ms; a raw file uses its embedded preview, which should help more. Edited pictures are unchanged.
+
 ## 1.0.2
 
 - JPEG XL: `.jxl` files open in the library and the editor, and Export can write JPEG XL. (The Intel Mac download does not read JPEG XL yet.)

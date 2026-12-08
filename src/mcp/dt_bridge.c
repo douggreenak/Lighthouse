@@ -1828,6 +1828,50 @@ static char *_thumbnail_cache_file(int imgid, int size)
   return file;
 }
 
+// a picture nobody has developed yet needs no pipeline for its thumbnail:
+// darktable's own mipmap cache holds one, and for a raw file it comes from the
+// embedded preview instead of a full demosaic. it is not used once the image
+// has a history, so a thumbnail always matches what the editor shows
+static gboolean _thumbnail_from_mipmap(int imgid, int size, uint8_t **png_out, size_t *png_len)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) return FALSE;
+  const gboolean developed = (img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED) != 0;
+  dt_image_cache_read_release(img);
+  if(developed) return FALSE;
+
+  dt_mipmap_buffer_t mip;
+  dt_mipmap_cache_get(&mip, imgid, dt_mipmap_cache_get_matching_size(size, size), DT_MIPMAP_BLOCKING, 'r');
+  gboolean ok = FALSE;
+  if(mip.buf && mip.width > 0 && mip.height > 0)
+  {
+    const double scale = MIN(1.0, (double)size / MAX(mip.width, mip.height));
+    const int w = MAX(1, (int)(mip.width * scale + 0.5)), h = MAX(1, (int)(mip.height * scale + 0.5));
+    cairo_surface_t *src = cairo_image_surface_create_for_data(mip.buf, CAIRO_FORMAT_RGB24, mip.width, mip.height,
+                                                               cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, mip.width));
+    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+    cairo_t *cr = cairo_create(dst);
+    cairo_scale(cr, (double)w / mip.width, (double)h / mip.height);
+    cairo_set_source_surface(cr, src, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    GByteArray *buf = g_byte_array_new();
+    if(cairo_surface_write_to_png_stream(dst, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
+    {
+      *png_len = buf->len;
+      *png_out = g_byte_array_free(buf, FALSE);
+      ok = TRUE;
+    }
+    else
+      g_byte_array_free(buf, TRUE);
+    cairo_surface_destroy(dst);
+    cairo_surface_destroy(src);
+  }
+  dt_mipmap_cache_release(&mip);
+  return ok;
+}
+
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err)
 {
@@ -1850,8 +1894,9 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   g_free(file);
 
   *cached = FALSE;
-  if(!dt_bridge_render_png(NULL, imgid, size, size, NULL, FALSE, -1,
-                           png_out, png_len, err))
+  if(!_thumbnail_from_mipmap(imgid, size, png_out, png_len)
+     && !dt_bridge_render_png(NULL, imgid, size, size, NULL, FALSE, -1,
+                              png_out, png_len, err))
     return FALSE;
   // the first render of an undeveloped image writes its auto-applied history,
   // so the key is derived again after rendering
