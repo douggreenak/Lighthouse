@@ -866,11 +866,33 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     # -- data -----------------------------------------------------------
     def refresh(self, select_roll=None):
-        try:
-            self.rolls = self.engine.call("list_film_rolls").result(60).json
-        except EngineError as e:
-            self._error(str(e))
-            return
+        """Re-read the sidebar. The engine answers off the main thread, so a slow answer (a busy
+        render, a big library) never freezes the window."""
+        self._refresh_seq = getattr(self, "_refresh_seq", 0) + 1
+        seq = self._refresh_seq
+        futs = [self.engine.call(name) for name in ("list_film_rolls", "list_images", "list_tags")]
+
+        def work():
+            try:
+                rolls = futs[0].result(60).json
+            except EngineError as e:
+                GLib.idle_add(self._error, str(e))
+                return
+            try:
+                counts = filters.view_counts(futs[1].result(60).json)
+            except EngineError:
+                counts = {}
+            try:
+                tags = [t for t in futs[2].result(30).json if t["count"] > 0]
+            except EngineError:
+                tags = []
+            GLib.idle_add(self._refreshed, seq, rolls, counts, tags)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refreshed(self, seq, rolls, counts, tags):
+        if seq != self._refresh_seq:
+            return GLib.SOURCE_REMOVE      # a newer refresh is on its way
+        self.rolls = rolls
         self.roll_list.remove_all()
         total = sum(r["images"] for r in self.rolls)
         for label, count, roll in [("All Photos", total, None)] + [
@@ -879,10 +901,6 @@ class LibraryWindow(Adw.ApplicationWindow):
             row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
             row.roll, row.tag, row.view = roll, None, None
             self.roll_list.append(row)
-        try:
-            counts = filters.view_counts(self.engine.call("list_images").result(60).json)
-        except EngineError:
-            counts = {}
         if counts:
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
                 label="Quick filters", xalign=0, css_classes=["heading", "dim-label"],
@@ -896,10 +914,6 @@ class LibraryWindow(Adw.ApplicationWindow):
                 row.add_suffix(Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"]))
                 row.roll, row.tag, row.view = None, None, view
                 self.roll_list.append(row)
-        try:
-            tags = [t for t in self.engine.call("list_tags").result(30).json if t["count"] > 0]
-        except EngineError:
-            tags = []
         if tags:
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
                 label="Collections and keywords", xalign=0, css_classes=["heading", "dim-label"],
@@ -912,6 +926,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 row.roll, row.tag, row.view = None, t["name"], None
                 self.roll_list.append(row)
         self.roll_list.select_row(self.roll_list.get_row_at_index(0))
+        return GLib.SOURCE_REMOVE
 
     def _on_roll_selected(self, _lb, row):
         if row is None:
@@ -941,13 +956,25 @@ class LibraryWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def reload(self):
-        """List the current film roll through the filter, in the chosen order."""
-        try:
-            images = self.engine.call("list_images", **filters.apply_view(
-                self.filter.query(self._roll, getattr(self, "_tag", None)), getattr(self, "_view", None))).result(120).json
-        except EngineError as e:
-            self._error(str(e))
-            return
+        """List the current film roll through the filter, in the chosen order. The engine answers
+        off the main thread; only the newest request is shown."""
+        self._reload_seq = getattr(self, "_reload_seq", 0) + 1
+        seq = self._reload_seq
+        fut = self.engine.call("list_images", **filters.apply_view(
+            self.filter.query(self._roll, getattr(self, "_tag", None)), getattr(self, "_view", None)))
+
+        def work():
+            try:
+                images = fut.result(120).json
+            except EngineError as e:
+                GLib.idle_add(self._error, str(e))
+                return
+            GLib.idle_add(self._reloaded, seq, images)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _reloaded(self, seq, images):
+        if seq != self._reload_seq:
+            return GLib.SOURCE_REMOVE
         images = self.filter.order(images)
         self.store.remove_all()
         for im in images:
@@ -964,6 +991,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.empty.set_description("Change or clear the filter." if self.filter.active
                                    else "Import a folder of photos to get started.")
         self.stack.set_visible_child_name("grid" if n else "empty")
+        return GLib.SOURCE_REMOVE
 
     def _build_filter_popover(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=12,

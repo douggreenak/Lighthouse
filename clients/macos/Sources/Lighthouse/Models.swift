@@ -369,17 +369,27 @@ final class LibraryModel {
             if let roll = selectedRoll { args["film_roll"] = roll.id }
             if let tag = selectedTag { args["tag"] = tag }
             let l = try await engine.call("list_images", args)
-            if let arr = try l.decodeJSON() as? [[String: Any]] {
-                allPhotos = arr.map { Photo(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
-                                            rating: $0["rating"] as? Int ?? 0,
-                                            labels: $0["color_labels"] as? [String] ?? [],
-                                            rejected: $0["rejected"] as? Bool ?? false,
-                                            flagged: $0["flagged"] as? Bool ?? false) }
+            // a big library is a big JSON document: parse it off the main thread, build the cells here
+            let rows = await Task.detached { LibraryModel.photoRows(l) }.value
+            if let rows {
+                allPhotos = rows.map { Photo(id: $0.id, path: $0.path, rating: $0.rating, labels: $0.labels,
+                                             rejected: $0.rejected, flagged: $0.flagged) }
                 selection.formIntersection(allPhotos.map(\.id))
             }
         } catch {
             alert = error.localizedDescription
         }
+    }
+
+    struct PhotoRow: Sendable {
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool
+    }
+
+    nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
+        guard let arr = (try? r.decodeJSON()) as? [[String: Any]] else { return nil }
+        return arr.map { PhotoRow(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
+                                  rating: $0["rating"] as? Int ?? 0, labels: $0["color_labels"] as? [String] ?? [],
+                                  rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false) }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }

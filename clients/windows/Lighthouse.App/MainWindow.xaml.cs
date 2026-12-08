@@ -279,9 +279,13 @@ public sealed partial class MainWindow : Window
         if (_engine is null) return;
         try
         {
-            var images = (await _engine.CallAsync("list_images", ViewFilter().Query(_roll, _tag))).Json as JsonArray ?? new JsonArray();
+            var view = ViewFilter();
+            var result = await _engine.CallAsync("list_images", view.Query(_roll, _tag));
+            // a big library is a big JSON document: parse and sort it off the UI thread, build the cells here
+            var ordered = await Task.Run(() =>
+                view.Order(((result.Json as JsonArray) ?? new JsonArray()).Where(i => i is not null).Select(i => i!)).ToList());
             _photos.Clear();
-            foreach (var im in ViewFilter().Order(images.Where(i => i is not null).Select(i => i!))) _photos.Add(new PhotoItem(im));
+            foreach (var im in ordered) _photos.Add(new PhotoItem(im));
             CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
