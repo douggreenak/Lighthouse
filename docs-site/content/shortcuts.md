@@ -14,7 +14,7 @@ On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt
 | `Ctrl+A` | Select all. |
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo. |
 | `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
-| `Esc` | Close the viewer. |
+| `Esc` | Close the viewer and go back to the library (the back button does the same). |
 
 ## Local masks
 

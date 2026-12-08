@@ -24,7 +24,7 @@ The grid shows each photo with its stars and color label. Use the search box for
 
 ## Edit a photo
 
-Double-click a photo. The picture opens above the library strip, with the panels on the right.
+Double-click a photo. The picture opens above the library strip, with the panels on the right. To go back to the grid, press `Esc` or use the back button at the left of the toolbar (on the Mac, *Library*). To leave the project and return to the welcome screen, use the *Projects* button in the library toolbar (the home button above the sidebar on Linux; on Windows, in the toolbar).
 
 1. Move a slider in the **Basic** panel: white balance, exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation.
 2. Use the other panels for the tone curve, color (HSL), detail (sharpening and noise reduction), lens and geometry, and effects.

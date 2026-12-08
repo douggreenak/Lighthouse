@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.5
 
 - The loading wheel now sits in the middle of the library view on the Mac and Linux apps.
 - The Mac and Linux editors have a visible Back to the library button, and both libraries have a Projects button to return to the project list.

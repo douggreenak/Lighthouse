@@ -20,7 +20,7 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 - **Lightroom import is partial.** Ratings, labels, flags, keywords, collections, simple smart collections, virtual copies, crops, curves, color grading, HSL and the basic sliders come across. Local adjustments, spot removal, black and white, AI masks and camera profiles do not; the import names them. See [doc/MIGRATING_FROM_LIGHTROOM.md](doc/MIGRATING_FROM_LIGHTROOM.md).
 - **Subject selection only.** Sky and background masks are not in (#53). Subject selection is not in the Intel Mac build.
 - **Accessibility is partly done.** Every control has an accessible name and the sliders work from the keyboard, but painting a brush, placing spots and dragging crop or mask handles need a pointer, and no screen reader pass has been done (#45).
-- **Preview speed.** About 0.1 s for a JPEG at 512 px; raw files and larger sizes are slower (#46).
+- **Preview speed.** About 0.1 s for a JPEG at 512 px; raw files and larger sizes are slower, and a full-resolution preview (up to 8192 px) takes longer (#46). Exports and thumbnails run in the background without holding up edits.
 - **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and one Windows PC.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
 
 ## Milestones
@@ -35,7 +35,7 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 ## Next up, in order
 
 1. **Lightroom local adjustments on import.** The reason many people will try this and the largest gap in the importer. Needs a catalog that contains graduated filters, radial filters and brushes to build against.
-2. **Preview speed (#46).** A persistent develop and pipe per open photo.
+2. **Preview speed (#46).** A persistent develop and pipe per open photo, or a smaller "smart preview" source while a slider moves. About 150 ms of each preview is fixed setup cost that only this removes. Also check Mac slider smoothness and the Windows filmstrip on real hardware.
 3. **Accessibility (#45).** Keyboard operation of the picture-area tools, then a pass with Orca, NVDA and VoiceOver.
 4. **Sky and background masks (#53)** and **card detection (#54).**
 
