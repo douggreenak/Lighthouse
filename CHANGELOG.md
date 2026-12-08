@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- macOS: the slider you are dragging no longer waits for the editor. Its thumb follows your hand directly, changes reach the editor about every 60 ms instead of on every movement, only the slider you are moving is redrawn, and the picture renders one preview at a time (always the newest) instead of queuing one per movement.
+
 ## 1.0.3
 
 - Responsiveness: reading the library list (and sorting it) no longer happens on the window's own thread on Linux, Mac and Windows, so a large library or a render in progress cannot freeze the window. Picture previews and edits already ran off it.
