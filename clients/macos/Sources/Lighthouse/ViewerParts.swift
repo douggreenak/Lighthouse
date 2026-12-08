@@ -103,6 +103,8 @@ struct FilmstripCell: View {
         .opacity(photo.rejected ? 0.4 : 1)
         .onAppear { library.loader.want(photo) }
         .onDisappear { library.loader.unwant(photo) }
+        // a cell still blank after it appeared asks again, whatever happened to the first request
+        .task(id: photo.thumbnail == nil) { if photo.thumbnail == nil { library.loader.want(photo) } }
     }
 }
 

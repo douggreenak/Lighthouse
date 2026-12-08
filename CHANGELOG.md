@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## Unreleased
 
+- A loading wheel ("Loading your photos") shows while the library is first being read, instead of "No photos yet" (Mac, Windows and Linux). On the Mac the library is read before the daily backup, not after it.
+- Filmstrip and grid: an edited photo keeps its old thumbnail until the new one is ready instead of going blank; a thumbnail that fails to render is tried again, and a cell that is still blank asks again.
 - macOS: the slider you are dragging no longer waits for the editor. Its thumb follows your hand directly, changes reach the editor about every 60 ms instead of on every movement, only the slider you are moving is redrawn, and the picture renders one preview at a time (always the newest) instead of queuing one per movement.
 
 ## 1.0.3

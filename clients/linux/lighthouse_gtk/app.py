@@ -84,7 +84,7 @@ class ThumbLoader:
 
     def want(self, photo):
         photo.wanted = True
-        if photo.texture is not None or photo.queued:
+        if (photo.texture is not None and not getattr(photo, "stale", False)) or photo.queued:
             return
         photo.queued = True
         with self._cv:
@@ -125,6 +125,7 @@ class ThumbLoader:
     def _set_texture(photo, data):
         try:
             photo.texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+            photo.stale = False
         except GLib.Error:
             photo.failed = True
         return GLib.SOURCE_REMOVE
@@ -297,6 +298,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.stack = Gtk.Stack()
         self.stack.add_named(scroll, "grid")
         self.stack.add_named(self.empty, "empty")
+        # shown until the first list arrives, so an empty-looking library is never mistaken for an empty one
+        self.stack.add_named(Adw.StatusPage(child=Adw.Spinner(halign=Gtk.Align.CENTER, width_request=48, height_request=48),
+                                            title="Loading your photos"), "loading")
+        self.stack.set_visible_child_name("loading")
 
         # one view: the open photo sits above the grid, which shrinks to a strip beside it
         self.editor = None
@@ -858,7 +863,7 @@ class LibraryWindow(Adw.ApplicationWindow):
     def photo_edited(self, photo):
         """An edit was saved: the cached thumbnail is out of date."""
         photo.failed = False
-        photo.texture = None
+        photo.stale = True      # keep showing the old picture until the new one arrives
         photo.queued = False
         if photo.wanted:
             self.loader.want(photo)
@@ -967,10 +972,16 @@ class LibraryWindow(Adw.ApplicationWindow):
             try:
                 images = fut.result(120).json
             except EngineError as e:
-                GLib.idle_add(self._error, str(e))
+                GLib.idle_add(self._reload_failed, str(e))
                 return
             GLib.idle_add(self._reloaded, seq, images)
         threading.Thread(target=work, daemon=True).start()
+
+    def _reload_failed(self, message):
+        if self.stack.get_visible_child_name() == "loading":
+            self.stack.set_visible_child_name("empty")
+        self._error(message)
+        return GLib.SOURCE_REMOVE
 
     def _reloaded(self, seq, images):
         if seq != self._reload_seq:

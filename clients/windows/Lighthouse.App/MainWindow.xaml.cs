@@ -277,6 +277,9 @@ public sealed partial class MainWindow : Window
     private async Task LoadPhotosAsync()
     {
         if (_engine is null) return;
+        // an empty-looking library is not an empty one until the engine has answered
+        var waiting = _photos.Count == 0;
+        if (waiting) { EmptyState.Visibility = Visibility.Collapsed; Busy.IsActive = true; }
         try
         {
             var view = ViewFilter();
@@ -294,6 +297,10 @@ public sealed partial class MainWindow : Window
         catch (EngineException e)
         {
             await ShowErrorAsync(e.Message);
+        }
+        finally
+        {
+            if (waiting) Busy.IsActive = false;
         }
     }
 

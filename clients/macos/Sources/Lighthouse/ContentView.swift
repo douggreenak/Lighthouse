@@ -218,7 +218,9 @@ struct ContentView: View {
         return GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView {
-                    if shown.isEmpty {
+                    if shown.isEmpty && library.loadingLibrary {
+                        ProgressView("Loading your photos…").padding(.top, 120)
+                    } else if shown.isEmpty {
                         ContentUnavailableView(library.allPhotos.isEmpty ? "No photos yet" : "No photos match",
                                                systemImage: "photo",
                                                description: Text(library.allPhotos.isEmpty

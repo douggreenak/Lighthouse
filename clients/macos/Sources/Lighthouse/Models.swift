@@ -12,6 +12,8 @@ final class Photo: Identifiable {
     var flagged: Bool        // the pick flag: tagged Lighthouse|Flagged
     var labels: [String]
     var thumbnail: NSImage?
+    @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
+    @ObservationIgnored var thumbnailTries = 0
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
     @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
     @ObservationIgnored var queued = false
@@ -67,6 +69,8 @@ struct LibraryFilter: Equatable {
 
 @MainActor @Observable
 final class LibraryModel {
+    /// True until the engine has listed the library, so an empty-looking grid is not taken for an empty library.
+    var loadingLibrary = true
     var engine: Engine?
     var rolls: [FilmRoll] = []
     var selectedRoll: FilmRoll?          // nil means all photos
@@ -273,8 +277,8 @@ final class LibraryModel {
             engine?.onChange = { what in
                 if what.contains("external") { Task { @MainActor in LibraryModel.shared.externalChange() } }
             }
-            _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await reload()
+            _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await loadPresets()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
             await drive()
@@ -352,6 +356,8 @@ final class LibraryModel {
 
     func reload() async {
         guard let engine else { return }
+        loadingLibrary = true
+        defer { loadingLibrary = false }
         do {
             let r = try await engine.call("list_film_rolls")
             if let arr = try r.decodeJSON() as? [[String: Any]] {
@@ -439,8 +445,11 @@ final class LibraryModel {
 
     /// An edit was saved: the cached thumbnail is out of date.
     func photoEdited(_ photo: Photo) {
-        photo.thumbnail = nil
+        // keep showing the old picture until the new one arrives: a blank cell while an edited
+        // photo re-renders looked like a thumbnail that never loads
+        photo.thumbnailStale = true
         photo.thumbnailFailed = false
+        photo.thumbnailTries = 0
         photo.queued = false
         if photo.wanted { loader.want(photo) }
     }
@@ -800,7 +809,7 @@ final class ThumbnailLoader {
 
     func want(_ photo: Photo) {
         photo.wanted = true
-        guard photo.thumbnail == nil, !photo.queued else { return }
+        guard photo.thumbnail == nil || photo.thumbnailStale, !photo.queued else { return }
         photo.queued = true
         stack.append(photo)
         if worker == nil { worker = Task { await run() } }
@@ -811,11 +820,17 @@ final class ThumbnailLoader {
     private func run() async {
         while let photo = stack.popLast() {
             photo.queued = false
-            guard photo.wanted, photo.thumbnail == nil, let engine = engine() else { continue }
+            guard photo.wanted, photo.thumbnail == nil || photo.thumbnailStale, let engine = engine() else { continue }
             if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 400]),
                let data = r.imageData, let image = NSImage(data: data) {
                 photo.thumbnail = image
-            } else if photo.wanted {
+                photo.thumbnailStale = false
+            } else if photo.thumbnailTries < 2 {
+                // a render can fail while the engine is busy with an edit: try again before giving up
+                photo.thumbnailTries += 1
+                photo.queued = true
+                stack.insert(photo, at: 0)
+            } else if photo.wanted, photo.thumbnail == nil {
                 photo.thumbnailFailed = true
             }
         }
