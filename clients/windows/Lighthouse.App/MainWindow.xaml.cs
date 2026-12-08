@@ -653,9 +653,46 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
-        GridRow.Height = new GridLength(160);
+        GridRow.Height = new GridLength(224);              // a tile is about 200 high, plus the grid's padding
+        SetFilmstrip(true);
         PageHeader.Visibility = Visibility.Collapsed;      // the editor has its own toolbar; the room goes to the photo
         _editor.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>While editing, the grid is one row of thumbnails that scrolls sideways; otherwise it wraps and scrolls down.</summary>
+    private void SetFilmstrip(bool on)
+    {
+        ScrollViewer.SetHorizontalScrollBarVisibility(PhotoGrid, on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollMode(PhotoGrid, on ? ScrollMode.Enabled : ScrollMode.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(PhotoGrid, on ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollMode(PhotoGrid, on ? ScrollMode.Disabled : ScrollMode.Enabled);
+        if (PhotoGrid.ItemsPanelRoot is ItemsWrapGrid wrap)
+        {
+            wrap.Orientation = on ? Orientation.Vertical : Orientation.Horizontal;   // vertical fills a column first, so one row
+            wrap.MaximumRowsOrColumns = on ? 1 : -1;
+        }
+    }
+
+    /// <summary>The mouse wheel moves the filmstrip sideways.</summary>
+    private void OnFilmstripWheel(object sender, PointerRoutedEventArgs e)
+    {
+        if (_editor is null) return;
+        var scroller = FindScroller(PhotoGrid);
+        if (scroller is null) return;
+        var delta = e.GetCurrentPoint(PhotoGrid).Properties.MouseWheelDelta;
+        scroller.ChangeView(scroller.HorizontalOffset - delta, null, null);
+        e.Handled = true;
+    }
+
+    private static ScrollViewer? FindScroller(DependencyObject parent)
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer sv) return sv;
+            if (FindScroller(child) is { } found) return found;
+        }
+        return null;
     }
 
     public void CloseEditor()
@@ -664,6 +701,7 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = null;
         EditorRow.Height = new GridLength(0);
         GridRow.Height = new GridLength(1, GridUnitType.Star);
+        SetFilmstrip(false);
         PageHeader.Visibility = Visibility.Visible;
         _editor = null;
         PhotoGrid.Focus(FocusState.Programmatic);

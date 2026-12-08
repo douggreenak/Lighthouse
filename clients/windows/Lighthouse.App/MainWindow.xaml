@@ -45,6 +45,8 @@
                     </StackPanel>
                 <CommandBar Grid.Column="2" DefaultLabelPosition="Right" HorizontalAlignment="Right"
                             Background="Transparent" IsOpen="False">
+                    <AppBarButton Icon="Home" Label="Projects" Click="OnCloseProject"
+                                  ToolTipService.ToolTip="Close this project and go back to the list of projects" />
                     <AppBarButton Icon="Add" Label="Import" Click="OnImport" />
                     <AppBarButton x:Name="FilterButton" Icon="Filter" Label="Filter">
                         <AppBarButton.Flyout>
@@ -104,7 +106,7 @@
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                   Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
                 <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="20,4,20,16" SelectionMode="Extended" ItemContainerStyle="{StaticResource PhotoTile}"
-                          IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging"
+                          IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging" PointerWheelChanged="OnFilmstripWheel"
                           AllowDrop="True" DragOver="OnGridDragOver" Drop="OnGridDrop" RightTapped="OnGridRightTapped"
                           DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
