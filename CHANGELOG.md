@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.3
 
 - Responsiveness: reading the library list (and sorting it) no longer happens on the window's own thread on Linux, Mac and Windows, so a large library or a render in progress cannot freeze the window. Picture previews and edits already ran off it.
 - Faster thumbnails: a picture you have not edited gets its library thumbnail from darktable's own thumbnail cache instead of a full render. On a 4K JPEG that took about 300 ms and now takes about 80 ms; a raw file uses its embedded preview, which should help more. Edited pictures are unchanged.
