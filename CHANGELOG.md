@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.4
 
 - Background work no longer holds up the app: an export closes its dialog at once and runs in the background with its progress ("Exporting 3 of 20…") while you keep working, and the engine answers a preview, a list or an edit ahead of queued thumbnails and exports, so it waits for one photo at most, not the whole batch.
 - Previews at 100% zoom are now truly full resolution (the engine used to cap them at 2048 px), and the whole-photo view uses as many pixels as the screen gives it.
