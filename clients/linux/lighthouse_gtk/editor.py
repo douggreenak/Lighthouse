@@ -84,6 +84,10 @@ class EditorPage(Gtk.Box):
             btn.update_property([Gtk.AccessibleProperty.LABEL], [label])
         self.undo_btn.connect("clicked", lambda _b: self.undo())
         self.redo_btn.connect("clicked", lambda _b: self.redo())
+        back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back to the library (Esc)")
+        back.update_property([Gtk.AccessibleProperty.LABEL], ["Back to the library"])
+        back.connect("clicked", lambda _b: self.window.close_editor())
+        header.pack_start(back)
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
         self._presets = None            # fetched when the popover first opens

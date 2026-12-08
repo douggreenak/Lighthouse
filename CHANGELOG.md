@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- The loading wheel now sits in the middle of the library view on the Mac and Linux apps.
+- The Mac and Linux editors have a visible Back to the library button, and both libraries have a Projects button to return to the project list.
+
 ## 1.0.4
 
 - Background work no longer holds up the app: an export closes its dialog at once and runs in the background with its progress ("Exporting 3 of 20…") while you keep working, and the engine answers a preview, a list or an edit ahead of queued thumbnails and exports, so it waits for one photo at most, not the whole batch.

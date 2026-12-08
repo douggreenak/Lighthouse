@@ -166,6 +166,10 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _build_sidebar(self):
         header = Adw.HeaderBar()
         header.set_title_widget(Adw.WindowTitle(title="Lighthouse", subtitle=""))
+        home = Gtk.Button(icon_name="go-home-symbolic", tooltip_text="Back to your projects")
+        home.update_property([Gtk.AccessibleProperty.LABEL], ["Back to your projects"])
+        home.connect("clicked", lambda _b: self.close_project())
+        header.pack_start(home)
         self.roll_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.roll_list.add_css_class("navigation-sidebar")
         self.roll_list.connect("row-selected", self._on_roll_selected)
@@ -300,7 +304,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.stack.add_named(self.empty, "empty")
         # shown until the first list arrives, so an empty-looking library is never mistaken for an empty one
         self.stack.add_named(Adw.StatusPage(child=Adw.Spinner(halign=Gtk.Align.CENTER, width_request=48, height_request=48),
-                                            title="Loading your photos"), "loading")
+                                            title="Loading your photos", hexpand=True, vexpand=True,
+                                            halign=Gtk.Align.FILL, valign=Gtk.Align.FILL), "loading")
         self.stack.set_visible_child_name("loading")
 
         # one view: the open photo sits above the grid, which shrinks to a strip beside it

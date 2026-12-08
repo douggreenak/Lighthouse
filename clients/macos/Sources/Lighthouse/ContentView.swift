@@ -219,14 +219,15 @@ struct ContentView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     if shown.isEmpty && library.loadingLibrary {
-                        ProgressView("Loading your photos…").padding(.top, 120)
+                        ProgressView("Loading your photos…")
+                            .frame(width: geo.size.width, height: geo.size.height)
                     } else if shown.isEmpty {
                         ContentUnavailableView(library.allPhotos.isEmpty ? "No photos yet" : "No photos match",
                                                systemImage: "photo",
                                                description: Text(library.allPhotos.isEmpty
                                                     ? "Import a folder of photos, or drop them here."
                                                     : "Change or clear the filter."))
-                            .padding(.top, 80)
+                            .frame(width: geo.size.width, height: geo.size.height)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: library.gridSize, maximum: library.gridSize * 1.5),
                                                      spacing: 12)], spacing: 12) {
@@ -260,6 +261,10 @@ struct ContentView: View {
         .navigationTitle(title)
         .navigationSubtitle(library.importing ? "Importing…" : (library.exportStatus ?? subtitle(n)))
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { library.closeProject() } label: { Label("Projects", systemImage: "square.grid.2x2") }
+                    .help("Back to your projects")
+            }
             ToolbarItemGroup {
                 if library.importing || library.exportStatus != nil { ProgressView().controlSize(.small).help(library.exportStatus ?? "Importing photos") }
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }

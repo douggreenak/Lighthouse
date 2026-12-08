@@ -163,6 +163,10 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { onClose() } label: { Label("Library", systemImage: "chevron.left") }
+                .help("Back to the library (Esc)")
+        }
         ToolbarItem {
             Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
