@@ -906,19 +906,30 @@ public sealed partial class MainWindow : Window
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var f = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)];
-        var args = ExportOptions.Arguments(photos.Select(p => p.ImgId), folder, f.Id,
-                                           f.Lossy ? (int)quality.Value : null, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
+        // one photo per request, so a preview or a list asked for in between is answered after the photo
+        // being exported, not after the whole batch; the window stays usable throughout
+        var ids = photos.Select(p => p.ImgId).ToList();
+        var shown = CountText.Text;
         Busy.IsActive = true;
+        var done = 0;
+        string? failure = null;
         try
         {
-            var res = await _engine.CallAsync("export_images", args);
-            var info = res.IsError ? null : res.Json;
-            ShowToast(info?["ok"]?.GetValue<bool>() == true
-                ? $"Exported {info["exported"]!.GetValue<int>()} photo{(info["exported"]!.GetValue<int>() == 1 ? "" : "s")} to {folder}"
-                : "Export failed: " + res.Text, info is null ? InfoBarSeverity.Error : InfoBarSeverity.Success);
+            for (var i = 0; i < ids.Count && failure is null; i++)
+            {
+                CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
+                var args = ExportOptions.Arguments(new[] { ids[i] }, folder, f.Id,
+                                                   f.Lossy ? (int)quality.Value : null, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
+                var res = await _engine.CallAsync("export_images", args);
+                var info = res.IsError ? null : res.Json;
+                if (info?["ok"]?.GetValue<bool>() == true) done += info["exported"]!.GetValue<int>();
+                else failure = res.Text;
+            }
         }
-        catch (EngineException e) { ShowToast("Export failed: " + e.Message, InfoBarSeverity.Error); }
-        finally { Busy.IsActive = false; }
+        catch (EngineException e) { failure = e.Message; }
+        finally { Busy.IsActive = false; CountText.Text = shown; }
+        ShowToast(failure is null ? $"Exported {done} photo{(done == 1 ? "" : "s")} to {folder}" : "Export failed: " + failure,
+                  failure is null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
     }
 
     // -- Lightroom -------------------------------------------------------

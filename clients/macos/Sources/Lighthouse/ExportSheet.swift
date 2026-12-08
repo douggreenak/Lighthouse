@@ -7,7 +7,6 @@ struct ExportSheet: View {
     let photos: [Photo]
     @State private var options = ExportOptions()
     @State private var choosing = false
-    @State private var exporting = false
 
     var body: some View {
         Form {
@@ -35,16 +34,12 @@ struct ExportSheet: View {
             if case .success(let url) = r { options.folder = url }
         }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(exporting) }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }}
             ToolbarItem(placement: .confirmationAction) {
-                Button(exporting ? "Exporting…" : "Export") {
-                    exporting = true
-                    Task {
-                        await library.export(photos, options: options)
-                        dismiss()
-                    }
+                Button("Export") {
+                    library.startExport(photos, options: options)   // runs in the background; the sheet closes at once
+                    dismiss()
                 }
-                .disabled(exporting)
             }
         }
         .padding(.bottom, 8)

@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## Unreleased
 
+- Background work no longer holds up the app: an export closes its dialog at once and runs in the background with its progress ("Exporting 3 of 20…") while you keep working, and the engine answers a preview, a list or an edit ahead of queued thumbnails and exports, so it waits for one photo at most, not the whole batch.
+- Previews at 100% zoom are now truly full resolution (the engine used to cap them at 2048 px), and the whole-photo view uses as many pixels as the screen gives it.
 - Windows: while editing, the photo strip below the picture is one row that scrolls sideways (the mouse wheel moves it too), not a grid that scrolls down. A Projects button in the library toolbar closes the project and goes back to the project list.
 - A loading wheel ("Loading your photos") shows while the library is first being read, instead of "No photos yet" (Mac, Windows and Linux). On the Mac the library is read before the daily backup, not after it.
 - Filmstrip and grid: an edited photo keeps its old thumbnail until the new one is ready instead of going blank; a thumbnail that fails to render is tried again, and a cell that is still blank asks again.

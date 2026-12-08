@@ -774,22 +774,39 @@ final class LibraryModel {
 
     // MARK: - export
 
+    /// "Exporting 3 of 20…" while an export runs in the background; nil otherwise.
+    var exportStatus: String?
+
+    /// Start an export and return at once: the window stays usable while it runs.
+    func startExport(_ photos: [Photo], options: ExportOptions) {
+        Task { await export(photos, options: options) }
+    }
+
+    /// One photo per request, so a preview or a list the user asks for in between is answered after
+    /// the photo being exported, not after the whole batch.
     func export(_ photos: [Photo], options: ExportOptions) async {
         guard let engine else { return }
-        let args = exportArguments(imgids: photos.map(\.id), folder: options.folder.path, format: options.format,
-                                   quality: options.format.isLossy ? options.quality : nil,
-                                   longEdge: options.longEdge)
-        do {
-            let r = try await engine.call("export_images", args)
-            if !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int {
-                message = "Exported \(n) photo\(n == 1 ? "" : "s") to \(options.folder.lastPathComponent)"
-                lastExportFolder = options.folder
-            } else {
-                message = "Export failed: \(r.text)"
+        defer { exportStatus = nil }
+        var done = 0
+        for (i, photo) in photos.enumerated() {
+            exportStatus = "Exporting \(i + 1) of \(photos.count)…"
+            let args = exportArguments(imgids: [photo.id], folder: options.folder.path, format: options.format,
+                                       quality: options.format.isLossy ? options.quality : nil,
+                                       longEdge: options.longEdge)
+            do {
+                let r = try await engine.call("export_images", args)
+                guard !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int else {
+                    message = "Export failed: \(r.text)"
+                    return
+                }
+                done += n
+            } catch {
+                message = "Export failed: \(error.localizedDescription)"
+                return
             }
-        } catch {
-            message = "Export failed: \(error.localizedDescription)"
         }
+        message = "Exported \(done) photo\(done == 1 ? "" : "s") to \(options.folder.lastPathComponent)"
+        lastExportFolder = options.folder
     }
     var lastExportFolder: URL?
 }

@@ -91,21 +91,6 @@ class ExportDialog(Adw.Dialog):
         args = export_arguments([p.imgid for p in self.photos], self.folder, fmt,
                                 self.quality_row.get_value() if lossy else None,
                                 SIZES[self.size_row.get_selected()][1])
-        self.button.set_sensitive(False)
-        self.button.set_label("Exporting…")
-        self.window.engine.call("export_images", **args).add_done_callback(
-            lambda f: GLib.idle_add(self._done, f))
-
-    def _done(self, fut):
-        try:
-            res = fut.result()
-            info = res.json if not res.is_error else None
-            message = ("Exported %d photo%s to %s" % (info["exported"],
-                                                   "" if info["exported"] == 1 else "s",
-                                                   self.folder)
-                       if info and info.get("ok") else "Export failed: " + res.text)
-        except (EngineError, ValueError, KeyError) as e:
-            message = "Export failed: %s" % e
-        self.window.toast(message)
+        # the window does the work in the background and this dialog goes away at once
+        self.window.export_photos(args, self.folder)
         self.close()
-        return GLib.SOURCE_REMOVE

@@ -869,6 +869,38 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.loader.want(photo)
         return GLib.SOURCE_REMOVE
 
+    def export_photos(self, args, folder):
+        """Export in the background, one photo per request: a preview or a list asked for in between is
+        answered after the photo being exported, not after the whole batch."""
+        ids = list(args["imgids"])
+        self.busy_spinner.set_visible(True)
+        shown = self.count_label.get_text()
+
+        def work():
+            done, failure = 0, None
+            for n, imgid in enumerate(ids, 1):
+                GLib.idle_add(self.count_label.set_text, "Exporting %d of %d…" % (n, len(ids)))
+                try:
+                    res = self.engine.call("export_images", **dict(args, imgids=[imgid])).result(900)
+                    info = res.json if not res.is_error else None
+                    if info and info.get("ok"):
+                        done += info["exported"]
+                    else:
+                        failure = res.text
+                        break
+                except (EngineError, ValueError, KeyError) as e:
+                    failure = str(e)
+                    break
+            GLib.idle_add(self._export_finished, done, folder, failure, shown)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _export_finished(self, done, folder, failure, shown):
+        self.busy_spinner.set_visible(False)
+        self.count_label.set_text(shown)
+        self.toast("Export failed: %s" % failure if failure else
+                   "Exported %d photo%s to %s" % (done, "" if done == 1 else "s", folder))
+        return GLib.SOURCE_REMOVE
+
     # -- data -----------------------------------------------------------
     def refresh(self, select_roll=None):
         """Re-read the sidebar. The engine answers off the main thread, so a slow answer (a busy

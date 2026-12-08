@@ -258,10 +258,10 @@ struct ContentView: View {
         .safeAreaInset(edge: .top, spacing: 0) { FilterBar() }
         .searchable(text: $library.filter.text, placement: .toolbar, prompt: "Search file names")
         .navigationTitle(title)
-        .navigationSubtitle(library.importing ? "Importing…" : subtitle(n))
+        .navigationSubtitle(library.importing ? "Importing…" : (library.exportStatus ?? subtitle(n)))
         .toolbar {
             ToolbarItemGroup {
-                if library.importing { ProgressView().controlSize(.small).help("Importing photos") }
+                if library.importing || library.exportStatus != nil { ProgressView().controlSize(.small).help(library.exportStatus ?? "Importing photos") }
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Add photos from a folder (⇧⌘I)")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {

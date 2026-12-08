@@ -287,6 +287,13 @@ static gpointer _reader_thread(gpointer data)
   return NULL;
 }
 
+// slow work a client queues in bulk. a cheap text test, not a parse: it runs over every waiting
+// message each time one is taken, and a wrong guess only changes the order
+static gboolean _is_bulk(const char *msg)
+{
+  return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"");
+}
+
 // how long the loop waits for a message before looking for edits made by another process
 #define CHANGE_POLL_USEC (750 * G_TIME_SPAN_MILLISECOND)
 
@@ -312,7 +319,17 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
     if(now) *seen = now;
     g_mutex_lock(&q->lock);
   }
-  gchar *msg = g_queue_pop_head(&q->messages);
+  // an interactive request (a preview, a list, an edit) goes ahead of queued bulk work, so a long
+  // run of thumbnails or exports delays it by one item at most
+  GList *pick = q->messages.head;
+  for(GList *i = q->messages.head; i; i = i->next)
+    if(!_is_bulk(i->data))
+    {
+      pick = i;
+      break;
+    }
+  gchar *msg = pick->data;
+  g_queue_delete_link(&q->messages, pick);
   g_mutex_unlock(&q->lock);
   return msg;
 }
