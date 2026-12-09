@@ -84,7 +84,12 @@ final class LibraryModel {
     var updateProgress: Double?          // while it downloads
     private var updateTask: Task<Void, Never>?
     var startupError: String?
-    var opened: Photo?                   // the photo in the viewer, if any
+    var opened: Photo? {                 // the photo in the viewer, if any
+        didSet {
+            // the builder only runs while no photo is open: the engine does one thing at a time, and a slider matters more
+            if opened == nil { startViewBuild() } else { buildTask?.cancel() }
+        }
+    }
     /// Auto sync: edits to any photo of this group are applied to the others.
     var syncGroup: [Photo] = []
     var survey: [Photo]?                 // the photos being compared, if any
@@ -100,6 +105,28 @@ final class LibraryModel {
     /// Settings copied from a photo, ready to paste (an engine stack).
     var clipboard: [[String: Any]]?
     var clipboardSource: String?
+    @ObservationIgnored private var buildTask: Task<Void, Never>?
+    @ObservationIgnored private var viewsBuilt = Set<Int>()    // photos whose screen-sized picture is on disk and current
+
+    /// Build the screen-sized picture of every photo in the background, so opening or flipping to any of them, edited
+    /// or not, is a file read. A picture is built again after its photo is edited (see `photoEdited`). It runs only
+    /// with the grid showing, one photo at a time, and stops the moment a photo is opened.
+    func startViewBuild() {
+        buildTask?.cancel()
+        guard engine != nil, opened == nil else { return }
+        buildTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)     // let the thumbnails go first
+            while let self, !Task.isCancelled, self.opened == nil, let engine = self.engine {
+                guard let p = self.photos.first(where: { !self.viewsBuilt.contains($0.id) }) else { return }
+                // the visible grid is loading thumbnails through the same engine: wait for a quiet moment
+                if self.loader.isBusy { try? await Task.sleep(nanoseconds: 400_000_000); continue }
+                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize])) != nil { self.viewsBuilt.insert(p.id) }
+                else { self.viewsBuilt.insert(p.id) }                   // a photo that cannot render is not retried in a loop
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+        }
+    }
+
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var lastOpenedIndex: Int?
 
@@ -124,7 +151,7 @@ final class LibraryModel {
                 guard !Task.isCancelled, let self, let engine = self.engine, self.opened == photo else { return }
                 // an edit in progress: skip, the viewer asks again when it is next opened
                 if let e = self.editor, e.busy { continue }
-                _ = try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize])
+                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize])) != nil { self.viewsBuilt.insert(p.id) }
             }
         }
     }
@@ -407,6 +434,7 @@ final class LibraryModel {
             let l = try await engine.call("list_images", args)
             // a big library is a big JSON document: parse it off the main thread, build the cells here
             let rows = await Task.detached { LibraryModel.photoRows(l) }.value
+            defer { startViewBuild() }
             if let rows {
                 allPhotos = rows.map { Photo(id: $0.id, path: $0.path, rating: $0.rating, labels: $0.labels,
                                              rejected: $0.rejected, flagged: $0.flagged) }
@@ -477,6 +505,7 @@ final class LibraryModel {
     func photoEdited(_ photo: Photo) {
         // keep showing the old picture until the new one arrives: a blank cell while an edited
         // photo re-renders looked like a thumbnail that never loads
+        viewsBuilt.remove(photo.id)
         photo.thumbnailStale = true
         photo.thumbnailFailed = false
         photo.thumbnailTries = 0
@@ -860,6 +889,9 @@ final class ThumbnailLoader {
     private let engine: () -> Engine?
 
     init(engine: @escaping () -> Engine?) { self.engine = engine }
+
+    /// Thumbnails are still being fetched.
+    var isBusy: Bool { worker != nil }
 
     func want(_ photo: Photo) {
         photo.wanted = true
