@@ -55,7 +55,6 @@ struct ContentView: View {
                                        onClose: { library.opened = nil },
                                        onNeighbor: { openNeighbor(of: photo, $0) },
                                        onOpen: { library.opened = $0 })
-                                .id(photo.id)   // a new photo is a new editor
                         } else {
                             grid
                         }

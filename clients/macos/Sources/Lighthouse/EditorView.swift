@@ -5,6 +5,7 @@ import SwiftUI
 struct EditorView: View {
     @Environment(LibraryModel.self) private var library
     let photo: Photo
+    let engine: Engine
     let onExport: () -> Void
     let onClose: () -> Void
     let onNeighbor: (Int) -> Void
@@ -18,6 +19,7 @@ struct EditorView: View {
     init(photo: Photo, engine: Engine, onExport: @escaping () -> Void, onClose: @escaping () -> Void,
          onNeighbor: @escaping (Int) -> Void, onOpen: @escaping (Photo) -> Void) {
         self.photo = photo
+        self.engine = engine
         self.onExport = onExport
         self.onClose = onClose
         self.onNeighbor = onNeighbor
@@ -53,7 +55,19 @@ struct EditorView: View {
         } message: {
             Text("Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs a model file (a few hundred MB) downloaded once from GitHub.")
         }
-        .task { await model.load(); focused = true }
+        // The viewer stays on screen while the photos change under it: building its panels and sliders again for each
+        // photo cost about half a second of main-thread layout. A new photo gets a new model, the views stay.
+        .task(id: photo.id) {
+            if model.photo.id != photo.id {
+                let old = model
+                Task { await old.commit() }   // an edit still waiting is not lost
+                let next = EditorModel(photo: photo, engine: engine, library: .shared)
+                next.fitLevel = old.fitLevel   // the window is the same size
+                model = next
+            }
+            await model.load()
+            focused = true
+        }
         .onAppear { library.opened = photo }
         .onDisappear { Task { await model.commit() } }   // an edit still waiting is not lost
         .onReceive(NotificationCenter.default.publisher(for: .undoEdit)) { _ in model.undo() }
