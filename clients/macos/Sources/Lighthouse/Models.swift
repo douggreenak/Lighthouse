@@ -336,6 +336,7 @@ final class LibraryModel {
             guard Develop.param(s.key) != nil else { FileHandle.standardError.write(Data("drive: unknown slider \(s.key) (use op.field, as in exposure.exposure)\n".utf8)); continue }
             editor.checkpoint(); editor.set(s.key, to: s.value)
         }
+        if let key = options.sweep, Develop.param(key) != nil { await editor.sweep(key) }
         try? await Task.sleep(nanoseconds: 2_000_000_000)   // the edit reaches the engine before the next step
         if let name = options.savePreset { await editor.settle(); let ok = await editor.saveAsPreset(name); FileHandle.standardError.write(Data("drive: save preset \(name) ok=\(ok) message=\(message ?? "-")\n".utf8)) }
         if let name = options.preset { await editor.apply(Preset(name: name)) }

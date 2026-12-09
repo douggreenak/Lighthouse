@@ -36,11 +36,12 @@ public struct LaunchOptions: Equatable, Sendable {
     public var mapAt: String?               // for screenshots: "lat,lon" gives the first photo that position and opens the map
     public var addLocal: String?            // for screenshots: "brush" paints a stroke with exposure +1.5, "spot" clones one area onto another
     public var reset = false
+    public var sweep: String?               // for measuring: drag this slider (op.field) back and forth for a few seconds and report stalls
     public var section: String?             // the develop panel to open (basic, tone, hsl, ...)
     public var savePreset: String?
 
     /// Any of the options that act for a person; the screenshot then waits for them instead of a fixed time.
-    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || section != nil || slideshow || mapAt != nil || printPDF != nil }
+    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || sweep != nil || section != nil || slideshow || mapAt != nil || printPDF != nil }
 
     public init() {}
 
@@ -66,6 +67,7 @@ public struct LaunchOptions: Equatable, Sendable {
                 if kv.count == 2, let d = Double(kv[1]) { o.sets.append(SliderSetting(key: kv[0], value: d)) }
             }
             else if let v = value(a, "--preset") { o.preset = v }
+            else if let v = value(a, "--sweep") { o.sweep = v }
             else if a == "--open-first" { o.openFirst = true }
             else if a == "--zoom" { o.zoom = true }
             else if a == "--reset" { o.reset = true }

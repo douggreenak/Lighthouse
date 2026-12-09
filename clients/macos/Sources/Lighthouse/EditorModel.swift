@@ -343,6 +343,36 @@ final class EditorModel {
         changed()
     }
 
+    @ObservationIgnored private var shownCount = 0
+
+    /// For measuring: drag a slider back and forth for 6 s at 120 Hz while a ticker on this thread notes how late it runs.
+    func sweep(_ key: String) async {
+        guard let p = Develop.param(key) else { return }
+        let lo = p.neutral, hi = p.neutral + (p.hi - p.neutral) * 0.6
+        var lates: [Double] = []
+        let ticker = Task { @MainActor in
+            while !Task.isCancelled {
+                let t = ContinuousClock.now
+                try? await Task.sleep(for: .milliseconds(10))
+                lates.append(Double((ContinuousClock.now - t).components.attoseconds / 1_000_000_000_000_000) - 10)
+            }
+        }
+        checkpoint()
+        let start = ContinuousClock.now, shown0 = shownCount
+        var n = 0
+        while ContinuousClock.now - start < .seconds(6) {
+            let t = Double(n) / 120.0
+            setWhileDragging(key, to: lo + (hi - lo) * (0.5 + 0.5 * sin(t * 2 * .pi / 2)))
+            n += 1
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        finishDragging()
+        ticker.cancel()
+        let sorted = lates.sorted()
+        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
+        FileHandle.standardError.write(Data(msg.utf8))
+    }
+
     private func changed() {
         requestPreview(draft: true)
         scheduleCommit()
@@ -410,6 +440,7 @@ final class EditorModel {
             if let data = r.imageData, let img = await Task.detached(operation: { EditorModel.decode(data) }).value {
                 guard mine >= shown else { return }
                 shown = mine
+                shownCount += 1
                 image = img
                 if !status.isEmpty { status = "" }
                 lastData = data
