@@ -37,7 +37,7 @@ chmod +x Lighthouse-*.AppImage
 
 ## Updates
 
-Lighthouse checks GitHub for a newer release and offers to download it. The download is checked against GitHub's checksum before it is installed. Your photos and library are not touched.
+Lighthouse checks GitHub for a newer release and offers to download it. On macOS and Windows it compares the files you have with the new release and downloads only the ones that changed, which is usually a small part of the whole package (on Windows, about a quarter of it; on macOS about a tenth). If that is not possible, for example behind a proxy that does not pass partial downloads, it downloads the whole package. Everything fetched is checked before it is installed. On Linux the AppImage is replaced whole. Your photos and library are not touched.
 
 ## Building from source
 

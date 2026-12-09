@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- Faster updates on macOS and Windows: the app compares its files with the new release and downloads only the ones that changed (between 1.0.5 and 1.0.6 that was about 87 MB of Windows's 322 MB), each checked against its CRC-32, and falls back to the whole package when partial downloads are not available or most files changed. The Windows package no longer contains debug symbols (about 40 MB) or the engine installer's uninstaller. macOS releases now carry the app as a `.app.zip` beside the disk image for this. The Linux AppImage is still replaced whole.
+
 ## 1.0.7
 
 - The kept preview pipeline is no longer thrown away by other work. A thumbnail, a history or metadata read, the save that follows a slider move, or an export used to cost the next slider move a full rebuild (about half a second on a 45-megapixel photo, much more on a raw file), which is the lurch at the start of a drag after a pause. They now leave it alone, and a save hands its edits to the kept pipeline so the next drag starts warm.
