@@ -382,7 +382,7 @@ final class EditorModel {
         finishDragging()
         ticker.cancel()
         let sorted = lates.sorted()
-        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
+        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, draft \(draftSizeNow) px, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
         FileHandle.standardError.write(Data(msg.utf8))
     }
 
@@ -398,10 +398,14 @@ final class EditorModel {
     }
 
     @ObservationIgnored private var refine: Task<Void, Never>?
-    @ObservationIgnored private var draftInFlight = false
+    @ObservationIgnored private var draftsInFlight = 0
     @ObservationIgnored private var draftWanted = false
-    /// The long edge of a preview shown while an edit is still changing.
-    static let draftSize = 800
+    /// The long edge of the previews shown while an edit is still changing. It follows the machine: each draft is
+    /// sized from how long the last ones took, so a slider keeps moving at about 30 pictures a second whether the
+    /// computer is slow or fast, and the sharp picture follows when the slider stops.
+    @ObservationIgnored private var draftSizeNow = 800
+    static let draftSizeRange = 384...1600
+    static let draftTargetMs = 30.0
 
     /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
     func crop(toAspect ratio: Double?) {
@@ -426,16 +430,20 @@ final class EditorModel {
         let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
         var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), Self.maxPreview) : fitSize
         if draft {
-            size = min(size, Self.draftSize)
-            // one draft render at a time: while it runs, further changes only note that a newer picture is wanted
-            if draftInFlight { draftWanted = true; return }
-            draftInFlight = true
+            size = min(size, draftSizeNow)
+            // two drafts at a time, so the engine always has the next one queued while the app is still decoding and
+            // showing the last (the engine drops a queued one a newer one has replaced); more only changes
+            // that a newer picture is wanted
+            if draftsInFlight >= 2 { draftWanted = true; return }
+            draftsInFlight += 1
         }
+        let depth = max(draftsInFlight, 1)
+        let sent = ContinuousClock.now
         if busy == draft { busy = !draft }
         Task {
             defer {
                 if draft {
-                    draftInFlight = false
+                    draftsInFlight -= 1
                     if draftWanted { draftWanted = false; requestPreview(draft: true) }
                 }
             }
@@ -447,6 +455,15 @@ final class EditorModel {
                 return
             }
             if mine == seq { busy = false }
+            if draft, !r.cancelled, !r.isError {
+                // what this one cost, less the wait behind the other in flight, sets the size of the next
+                let d = ContinuousClock.now - sent
+                let ms = Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
+                let each = ms / Double(depth)
+                let want = Double(size) * (Self.draftTargetMs / max(each, 1)).squareRoot()
+                let next = Int((Double(draftSizeNow) + min(max(want, 300), 1700)) / 2)
+                draftSizeNow = min(max(next, Self.draftSizeRange.lowerBound), Self.draftSizeRange.upperBound)
+            }
             guard !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
             if r.isError { status = r.text; return }
             // decode off the main thread: a slider in motion asks for a new picture many times a second
