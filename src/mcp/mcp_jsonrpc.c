@@ -447,10 +447,23 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       _send_result(out, id, _tools_list_result());
     else if(!strcmp(method, "tools/call"))
     {
-      if(_preview_superseded(&q, msg))
+      const gint64 th0 = g_get_monotonic_time();
+      const gboolean superseded = _preview_superseded(&q, msg);
+      const gint64 th1 = g_get_monotonic_time();
+      if(superseded)
         _send_result(out, id, _cancelled_result());
       else
         _handle_tools_call(out, id, req);
+      if(g_getenv("LIGHTHOUSE_TIMING") && strstr(msg, "\"preview\""))
+      {
+        FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING"), "a");
+        if(f)
+        {
+          fprintf(f, "loop: preview %s, superseded check %.1f ms, handled+sent %.1f ms\n", superseded ? "cancelled" : "run",
+                  (th1 - th0) / 1000.0, (g_get_monotonic_time() - th1) / 1000.0);
+          fclose(f);
+        }
+      }
     }
     else if(!strcmp(method, "ping"))
       _send_result(out, id, _empty_object());
@@ -466,7 +479,13 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
 
     g_object_unref(parser);
     g_free(msg);
+    const gint64 tv0 = g_get_monotonic_time();
     seen = dt_bridge_db_version();   // what this call wrote is not an outside change
+    if(g_getenv("LIGHTHOUSE_TIMING"))
+    {
+      FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING"), "a");
+      if(f) { fprintf(f, "loop: db_version %.1f ms\n", (g_get_monotonic_time() - tv0) / 1000.0); fclose(f); }
+    }
   }
 
   // the reader may still be blocked on stdin after a shutdown request; the
