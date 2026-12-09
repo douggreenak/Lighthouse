@@ -399,7 +399,10 @@ final class EditorModel {
 
     @ObservationIgnored private var refine: Task<Void, Never>?
     @ObservationIgnored private var draftsInFlight = 0
-    @ObservationIgnored var statSent = 0, statCancelled = 0, statReplies = 0, statRoundTripMs = 0.0
+    @ObservationIgnored var statSent = 0
+    @ObservationIgnored var statCancelled = 0
+    @ObservationIgnored var statReplies = 0
+    @ObservationIgnored var statRoundTripMs = 0.0
     @ObservationIgnored private var draftWanted = false
     /// The long edge of the previews shown while an edit is still changing. It follows the machine: each draft is
     /// sized from how long the last ones took, so a slider keeps moving at about 30 pictures a second whether the
