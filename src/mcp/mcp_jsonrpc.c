@@ -293,11 +293,12 @@ static gpointer _reader_thread(gpointer data)
   return NULL;
 }
 
-// slow work a client queues in bulk. a cheap text test, not a parse: it runs over every waiting
+// slow work a client queues in bulk (a view marked "background" is a neighbour or the whole library being got ready,
+// not the picture the person is waiting for). a cheap text test, not a parse: it runs over every waiting
 // message each time one is taken, and a wrong guess only changes the order
 static gboolean _is_bulk(const char *msg)
 {
-  return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"") || strstr(msg, "\"view\"");
+  return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"") || (strstr(msg, "\"view\"") && strstr(msg, "\"background\""));
 }
 
 // how long the loop waits for a message before looking for edits made by another process

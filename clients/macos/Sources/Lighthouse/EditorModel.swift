@@ -125,7 +125,7 @@ final class EditorModel {
             image = img
             noteFirstPicture()
         }
-        await reloadFromHistory()
+        await reloadFromHistory(settle: true)
         if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
            let json = try? r.decodeJSON() as? [String: Any] {
             info = PhotoInfo.parse(json)
@@ -133,7 +133,7 @@ final class EditorModel {
     }
 
     /// Read the sliders back from the image's history (after a preset, a paste or a reset).
-    func reloadFromHistory() async {
+    func reloadFromHistory(settle: Bool = false) async {
         if let r = try? await engine.call("get_history", ["imgid": photo.id]),
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
@@ -150,6 +150,13 @@ final class EditorModel {
                     ? $0["operation"] as? String : nil })
         }
         loaded = true
+        // building the kept pipeline for a photo takes the engine half a second or more, and it can only do one thing
+        // at a time: a person flipping through the photos should not have each one start that and make the next wait.
+        // This task ends when the viewer goes away, so a photo flipped past in this time never builds one.
+        if settle, firstPictureMs != nil {
+            try? await Task.sleep(for: .milliseconds(350))
+            if Task.isCancelled { return }
+        }
         requestPreview()
         library.prefetchViews(around: photo)
     }
