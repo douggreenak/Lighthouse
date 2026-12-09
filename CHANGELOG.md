@@ -2,9 +2,16 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.8
 
-- Faster updates on macOS and Windows: the app compares its files with the new release and downloads only the ones that changed (between 1.0.5 and 1.0.6 that was about 87 MB of Windows's 322 MB), each checked against its CRC-32, and falls back to the whole package when partial downloads are not available or most files changed. The Windows package no longer contains debug symbols (about 40 MB) or the engine installer's uninstaller. macOS releases now carry the app as a `.app.zip` beside the disk image for this. The Linux AppImage is still replaced whole.
+- Much faster sliders and photo switching, found by measuring the app instead of guessing:
+  - The engine no longer recommits every module's settings for each preview. A slider move used to rebuild lookup tables for the tone curve, tone equalizer and others on every frame, a third of the time of a draft. A draft now takes 3 to 12 ms where it took 27 to 34 ms on the same computer; the pictures are identical.
+  - macOS: the viewer kept its panels and sliders and only the photo behind them changes. Opening each photo used to rebuild about 40 sliders, which cost about half a second of the main thread whatever the engine did; switching to a photo already seen now takes about 0.1 s (it was 0.65 s).
+  - macOS: a picture of every photo at screen size is made in the background while the library is showing, and for the neighbours of the open photo, so flipping through them is a file read. It waits until you have stopped moving a slider so it never gets in the way of one.
+  - macOS: a slider sends its changes every 16 ms, two previews are kept in flight, and the draft size follows how fast the computer is (it was always 800 px, one at a time). On a slow Intel Mac a drag went from about 4 to 8 pictures a second to over 20.
+  - When a slider is grabbed again while the sharp full-size picture is still being made, the big render is dropped instead of making the small drafts wait.
+- Updates on macOS and Windows download only the files that changed, each checked before it is installed (the whole package when that is not possible). Windows packages no longer include debug symbols. macOS releases carry the app as a `.app.zip` beside the disk image for this; the Linux AppImage is still replaced whole.
+- macOS: one filmstrip in the viewer instead of two.
 
 ## 1.0.7
 
