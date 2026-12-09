@@ -350,15 +350,17 @@ final class LibraryModel {
         for pause in [1.5, 0.15] {
             for round in 0..<2 {
                 var times: [Double] = []
+                var details: [String] = []
                 for _ in 0..<photos.count {
                     guard let cur = opened, let i = photos.firstIndex(of: cur) else { return }
                     opened = photos[(i + 1) % photos.count]
                     var waited = 0
                     while (editor?.photo.id != opened?.id || editor?.firstPictureMs == nil) && waited < 600 { try? await Task.sleep(nanoseconds: 10_000_000); waited += 1 }
                     times.append(editor?.firstPictureMs ?? -1)
+                    details.append("\(Int(editor?.loadStartMs ?? -1))/\(Int(editor?.viewCallMs ?? -1))")
                     try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
                 }
-                rows.append(String(format: "pause %.2fs round %d: ", pause, round + 1) + times.map { String(Int($0)) }.joined(separator: " ") + " ms")
+                rows.append(String(format: "pause %.2fs round %d: ", pause, round + 1) + times.map { String(Int($0)) }.joined(separator: " ") + " ms (load start/view call: " + details.joined(separator: " ") + ")")
             }
         }
         FileHandle.standardError.write(Data(("flip: first picture after opening, per photo\n" + rows.joined(separator: "\n") + "\n").utf8))

@@ -15,6 +15,8 @@ final class EditorModel {
     /// For measuring: how long after this viewer opened a picture that is not the thumbnail was first on screen.
     @ObservationIgnored let opened = ContinuousClock.now
     @ObservationIgnored var firstPictureMs: Double?
+    @ObservationIgnored var loadStartMs = 0.0
+    @ObservationIgnored var viewCallMs = 0.0
     var image: NSImage?
     var before: NSImage?
     var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
@@ -119,8 +121,15 @@ final class EditorModel {
 
     func load() async {
         library.editor = self
+        let t0 = ContinuousClock.now
+        func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
+        loadStartMs = ms(t0 - opened)
+        defer { _ = t0 }
         // the saved picture first: it is a file read when this photo has been seen (or fetched as a neighbour) before
-        if let r = try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize]), let data = r.imageData,
+        let viewStart = ContinuousClock.now
+        let viewResult = try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize])
+        viewCallMs = ms(ContinuousClock.now - viewStart)
+        if let r = viewResult, let data = r.imageData,
            shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
             image = img
             noteFirstPicture()
