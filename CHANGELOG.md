@@ -2,9 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.6
 
 - Faster slider previews on every system: the engine keeps the picture's pipeline between previews instead of building it again for each one, so only the steps from the changed slider onwards run. On a 4K JPEG a draft preview went from about 240 ms to about 65 ms and a full-screen one from about 470 ms to about 190 ms; a raw file, which used to be decoded again each time, should gain much more. Sliders that add a layer (local adjustments, spot removal) and sizes above 3600 px still take the old way.
+- macOS: a slider in motion now sends its changes every 33 ms (it was 60 ms), since each preview is quick enough to keep up.
 
 ## 1.0.5
 

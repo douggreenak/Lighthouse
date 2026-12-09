@@ -159,7 +159,7 @@ final class EditorModel {
     }
 
     // a slider in motion changes many times per frame. The first change goes straight in; the rest
-    // are held and applied together every 60 ms, so the editor does one round of work per interval
+    // are held and applied together every 33 ms, so the editor does one round of work per interval
     @ObservationIgnored private var heldValues: [String: Double] = [:]
     @ObservationIgnored private var coolDown: Task<Void, Never>?
 
@@ -176,7 +176,7 @@ final class EditorModel {
 
     private func startCoolDown() {
         coolDown = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(60))
+            try? await Task.sleep(for: .milliseconds(33))
             guard let self, !Task.isCancelled else { return }
             self.coolDown = nil
             if !self.heldValues.isEmpty { self.applyHeld(); self.startCoolDown() }
