@@ -28,6 +28,10 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 $engineDest = Join-Path $stage "engine"
 New-Item -ItemType Directory $engineDest | Out-Null
 Copy-Item (Join-Path $EngineDir "*") $engineDest -Recurse
+# debug symbols (about 40 MB) and the engine installer's own uninstaller are not needed to run, and they would be
+# downloaded again with every update
+Get-ChildItem $engineDest -Recurse -Directory -Filter ".debug" | Remove-Item -Recurse -Force
+Get-ChildItem $engineDest -File | Where-Object { $_.Name -like "unins*" } | Remove-Item -Force
 
 if (Test-Path $outZip) { Remove-Item $outZip }
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $outZip

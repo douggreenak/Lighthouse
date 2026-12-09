@@ -11,6 +11,9 @@ public struct ReleaseInfo: Equatable, Identifiable {
     public var url: URL
     public var size: Int
     public var sha256: String?
+    /// The app as a zip, which lets an update fetch only the files that changed (nil when the release has none).
+    public var deltaURL: URL? = nil
+    public var deltaSize: Int = 0
 }
 
 /// In-app updates from the project's GitHub releases: check, download (checked against the digest GitHub
@@ -52,8 +55,15 @@ public enum Updater {
                   let size = a["size"] as? Int else { continue }
             var sha: String?
             if let d = a["digest"] as? String, d.hasPrefix("sha256:") { sha = String(d.dropFirst(7)) }
-            return ReleaseInfo(tag: tag, version: version, notes: root["body"] as? String ?? "", name: name,
-                               url: url, size: size, sha256: sha)
+            var info = ReleaseInfo(tag: tag, version: version, notes: root["body"] as? String ?? "", name: name,
+                                   url: url, size: size, sha256: sha)
+            let zipName = String(name.dropLast(4)) + ".app.zip"
+            if let z = assets.first(where: { $0["name"] as? String == zipName }),
+               let zl = z["browser_download_url"] as? String, let zu = URL(string: zl), let zs = z["size"] as? Int {
+                info.deltaURL = zu
+                info.deltaSize = zs
+            }
+            return info
         }
         return nil
     }
@@ -114,6 +124,64 @@ public enum Updater {
         return dest
     }
 
+    /// A range fetcher over the release's zip. Throws when the server answers with the whole file instead of the part.
+    public static func httpRange(_ url: URL, size: Int) -> RangeFetch {
+        return { offset, length in
+            let n = min(length, size - offset)
+            var r = request(url)
+            r.setValue("bytes=\(offset)-\(offset + n - 1)", forHTTPHeaderField: "Range")
+            r.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            let (data, response) = try await URLSession.shared.data(for: r)
+            guard (response as? HTTPURLResponse)?.statusCode == 206 else { throw ZipDeltaError.rangesRefused }
+            guard data.count == n else { throw ZipDeltaError.rangesRefused }
+            return data
+        }
+    }
+
+    /// The share of the zip a delta may be before the whole disk image is the better download.
+    public static let deltaWorthwhile = 0.6
+
+    /// Fetch only the files of the app that differ from the installed one and lay them over a copy of it in `workDir`.
+    /// Returns the new app, ready to swap in, or nil when a delta is not possible or would not save enough; the caller
+    /// then downloads the whole disk image. `fetch` is for tests.
+    public static func downloadDelta(_ rel: ReleaseInfo, bundle: URL, workDir: URL, fetch: RangeFetch? = nil,
+                                     progress: @escaping @Sendable (Double) -> Void) async -> URL? {
+        guard bundle.pathExtension == "app", let zip = rel.deltaURL else { return nil }
+        let get = fetch ?? httpRange(zip, size: rel.deltaSize)
+        do {
+            let entries = try await ZipDelta.readDirectory(size: rel.deltaSize, fetch: get)
+            let changed = try await Task.detached { try ZipDelta.changed(entries, bundle: bundle) }.value
+            if Double(changed.reduce(0) { $0 + $1.compressedSize }) > Double(rel.deltaSize) * deltaWorthwhile { return nil }
+            let fm = FileManager.default
+            let stage = workDir.appendingPathComponent("delta", isDirectory: true)
+            try? fm.removeItem(at: stage)
+            try fm.createDirectory(at: stage, withIntermediateDirectories: true)
+            let staged = stage.appendingPathComponent(bundle.lastPathComponent, isDirectory: true)
+            guard run("/usr/bin/ditto", [bundle.path, staged.path]) == 0 else { return nil }
+            try await ZipDelta.download(changed, fetch: get, into: staged, progress: progress)
+            try ZipDelta.removeStale(entries, from: staged)
+            return staged
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return nil      // anything unexpected: the whole disk image is the safe way
+        }
+    }
+
+    /// Swap in an app that is already unpacked (from `downloadDelta`), then start it.
+    public static func stage(app: URL, bundle: URL, workDir: URL) throws {
+        guard bundle.pathExtension == "app" else { throw UpdateError.notABundle }
+        let id = Bundle(url: bundle)?.bundleIdentifier
+        guard id != nil, Bundle(url: app)?.bundleIdentifier == id else { throw UpdateError.wrongApp }
+        let sh = workDir.appendingPathComponent("apply-update.sh")
+        try script(newApp: app.path, bundle: bundle.path, mount: "", pid: ProcessInfo.processInfo.processIdentifier,
+                   cleanup: workDir.appendingPathComponent("delta").path).write(to: sh, atomically: true, encoding: .utf8)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = [sh.path]
+        try p.run()
+    }
+
     public enum UpdateError: LocalizedError {
         case badChecksum, notABundle, wrongApp, mountFailed
         public var errorDescription: String? {
@@ -127,7 +195,7 @@ public enum Updater {
     }
 
     /// The shell script that waits for the app to quit, swaps the bundle for the new one and starts it again.
-    public static func script(newApp: String, bundle: String, mount: String, pid: Int32) -> String {
+    public static func script(newApp: String, bundle: String, mount: String, pid: Int32, cleanup: String? = nil) -> String {
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         return """
         #!/bin/sh
@@ -136,7 +204,8 @@ public enum Updater {
         mv \(q(bundle)) \(q(bundle)).old && ditto \(q(newApp)) \(q(bundle)) || { mv \(q(bundle)).old \(q(bundle)); open \(q(bundle)); exit 1; }
         xattr -dr com.apple.quarantine \(q(bundle)) 2>/dev/null
         rm -rf \(q(bundle)).old
-        hdiutil detach \(q(mount)) -quiet
+        \(mount.isEmpty ? "" : "hdiutil detach \(q(mount)) -quiet")
+        \(cleanup.map { "rm -rf \(q($0))" } ?? "")
         open \(q(bundle))
         """
     }

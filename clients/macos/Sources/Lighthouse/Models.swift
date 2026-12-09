@@ -479,8 +479,15 @@ final class LibraryModel {
             defer { updateTask = nil; updateProgress = nil }
             do {
                 let work = FileManager.default.temporaryDirectory.appendingPathComponent("lighthouse-update")
-                let dmg = try await Updater.download(rel, to: work) { f in Task { @MainActor in LibraryModel.shared.updateProgress = f } }
-                try Updater.stage(dmg: dmg, bundle: Bundle.main.bundleURL, workDir: work)
+                let progress: @Sendable (Double) -> Void = { f in Task { @MainActor in LibraryModel.shared.updateProgress = f } }
+                // only the files that changed, when the release allows it; the whole disk image otherwise
+                if let app = await Updater.downloadDelta(rel, bundle: Bundle.main.bundleURL, workDir: work, progress: progress) {
+                    try Updater.stage(app: app, bundle: Bundle.main.bundleURL, workDir: work)
+                } else {
+                    updateProgress = 0
+                    let dmg = try await Updater.download(rel, to: work, progress: progress)
+                    try Updater.stage(dmg: dmg, bundle: Bundle.main.bundleURL, workDir: work)
+                }
                 update = nil
                 NSApp.terminate(nil)
             } catch is CancellationError {

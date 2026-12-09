@@ -424,10 +424,17 @@ jobs:
           git fetch --tags --force --unshallow origin 2>/dev/null || git fetch --tags --force origin 2>/dev/null || true
           echo "VERSION=$(git describe --tags --match 'v*' | sed 's/^v//;s/-/+/;s/-/~/;s/rc/~rc/')" >> $GITHUB_ENV
           echo "ARCHITECTURE=$(uname -m)" >> $GITHUB_ENV
+      - name: Zip the app, so an update can fetch just the files that changed
+        run: |
+          ditto -c -k --norsrc --noextattr --keepParent src/build/macosx/package/Lighthouse.app \
+            "${INSTALL_PREFIX}/Lighthouse-${VERSION}-${ARCHITECTURE}.app.zip"
+          ls -la "${INSTALL_PREFIX}"/Lighthouse-*
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+          path: |
+            ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+            ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.app.zip
           name: artifact-macos-${{ runner.arch }}
           retention-days: 7
 
@@ -511,10 +518,17 @@ jobs:
           git fetch --tags --force --unshallow origin 2>/dev/null || git fetch --tags --force origin 2>/dev/null || true
           echo "VERSION=$(git describe --tags --match 'v*' | sed 's/^v//;s/-/+/;s/-/~/;s/rc/~rc/')" >> $GITHUB_ENV
           echo "ARCHITECTURE=$(uname -m)" >> $GITHUB_ENV
+      - name: Zip the app, so an update can fetch just the files that changed
+        run: |
+          ditto -c -k --norsrc --noextattr --keepParent src/build/macosx/package/Lighthouse.app \
+            "${INSTALL_PREFIX}/Lighthouse-${VERSION}-${ARCHITECTURE}.app.zip"
+          ls -la "${INSTALL_PREFIX}"/Lighthouse-*
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+          path: |
+            ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.dmg
+            ${{ env.INSTALL_PREFIX }}/Lighthouse-${{ env.VERSION }}-${{ env.ARCHITECTURE }}.app.zip
           name: artifact-macos-${{ runner.arch }}
           retention-days: 7
 
