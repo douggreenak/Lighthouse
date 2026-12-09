@@ -2046,7 +2046,12 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   const guint n_stack = stack ? json_array_get_length(stack) : 0;
   for(guint i = 0; i < n_stack; i++)
   {
-    if(!_apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), err)) return NULL;
+    // sealed: a change to the module that ends the saved history starts an item of its own. Merged into that
+    // item it would rewrite the picture's own edits, and every later preview would start from the rewrite
+    dt_dev_history_seal(dev, TRUE);
+    const gboolean applied = _apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), err);
+    dt_dev_history_seal(dev, FALSE);
+    if(!applied) return NULL;
   }
   if((int)g_list_length(dev->iop) != _live.n_modules) return NULL;   // a module appeared: not the quick kind of stack
 
