@@ -424,12 +424,15 @@ final class EditorModel {
     @ObservationIgnored var statReplies = 0
     @ObservationIgnored var statRoundTripMs = 0.0
     @ObservationIgnored private var draftWanted = false
-    /// The long edge of the previews shown while an edit is still changing. It follows the machine: each draft is
-    /// sized from how long the last ones took, so a slider keeps moving at about 30 pictures a second whether the
-    /// computer is slow or fast, and the sharp picture follows when the slider stops.
-    @ObservationIgnored private var draftSizeNow = 800
-    static let draftSizeRange = 384...1600
-    static let draftTargetMs = 30.0
+    /// The long edge of the previews shown while an edit is still changing. It steps between a few sizes by how long
+    /// the drafts take, so a slow computer gets smaller ones and a fast one sharper. It must not change often: the
+    /// engine keeps the picture scaled for the size it last drew, and a new size costs the next draft about 70 ms.
+    static let draftSizes = [512, 800, 1200, 1600]
+    @ObservationIgnored private var draftStep = 1
+    @ObservationIgnored private var draftAvgMs = 0.0
+    @ObservationIgnored private var draftSamples = 0
+    private var draftSizeNow: Int { Self.draftSizes[draftStep] }
+    static let draftSlowMs = 45.0, draftFastMs = 12.0
 
     /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
     func crop(toAspect ratio: Double?) {
@@ -486,14 +489,17 @@ final class EditorModel {
                 let d0 = ContinuousClock.now - sent
                 statRoundTripMs += Double(d0.components.seconds) * 1000 + Double(d0.components.attoseconds) / 1e15
             }
-            if draft, !r.cancelled, !r.isError {
-                // what this one cost, less the wait behind the other in flight, sets the size of the next
+            if draft, !r.cancelled, !r.isError, size == draftSizeNow {
+                // what this one cost, less the wait behind the other in flight
                 let d = ContinuousClock.now - sent
-                let ms = Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
-                let each = ms / Double(depth)
-                let want = Double(size) * (Self.draftTargetMs / max(each, 1)).squareRoot()
-                let next = Int((Double(draftSizeNow) + min(max(want, 300), 1700)) / 2)
-                draftSizeNow = min(max(next, Self.draftSizeRange.lowerBound), Self.draftSizeRange.upperBound)
+                let each = (Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15) / Double(depth)
+                draftAvgMs = draftSamples == 0 ? each : draftAvgMs * 0.8 + each * 0.2
+                draftSamples += 1
+                // a change of size needs a run of drafts to judge the new one, the first of which pays for the change
+                if draftSamples >= 8 {
+                    if draftAvgMs > Self.draftSlowMs, draftStep > 0 { draftStep -= 1; draftSamples = 0 }
+                    else if draftAvgMs < Self.draftFastMs, draftStep < Self.draftSizes.count - 1 { draftStep += 1; draftSamples = 0 }
+                }
             }
             guard !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
             if r.isError { status = r.text; return }
