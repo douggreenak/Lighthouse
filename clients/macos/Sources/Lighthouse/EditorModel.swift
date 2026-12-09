@@ -382,7 +382,7 @@ final class EditorModel {
         finishDragging()
         ticker.cancel()
         let sorted = lates.sorted()
-        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, draft \(draftSizeNow) px, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
+        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, draft \(draftSizeNow) px, sent \(statSent) replies \(statReplies) cancelled \(statCancelled) avg round trip \(Int(statRoundTripMs / Double(max(statReplies, 1)))) ms, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
         FileHandle.standardError.write(Data(msg.utf8))
     }
 
@@ -399,6 +399,7 @@ final class EditorModel {
 
     @ObservationIgnored private var refine: Task<Void, Never>?
     @ObservationIgnored private var draftsInFlight = 0
+    @ObservationIgnored var statSent = 0, statCancelled = 0, statReplies = 0, statRoundTripMs = 0.0
     @ObservationIgnored private var draftWanted = false
     /// The long edge of the previews shown while an edit is still changing. It follows the machine: each draft is
     /// sized from how long the last ones took, so a slider keeps moving at about 30 pictures a second whether the
@@ -439,6 +440,7 @@ final class EditorModel {
         }
         let depth = max(draftsInFlight, 1)
         let sent = ContinuousClock.now
+        if draft { statSent += 1 }
         if busy == draft { busy = !draft }
         Task {
             defer {
@@ -455,6 +457,12 @@ final class EditorModel {
                 return
             }
             if mine == seq { busy = false }
+            if draft {
+                statReplies += 1
+                if r.cancelled { statCancelled += 1 }
+                let d0 = ContinuousClock.now - sent
+                statRoundTripMs += Double(d0.components.seconds) * 1000 + Double(d0.components.attoseconds) / 1e15
+            }
             if draft, !r.cancelled, !r.isError {
                 // what this one cost, less the wait behind the other in flight, sets the size of the next
                 let d = ContinuousClock.now - sent
