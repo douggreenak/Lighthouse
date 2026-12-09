@@ -12,6 +12,9 @@ final class EditorModel {
     private let library: LibraryModel
 
     var values = Develop.neutralValues()
+    /// For measuring: how long after this viewer opened a picture that is not the thumbnail was first on screen.
+    @ObservationIgnored let opened = ContinuousClock.now
+    @ObservationIgnored var firstPictureMs: Double?
     var image: NSImage?
     var before: NSImage?
     var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
@@ -120,6 +123,7 @@ final class EditorModel {
         if let r = try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize]), let data = r.imageData,
            shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
             image = img
+            noteFirstPicture()
         }
         await reloadFromHistory()
         if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
@@ -483,6 +487,7 @@ final class EditorModel {
                 shown = mine
                 shownCount += 1
                 image = img
+                noteFirstPicture()
                 if !status.isEmpty { status = "" }
                 lastData = data
                 if draft { return }              // the histogram and clipping wait for the full-size picture
@@ -492,6 +497,12 @@ final class EditorModel {
                 status = "could not show the preview"
             }
         }
+    }
+
+    private func noteFirstPicture() {
+        guard firstPictureMs == nil else { return }
+        let d = ContinuousClock.now - opened
+        firstPictureMs = Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
     }
 
     nonisolated static func decode(_ data: Data) -> NSImage? {

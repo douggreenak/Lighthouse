@@ -343,6 +343,27 @@ final class LibraryModel {
         }
     }
 
+    /// For measuring: open each photo in turn, as the arrow keys do, twice around, and report how long each took
+    /// to show a picture that is not its thumbnail. `pause` is how long the person looks at each one.
+    private func flipThrough() async {
+        var rows: [String] = []
+        for pause in [1.5, 0.15] {
+            for round in 0..<2 {
+                var times: [Double] = []
+                for _ in 0..<photos.count {
+                    guard let cur = opened, let i = photos.firstIndex(of: cur) else { return }
+                    opened = photos[(i + 1) % photos.count]
+                    var waited = 0
+                    while (editor?.photo.id != opened?.id || editor?.firstPictureMs == nil) && waited < 600 { try? await Task.sleep(nanoseconds: 10_000_000); waited += 1 }
+                    times.append(editor?.firstPictureMs ?? -1)
+                    try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+                }
+                rows.append(String(format: "pause %.2fs round %d: ", pause, round + 1) + times.map { String(Int($0)) }.joined(separator: " ") + " ms")
+            }
+        }
+        FileHandle.standardError.write(Data(("flip: first picture after opening, per photo\n" + rows.joined(separator: "\n") + "\n").utf8))
+    }
+
     /// The launch options that act for a person: import Lightroom edits, cull, open the first photo, edit, apply a preset, undo.
     private func drive() async {
         await driveSteps()
@@ -393,6 +414,7 @@ final class LibraryModel {
             editor.checkpoint(); editor.set(s.key, to: s.value)
         }
         if let key = options.sweep, Develop.param(key) != nil { await editor.sweep(key) }
+        if options.flip { await flipThrough() }
         try? await Task.sleep(nanoseconds: 2_000_000_000)   // the edit reaches the engine before the next step
         if let name = options.savePreset { await editor.settle(); let ok = await editor.saveAsPreset(name); FileHandle.standardError.write(Data("drive: save preset \(name) ok=\(ok) message=\(message ?? "-")\n".utf8)) }
         if let name = options.preset { await editor.apply(Preset(name: name)) }
