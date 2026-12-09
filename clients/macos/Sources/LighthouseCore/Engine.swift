@@ -38,6 +38,11 @@ public actor Engine {
     private var nextID = 0
     private var waiting: [Int: CheckedContinuation<ToolResult, Error>] = [:]
     private var stopped = false
+    private var sentAt: [Int: ContinuousClock.Instant] = [:]
+    /// For measuring: total time between writing a request and reading its reply, and how many were answered.
+    public private(set) var replyWaitMs = 0.0
+    public private(set) var replyCount = 0
+    public private(set) var lineParseMs = 0.0
 
     /// Looks for the engine: $LIGHTHOUSE_ENGINE, inside the app bundle, next to
     /// the executable, then a build tree.
@@ -109,6 +114,7 @@ public actor Engine {
         data.append(0x0A)
         return try await withCheckedThrowingContinuation { cont in
             waiting[id] = cont
+            sentAt[id] = ContinuousClock.now
             do { try input.write(contentsOf: data) } catch {
                 waiting[id] = nil
                 cont.resume(throwing: EngineError.stopped)
@@ -127,8 +133,15 @@ public actor Engine {
             onChange?(what)
             return
         }
+        let parseStart = ContinuousClock.now
         guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = obj["id"] as? Int, let cont = waiting.removeValue(forKey: id) else { return }
+        if let t = sentAt.removeValue(forKey: id) {
+            let d = ContinuousClock.now - t, p = ContinuousClock.now - parseStart
+            replyWaitMs += Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
+            lineParseMs += Double(p.components.seconds) * 1000 + Double(p.components.attoseconds) / 1e15
+            replyCount += 1
+        }
         if let err = obj["error"] as? [String: Any] {
             cont.resume(throwing: EngineError.failed(err["message"] as? String ?? "error"))
             return

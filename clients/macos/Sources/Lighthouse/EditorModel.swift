@@ -402,7 +402,8 @@ final class EditorModel {
         finishDragging()
         ticker.cancel()
         let sorted = lates.sorted()
-        let msg = "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, draft \(draftSizeNow) px, sent \(statSent) replies \(statReplies) cancelled \(statCancelled) avg round trip \(Int(statRoundTripMs / Double(max(statReplies, 1)))) ms, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
+        let eng = (await engine.replyCount, await engine.replyWaitMs, await engine.lineParseMs)
+        let msg = "engine: \(eng.0) replies, avg \(Int(eng.1 / Double(max(eng.0, 1)))) ms from write to reply read, parse \(Int(eng.2 * 10 / Double(max(eng.0, 1))) ) x0.1 ms\n" + "sweep \(key): \(n) moves, \(shownCount - shown0) pictures shown in 6 s, draft \(draftSizeNow) px, sent \(statSent) replies \(statReplies) cancelled \(statCancelled) avg round trip \(Int(statRoundTripMs / Double(max(statReplies, 1)))) ms, main thread lateness avg \(Int(lates.reduce(0, +) / Double(max(lates.count, 1)))) ms, p95 \(Int(sorted.isEmpty ? 0 : sorted[Int(Double(sorted.count) * 0.95)])) ms, max \(Int(sorted.last ?? 0)) ms\n"
         FileHandle.standardError.write(Data(msg.utf8))
     }
 
