@@ -137,7 +137,6 @@ final class LibraryModel {
 
     /// At launch: a named library or project opens at once; otherwise the welcome screen asks.
     func begin() async {
-        FileHandle.standardError.write(Data("begin: config=\(options.configDir?.path ?? "-") driving=\(options.isDriving) args=\(CommandLine.arguments.dropFirst())\n".utf8))
         if let url = options.project {
             do { await open(try Project.load(url)); return } catch { projectProblem = error.localizedDescription }
         } else if let dir = options.configDir {

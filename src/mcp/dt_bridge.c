@@ -38,6 +38,8 @@
 #include "common/usermanual_url.h"
 #include "develop/develop.h"
 #include "develop/imageop.h"
+#include "develop/pixelpipe.h"
+#include "common/mipmap_cache.h"
 #include "imageio/imageio_common.h"
 #include "imageio/imageio_module.h"
 
@@ -1934,8 +1936,172 @@ static void _remove_image_row(dt_imgid_t imgid)
   dt_image_remove(imgid);
 }
 
+
+// ---- a pipeline kept between previews ------------------------------------
+// every preview used to build its pipeline from scratch (about 150 ms before a single module ran, far
+// more on a large raw file). While a slider moves the same image is previewed again and again with
+// only a few parameters changed, so the pipe, the decoded image and the pipe's cache of each module's
+// output stay alive: a new preview then only runs the modules from the changed one onwards.
+typedef struct _live_t
+{
+  gboolean ready;
+  dt_imgid_t dup;           // the scratch image the pipe was made for
+  char key[160];            // the source's edits when it was made; a change means starting over
+  dt_develop_t dev;
+  dt_dev_pixelpipe_t pipe;
+  dt_mipmap_buffer_t buf;
+  int base_end;             // the history length the stack is applied on top of
+  int n_modules;            // the modules the pipe has nodes for
+} _live_t;
+static _live_t _live;
+
+static void _live_drop(void)
+{
+  if(!_live.ready) return;
+  dt_dev_pixelpipe_cleanup(&_live.pipe);
+  dt_dev_cleanup(&_live.dev);
+  dt_mipmap_cache_release(&_live.buf);
+  memset(&_live, 0, sizeof(_live));
+}
+
+// the source image's edits as one string: the history's hash, its length and the position of its end
+static void _history_key(const dt_imgid_t imgid, char *out, const size_t n)
+{
+  out[0] = '\0';
+  sqlite3_stmt *stmt;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                              "SELECT (SELECT COUNT(*) FROM main.history WHERE imgid = ?1),"
+                              "       IFNULL((SELECT hex(current_hash) FROM main.history_hash WHERE imgid = ?1), ''),"
+                              "       IFNULL((SELECT history_end FROM main.images WHERE id = ?1), -1)",
+                              -1, &stmt, NULL) != SQLITE_OK) return;
+  sqlite3_bind_int(stmt, 1, imgid);
+  if(sqlite3_step(stmt) == SQLITE_ROW)
+    g_snprintf(out, n, "%d|%s|%d", sqlite3_column_int(stmt, 0),
+               (const char *)sqlite3_column_text(stmt, 1), sqlite3_column_int(stmt, 2));
+  sqlite3_finalize(stmt);
+}
+
+// a stack that adds module instances or moves modules changes the pipe's shape, so it takes the slow way
+static gboolean _stack_is_simple(JsonArray *stack)
+{
+  const guint n = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n; i++)
+  {
+    JsonNode *en = json_array_get_element(stack, i);
+    if(!JSON_NODE_HOLDS_OBJECT(en)) return FALSE;
+    JsonObject *o = json_node_get_object(en);
+    if(json_object_has_member(o, "before") || json_object_has_member(o, "after")
+       
+       || (json_object_has_member(o, "multi_priority") && json_object_get_int_member(o, "multi_priority") != 0))
+      return FALSE;
+  }
+  return TRUE;
+}
+
+static gboolean _live_build(const dt_imgid_t dup, const char *key)
+{
+  _live_drop();
+  dt_dev_init(&_live.dev, FALSE);
+  dt_dev_load_image(&_live.dev, dup);
+  dt_dev_pop_history_items_ext(&_live.dev, _live.dev.history_end);
+  _live.base_end = _live.dev.history_end;
+  dt_mipmap_cache_get(&_live.buf, dup, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  if(!_live.buf.buf || !_live.buf.width || !_live.buf.height)
+  {
+    dt_mipmap_cache_release(&_live.buf);
+    dt_dev_cleanup(&_live.dev);
+    memset(&_live, 0, sizeof(_live));
+    return FALSE;
+  }
+  if(!dt_dev_pixelpipe_init(&_live.pipe))
+  {
+    dt_mipmap_cache_release(&_live.buf);
+    dt_dev_cleanup(&_live.dev);
+    memset(&_live, 0, sizeof(_live));
+    return FALSE;
+  }
+  // the same kind of pipe a one-off preview used: an export one, so the pictures do not change
+  _live.pipe.type = DT_DEV_PIXELPIPE_EXPORT;
+  _live.pipe.levels = IMAGEIO_RGB | IMAGEIO_INT8;
+  dt_dev_pixelpipe_set_icc(&_live.pipe, DT_COLORSPACE_DISPLAY, NULL, DT_INTENT_LAST);
+  dt_dev_pixelpipe_set_input(&_live.pipe, &_live.dev, (float *)_live.buf.buf,
+                             _live.buf.width, _live.buf.height, _live.buf.iscale);
+  dt_dev_pixelpipe_create_nodes(&_live.pipe, &_live.dev);
+  dt_dev_pixelpipe_synch_all(&_live.pipe, &_live.dev);
+  _live.n_modules = (int)g_list_length(_live.dev.iop);
+  _live.dup = dup;
+  g_strlcpy(_live.key, key, sizeof(_live.key));
+  _live.ready = TRUE;
+  return TRUE;
+}
+
+// a preview of the live pipe at `size` px on the long edge, or NULL (then the caller takes the slow way)
+static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **err)
+{
+  dt_develop_t *dev = &_live.dev;
+  dt_dev_pixelpipe_t *pipe = &_live.pipe;
+
+  // back to the edits the image started with, then the stack on top of them, in memory only
+  dt_dev_pop_history_items_ext(dev, _live.base_end);
+  const guint n_stack = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n_stack; i++)
+  {
+    if(!_apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), err)) return NULL;
+  }
+  if((int)g_list_length(dev->iop) != _live.n_modules) return NULL;   // a module appeared: not the quick kind of stack
+
+  dt_dev_pixelpipe_synch_all(pipe, dev);
+  dt_dev_pixelpipe_get_dimensions(pipe, dev, pipe->iwidth, pipe->iheight,
+                                  &pipe->processed_width, &pipe->processed_height);
+  if(pipe->processed_width < 1 || pipe->processed_height < 1) return NULL;
+
+  const double planesize = sizeof(float) * 4 * pipe->processed_width * pipe->processed_height;
+  const double max_possible = fmin(100.0, fmax(1.0, (double)dt_get_available_pipe_mem(pipe) / (1.0 + 2.5 * planesize)));
+  const double sx = fmin((double)size / pipe->processed_width, max_possible);
+  const double sy = fmin((double)size / pipe->processed_height, max_possible);
+  const double scale = fmin(sx, sy);
+  const int w = floor(scale * pipe->processed_width);
+  const int h = floor(scale * pipe->processed_height);
+  if(w < 1 || h < 1) return NULL;
+
+  // below full size the pipe scales right after the demosaic, so the in-pipe final scaling stays off
+  dt_dev_pixelpipe_iop_t *finalscale = NULL;
+  if(scale <= 1.0)
+  {
+    for(const GList *nodes = g_list_last(pipe->nodes); nodes; nodes = g_list_previous(nodes))
+    {
+      dt_dev_pixelpipe_iop_t *node = nodes->data;
+      if(dt_iop_module_is_finalscale(node->module)) { finalscale = node; break; }
+    }
+  }
+  if(finalscale) finalscale->enabled = FALSE;
+  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, dev, 0, 0, w, h, scale);
+  if(finalscale) finalscale->enabled = TRUE;
+  if(failed || !pipe->backbuf) return NULL;
+
+  uint8_t *buf8 = g_try_malloc((size_t)4 * w * h);
+  if(!buf8) return NULL;
+  const float *const in = (const float *)pipe->backbuf;
+  DT_OMP_FOR()
+  for(int y = 0; y < h; y++)
+    dt_display_to_8bit_pixels(in + (size_t)4 * w * y, buf8 + (size_t)4 * w * y, w, TRUE);
+
+  const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, w);
+  cairo_surface_t *surf = cairo_image_surface_create_for_data(buf8, CAIRO_FORMAT_RGB24, w, h, stride);
+  if(cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS)
+  {
+    cairo_surface_destroy(surf);
+    g_free(buf8);
+    return NULL;
+  }
+  static const cairo_user_data_key_t key;
+  cairo_surface_set_user_data(surf, &key, buf8, _free_cb);
+  return surf;
+}
+
 void dt_bridge_preview_release(void)
 {
+  _live_drop();
   if(!dt_is_valid_imgid(_scratch.dup)) return;
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   _xmp_mute(&mute);
@@ -1985,13 +2151,33 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   // changed them (a commit) since the last preview, and the previous stack
   // must not carry over
   const gint64 t0 = g_get_monotonic_time();
-  dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
+  char key[160];
+  _history_key(imgid, key, sizeof(key));
+  // sizes a slider is moved at, and stacks that only change values, use the pipe kept from the last preview
+  const gboolean quick = size <= 3600 && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
+  if(!quick || !_live.ready || _live.dup != _scratch.dup || strcmp(key, _live.key) != 0)
+  {
+    _live_drop();
+    dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
+    if(quick) _live_build(_scratch.dup, key);
+  }
   const gint64 t1 = g_get_monotonic_time();
 
   int history_end = -1;
   cairo_surface_t *surf = NULL;
   gint64 t2 = t1;
-  if(_commit_stack(_scratch.dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
+  if(quick && _live.ready)
+  {
+    surf = _live_render(size, (JsonArray *)stack_jsonarray, err);
+    if(!surf)
+    {
+      // the slow way, from the source's edits again
+      _live_drop();
+      dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
+      if(err && *err) { g_free(*err); *err = NULL; }
+    }
+  }
+  if(!surf && _commit_stack(_scratch.dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
   {
     t2 = g_get_monotonic_time();
     surf = _render_to_surface(_scratch.dup, size, size, -1, err);
