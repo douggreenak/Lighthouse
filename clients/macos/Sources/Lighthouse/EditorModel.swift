@@ -407,7 +407,12 @@ final class EditorModel {
         FileHandle.standardError.write(Data(msg.utf8))
     }
 
+    /// When the person last changed something. Background work waits until this is a while ago.
+    @ObservationIgnored private(set) var lastEdit = ContinuousClock.now
+    var isIdle: Bool { ContinuousClock.now - lastEdit > .milliseconds(1500) && !busy }
+
     private func changed() {
+        lastEdit = ContinuousClock.now
         requestPreview(draft: true)
         scheduleCommit()
         // a slider in motion shows small, quick previews; the full-size one follows when it has been still for a moment

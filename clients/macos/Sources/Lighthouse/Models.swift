@@ -149,8 +149,10 @@ final class LibraryModel {
             for p in order {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 guard !Task.isCancelled, let self, let engine = self.engine, self.opened == photo else { return }
-                // an edit in progress: skip, the viewer asks again when it is next opened
-                if let e = self.editor, e.busy { continue }
+                // an edit in progress: the engine does one thing at a time and a neighbour takes it a few hundred
+                // milliseconds, so wait for the slider to have been still for a moment
+                while let e = self.editor, !e.isIdle, !Task.isCancelled, self.opened == photo { try? await Task.sleep(nanoseconds: 300_000_000) }
+                guard !Task.isCancelled, self.opened == photo else { return }
                 if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize, "background": true])) != nil { self.viewsBuilt.insert(p.id) }
             }
         }
