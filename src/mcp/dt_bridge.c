@@ -2007,6 +2007,9 @@ typedef struct _live_t
   dt_mipmap_buffer_t buf;
   int base_end;             // the history length the stack is applied on top of
   int n_modules;            // the modules the pipe has nodes for
+  gboolean synched;         // every module has been committed since the pipe was made: later previews commit only
+                            // the ones their stack touches
+  GList *touched;           // the modules the last preview's stack touched
 } _live_t;
 static _live_t _live;
 
@@ -2048,6 +2051,7 @@ static void _live_drop(void)
   dt_dev_pixelpipe_cleanup(&_live.pipe);
   dt_dev_cleanup(&_live.dev);
   dt_mipmap_cache_release(&_live.buf);
+  g_list_free(_live.touched);
   memset(&_live, 0, sizeof(_live));
 }
 
@@ -2143,7 +2147,31 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   }
   if((int)g_list_length(dev->iop) != _live.n_modules) return NULL;   // a module appeared: not the quick kind of stack
 
-  dt_dev_pixelpipe_synch_all(pipe, dev);
+  // the modules this stack touches, and the ones the last stack touched (they are back to the saved edits now)
+  GList *now = NULL;
+  for(guint i = 0; i < n_stack; i++)
+  {
+    JsonObject *entry = json_node_get_object(json_array_get_element(stack, i));
+    const char *op = json_object_has_member(entry, "operation") ? json_object_get_string_member(entry, "operation") : NULL;
+    const int mp = json_object_has_member(entry, "multi_priority") ? (int)json_object_get_int_member(entry, "multi_priority") : 0;
+    dt_iop_module_t *m = op ? dt_iop_get_module_by_op_priority(dev->iop, op, mp) : NULL;
+    if(m && !g_list_find(now, m)) now = g_list_prepend(now, m);
+  }
+  if(_live.synched && !g_getenv("LIGHTHOUSE_FULL_SYNCH"))
+  {
+    GList *both = g_list_copy(now);
+    for(GList *l = _live.touched; l; l = g_list_next(l))
+      if(!g_list_find(both, l->data)) both = g_list_prepend(both, l->data);
+    dt_dev_pixelpipe_synch_modules(pipe, dev, both);
+    g_list_free(both);
+  }
+  else
+  {
+    dt_dev_pixelpipe_synch_all(pipe, dev);
+    _live.synched = TRUE;
+  }
+  g_list_free(_live.touched);
+  _live.touched = now;
   dt_dev_pixelpipe_get_dimensions(pipe, dev, pipe->iwidth, pipe->iheight,
                                   &pipe->processed_width, &pipe->processed_height);
   if(pipe->processed_width < 1 || pipe->processed_height < 1) return NULL;
@@ -2220,6 +2248,9 @@ static gboolean _live_rebase(const char *key)
   dt_dev_pixelpipe_synch_all(&_live.pipe, &_live.dev);
   _live.n_modules = (int)g_list_length(_live.dev.iop);
   g_strlcpy(_live.key, key, sizeof(_live.key));
+  _live.synched = FALSE;     // the modules were just committed, but from the new baseline: commit them all once more
+  g_list_free(_live.touched);
+  _live.touched = NULL;
   return TRUE;
 }
 
@@ -2255,6 +2286,9 @@ static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *st
   if(!ok || (int)g_list_length(dev->iop) != _live.n_modules) { _live_drop(); return; }
   _live.base_end = dev->history_end;
   _history_key(src, _live.key, sizeof(_live.key));
+  _live.synched = FALSE;     // the saved edits are the new baseline: commit every module once from it
+  g_list_free(_live.touched);
+  _live.touched = NULL;
 }
 
 void dt_bridge_preview_release(void)

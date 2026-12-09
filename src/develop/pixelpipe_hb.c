@@ -940,6 +940,40 @@ void dt_dev_pixelpipe_synch_all(dt_dev_pixelpipe_t *pipe, dt_develop_t *dev)
   dt_pthread_mutex_unlock(&pipe->busy_mutex);
 }
 
+void dt_dev_pixelpipe_synch_modules(dt_dev_pixelpipe_t *pipe,
+                                    dt_develop_t *dev,
+                                    const GList *modules)
+{
+  // what dt_dev_pixelpipe_synch_all does, for the modules in `modules` only. synch_all commits the defaults of
+  // every module and then replays the whole history, which for a pipe that has just had one slider moved is almost
+  // all wasted: some modules (tone curve, tone equalizer) build lookup tables each time they are committed
+  dt_pthread_mutex_lock(&pipe->busy_mutex);
+
+  for(GList *nodes = pipe->nodes; nodes; nodes = g_list_next(nodes))
+  {
+    dt_dev_pixelpipe_iop_t *piece = nodes->data;
+    if(!g_list_find((GList *)modules, piece->module)) continue;
+    piece->hash = DT_INVALID_HASH;
+    piece->enabled = piece->module->default_enabled;
+    dt_iop_commit_params(piece->module, piece->module->default_params, piece->module->default_blendop_params,
+                         pipe, piece);
+    _clear_piece_distortion_caches(piece);
+  }
+
+  GList *history = dev->history;
+  for(int k = 0; k < dev->history_end && history; k++)
+  {
+    const dt_dev_history_item_t *hist = history->data;
+    if(g_list_find((GList *)modules, hist->module)) _dev_pixelpipe_synch(pipe, dev, history, TRUE);
+    history = g_list_next(history);
+  }
+
+  for(const GList *m = modules; m; m = g_list_next(m))
+    dt_dev_pixelpipe_prune_stale_raster_users(pipe, (dt_iop_module_t *)m->data);
+
+  dt_pthread_mutex_unlock(&pipe->busy_mutex);
+}
+
 void dt_dev_pixelpipe_synch_top(dt_dev_pixelpipe_t *pipe, dt_develop_t *dev)
 {
   dt_pthread_mutex_lock(&pipe->busy_mutex);

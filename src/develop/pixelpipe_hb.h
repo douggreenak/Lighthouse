@@ -496,6 +496,8 @@ void dt_dev_pixelpipe_cleanup_nodes(dt_dev_pixelpipe_t *pipe);
 void dt_dev_pixelpipe_create_nodes(dt_dev_pixelpipe_t *pipe, struct dt_develop_t *dev);
 // sync with develop_t history stack by just copying the top item params (same op, new params on top)
 void dt_dev_pixelpipe_synch_all(dt_dev_pixelpipe_t *pipe, struct dt_develop_t *dev);
+/** synch_all for the given modules only (a list of dt_iop_module_t*): their defaults, then their history items */
+void dt_dev_pixelpipe_synch_modules(dt_dev_pixelpipe_t *pipe, struct dt_develop_t *dev, const GList *modules);
 // adjust output node according to history stack (history pop event)
 void dt_dev_pixelpipe_synch_top(dt_dev_pixelpipe_t *pipe, struct dt_develop_t *dev);
 // force a rebuild of the pipe, needed when a module order is changed for example
