@@ -34,7 +34,7 @@ public sealed partial class MainWindow
                     Content = new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
-                        Text = $"You have {Updater.Current()}. The update is {rel.Size / 1048576} MB and is checked against GitHub's checksum before it is installed. Your photos and library are not touched.\n\n{notes}",
+                        Text = $"You have {Updater.Current()}. The full package is {rel.Size / 1048576} MB; Lighthouse downloads only the files that changed when it can, and checks what it gets before installing. Your photos and library are not touched.\n\n{notes}",
                     },
                 },
             };
@@ -50,10 +50,22 @@ public sealed partial class MainWindow
             var shown = progress.ShowAsync();
             try
             {
-                zip = await Updater.DownloadAsync(rel, work, new Progress<double>(p => bar.Value = p), cts.Token);
                 var install = AppContext.BaseDirectory.TrimEnd('\\', '/');
-                if (_engine is not null) await _engine.DisposeAsync();
-                Updater.Stage(zip, install, "Lighthouse.exe", Environment.ProcessId, work);
+                var prog = new Progress<double>(p => bar.Value = p);
+                // only the files that changed, when the package allows it; the whole package otherwise
+                var delta = await Updater.DownloadDeltaAsync(rel, install, work, prog, cts.Token);
+                if (delta is not null)
+                {
+                    if (_engine is not null) await _engine.DisposeAsync();
+                    Updater.StageFolder(delta, install, "Lighthouse.exe", Environment.ProcessId, work);
+                }
+                else
+                {
+                    bar.Value = 0;
+                    zip = await Updater.DownloadAsync(rel, work, prog, cts.Token);
+                    if (_engine is not null) await _engine.DisposeAsync();
+                    Updater.Stage(zip, install, "Lighthouse.exe", Environment.ProcessId, work);
+                }
             }
             catch (OperationCanceledException) { return; }
             finally { progress.Hide(); }

@@ -105,6 +105,60 @@ public static class Updater
         return path;
     }
 
+    /// <summary>A range fetcher over the release's package. Throws when the server answers with the whole file instead of the part.</summary>
+    public static RangeFetch HttpRange(HttpClient http, string url, long size) => async (offset, length, ct) =>
+    {
+        length = Math.Min(length, size - offset);
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset, offset + length - 1);
+        req.Headers.AcceptEncoding.Clear();
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (resp.StatusCode != System.Net.HttpStatusCode.PartialContent) throw new HttpRequestException("The server does not serve parts of the package.");
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+        if (bytes.Length != length) throw new HttpRequestException("The server sent a different part than was asked for.");
+        return bytes;
+    };
+
+    /// <summary>The share of the package a delta may be before the whole package is the better download.</summary>
+    public const double DeltaWorthwhile = 0.6;
+
+    /// <summary>Fetch only the files of the package that differ from what is installed in <paramref name="installDir"/>.
+    /// Returns the folder holding just those files (lay it over the install), or null when a delta is not possible
+    /// or would not save enough; the caller then downloads the whole package.</summary>
+    public static async Task<string?> DownloadDeltaAsync(ReleaseInfo rel, string installDir, string workDir,
+        IProgress<double>? progress = null, CancellationToken ct = default, RangeFetch? fetch = null)
+    {
+        try
+        {
+            using var http = Client();
+            fetch ??= HttpRange(http, rel.AssetUrl, rel.Size);
+            var entries = await ZipDelta.ReadDirectoryAsync(rel.Size, fetch, ct);
+            var changed = await Task.Run(() => ZipDelta.Changed(entries, installDir), ct);
+            if (changed.Sum(e => e.CompressedSize) > rel.Size * DeltaWorthwhile) return null;
+            var staged = Path.Combine(workDir, "staged");
+            if (Directory.Exists(staged)) Directory.Delete(staged, true);
+            Directory.CreateDirectory(staged);
+            await ZipDelta.DownloadAsync(changed, fetch, staged, progress, ct);
+            return staged;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException)
+        {
+            return null;    // anything unexpected: the whole package is the safe way
+        }
+    }
+
+    /// <summary>The same as <see cref="Stage"/> for files already unpacked into <paramref name="staged"/>.</summary>
+    public static void StageFolder(string staged, string installDir, string exeName, int pid, string workDir)
+    {
+        var script = Path.Combine(workDir, "apply-update.ps1");
+        File.WriteAllText(script, ScriptText(staged, installDir, exeName, pid));
+        var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
+        if (IsWritable(installDir))
+            Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
+        else
+            Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+    }
+
     public static bool Verify(string path, ReleaseInfo rel)
     {
         if (new FileInfo(path).Length != rel.Size) return false;
