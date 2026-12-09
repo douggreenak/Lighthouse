@@ -279,6 +279,14 @@ static JsonNode *_tool_preview(JsonObject *args)
   if(!dt_bridge_preview_png(imgid, _arg_int(args, "size", 1024), stack, jpeg, &png, &len,
                             &err))
   {
+    if(dt_bridge_preview_cancelled())
+    {
+      // stopped for a newer request: the client reads this as "a newer picture is coming"
+      JsonNode *c = _text_result("{\"cancelled\":true}", FALSE);
+      json_object_set_boolean_member(json_node_get_object(c), "cancelled", TRUE);
+      g_free(err);
+      return c;
+    }
     JsonNode *r = _text_result(err ? err : "preview failed", TRUE);
     g_free(err);
     return r;

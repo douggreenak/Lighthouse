@@ -55,6 +55,11 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 
+/** called from the thread that reads requests: stop a running preview that is far bigger than the one just asked for */
+void dt_bridge_preview_interrupt(int newsize);
+/** true once if the last preview was stopped by dt_bridge_preview_interrupt (the caller then reports it as cancelled) */
+gboolean dt_bridge_preview_cancelled(void);
+
 /** a screen-sized JPEG of a library image as saved, cached on disk like the thumbnails (see dt_bridge_thumbnail_png) */
 gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gboolean *cached, char **err);
 

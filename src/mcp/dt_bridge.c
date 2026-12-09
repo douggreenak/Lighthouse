@@ -2010,6 +2010,38 @@ typedef struct _live_t
 } _live_t;
 static _live_t _live;
 
+// a render of the kept pipe that is running, by the size it renders at (0 when none), so the thread that reads
+// requests can stop a big one when a smaller one for the same picture arrives; and whether the last one was stopped
+static gint _live_render_size = 0;
+static gint _live_stopped = 0;
+static gboolean _preview_was_cancelled = FALSE;
+
+// the size of the preview being made now (0 when none) and whether a smaller request has arrived since it started:
+// that request waits behind this one, so the rest of this one is wasted work
+static gint _preview_job_size = 0;
+static gint _preview_abandon = 0;
+
+// called from the thread that reads requests when a preview of `newsize` arrives. A render of the kept pipe that
+// is far bigger (the full-size picture that follows a slider coming to rest, when the slider is grabbed again) is
+// asked to stop at the next module, and whatever stage it is in, the picture is not converted or encoded afterwards.
+// darktable ignores a stop once the pipe is past the colour output, which is most of a big render, hence the second
+// way. The pipe is a static and a render in flight owns it until it clears its size, so this only touches live memory
+void dt_bridge_preview_interrupt(const int newsize)
+{
+  const int job = g_atomic_int_get(&_preview_job_size);
+  if(job <= 0 || newsize <= 0 || job * 2 < newsize * 3) return;
+  g_atomic_int_set(&_preview_abandon, 1);
+  if(g_atomic_int_get(&_live_render_size) > 0)
+    dt_dev_pixelpipe_set_shutdown(&_live.pipe, DT_DEV_PIXELPIPE_STOP_NODES);
+}
+
+gboolean dt_bridge_preview_cancelled(void)
+{
+  const gboolean c = _preview_was_cancelled;
+  _preview_was_cancelled = FALSE;
+  return c;
+}
+
 static void _live_drop(void)
 {
   if(!_live.ready) return;
@@ -2136,8 +2168,20 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
     }
   }
   if(finalscale) finalscale->enabled = FALSE;
+  // no stop request left over from before this render, then let the reader thread see that one is running
+  dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_PROCESSING);
+  g_atomic_int_set(&_live_render_size, size);
   const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, dev, 0, 0, w, h, scale);
+  g_atomic_int_set(&_live_render_size, 0);
   if(finalscale) finalscale->enabled = TRUE;
+  if((failed && dt_atomic_get_int(&pipe->shutdown) == DT_DEV_PIXELPIPE_STOP_NODES)
+     || (!failed && g_atomic_int_get(&_preview_abandon)))
+  {
+    // stopped because a newer request is waiting: not a failure, and not a reason to start over the slow way
+    dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_PROCESSING);
+    g_atomic_int_set(&_live_stopped, 1);
+    return NULL;
+  }
   if(failed || !pipe->backbuf) return NULL;
 
   uint8_t *buf8 = g_try_malloc((size_t)4 * w * h);
@@ -2236,8 +2280,27 @@ void dt_bridge_preview_sweep(void)
   _xmp_unmute(&mute);
 }
 
+static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
+                             uint8_t **png_out, size_t *png_len, char **err);
+
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                                uint8_t **png_out, size_t *png_len, char **err)
+{
+  _preview_was_cancelled = FALSE;
+  g_atomic_int_set(&_preview_abandon, 0);
+  g_atomic_int_set(&_preview_job_size, MAX(size, 1));
+  const gboolean ok = _preview_png(imgid, size, stack_jsonarray, jpeg, png_out, png_len, err);
+  g_atomic_int_set(&_preview_job_size, 0);
+  if(!ok && g_atomic_int_get(&_preview_abandon) && g_atomic_int_get(&_live_stopped))
+  {
+    g_atomic_int_set(&_live_stopped, 0);
+    _preview_was_cancelled = TRUE;
+  }
+  return ok;
+}
+
+static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
+                             uint8_t **png_out, size_t *png_len, char **err)
 {
   if(imgid <= 0) { _seterr(err, "preview: imgid is required"); return FALSE; }
   if(size < 64) size = 64;
@@ -2286,6 +2349,11 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   if(quick && _live.ready)
   {
     surf = _live_render(size, (JsonArray *)stack_jsonarray, err);
+    if(!surf && g_atomic_int_get(&_live_stopped))
+    {
+      _xmp_unmute(&mute);
+      return FALSE;       // dt_bridge_preview_png reports it as cancelled
+    }
     if(!surf)
     {
       how = "FELL BACK";
@@ -2304,6 +2372,13 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   _xmp_unmute(&mute);
 
   if(!surf) return FALSE;
+  if(g_atomic_int_get(&_preview_abandon))
+  {
+    // a smaller request is waiting behind this one: skip the encoding
+    cairo_surface_destroy(surf);
+    g_atomic_int_set(&_live_stopped, 1);
+    return FALSE;
+  }
   gboolean ok = FALSE;
   if(jpeg)
   {

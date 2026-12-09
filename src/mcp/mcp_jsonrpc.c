@@ -274,6 +274,12 @@ static gpointer _reader_thread(gpointer data)
   gchar *msg;
   while((msg = _read_message(q->in, &line, &cap)))
   {
+    // a preview request while a much bigger one renders: tell the render to stop, as the request would wait behind it
+    if(strstr(msg, "\"preview\""))
+    {
+      const char *at = strstr(msg, "\"size\":");
+      if(at) dt_bridge_preview_interrupt(atoi(at + 7));
+    }
     g_mutex_lock(&q->lock);
     g_queue_push_tail(&q->messages, msg);
     g_cond_signal(&q->ready);
@@ -291,7 +297,7 @@ static gpointer _reader_thread(gpointer data)
 // message each time one is taken, and a wrong guess only changes the order
 static gboolean _is_bulk(const char *msg)
 {
-  return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"");
+  return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"") || strstr(msg, "\"view\"");
 }
 
 // how long the loop waits for a message before looking for edits made by another process
