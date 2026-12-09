@@ -826,7 +826,11 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
       if(found) *found = TRUE;
       // previews keep a hidden duplicate row between calls; anything else
       // must see the library as it really is
-      if(g_strcmp0(name, "preview")) dt_bridge_preview_release();
+      // (these never list the library, so they leave the preview's pipeline alone: a thumbnail, a history read or the
+      // save that follows a slider move would otherwise cost the next move a rebuild)
+      if(g_strcmp0(name, "preview") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "get_history")
+         && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
+        dt_bridge_preview_release();
       return _handlers[i].fn(arguments);
     }
   }

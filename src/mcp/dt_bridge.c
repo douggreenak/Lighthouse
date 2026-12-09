@@ -1617,6 +1617,11 @@ static cairo_surface_t *_render_to_surface(dt_imgid_t imgid, int w, int h,
   return surf;
 }
 
+static void _history_key(const dt_imgid_t imgid, char *out, const size_t n);
+
+static void _history_key(const dt_imgid_t imgid, char *out, const size_t n);
+static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *stack, const int history_end);
+
 // commit the requested edits to the image's history. the stack goes to the
 // image itself, not a throwaway copy, so it persists
 static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
@@ -1625,6 +1630,10 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
 {
   const guint n_stack = stack ? json_array_get_length(stack) : 0;
   const gboolean has_edits = disable_tone_mappers || n_stack > 0;
+  char pre_key[160];
+  pre_key[0] = '\0';
+  if(!scratch) _history_key(work, pre_key, sizeof(pre_key));
+  const int asked_end = *history_end;
 
   if(has_edits)
   {
@@ -1690,7 +1699,11 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
 
     // direct rather than dt_image_synch_xmp(), whose queue is drained by a
     // background job that a request-scoped server outlives
-    if(!scratch) dt_image_write_sidecar_file(work);
+    if(!scratch)
+    {
+      dt_image_write_sidecar_file(work);
+      _live_adopt(work, pre_key, stack, asked_end);
+    }
   }
   return TRUE;
 }
@@ -1945,6 +1958,7 @@ static void _remove_image_row(dt_imgid_t imgid)
 typedef struct _live_t
 {
   gboolean ready;
+  dt_imgid_t src;           // the picture it shows
   dt_imgid_t dup;           // the scratch image the pipe was made for
   char key[160];            // the source's edits when it was made; a change means starting over
   dt_develop_t dev;
@@ -1998,7 +2012,7 @@ static gboolean _stack_is_simple(JsonArray *stack)
   return TRUE;
 }
 
-static gboolean _live_build(const dt_imgid_t dup, const char *key)
+static gboolean _live_build(const dt_imgid_t src, const dt_imgid_t dup, const char *key)
 {
   _live_drop();
   dt_dev_init(&_live.dev, FALSE);
@@ -2029,6 +2043,7 @@ static gboolean _live_build(const dt_imgid_t dup, const char *key)
   dt_dev_pixelpipe_create_nodes(&_live.pipe, &_live.dev);
   dt_dev_pixelpipe_synch_all(&_live.pipe, &_live.dev);
   _live.n_modules = (int)g_list_length(_live.dev.iop);
+  _live.src = src;
   _live.dup = dup;
   g_strlcpy(_live.key, key, sizeof(_live.key));
   _live.ready = TRUE;
@@ -2104,6 +2119,59 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   return surf;
 }
 
+// the picture's saved edits changed (a slider move was saved, a preset applied): read them again but keep the pipe,
+// whose cache still holds what was computed from the decoded image, so the next preview is not a start from nothing
+static gboolean _live_rebase(const char *key)
+{
+  dt_dev_pixelpipe_cleanup_nodes(&_live.pipe);
+  dt_dev_cleanup(&_live.dev);
+  dt_dev_init(&_live.dev, FALSE);
+  dt_dev_load_image(&_live.dev, _live.dup);
+  dt_dev_pop_history_items_ext(&_live.dev, _live.dev.history_end);
+  _live.base_end = _live.dev.history_end;
+  dt_dev_pixelpipe_set_input(&_live.pipe, &_live.dev, (float *)_live.buf.buf,
+                             _live.buf.width, _live.buf.height, _live.buf.iscale);
+  dt_dev_pixelpipe_create_nodes(&_live.pipe, &_live.dev);
+  dt_dev_pixelpipe_synch_all(&_live.pipe, &_live.dev);
+  _live.n_modules = (int)g_list_length(_live.dev.iop);
+  g_strlcpy(_live.key, key, sizeof(_live.key));
+  return TRUE;
+}
+
+// the picture's edits were just saved from a stack. The pipe kept for it already shows exactly that, so it takes the
+// same stack as its new starting point: the next slider move then finds it warm, where re-reading the saved edits
+// would cost a pipe with an empty cache (a second or more on a large photo)
+static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *stack, const int history_end)
+{
+  if(!_live.ready || _live.src != src) return;
+  if(g_getenv("LIGHTHOUSE_TIMING"))
+  {
+    FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING"), "a");
+    if(f)
+    {
+      fprintf(f, "adopt: end=%d pre='%s' live='%s' simple=%d\n", history_end, pre_key, _live.key, _stack_is_simple(stack));
+      fclose(f);
+    }
+  }
+  if(history_end != -1 || strcmp(pre_key, _live.key) != 0 || !_stack_is_simple(stack)) return;   // read again at the next preview
+
+  dt_develop_t *dev = &_live.dev;
+  dt_dev_pop_history_items_ext(dev, _live.base_end);
+  char *err = NULL;
+  gboolean ok = TRUE;
+  const guint n = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n && ok; i++)
+  {
+    dt_dev_history_seal(dev, TRUE);
+    ok = _apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), &err);
+    dt_dev_history_seal(dev, FALSE);
+  }
+  g_free(err);
+  if(!ok || (int)g_list_length(dev->iop) != _live.n_modules) { _live_drop(); return; }
+  _live.base_end = dev->history_end;
+  _history_key(src, _live.key, sizeof(_live.key));
+}
+
 void dt_bridge_preview_release(void)
 {
   _live_drop();
@@ -2159,12 +2227,15 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   char key[160];
   _history_key(imgid, key, sizeof(key));
   // sizes a slider is moved at, and stacks that only change values, use the pipe kept from the last preview
+  const char *how = "kept";
   const gboolean quick = size <= 3600 && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
   if(!quick || !_live.ready || _live.dup != _scratch.dup || strcmp(key, _live.key) != 0)
   {
-    _live_drop();
+    const gboolean keep_pipe = quick && _live.ready && _live.dup == _scratch.dup;
+    if(!keep_pipe) _live_drop();
     dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
-    if(quick) _live_build(_scratch.dup, key);
+    if(keep_pipe) { _live_rebase(key); how = "rebase"; }
+    else if(quick) { _live_build(imgid, _scratch.dup, key); how = "build"; }
   }
   const gint64 t1 = g_get_monotonic_time();
 
@@ -2176,6 +2247,7 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
     surf = _live_render(size, (JsonArray *)stack_jsonarray, err);
     if(!surf)
     {
+      how = "FELL BACK";
       // the slow way, from the source's edits again
       _live_drop();
       dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
@@ -2220,7 +2292,7 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
     FILE *f = g_fopen(timing, "a");
     if(f)
     {
-      fprintf(f, "preview %d: copy history %.0f ms, stack %.0f ms, render %.0f ms, encode %.0f ms\n", size, (t1 - t0) / 1000.0,
+      fprintf(f, "preview %d [%s]: copy history %.0f ms, stack %.0f ms, render %.0f ms, encode %.0f ms\n", size, how, (t1 - t0) / 1000.0,
               (t2 - t1) / 1000.0, (t3 - t2) / 1000.0, (g_get_monotonic_time() - t3) / 1000.0);
       fclose(f);
     }

@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.7
+
+- The kept preview pipeline is no longer thrown away by other work. A thumbnail, a history or metadata read, the save that follows a slider move, or an export used to cost the next slider move a full rebuild (about half a second on a 45-megapixel photo, much more on a raw file), which is the lurch at the start of a drag after a pause. They now leave it alone, and a save hands its edits to the kept pipeline so the next drag starts warm.
+
 ## 1.0.6
 
 - Faster slider previews on every system: the engine keeps the picture's pipeline between previews instead of building it again for each one, so only the steps from the changed slider onwards run. On a 4K JPEG a draft preview went from about 240 ms to about 65 ms and a full-screen one from about 470 ms to about 190 ms; a raw file, which used to be decoded again each time, should gain much more. Sliders that add a layer (local adjustments, spot removal) and sizes above 3600 px still take the old way.
