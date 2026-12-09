@@ -20,6 +20,7 @@
 #include "mcp/dt_bridge.h"
 #include "mcp/mcp_tools.h"
 
+#include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
 #include <stdlib.h>
 #include <string.h>
