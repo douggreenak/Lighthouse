@@ -115,6 +115,7 @@ public actor Engine {
         return try await withCheckedThrowingContinuation { cont in
             waiting[id] = cont
             sentAt[id] = ContinuousClock.now
+            if let f = Engine.ipcLog, method == "tools/call", (params["name"] as? String) == "preview" { Engine.note(f, "C write \(id)") }
             do { try input.write(contentsOf: data) } catch {
                 waiting[id] = nil
                 cont.resume(throwing: EngineError.stopped)
@@ -134,6 +135,7 @@ public actor Engine {
             return
         }
         let parseStart = ContinuousClock.now
+        if let f = Engine.ipcLog, let r = line.range(of: "\"id\":") { Engine.note(f, "C read \(Int(line[r.upperBound...].prefix(while: { $0.isNumber })) ?? -1)") }
         guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = obj["id"] as? Int, let cont = waiting.removeValue(forKey: id) else { return }
         if let t = sentAt.removeValue(forKey: id) {
@@ -154,6 +156,14 @@ public actor Engine {
         let all = waiting
         waiting = [:]
         for (_, cont) in all { cont.resume(throwing: EngineError.stopped) }
+    }
+
+    static let ipcLog = ProcessInfo.processInfo.environment["LIGHTHOUSE_TIMING_IPC"]
+    static func note(_ file: String, _ text: String) {
+        let us = Int(Date().timeIntervalSince1970 * 1_000_000)
+        if let h = FileHandle(forWritingAtPath: file) ?? { FileManager.default.createFile(atPath: file, contents: nil); return FileHandle(forWritingAtPath: file) }() {
+            h.seekToEndOfFile(); h.write(Data("\(text) \(us)\n".utf8)); try? h.close()
+        }
     }
 
     static func parseResult(_ result: [String: Any]) -> ToolResult {

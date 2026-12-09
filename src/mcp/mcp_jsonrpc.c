@@ -275,6 +275,12 @@ static gpointer _reader_thread(gpointer data)
   gchar *msg;
   while((msg = _read_message(q->in, &line, &cap)))
   {
+    if(g_getenv("LIGHTHOUSE_TIMING_IPC") && strstr(msg, "\"preview\""))
+    {
+      const char *idat = strstr(msg, "\"id\":");
+      FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING_IPC"), "a");
+      if(f) { fprintf(f, "E recv %d %lld\n", idat ? atoi(idat + 5) : -1, (long long)g_get_real_time()); fclose(f); }
+    }
     // a preview request while a much bigger one renders: tell the render to stop, as the request would wait behind it
     if(strstr(msg, "\"preview\""))
     {
@@ -455,6 +461,12 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
         _send_result(out, id, _cancelled_result());
       else
         _handle_tools_call(out, id, req);
+      if(g_getenv("LIGHTHOUSE_TIMING_IPC") && strstr(msg, "\"preview\""))
+      {
+        const char *idat = strstr(msg, "\"id\":");
+        FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING_IPC"), "a");
+        if(f) { fprintf(f, "E sent %d %lld\n", idat ? atoi(idat + 5) : -1, (long long)g_get_real_time()); fclose(f); }
+      }
       if(g_getenv("LIGHTHOUSE_TIMING") && strstr(msg, "\"preview\""))
       {
         FILE *f = g_fopen(g_getenv("LIGHTHOUSE_TIMING"), "a");
