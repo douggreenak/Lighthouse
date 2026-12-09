@@ -27,6 +27,13 @@ final class EditorModel {
     /// The longest preview the engine makes.
     static let maxPreview = 8192
 
+    /// The size of the picture kept on disk for opening and flipping: one size for every photo, so a neighbour
+    /// fetched in the background is the very file the viewer asks for when it gets there.
+    static var viewSize: Int {
+        let px = (NSScreen.main?.frame.width ?? 1280) * (NSScreen.main?.backingScaleFactor ?? 2)
+        return max(1600, min(2560, Int(px)))
+    }
+
     /// The preview's long edge when the whole photo is shown: as many pixels as the screen gives it
     /// (a Retina screen has twice the window's size in points), never more than the photo has.
     private var fitSize: Int {
@@ -109,6 +116,11 @@ final class EditorModel {
 
     func load() async {
         library.editor = self
+        // the saved picture first: it is a file read when this photo has been seen (or fetched as a neighbour) before
+        if let r = try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize]), let data = r.imageData,
+           shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
+            image = img
+        }
         await reloadFromHistory()
         if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
            let json = try? r.decodeJSON() as? [String: Any] {
@@ -135,6 +147,7 @@ final class EditorModel {
         }
         loaded = true
         requestPreview()
+        library.prefetchViews(around: photo)
     }
 
     // MARK: - editing

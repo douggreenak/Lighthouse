@@ -100,6 +100,35 @@ final class LibraryModel {
     /// Settings copied from a photo, ready to paste (an engine stack).
     var clipboard: [[String: Any]]?
     var clipboardSource: String?
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var lastOpenedIndex: Int?
+
+    /// Make the pictures next to the open one ready, so flipping to them is a file read. The one in the direction
+    /// of travel goes first. It waits for the engine to be idle first, because the engine does one thing at a time
+    /// and a slider in motion matters more.
+    func prefetchViews(around photo: Photo) {
+        prefetchTask?.cancel()
+        let list = photos
+        guard let i = list.firstIndex(of: photo) else { return }
+        let forward = (lastOpenedIndex.map { i >= $0 } ?? true)
+        lastOpenedIndex = i
+        var order: [Photo] = []
+        for d in 1...3 {
+            let a = i + (forward ? d : -d), b = i + (forward ? -d : d)
+            if list.indices.contains(a) { order.append(list[a]) }
+            if d == 1, list.indices.contains(b) { order.append(list[b]) }
+        }
+        prefetchTask = Task { [weak self] in
+            for p in order {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard !Task.isCancelled, let self, let engine = self.engine, self.opened == photo else { return }
+                // an edit in progress: skip, the viewer asks again when it is next opened
+                if let e = self.editor, e.busy { continue }
+                _ = try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize])
+            }
+        }
+    }
+
     @ObservationIgnored lazy var loader = ThumbnailLoader { [weak self] in self?.engine }
 
     static let shared = LibraryModel()

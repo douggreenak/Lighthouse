@@ -55,6 +55,9 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 
+/** a screen-sized JPEG of a library image as saved, cached on disk like the thumbnails (see dt_bridge_thumbnail_png) */
+gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gboolean *cached, char **err);
+
 /** render a library image with `stack` (JsonArray*) applied on top of its
     current edits, for live feedback while a slider moves. unlike render, nothing
     persists: the stack goes to a throwaway duplicate that is deleted before this
