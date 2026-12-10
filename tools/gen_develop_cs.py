@@ -64,6 +64,11 @@ def generate():
     for op, fields in d.FIXED.items():
         inner = ", ".join("[%s] = %s" % (string(k), string(v)) for k, v in fields.items())
         out.append("        [%s] = new() { %s }," % (string(op), inner))
+    out += ["    };", "",
+            "    // what a slider does, in a sentence, by its key (the tool-tip)",
+            "    public static readonly Dictionary<string, string> Hints = new()", "    {"]
+    for k, v in d.HINTS.items():
+        out.append("        [%s] = %s," % (string(k), string(v)))
     out += ["    };", "}", ""]
     return "\n".join(out)
 

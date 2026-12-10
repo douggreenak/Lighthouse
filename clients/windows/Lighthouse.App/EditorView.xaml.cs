@@ -573,21 +573,41 @@ public sealed partial class EditorView : UserControl
     private UIElement SliderRow(DevParam p)
     {
         var name = new TextBlock { Text = p.Label };
-        ToolTipService.SetToolTip(name, "Double-click to reset");
+        ToolTipService.SetToolTip(name, p.Hint);
         var value = new TextBlock { Text = p.Show(p.Neutral), HorizontalAlignment = HorizontalAlignment.Right,
                                     Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+        value.Margin = new Thickness(0, 0, 4, 0);
         var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // each control has its own reset; dim and inert while there is nothing to reset, so rows do not shift
+        var reset = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE7A7", FontSize = 11 }, Padding = new Thickness(5, 3, 5, 3), MinWidth = 0, MinHeight = 0,
+            Opacity = 0, IsEnabled = false, VerticalAlignment = VerticalAlignment.Center,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(reset, "Reset " + p.Label);
+        ToolTipService.SetToolTip(reset, $"Reset {p.Label} to {p.Show(p.Neutral)}");
+        Grid.SetColumn(value, 1);
+        Grid.SetColumn(reset, 2);
         head.Children.Add(name);
         head.Children.Add(value);
+        head.Children.Add(reset);
         var slider = new Slider
         {
             Minimum = p.Lo, Maximum = p.Hi, StepFrequency = p.Step, Value = p.Neutral,
             IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
+        reset.Click += (_, _) => slider.Value = p.Neutral;
+        ToolTipService.SetToolTip(slider, p.Hint);
         slider.ValueChanged += (_, e) =>
         {
             value.Text = p.Show(e.NewValue);
+            var edited = !p.IsNeutral(e.NewValue);
+            reset.Opacity = edited ? 1 : 0;
+            reset.IsEnabled = edited;
             if (!_applying) _session.SetValue(p.Key, e.NewValue);
             UpdateDots();
         };
@@ -628,6 +648,19 @@ public sealed partial class EditorView : UserControl
     }
 
     private void OnResetAll(object sender, RoutedEventArgs e) => _session.ResetAll();
+
+    private async void OnAuto(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var r = await _engine.CallAsync("auto_settings", new JsonObject { ["imgid"] = Photo.ImgId });
+            if (r.IsError || r.Json?["values"] is not JsonObject vals) { StatusText.Text = "Auto could not read this photo"; return; }
+            var set = new Dictionary<string, double>();
+            foreach (var kv in vals) if (kv.Value is not null) set[kv.Key] = kv.Value.GetValue<double>();
+            _session.ApplyValues(set);
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+    }
 
     private void OnPanelToggle(object sender, RoutedEventArgs e)
     {
@@ -786,6 +819,8 @@ public sealed partial class EditorView : UserControl
 
     private void OnScrollerWheel(object sender, PointerRoutedEventArgs e)
     {
+        // Ctrl or Alt and the wheel zoom (a touchpad pinch arrives as Ctrl and the wheel); a plain wheel scrolls the zoomed photo
+        if ((e.KeyModifiers & (Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Menu)) == 0) return;
         var pt = e.GetCurrentPoint(Scroller);
         var delta = pt.Properties.MouseWheelDelta / 120.0;
         if (delta == 0) return;

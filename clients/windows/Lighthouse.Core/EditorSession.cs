@@ -172,6 +172,20 @@ public sealed class EditorSession
         ScheduleCommit();
     }
 
+    /// <summary>Set several sliders at once (the Auto button); one undo step.</summary>
+    public void ApplyValues(IReadOnlyDictionary<string, double> values)
+    {
+        Checkpoint();
+        foreach (var (key, v) in values)
+        {
+            Values[key] = v;
+            _dirtyOps.Add(key.Split('.')[0]);
+        }
+        ValuesReset?.Invoke();
+        RequestPreview();
+        ScheduleCommit();
+    }
+
     public void ResetAll()
     {
         foreach (var p in DevelopTable.All)

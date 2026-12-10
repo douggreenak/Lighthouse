@@ -12,7 +12,7 @@ public static partial class DevelopTable
         {
             new("White balance", new DevParam[]
             {
-                new("Temp", "channelmixerrgb", "temperature", 2500.0, 12000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
+                new("Temp", "channelmixerrgb", "temperature", 2000.0, 11000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
             }),
             new("Tone", new DevParam[]
             {
@@ -180,5 +180,22 @@ public static partial class DevelopTable
     public static readonly Dictionary<string, Dictionary<string, string>> Fixed = new()
     {
         ["channelmixerrgb"] = new() { ["illuminant"] = "DT_ILLUMINANT_D" },
+    };
+
+    // what a slider does, in a sentence, by its key (the tool-tip)
+    public static readonly Dictionary<string, string> Hints = new()
+    {
+        ["channelmixerrgb.temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). The middle is the daylight white point",
+        ["exposure.exposure"] = "The overall brightness, in stops: +1 makes everything twice as bright",
+        ["colorbalancergb.contrast"] = "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
+        ["shadhi.highlights"] = "Negative recovers detail in the brightest areas, positive brightens them",
+        ["shadhi.shadows"] = "Positive opens up detail in the darkest areas, negative deepens them",
+        ["toneequal.whites"] = "The very brightest tones: positive lifts them toward white, negative pulls them down",
+        ["exposure.black"] = "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
+        ["contrastntexture.gain_fine"] = "Fine detail and surface texture: positive sharpens it, negative smooths it",
+        ["contrastntexture.gain_coarse"] = "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
+        ["hazeremoval.strength"] = "Positive cuts through haze and fog, negative adds a soft haze",
+        ["colorbalancergb.vibrance"] = "Saturation that favours dull colors and leaves strong ones alone, so skin stays natural",
+        ["colorbalancergb.saturation_global"] = "How colorful everything is: -100 is black and white, +100 is double",
     };
 }

@@ -15,6 +15,9 @@ public sealed record DevParam(
 {
     public string Key => $"{Op}.{Field}";
 
+    /// <summary>What the slider does, in a sentence: its tool-tip.</summary>
+    public string Hint => $"{(DevelopTable.Hints.TryGetValue(Key, out var h) ? h : Label)}. Double-click the name to reset it to {Show(Neutral)}.";
+
     public string Show(double value)
     {
         var text = value.ToString("F" + Decimals, CultureInfo.InvariantCulture);

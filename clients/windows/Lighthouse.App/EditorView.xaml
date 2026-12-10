@@ -55,8 +55,12 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
+                <Button x:Name="AutoButton" Content="Auto" Click="OnAuto"
+                        ToolTipService.ToolTip="Set the tone sliders to recommended values for this photo (Ctrl+U)">
+                    <Button.KeyboardAccelerators><KeyboardAccelerator Key="U" Modifiers="Control" /></Button.KeyboardAccelerators>
+                </Button>
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
-                              ToolTipService.ToolTip="Zoom to 100% (Z, or double-click)" />
+                              ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"
                               ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
                 <ToggleButton x:Name="ClipButton" Content="Clipping" Click="OnClipClick"
