@@ -934,7 +934,8 @@ final class ThumbnailLoader {
             photo.queued = false
             guard photo.wanted, photo.thumbnail == nil || photo.thumbnailStale, let engine = engine() else { continue }
             if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 400]),
-               let data = r.imageData, let image = NSImage(data: data) {
+               let data = r.imageData,
+               let image = await Task.detached(operation: { EditorModel.decode(data) }).value {
                 photo.thumbnail = image
                 photo.thumbnailStale = false
             } else if photo.thumbnailTries < 2 {

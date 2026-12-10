@@ -533,11 +533,21 @@ final class EditorModel {
         firstPictureMs = Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
     }
 
+    // a picture ready to draw. A CGImage made from JPEG data stays JPEG-backed even when asked to cache, and
+    // Core Animation then decodes it again on the main thread when it draws; drawing it into a bitmap here, off
+    // the main thread, leaves the main thread nothing to decode
     nonisolated static func decode(_ data: Data) -> NSImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let size = NSSize(width: cg.width, height: cg.height)
+        let space = cg.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        if let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) {
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            if let flat = ctx.makeImage() { return NSImage(cgImage: flat, size: size) }
+        }
+        return NSImage(cgImage: cg, size: size)
     }
 
     private func loadBefore() async {
