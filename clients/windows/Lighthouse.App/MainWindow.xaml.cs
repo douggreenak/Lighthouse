@@ -674,6 +674,7 @@ public sealed partial class MainWindow : Window
         {
             wrap.Orientation = on ? Orientation.Vertical : Orientation.Horizontal;   // vertical fills a column first, so one row
             wrap.MaximumRowsOrColumns = on ? 1 : -1;
+            wrap.HorizontalAlignment = on ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         }
     }
 
