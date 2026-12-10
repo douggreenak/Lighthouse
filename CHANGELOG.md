@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.12
+
+- The filmstrip under the photo in the editor scrolls sideways on every system, in one row of small tiles. On GNOME it was the whole grid squeezed into a third of the window and scrolled up and down; the mouse wheel now moves it sideways there and on macOS, as it already did on Windows.
+- Windows: the strip's tiles are smaller, so the photo gets about 45 px more height, and the strip lines up with the photo panel above it.
+
 ## 1.0.11
 
 - macOS: the picture no longer gets fuzzier a second after a photo opens. The screen-size picture shown first is 2560 px wide on a large screen, and the sharp picture that replaced it was asked for at 1600 px, because the photo's size is not known yet when it is requested. It is now never smaller than the first picture.
