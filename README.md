@@ -4,7 +4,7 @@
 
 Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-destructive raw editor, aimed at people who want a Lightroom Classic style workflow without a subscription. It is licensed under the GPLv3 and is not affiliated with, or endorsed by, Adobe.
 
-![Lighthouse for Windows, editing](doc/screenshots/win_native_editor.jpg)
+![Lighthouse for macOS, editing](doc/screenshots/mac_native_editor.jpg)
 
 See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
 
@@ -13,6 +13,8 @@ See the [roadmap](ROADMAP.md) for where the project is headed and the [release n
 The screenshots use public-domain and CC0 landscape photos, credited in [doc/screenshots/CREDITS.md](doc/screenshots/CREDITS.md).
 
 Lighthouse looks like a native app on each system. The engine runs as its own process, `lighthouse-engine`, and each platform has a native front end on top of it. See [doc/NATIVE_UI_PLAN.md](doc/NATIVE_UI_PLAN.md).
+
+**Made to feel instant.** The engine keeps the open photo's pipeline between slider moves and re-runs only the modules a slider touches, so a draft takes 3 to 15 milliseconds in the engine. On macOS a screen-size picture of every photo is made in the background, so opening or flipping to a photo reads a file; the picture is a near lossless JPEG (quality 98, every color sample) that is never smaller than the first one shown. Updates on macOS and Windows download only the files that changed.
 
 All three clients do the same things: a welcome screen with recent projects; a library grid with ratings, color labels, a pick flag (the P key, as in Lightroom), search by file name, filters, sorting and drag-and-drop import; a viewer with the Basic panel (81 sliders in seven panels), a live histogram, undo and redo, zoom to 1600%, before and after, a clipping overlay and crop shapes; presets with undo; copy and paste settings between photos, all or one panel at a time, or auto sync across a selection; culling by keyboard, with a survey view to choose between a few photos side by side, zoomed and panned together; import with copy, rename, a second copy, a preset and keywords, saved as named import presets; export; slideshow (full screen, shuffle, speed); print (on Windows it opens the system print dialog); a map of the photos that have a GPS position, where you can also place photos by a click (Apple Maps on macOS, OpenStreetMap elsewhere); library backups and restore; local adjustments (up to six linear gradients, radial masks painted brush strokes or a subject the AI outlines when you click it (the model, a few hundred MB, is downloaded from GitHub the first time and runs on your own computer), each with exposure, contrast, highlights, shadows, saturation, clarity and texture, set with sliders); spot removal that heals or clones a blemish; a tone curve; and import of Lightroom develop settings, crops and collections from XMP sidecars or a catalog. Each one has been run against the real engine on its own system (GNOME on Linux, an Intel Mac, a Windows 11 PC). The macOS and Windows releases are the native app (see Installing), and they are not signed. 
 
@@ -26,7 +28,7 @@ All three clients do the same things: a welcome screen with recent projects; a l
 
 ![Lighthouse for macOS, library](doc/screenshots/mac_native_library.jpg)
 
-![Lighthouse for macOS, editing a photo whose Lightroom settings were imported](doc/screenshots/mac_native_editor.jpg)
+![Lighthouse for macOS, editing](doc/screenshots/mac_native_editor.jpg)
 
 **Windows, WinUI 3** ([clients/windows](clients/windows/README.md))
 
@@ -39,22 +41,23 @@ All three clients do the same things: a welcome screen with recent projects; a l
 
 | Lightroom Classic | Lighthouse |
 |---|---|
-| Library module | Lighttable view |
-| Develop module | Darkroom view |
-| Basic panel | Basic quick access panel (first tab) |
-| Tone Curve | Tone curve tab (rgb curve, tone curve, levels) |
-| HSL / Color | Color tab (color equalizer, color zones, color balance rgb) |
-| Detail, Noise Reduction | Detail tab (sharpen, denoise (profiled), diffuse or sharpen) |
-| Lens Corrections, Transform | Lens and geometry tab |
-| Presets | Styles and presets |
-| Collections, Folders | Collections module (left panel) |
-| Keywords | Tagging module |
-| Metadata panel | Metadata editor and image information |
-| Snapshots | Snapshots (left panel in the darkroom) |
-| Map, Print, Slideshow | Map, print and slideshow views |
-| Tethered capture | Tethering view |
+| Library module | The library grid, with folders, collections and quick filters in the sidebar |
+| Develop module | The editor: the picture, a filmstrip and the develop panels on the right |
+| Basic panel | Basic: white balance, tone and presence sliders |
+| Tone Curve | Tone curve: RGB and per-channel curves |
+| HSL / Color | HSL and Color Grading |
+| Detail, Noise Reduction | Detail: sharpening and noise reduction |
+| Lens Corrections, Transform | Geometry: crop, rotate, lens and perspective |
+| Graduated, Radial and Brush masks | Local adjustments: gradients, radial masks, brush strokes and Select subject |
+| Spot Removal | Spot removal: heal or clone |
+| Presets | Presets, plus copy and paste of settings |
+| Collections, Folders, Keywords | The sidebar |
+| Library filter bar | The rating, color label and flag filters above the grid |
+| Survey and Compare | Survey view, and cull mode for undecided photos |
+| Map, Print, Slideshow | Map, print and slideshow |
+| Tethered capture | Not planned |
 
-Press `h` over the image to see the active keyboard shortcuts. Ratings are `1` to `5` and reject is `r`.
+The [keyboard shortcuts](https://douggreenak.github.io/Lighthouse/shortcuts.html) follow Lightroom where they can: `1` to `5` rate, `p` picks, `x` rejects.
 
 ### Importing from Lightroom
 

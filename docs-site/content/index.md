@@ -2,7 +2,7 @@
 
 Lighthouse is a photo library and non-destructive raw editor for Linux, Windows and macOS, for people who want a Lightroom Classic style workflow without a subscription. It is free software (GPLv3). Your photos stay where they are; edits are kept in a library on your computer and never change the original files.
 
-![Lighthouse for Windows, editing](assets/win_native_editor.jpg)
+![Lighthouse for macOS, editing](assets/mac_native_editor.jpg)
 
 ## Start here
 
