@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A mouse wheel over the picture zooms (a trackpad's two-finger scroll still pans, and pinch zooms).
-/// `onZoom` gets the number of notches, positive to zoom in.
+/// Scrolling with Option or Command held zooms the picture, with a mouse wheel or a trackpad (a plain scroll pans, and a
+/// pinch zooms, see the canvas). `onZoom` gets the number of 1.25x steps, positive to zoom in.
 struct ZoomWheel: NSViewRepresentable {
     let onZoom: (Double) -> Void
 
@@ -10,10 +10,14 @@ struct ZoomWheel: NSViewRepresentable {
         let v = NSView()
         context.coordinator.view = v
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak v] event in
-            guard let v, let window = v.window, event.window === window, !event.hasPreciseScrollingDeltas else { return event }
+            guard let v, let window = v.window, event.window === window,
+                  !event.modifierFlags.intersection([.option, .command]).isEmpty else { return event }
             let p = v.convert(event.locationInWindow, from: nil)
-            guard v.bounds.contains(p), event.scrollingDeltaY != 0 else { return event }
-            context.coordinator.onZoom(event.scrollingDeltaY > 0 ? 1 : -1)
+            // with a modifier held some mice turn the wheel into a sideways scroll, so take whichever moved
+            let d = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
+            guard v.bounds.contains(p), d != 0 else { return event }
+            // a wheel moves in notches, a trackpad in many small steps
+            context.coordinator.onZoom(event.hasPreciseScrollingDeltas ? Double(d) * 0.04 : (d > 0 ? 1 : -1))
             return nil
         }
         return v

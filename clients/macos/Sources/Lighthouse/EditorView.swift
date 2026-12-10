@@ -183,6 +183,7 @@ extension Notification.Name {
 /// redraws this and not the toolbar, the panel and the filmstrip with it.
 struct EditorCanvas: View {
     @Bindable var model: EditorModel
+    @State private var pinched = 1.0
 
     var body: some View {
         ZStack {
@@ -202,6 +203,15 @@ struct EditorCanvas: View {
                     .padding(16)
             }
         }
+        // Option or Command and the scroll, and a pinch, zoom in both Fit and 100%
+        .background(ZoomWheel { model.zoomBy($0) })
+        .simultaneousGesture(MagnifyGesture()
+            .onChanged { g in
+                let step = Foundation.log(Double(g.magnification) / pinched) / Foundation.log(1.25)
+                pinched = Double(g.magnification)
+                model.zoomBy(step)
+            }
+            .onEnded { _ in pinched = 1 })
     }
 
     private var fitted: some View {
@@ -237,8 +247,6 @@ struct EditorCanvas: View {
                 .onTapGesture(count: 2) { model.zoom100 = false }
             }
         }
-        .background(ZoomWheel { model.zoomBy($0) })
-        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(Foundation.log(Double(v.magnification)) / Foundation.log(1.25)) })
     }
 }
 
