@@ -43,6 +43,7 @@ final class EditorModel {
     @ObservationIgnored var viewCallMs = 0.0
     var image: NSImage? {
         didSet {
+            pushPicture()
             // LIGHTHOUSE_TRACE_IMAGE=<file>: what the viewer showed and when (for chasing a picture that changes quality)
             guard let path = Self.tracePath, let img = image,
                   let rep = img.representations.first else { return }
@@ -54,12 +55,38 @@ final class EditorModel {
     }
     @ObservationIgnored var traceNote = ""
     private static let tracePath = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"]
-    var before: NSImage?
-    var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
+    var before: NSImage? { didSet { pushPicture() } }
+    var showBefore = false { didSet { pushPicture(); if showBefore { Task { await loadBefore() } } } }
+
+    /// The picture on screen goes straight to a layer (see `PictureLayer`), not through SwiftUI: a picture arrives many times a
+    /// second while a slider moves, and having SwiftUI diff and redraw its views for each one is what made the interface stutter.
+    @ObservationIgnored var pictureSink: ((NSImage?) -> Void)?
+    /// The shape of the picture, for laying out what goes over it. It changes only when the shape does, not with each picture.
+    var displayedAspect = CGSize.zero
+    private func pushPicture() {
+        let img = displayed
+        if let img, img.size.width > 0, img.size.height > 0 {
+            let a = displayedAspect
+            if a.width <= 0 || a.height <= 0 || abs(img.size.width / img.size.height - a.width / a.height) > 0.002 { displayedAspect = img.size }
+        }
+        pictureSink?(img)
+    }
+
+    @ObservationIgnored private var lastFitArea: CGSize?
+    /// The zoom at which the whole photo fits the area given: screen pixels per photo pixel, so 1 is 100%.
+    func updateFit(_ area: CGSize) {
+        lastFitArea = area
+        let a = displayedAspect
+        guard a.width > 0, a.height > 0 else { return }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let edge = Double(max(info?.width ?? 0, info?.height ?? 0))
+        let k = edge > 0 ? edge / Double(max(a.width, a.height)) : 1   // from the picture's pixels to the photo's
+        fitLevel = min((area.width - 24) / (a.width * k / scale), (area.height - 24) / (a.height * k / scale))
+    }
     var histogram: Histogram?
     var clipping: NSImage?
     var showClipping = false { didSet { Task { await updateClipping() }; if showClipping { requestPreview() } } }
-    var info: PhotoInfo?
+    var info: PhotoInfo? { didSet { if let a = lastFitArea { updateFit(a) } } }
     var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 }; requestPreview() } } }
     /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
     var zoomLevel = 1.0

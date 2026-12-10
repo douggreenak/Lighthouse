@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LighthouseCore
 import SwiftUI
@@ -183,8 +184,8 @@ struct EditorCanvas: View {
     var body: some View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor)
-            if let img = model.displayed {
-                if model.zoom100 { zoomed(img) } else { fitted(img) }
+            if model.displayedAspect.width > 0 {
+                if model.zoom100, let img = model.displayed { zoomed(img) } else if !model.zoom100 { fitted }
             }
             if model.busy {
                 ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
@@ -200,23 +201,18 @@ struct EditorCanvas: View {
         }
     }
 
-    private func fitted(_ img: NSImage) -> some View {
+    private var fitted: some View {
         ZStack {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel(model.photo.name)
+            PictureLayer(model: model).accessibilityLabel(model.photo.name)
             if model.showClipping, let c = model.clipping, !model.showBefore {
                 Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
             }
         }
-        .overlay { MaskOverlay(model: model, imageSize: img.size) }
+        .aspectRatio(model.displayedAspect, contentMode: .fit)
+        .overlay { MaskOverlay(model: model, imageSize: model.displayedAspect) }
         .padding(12)
         .background(GeometryReader { geo in
-            Color.clear.onChange(of: geo.size, initial: true) { _, size in
-                let scale = NSScreen.main?.backingScaleFactor ?? 2
-                if img.size.width > 0, img.size.height > 0 {
-                    model.fitLevel = min((size.width - 24) / (img.size.width / scale), (size.height - 24) / (img.size.height / scale))
-                }
-            }
+            Color.clear.onChange(of: geo.size, initial: true) { _, size in model.updateFit(size) }
         })
         .onTapGesture(count: 2) { model.zoom100 = true }
     }
@@ -240,5 +236,50 @@ struct EditorCanvas: View {
         }
         .background(ZoomWheel { model.zoomBy($0) })
         .gesture(MagnifyGesture().onEnded { v in model.zoomBy(Foundation.log(Double(v.magnification)) / Foundation.log(1.25)) })
+    }
+}
+
+/// The picture, drawn by a layer that the model hands each new image to directly. Nothing in SwiftUI changes when a picture
+/// arrives, so the interface does not wait on pictures.
+struct PictureLayer: NSViewRepresentable {
+    let model: EditorModel
+
+    func makeNSView(context: Context) -> PictureNSView {
+        let v = PictureNSView()
+        model.pictureSink = { [weak v] in v?.show($0) }
+        v.show(model.displayed)
+        return v
+    }
+
+    func updateNSView(_ v: PictureNSView, context: Context) {
+        // the viewer stays while the photo changes under it, and each photo has its own model
+        model.pictureSink = { [weak v] in v?.show($0) }
+        v.show(model.displayed)
+    }
+
+    static func dismantleNSView(_ v: PictureNSView, coordinator: ()) {}
+}
+
+final class PictureNSView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspect
+        layer?.magnificationFilter = .linear
+        layer?.minificationFilter = .trilinear
+        layer?.drawsAsynchronously = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        layer?.contentsScale = window?.backingScaleFactor ?? 2
+    }
+
+    func show(_ image: NSImage?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        CATransaction.commit()
     }
 }

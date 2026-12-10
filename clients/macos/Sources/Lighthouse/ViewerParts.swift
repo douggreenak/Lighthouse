@@ -213,7 +213,7 @@ struct UpdateSheet: View {
 /// `MaskGeometry`; a press that misses every handle passes through to the picture.
 struct MaskOverlay: View {
     @Bindable var model: EditorModel
-    let imageSize: CGSize
+    let imageSize: CGSize   // only its shape is used
     var body: some View {
         GeometryReader { geo in
             let rect = MaskGeometry.fit(view: geo.size, image: imageSize)
