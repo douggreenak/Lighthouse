@@ -28,6 +28,7 @@ public struct LaunchOptions: Equatable, Sendable {
     public var cull: String?                // rating keys typed on the first photo, such as "3x7"
     public var openFirst = false
     public var zoom = false
+    public var crop = false                 // for screenshots: open the crop tool
     public var sets: [SliderSetting] = []
     public var preset: String?
     public var undo = false
@@ -42,7 +43,7 @@ public struct LaunchOptions: Equatable, Sendable {
     public var savePreset: String?
 
     /// Any of the options that act for a person; the screenshot then waits for them instead of a fixed time.
-    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || sweep != nil || flip || section != nil || slideshow || mapAt != nil || printPDF != nil }
+    public var isDriving: Bool { importLightroom != nil || cull != nil || openFirst || zoom || crop || !sets.isEmpty || preset != nil || savePreset != nil || undo || reset || sweep != nil || flip || section != nil || slideshow || mapAt != nil || printPDF != nil }
 
     public init() {}
 
@@ -72,6 +73,7 @@ public struct LaunchOptions: Equatable, Sendable {
             else if a == "--flip" { o.flip = true }
             else if a == "--open-first" { o.openFirst = true }
             else if a == "--zoom" { o.zoom = true }
+            else if a == "--crop" { o.crop = true }
             else if a == "--reset" { o.reset = true }
             else if let v = value(a, "--section") { o.section = v }
             else if let v = value(a, "--save-preset") { o.savePreset = v }

@@ -1,0 +1,118 @@
+import Foundation
+
+/// A crop frame as fractions of the picture: left, top, right and bottom edges, each 0...1.
+public struct CropRect: Equatable, Sendable {
+    public var l: Double, t: Double, r: Double, b: Double
+    public init(l: Double, t: Double, r: Double, b: Double) { self.l = l; self.t = t; self.r = r; self.b = b }
+    public static let whole = CropRect(l: 0, t: 0, r: 1, b: 1)
+    public var width: Double { r - l }
+    public var height: Double { b - t }
+    public var midX: Double { (l + r) / 2 }
+    public var midY: Double { (t + b) / 2 }
+}
+
+public enum CropHandle: Sendable {
+    case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left, move
+}
+
+/// What dragging a crop frame does, the way Lightroom does it: a corner or an edge pulls the frame's own edges, the inside
+/// carries the whole frame, and with an aspect ratio set the frame keeps its shape. Everything is in fractions of the picture.
+/// `aspect` is the frame's width over its height *in those fractions* (so a 3:2 crop of a 3:2 photo is 1).
+public enum CropMath {
+    public static let minSide = 0.03
+
+    private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { min(max(v, lo), hi) }
+
+    /// The frame after the pointer, which went down at `from` while the frame was `start`, is at `to`.
+    public static func drag(_ start: CropRect, _ handle: CropHandle, from: (x: Double, y: Double), to p: (x: Double, y: Double),
+                            aspect: Double?) -> CropRect {
+        if handle == .move {
+            let dx = clamp(p.x - from.x, -start.l, 1 - start.r)
+            let dy = clamp(p.y - from.y, -start.t, 1 - start.b)
+            return CropRect(l: start.l + dx, t: start.t + dy, r: start.r + dx, b: start.b + dy)
+        }
+        let x = clamp(p.x, 0, 1), y = clamp(p.y, 0, 1)
+        var f = start
+        switch handle {
+        case .left, .topLeft, .bottomLeft: f.l = min(x, start.r - minSide)
+        case .right, .topRight, .bottomRight: f.r = max(x, start.l + minSide)
+        default: break
+        }
+        switch handle {
+        case .top, .topLeft, .topRight: f.t = min(y, start.b - minSide)
+        case .bottom, .bottomLeft, .bottomRight: f.b = max(y, start.t + minSide)
+        default: break
+        }
+        guard let a = aspect, a > 0 else { return f }
+        return keepShape(f, start: start, handle: handle, aspect: a)
+    }
+
+    private static func keepShape(_ f: CropRect, start: CropRect, handle: CropHandle, aspect a: Double) -> CropRect {
+        switch handle {
+        case .topLeft, .topRight, .bottomLeft, .bottomRight:
+            // the corner opposite the one held stays; the frame grows from it to the pointer, as large as the shape allows
+            let ax = (handle == .topLeft || handle == .bottomLeft) ? start.r : start.l
+            let ay = (handle == .topLeft || handle == .topRight) ? start.b : start.t
+            let dirX: Double = (handle == .topLeft || handle == .bottomLeft) ? -1 : 1
+            let dirY: Double = (handle == .topLeft || handle == .topRight) ? -1 : 1
+            let px = dirX > 0 ? f.r : f.l, py = dirY > 0 ? f.b : f.t
+            var w = abs(px - ax), h = abs(py - ay)
+            if w / max(h, 1e-9) > a { h = w / a } else { w = h * a }
+            let room = (dirX > 0 ? 1 - ax : ax, dirY > 0 ? 1 - ay : ay)
+            let s = min(1, room.0 / max(w, 1e-9), room.1 / max(h, 1e-9))
+            w *= s; h *= s
+            if w < minSide { w = minSide; h = w / a }
+            if h < minSide { h = minSide; w = h * a }
+            let x2 = ax + dirX * w, y2 = ay + dirY * h
+            return CropRect(l: min(ax, x2), t: min(ay, y2), r: max(ax, x2), b: max(ay, y2))
+        case .left, .right:
+            // the dragged edge sets the width; the height follows about the frame's middle
+            var w = f.width
+            var h = w / a
+            let maxH = 2 * min(start.midY, 1 - start.midY)
+            if h > maxH { h = maxH; w = h * a }
+            let l = handle == .left ? start.r - w : start.l
+            let r = handle == .left ? start.r : start.l + w
+            return CropRect(l: l, t: start.midY - h / 2, r: r, b: start.midY + h / 2)
+        case .top, .bottom:
+            var h = f.height
+            var w = h * a
+            let maxW = 2 * min(start.midX, 1 - start.midX)
+            if w > maxW { w = maxW; h = w / a }
+            let t = handle == .top ? start.b - h : start.t
+            let b = handle == .top ? start.b : start.t + h
+            return CropRect(l: start.midX - w / 2, t: t, r: start.midX + w / 2, b: b)
+        case .move:
+            return f
+        }
+    }
+
+    /// The largest frame of this shape that fits the picture, centered where the old frame was (as far as it can be).
+    public static func fit(aspect a: Double, around old: CropRect) -> CropRect {
+        guard a > 0 else { return old }
+        var w = 1.0, h = 1.0 / a
+        if h > 1 { h = 1; w = a }
+        // as large as the old frame was, no larger than the picture allows
+        let scale = min(1, max(old.width / w, old.height / h) )
+        w *= scale; h *= scale
+        let cx = clamp(old.midX, w / 2, 1 - w / 2), cy = clamp(old.midY, h / 2, 1 - h / 2)
+        return CropRect(l: cx - w / 2, t: cy - h / 2, r: cx + w / 2, b: cy + h / 2)
+    }
+
+    /// Which part of the frame is under a point, within `slop` (a fraction of the picture, about a finger's width), if any.
+    public static func hit(_ f: CropRect, at p: (x: Double, y: Double), slop: Double) -> CropHandle? {
+        let nearL = abs(p.x - f.l) <= slop, nearR = abs(p.x - f.r) <= slop
+        let nearT = abs(p.y - f.t) <= slop, nearB = abs(p.y - f.b) <= slop
+        let inX = p.x >= f.l - slop && p.x <= f.r + slop, inY = p.y >= f.t - slop && p.y <= f.b + slop
+        if nearL && nearT { return .topLeft }
+        if nearR && nearT { return .topRight }
+        if nearL && nearB { return .bottomLeft }
+        if nearR && nearB { return .bottomRight }
+        if nearT && inX { return .top }
+        if nearB && inX { return .bottom }
+        if nearL && inY { return .left }
+        if nearR && inY { return .right }
+        if p.x > f.l && p.x < f.r && p.y > f.t && p.y < f.b { return .move }
+        return nil
+    }
+}

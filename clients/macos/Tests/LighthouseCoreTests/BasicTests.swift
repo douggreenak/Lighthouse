@@ -86,3 +86,43 @@ final class DevelopTests: XCTestCase {
         XCTAssertEqual(Develop.param("colorbalancergb.shadows_H")!.show(200), "200°")
     }
 }
+
+final class CropMathTests: XCTestCase {
+    private let frame = CropRect(l: 0.2, t: 0.2, r: 0.8, b: 0.8)
+
+    func testMoveStopsAtTheEdgeAndKeepsItsSize() {
+        let f = CropMath.drag(frame, .move, from: (0.5, 0.5), to: (0.9, 0.5), aspect: nil)
+        XCTAssertEqual(f.r, 1, accuracy: 1e-9)
+        XCTAssertEqual(f.width, 0.6, accuracy: 1e-9)
+    }
+
+    func testAnEdgeMovesAloneAndCannotCrossTheOpposite() {
+        var f = CropMath.drag(frame, .right, from: (0.8, 0.5), to: (0.95, 0.5), aspect: nil)
+        XCTAssertEqual(f.r, 0.95, accuracy: 1e-9)
+        XCTAssertEqual(f.l, 0.2, accuracy: 1e-9)
+        f = CropMath.drag(frame, .left, from: (0.2, 0.5), to: (0.9, 0.5), aspect: nil)
+        XCTAssertGreaterThanOrEqual(f.width, CropMath.minSide - 1e-9)
+    }
+
+    func testACornerKeepsItsShapeInsideThePicture() {
+        let f = CropMath.drag(frame, .bottomRight, from: (0.8, 0.8), to: (1.5, 1.2), aspect: 1.5)
+        XCTAssertEqual(f.width / f.height, 1.5, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(f.r, 1 + 1e-9)
+        XCTAssertLessThanOrEqual(f.b, 1 + 1e-9)
+    }
+
+    func testFittingAShapeStaysInsideThePicture() {
+        let f = CropMath.fit(aspect: 0.5, around: CropRect(l: 0.6, t: 0.1, r: 1, b: 0.5))
+        XCTAssertEqual(f.width / f.height, 0.5, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(f.l, -1e-9)
+        XCTAssertLessThanOrEqual(f.r, 1 + 1e-9)
+        XCTAssertLessThanOrEqual(f.b, 1 + 1e-9)
+    }
+
+    func testHitTesting() {
+        XCTAssertEqual(CropMath.hit(frame, at: (0.21, 0.21), slop: 0.03), .topLeft)
+        XCTAssertEqual(CropMath.hit(frame, at: (0.5, 0.5), slop: 0.03), .move)
+        XCTAssertEqual(CropMath.hit(frame, at: (0.5, 0.19), slop: 0.03), .top)
+        XCTAssertNil(CropMath.hit(frame, at: (0.05, 0.05), slop: 0.03))
+    }
+}

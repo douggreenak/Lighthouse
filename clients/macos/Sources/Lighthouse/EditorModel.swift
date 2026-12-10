@@ -525,6 +525,81 @@ final class EditorModel {
     private var draftSizeNow: Int { Self.draftSizes[draftStep] }
     static let draftSlowMs = 45.0, draftFastMs = 12.0
 
+    // MARK: - crop tool
+
+    /// The crop tool is open: the whole frame is shown with the crop drawn over it, to be dragged.
+    var cropping = false {
+        didSet {
+            guard cropping != oldValue else { return }
+            if cropping { zoom100 = false }
+            requestPreview()
+        }
+    }
+    /// The shape the crop keeps, width over height of the picture's pixels; nil is free.
+    var cropAspect: Double?
+    var cropAspectName = "Free"
+
+    var cropRect: CropRect {
+        CropRect(l: cell("crop.cx").value / 100, t: cell("crop.cy").value / 100, r: cell("crop.cw").value / 100, b: cell("crop.ch").value / 100)
+    }
+
+    /// The crop's shape as the fractions of the picture it is drawn in (the picture is not square).
+    var cropShape: Double? {
+        guard let a = cropAspect, displayedAspect.height > 0 else { return nil }
+        return a / (displayedAspect.width / displayedAspect.height)
+    }
+
+    /// The picture's own width over height, for "Original".
+    var pictureRatio: Double {
+        if let w = info?.width, let h = info?.height, w > 0, h > 0 { return Double(w) / Double(h) }
+        return displayedAspect.height > 0 ? Double(displayedAspect.width / displayedAspect.height) : 1.5
+    }
+
+    /// Move the frame. The picture shown is the whole frame whatever the crop, so only the saved edit changes, not the preview.
+    func setCrop(_ r: CropRect) {
+        values["crop.cx"] = r.l * 100; values["crop.cy"] = r.t * 100; values["crop.cw"] = r.r * 100; values["crop.ch"] = r.b * 100
+        dirtyOps.insert("crop")
+        lastEdit = ContinuousClock.now
+        scheduleCommit()
+    }
+
+    func chooseAspect(_ name: String, _ ratio: Double?) {
+        checkpoint()
+        cropAspectName = name
+        cropAspect = ratio
+        if let n = cropShape { setCrop(CropMath.fit(aspect: n, around: cropRect)) }
+    }
+
+    /// Landscape becomes portrait and the other way round.
+    func swapCropShape() {
+        guard let a = cropAspect else { return }
+        checkpoint()
+        cropAspect = 1 / a
+        if let n = cropShape { setCrop(CropMath.fit(aspect: n, around: cropRect)) }
+    }
+
+    func resetCrop() {
+        checkpoint()
+        cropAspectName = "Free"; cropAspect = nil
+        setCrop(.whole)
+        values["ashift.rotation"] = 0
+        dirtyOps.insert("ashift")
+        changed()
+    }
+
+    static let cropShapes: [(String, Double?)] = [("Free", nil), ("Original", -1), ("1:1", 1), ("5:4", 5.0 / 4), ("4:3", 4.0 / 3),
+                                                  ("3:2", 3.0 / 2), ("16:9", 16.0 / 9), ("2:1", 2), ("4:5", 4.0 / 5),
+                                                  ("3:4", 3.0 / 4), ("2:3", 2.0 / 3), ("9:16", 9.0 / 16)]
+
+    /// The values the preview is drawn from: while the crop tool is open the crop is left out, so the whole frame shows.
+    private var renderValues: [String: Double] {
+        guard cropping else { return values }
+        var v = values
+        for k in ["crop.cx", "crop.cy"] { v[k] = 0 }
+        for k in ["crop.cw", "crop.ch"] { v[k] = 100 }
+        return v
+    }
+
     /// Crop to an aspect ratio (width / height), centred; nil frees the crop again.
     func crop(toAspect ratio: Double?) {
         checkpoint()
@@ -545,7 +620,7 @@ final class EditorModel {
     private func requestPreview(draft: Bool = false) {
         seq += 1
         let mine = seq
-        let stack = curveEntries() + Develop.stack(for: values, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
         var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), Self.maxPreview) : fitSize
         if draft {
             size = min(size, draftSizeNow)

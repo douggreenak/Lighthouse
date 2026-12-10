@@ -32,7 +32,8 @@ struct EditorView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 canvas
-                RatingBar(photo: photo).padding(.bottom, 14)
+                if model.cropping { CropBar(model: model).frame(maxHeight: .infinity, alignment: .top).padding(.top, 12) }
+                else { RatingBar(photo: photo).padding(.bottom, 14) }
             }
             Filmstrip(current: photo, onOpen: onOpen)
         }
@@ -101,7 +102,7 @@ struct EditorView: View {
             }
         }
         switch press.key {
-        case .escape: onClose(); return .handled
+        case .escape: if model.cropping { model.cropping = false } else { onClose() }; return .handled
         case .leftArrow, .upArrow: onNeighbor(-1); return .handled
         case .rightArrow, .downArrow: onNeighbor(1); return .handled
         default: break
@@ -111,6 +112,7 @@ struct EditorView: View {
         case "\\": model.showBefore.toggle(); return .handled
         case "j", "J": model.showClipping.toggle(); return .handled
         case "z", "Z": model.zoom100.toggle(); return .handled
+        case "c", "C": model.cropping.toggle(); return .handled
         case "+", "=": model.zoomBy(1); return .handled
         case "-": model.zoomBy(-1); return .handled
         default: return library.handleRatingKey(press.characters, for: [photo]) ? .handled : .ignored
@@ -143,6 +145,8 @@ struct EditorView: View {
             .pickerStyle(.segmented).help("Fit or 100% (Z)")
         }
         ToolbarItemGroup {
+            Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
+                .help("Crop and straighten (C)")
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)
@@ -222,7 +226,10 @@ struct EditorCanvas: View {
             }
         }
         .aspectRatio(model.displayedAspect, contentMode: .fit)
-        .overlay { MaskOverlay(model: model, imageSize: model.displayedAspect) }
+        .overlay {
+            if model.cropping { CropOverlay(model: model, imageSize: model.displayedAspect) }
+            else { MaskOverlay(model: model, imageSize: model.displayedAspect) }
+        }
         .padding(12)
         .background(GeometryReader { geo in
             Color.clear.onChange(of: geo.size, initial: true) { _, size in model.updateFit(size) }
