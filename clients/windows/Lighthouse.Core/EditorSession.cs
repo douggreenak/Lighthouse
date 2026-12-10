@@ -185,9 +185,26 @@ public sealed class EditorSession
         Checkpoint();
         Values[key] = value;
         _dirtyOps.Add(key.Split('.')[0]);
-        RequestPreview(DragSize);
+        DragPreview();
         ScheduleSettle();
         ScheduleCommit();
+    }
+
+    private bool _dragWait, _dragPending;
+
+    /// <summary>A slider in motion changes many times per frame: the first change asks for a preview at once, the rest are
+    /// folded into one request every 16 ms, so the interface does one round of work per frame.</summary>
+    private void DragPreview()
+    {
+        if (_dragWait) { _dragPending = true; return; }
+        RequestPreview(DragSize);
+        _dragWait = true;
+        var ctx = SynchronizationContext.Current;
+        _ = Task.Delay(16).ContinueWith(_ =>
+        {
+            void Tick() { _dragWait = false; if (_dragPending) { _dragPending = false; DragPreview(); } }
+            if (ctx is not null) ctx.Post(_ => Tick(), null); else Tick();
+        });
     }
 
     /// <summary>Width over height of the whole photo; 0 until the engine has said.</summary>

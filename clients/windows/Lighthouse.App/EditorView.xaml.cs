@@ -602,8 +602,14 @@ public sealed partial class EditorView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
         reset.Click += (_, _) => slider.Value = p.Neutral;
         ToolTipService.SetToolTip(slider, p.Hint);
+        var held = false;
+        slider.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => held = true), true);
+        slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => held = false), true);
+        slider.AddHandler(PointerCaptureLostEvent, new PointerEventHandler((_, _) => held = false), true);
         slider.ValueChanged += (_, e) =>
         {
+            // a small magnet: dragging near the default lands on it (not for the keys, whose steps are small)
+            if (held && e.NewValue != p.Neutral && Math.Abs(e.NewValue - p.Neutral) < (p.Hi - p.Lo) * 0.012) { slider.Value = p.Neutral; return; }
             value.Text = p.Show(e.NewValue);
             var edited = !p.IsNeutral(e.NewValue);
             reset.Opacity = edited ? 1 : 0;

@@ -621,8 +621,32 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     # -- editing --------------------------------------------------------
+    _drag_timer = 0
+    _drag_pending = False
+
+    def _drag_preview(self):
+        """A slider in motion changes many times per frame: the first change asks for a preview at once, the rest are
+        folded into one request every 16 ms, so the interface does one round of work per frame."""
+        if self._drag_timer:
+            self._drag_pending = True
+            return
+        self._request_preview(DRAG_SIZE)
+        self._drag_timer = GLib.timeout_add(16, self._drag_tick)
+
+    def _drag_tick(self):
+        self._drag_timer = 0
+        if self._drag_pending:
+            self._drag_pending = False
+            self._drag_preview()
+        return GLib.SOURCE_REMOVE
+
     def _on_slider(self, scale, s, label, reset=None):
         v = scale.get_value()
+        # a small magnet: dragging near the default lands on it (not for the keys, whose steps are small)
+        if (scale.get_state_flags() & Gtk.StateFlags.ACTIVE and v != s.neutral
+                and abs(v - s.neutral) < (s.hi - s.lo) * 0.012):
+            scale.set_value(s.neutral)
+            return
         label.set_text(s.show(v))
         if reset is not None:
             edited = abs(v - s.neutral) > (s.hi - s.lo) * 1e-6
@@ -634,7 +658,7 @@ class EditorPage(Gtk.Box):
         self.values[s.key] = v
         self._dirty_ops.add(s.op)
         self._update_dots()
-        self._request_preview(DRAG_SIZE)
+        self._drag_preview()
         self._schedule_settle()
         self._schedule_commit()
 
