@@ -13,7 +13,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
 from .app_text import rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect  # noqa: E402
-from .develop import (SECTIONS, is_edited, neutral_values, ops_in_stack,  # noqa: E402
+from .develop import (SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import local as local_adj  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
@@ -99,7 +99,10 @@ class EditorPage(Gtk.Box):
         self.img_w = self.img_h = 0
         self.long_edge = 0              # the photo's own long edge, once known
         self._build_presets(header)
-        self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll to zoom up to 1600%")
+        self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
+        self.auto_btn.connect("clicked", lambda _b: self._auto())
+        header.pack_start(self.auto_btn)
+        self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); Ctrl or Alt and scroll, or pinch, to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         header.pack_start(self.zoom_btn)
         self._last_png = self._before_png = None
@@ -232,6 +235,11 @@ class EditorPage(Gtk.Box):
         value = Gtk.Label(label=s.show(s.neutral), xalign=1, css_classes=["dim-label", "numeric"])
         head.append(name)
         head.append(value)
+        # each control has its own reset; dim and inert while there is nothing to reset, so rows do not shift
+        reset = Gtk.Button(icon_name="edit-undo-symbolic", css_classes=["flat", "circular"], opacity=0.0, sensitive=False,
+                           tooltip_text="Reset %s to %s" % (s.label, s.show(s.neutral)))
+        reset.update_property([Gtk.AccessibleProperty.LABEL], ["Reset " + s.label])
+        head.append(reset)
         adj = Gtk.Adjustment(value=s.neutral, lower=s.lo, upper=s.hi, step_increment=s.step,
                              page_increment=s.step * 10)
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
@@ -239,11 +247,13 @@ class EditorPage(Gtk.Box):
                           has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
         scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
-        scale.connect("value-changed", self._on_slider, s, value)
+        scale.connect("value-changed", self._on_slider, s, value, reset)
+        reset.connect("clicked", lambda _b, sc=scale, s=s: sc.set_value(s.neutral))
+        scale.set_tooltip_text(hint(s))
         click = Gtk.GestureClick()
         click.connect("pressed", self._on_label_click, scale, s)
         name.add_controller(click)
-        name.set_tooltip_text("Double-click to reset")
+        name.set_tooltip_text(hint(s))
         row.append(head)
         row.append(scale)
         self._scales[s.key] = (scale, value, s)
@@ -268,6 +278,12 @@ class EditorPage(Gtk.Box):
                                           propagation_phase=Gtk.PropagationPhase.CAPTURE)
         wheel.connect("scroll", self._wheel)
         self.scroller.add_controller(wheel)
+        # a touchpad pinch zooms about its center; the photo point under the fingers stays put
+        pinch = Gtk.GestureZoom(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        pinch.connect("begin", lambda *_a: setattr(self, "_pinch_last", 1.0))
+        pinch.connect("scale-changed", self._pinched)
+        self.scroller.add_controller(pinch)
+        self._pinch_last = 1.0
         move = Gtk.EventControllerMotion()
         move.connect("motion", lambda _c, x, y: setattr(self, "_pointer", (x, y)))
         self.scroller.add_controller(move)
@@ -299,9 +315,21 @@ class EditorPage(Gtk.Box):
         vw, vh = self.scroller.get_width(), self.scroller.get_height()
         return min(vw / w, vh / h) if vw > 0 and vh > 0 else 1.0
 
-    def _wheel(self, _ctl, _dx, dy):
+    def _wheel(self, ctl, _dx, dy):
+        # Ctrl or Alt and the scroll zoom (a plain scroll pans the zoomed photo); a touchpad pinch also arrives as
+        # Ctrl and a scroll on some systems
+        mods = ctl.get_current_event_state()
+        if not mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
         self.zoom_by(-dy, *(self._pointer or (self.scroller.get_width() / 2, self.scroller.get_height() / 2)))
         return True
+
+    def _pinched(self, gesture, scale):
+        import math
+        step = math.log(scale / self._pinch_last) / math.log(1.25) if self._pinch_last > 0 and scale > 0 else 0
+        self._pinch_last = scale
+        ok, cx, cy = gesture.get_bounding_box_center()
+        self.zoom_by(step, cx, cy) if ok else self.zoom_by(step)
 
     def zoom_by(self, steps, px=None, py=None):
         """Zoom by `steps` wheel notches (1.25x each), holding the photo point under (px, py) still."""
@@ -579,9 +607,13 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     # -- editing --------------------------------------------------------
-    def _on_slider(self, scale, s, label):
+    def _on_slider(self, scale, s, label, reset=None):
         v = scale.get_value()
         label.set_text(s.show(v))
+        if reset is not None:
+            edited = abs(v - s.neutral) > (s.hi - s.lo) * 1e-6
+            reset.set_opacity(1.0 if edited else 0.0)
+            reset.set_sensitive(edited)
         if self._loading:
             return
         self._checkpoint()
@@ -591,6 +623,24 @@ class EditorPage(Gtk.Box):
         self._request_preview(DRAG_SIZE)
         self._schedule_settle()
         self._schedule_commit()
+
+    def _auto(self):
+        fut = self.engine.call("auto_settings", imgid=self.photo.imgid)
+        fut.add_done_callback(lambda f: GLib.idle_add(self._auto_done, f))
+
+    def _auto_done(self, fut):
+        try:
+            res = fut.result()
+            values = res.json["values"]
+        except Exception:
+            self.status.set_text("Auto could not read this photo")
+            return GLib.SOURCE_REMOVE
+        # one undo step for all of it: the group stays open while the sliders move
+        self._checkpoint()
+        for key, v in values.items():
+            if key in self._scales:
+                self._scales[key][0].set_value(v)
+        return GLib.SOURCE_REMOVE
 
     def _on_reset(self, _btn):
         for scale, _l, s in self._scales.values():
@@ -867,6 +917,9 @@ class EditorPage(Gtk.Box):
         if state & Gdk.ModifierType.ALT_MASK and keyval in arrows:
             return self.mask_view.nudge(*arrows[keyval], resize=bool(state & Gdk.ModifierType.SHIFT_MASK),
                                         fine=bool(state & Gdk.ModifierType.CONTROL_MASK))
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_u, Gdk.KEY_U):
+            self._auto()
+            return True
         # undo and redo work wherever the focus is, a slider included
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_z, Gdk.KEY_Z, Gdk.KEY_y):
             if keyval == Gdk.KEY_y or state & Gdk.ModifierType.SHIFT_MASK:
