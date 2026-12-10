@@ -5,6 +5,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 ## 1.0.14
 
 - Crop on the picture, as in Lightroom, on every system: press Crop (or C) and a frame appears over the whole photo with a rule-of-thirds grid. Drag a corner or an edge to resize it, drag inside to move it, drag outside to draw a new one. Pick a shape (Free, Original, 1:1, 4:5, 3:2, 16:9 and more) and the frame keeps it as you drag, turn it between landscape and portrait, straighten with the Angle slider, Reset, and Done (Enter) to apply. The crop sliders in the Geometry panel follow the frame.
+- GNOME and Windows: sliders snap to their default when dragged near it, and a drag asks for one preview per frame instead of one per movement.
 - macOS: Presets has its own toolbar icon, apart from Auto.
 - Docs: Auto, the slider resets and hints, zoom with the scroll wheel and pinch, and the crop tool.
 
