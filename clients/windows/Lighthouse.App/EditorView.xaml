@@ -65,7 +65,7 @@
                               ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
                 <ToggleButton x:Name="ClipButton" Content="Clipping" Click="OnClipClick"
                               ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
-                <Button x:Name="AspectButton" Content="Crop shape" ToolTipService.ToolTip="Crop to a shape, centered" />
+                <Button x:Name="AspectButton" Content="Crop" ToolTipService.ToolTip="Crop to a shape, centered" />
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
             </Border>
