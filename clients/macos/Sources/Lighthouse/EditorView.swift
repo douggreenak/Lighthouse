@@ -11,7 +11,7 @@ struct EditorView: View {
     let onNeighbor: (Int) -> Void
     let onOpen: (Photo) -> Void
     @State private var model: EditorModel
-    @State private var showPanel = true
+    @State private var showPanel = ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_PANEL"] == nil
     @State private var showPresets = false
     @State private var confirmReset = false
     @FocusState private var focused: Bool
