@@ -31,3 +31,128 @@ def clip_paint(pixels, n_channels):
         elif r == 0 and g == 0 and b == 0:
             out[i], out[i + 1], out[i + 2] = 0, 0, 255
     return bytes(out)
+
+
+# -- dragging the crop frame on the picture ---------------------------------------------------------------------------
+# The same rules as clients/macos/Sources/LighthouseCore/CropMath.swift. A frame is (left, top, right, bottom), each a
+# fraction of the picture; `aspect` is the frame's width over height in those fractions (a 3:2 crop of a 3:2 photo is 1).
+
+MIN_SIDE = 0.03
+
+
+def _clamp(v, lo, hi):
+    return min(max(v, lo), hi)
+
+
+def crop_drag(start, handle, frm, to, aspect=None):
+    """The frame after the pointer, which went down at `frm` while the frame was `start`, is at `to`.
+
+    `handle` is "move" or one of topleft, top, topright, right, bottomright, bottom, bottomleft, left.
+    """
+    l, t, r, b = start
+    if handle == "move":
+        dx = _clamp(to[0] - frm[0], -l, 1 - r)
+        dy = _clamp(to[1] - frm[1], -t, 1 - b)
+        return (l + dx, t + dy, r + dx, b + dy)
+    x, y = _clamp(to[0], 0, 1), _clamp(to[1], 0, 1)
+    nl, nt, nr, nb = l, t, r, b
+    if handle in ("left", "topleft", "bottomleft"):
+        nl = min(x, r - MIN_SIDE)
+    if handle in ("right", "topright", "bottomright"):
+        nr = max(x, l + MIN_SIDE)
+    if handle in ("top", "topleft", "topright"):
+        nt = min(y, b - MIN_SIDE)
+    if handle in ("bottom", "bottomleft", "bottomright"):
+        nb = max(y, t + MIN_SIDE)
+    if not aspect or aspect <= 0:
+        return (nl, nt, nr, nb)
+    return _keep_shape((nl, nt, nr, nb), start, handle, aspect)
+
+
+def _keep_shape(f, start, handle, a):
+    l, t, r, b = start
+    if handle in ("topleft", "topright", "bottomleft", "bottomright"):
+        left_side = handle in ("topleft", "bottomleft")
+        top_side = handle in ("topleft", "topright")
+        ax = r if left_side else l            # the corner opposite the one held stays
+        ay = b if top_side else t
+        dx = -1 if left_side else 1
+        dy = -1 if top_side else 1
+        px = f[2] if dx > 0 else f[0]
+        py = f[3] if dy > 0 else f[1]
+        w, h = abs(px - ax), abs(py - ay)
+        if w / max(h, 1e-9) > a:
+            h = w / a
+        else:
+            w = h * a
+        room_x = 1 - ax if dx > 0 else ax
+        room_y = 1 - ay if dy > 0 else ay
+        s = min(1.0, room_x / max(w, 1e-9), room_y / max(h, 1e-9))
+        w, h = w * s, h * s
+        if w < MIN_SIDE:
+            w, h = MIN_SIDE, MIN_SIDE / a
+        if h < MIN_SIDE:
+            w, h = MIN_SIDE * a, MIN_SIDE
+        x2, y2 = ax + dx * w, ay + dy * h
+        return (min(ax, x2), min(ay, y2), max(ax, x2), max(ay, y2))
+    mid_x, mid_y = (l + r) / 2, (t + b) / 2
+    if handle in ("left", "right"):
+        w = f[2] - f[0]
+        h = w / a
+        max_h = 2 * min(mid_y, 1 - mid_y)
+        if h > max_h:
+            h = max_h
+            w = h * a
+        nl, nr = (r - w, r) if handle == "left" else (l, l + w)
+        return (nl, mid_y - h / 2, nr, mid_y + h / 2)
+    h = f[3] - f[1]
+    w = h * a
+    max_w = 2 * min(mid_x, 1 - mid_x)
+    if w > max_w:
+        w = max_w
+        h = w / a
+    nt, nb = (b - h, b) if handle == "top" else (t, t + h)
+    return (mid_x - w / 2, nt, mid_x + w / 2, nb)
+
+
+def crop_fit(aspect, old):
+    """The largest frame of this shape that fits the picture, centered where the old frame was, as far as it can be."""
+    if not aspect or aspect <= 0:
+        return old
+    w, h = 1.0, 1.0 / aspect
+    if h > 1:
+        h, w = 1.0, aspect
+    ow, oh = old[2] - old[0], old[3] - old[1]
+    s = min(1.0, max(ow / w, oh / h))
+    w, h = w * s, h * s
+    cx = _clamp((old[0] + old[2]) / 2, w / 2, 1 - w / 2)
+    cy = _clamp((old[1] + old[3]) / 2, h / 2, 1 - h / 2)
+    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+
+def crop_hit(f, p, slop):
+    """Which part of the frame is under a point, within `slop` (a fraction of the picture), or None."""
+    l, t, r, b = f
+    near_l, near_r = abs(p[0] - l) <= slop, abs(p[0] - r) <= slop
+    near_t, near_b = abs(p[1] - t) <= slop, abs(p[1] - b) <= slop
+    in_x = l - slop <= p[0] <= r + slop
+    in_y = t - slop <= p[1] <= b + slop
+    if near_l and near_t:
+        return "topleft"
+    if near_r and near_t:
+        return "topright"
+    if near_l and near_b:
+        return "bottomleft"
+    if near_r and near_b:
+        return "bottomright"
+    if near_t and in_x:
+        return "top"
+    if near_b and in_x:
+        return "bottom"
+    if near_l and in_y:
+        return "left"
+    if near_r and in_y:
+        return "right"
+    if l < p[0] < r and t < p[1] < b:
+        return "move"
+    return None

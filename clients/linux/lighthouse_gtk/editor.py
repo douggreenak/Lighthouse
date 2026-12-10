@@ -12,7 +12,8 @@ from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
 
 from .app_text import rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
-from .cropmath import ASPECTS, clip_paint, crop_for_aspect  # noqa: E402
+from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
+from .crop_overlay import CropOverlay  # noqa: E402
 from .develop import (SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import local as local_adj  # noqa: E402
@@ -112,6 +113,9 @@ class EditorPage(Gtk.Box):
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
         header.pack_start(self.clip_btn)
+        self.crop_btn = Gtk.ToggleButton(label="Crop", tooltip_text="Crop and straighten on the picture (C)")
+        self.crop_btn.connect("toggled", lambda b: self._set_cropping(b.get_active()))
+        header.pack_start(self.crop_btn)
         crop_pop = Gtk.Popover()
         crop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         for name, ratio in ASPECTS:
@@ -137,6 +141,16 @@ class EditorPage(Gtk.Box):
         self._build_zoom_input()
         overlay = Gtk.Overlay(child=self.scroller)
         overlay.add_overlay(self.spinner)
+        self.cropping = False
+        self.crop_aspect = None            # width over height of the photo's pixels to keep; None is free
+        self.crop_aspect_name = "Free"
+        self._syncing = False
+        self.crop_view = CropOverlay(self.picture, lambda: self.cropping, self._crop_get, self._crop_set, self._crop_shape,
+                                     self._checkpoint, self._crop_released, self._over_crop_bar)
+        self._overlay_box = overlay
+        overlay.add_overlay(self.crop_view)
+        overlay.add_controller(self.crop_view.gesture)
+        overlay.add_overlay(self._build_crop_bar())
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released)
         overlay.add_overlay(self.mask_view)
         overlay.add_controller(self.mask_view.gesture)
@@ -746,7 +760,7 @@ class EditorPage(Gtk.Box):
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
-        stack = (self._curve_stack() + stack_for(self.values, self.active_ops) + local_adj.stack(self.local_panel.adjustments)
+        stack = (self._curve_stack() + stack_for(self._render_values(), self.active_ops) + local_adj.stack(self.local_panel.adjustments)
                  + self.spot_panel.spots.entries())
         self.spinner.set_visible(True)
         # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
@@ -821,6 +835,123 @@ class EditorPage(Gtk.Box):
         else:
             self._show_preview()
         return GLib.SOURCE_REMOVE
+
+    # -- the crop tool --------------------------------------------------
+    def _build_crop_bar(self):
+        shapes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
+        pop = Gtk.Popover(child=shapes)
+        self.crop_shape_btn = Gtk.MenuButton(label="Free", popover=pop, tooltip_text="The shape the crop keeps while you drag it")
+        for name, ratio in (("Free", None), ("Original", "original")) + tuple(ASPECTS[1:]):
+            b = Gtk.Button(label=name, css_classes=["flat"])
+            b.connect("clicked", lambda _b, n=name, r=ratio: (pop.popdown(), self._choose_shape(n, r)))
+            shapes.append(b)
+        swap = Gtk.Button(icon_name="object-rotate-right-symbolic", tooltip_text="Turn the crop from landscape to portrait and back")
+        swap.connect("clicked", lambda _b: self._swap_shape())
+        self.crop_angle = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=True, digits=1, value_pos=Gtk.PositionType.RIGHT,
+                                    adjustment=Gtk.Adjustment(value=0, lower=-45, upper=45, step_increment=0.1, page_increment=1),
+                                    width_request=220, tooltip_text="Straighten: turn the photo to level the horizon")
+        self.crop_angle.add_mark(0, Gtk.PositionType.BOTTOM, None)
+        self.crop_angle.update_property([Gtk.AccessibleProperty.LABEL], ["Angle"])
+        self.crop_angle.connect("value-changed", self._crop_angle_changed)
+        reset = Gtk.Button(label="Reset", tooltip_text="Put the whole photo back and straighten it")
+        reset.connect("clicked", lambda _b: self._crop_reset())
+        done = Gtk.Button(label="Done", css_classes=["suggested-action"], tooltip_text="Apply the crop (Return)")
+        done.connect("clicked", lambda _b: self.crop_btn.set_active(False))
+        self.crop_bar = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=12, visible=False,
+                                css_classes=["osd", "toolbar"])
+        for w in (self.crop_shape_btn, swap, Gtk.Label(label="Angle"), self.crop_angle, reset, done):
+            self.crop_bar.append(w)
+        return self.crop_bar
+
+    def _set_cropping(self, on):
+        if on == self.cropping:
+            return
+        self.cropping = on
+        if on:
+            if self.zoomed:
+                self.zoom_btn.set_active(False)
+            self._syncing = True
+            self.crop_angle.set_value(self.values.get("ashift.rotation", 0.0))
+            self._syncing = False
+        self.crop_bar.set_visible(on)
+        self.crop_view.queue_draw()
+        self.mask_view.queue_draw()
+        self._request_preview()          # the whole frame while the crop is being set, the cropped photo after
+
+    def _render_values(self):
+        """The values the preview is drawn from: the crop is left out while its tool is open, so the whole frame shows."""
+        if not self.cropping:
+            return self.values
+        v = dict(self.values)
+        v["crop.cx"] = v["crop.cy"] = 0.0
+        v["crop.cw"] = v["crop.ch"] = 100.0
+        return v
+
+    def _over_crop_bar(self, x, y):
+        ok, rect = self.crop_bar.compute_bounds(self._overlay_box)
+        return bool(ok and self.crop_bar.get_visible() and rect.get_x() <= x <= rect.get_x() + rect.get_width()
+                    and rect.get_y() <= y <= rect.get_y() + rect.get_height())
+
+    def _crop_get(self):
+        v = self.values
+        return (v["crop.cx"] / 100, v["crop.cy"] / 100, v["crop.cw"] / 100, v["crop.ch"] / 100)
+
+    def _picture_ratio(self):
+        pt = self.picture.get_paintable()
+        w, h = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
+        if self.img_w and self.img_h:
+            return self.img_w / self.img_h
+        return w / h if w and h else 1.5
+
+    def _crop_shape(self):
+        """The crop's shape in fractions of the picture (the picture is not square)."""
+        return self.crop_aspect / self._picture_ratio() if self.crop_aspect else None
+
+    def _crop_set(self, rect):
+        """Move the frame. The picture shown is the whole frame whatever the crop, so only the saved edit changes."""
+        self._loading = True
+        for key, frac in zip(("crop.cx", "crop.cy", "crop.cw", "crop.ch"), rect):
+            self.values[key] = frac * 100
+            if key in self._scales:
+                self._scales[key][0].set_value(frac * 100)
+        self._loading = False
+        self._dirty_ops.add("crop")
+        self._update_dots()
+        self._schedule_commit()
+        self.crop_view.queue_draw()
+
+    def _crop_released(self):
+        self.crop_view.queue_draw()
+
+    def _choose_shape(self, name, ratio):
+        self._checkpoint()
+        self.crop_aspect_name = name
+        self.crop_shape_btn.set_label(name)
+        self.crop_aspect = self._picture_ratio() if ratio == "original" else ratio
+        shape = self._crop_shape()
+        if shape:
+            self._crop_set(crop_fit(shape, self._crop_get()))
+
+    def _swap_shape(self):
+        if not self.crop_aspect:
+            return
+        self._checkpoint()
+        self.crop_aspect = 1 / self.crop_aspect
+        self._crop_set(crop_fit(self._crop_shape(), self._crop_get()))
+
+    def _crop_angle_changed(self, scale):
+        if self._syncing:
+            return
+        key = "ashift.rotation"
+        if key in self._scales:
+            self._scales[key][0].set_value(scale.get_value())
+
+    def _crop_reset(self):
+        self._checkpoint()
+        self.crop_aspect, self.crop_aspect_name = None, "Free"
+        self.crop_shape_btn.set_label("Free")
+        self._crop_set((0.0, 0.0, 1.0, 1.0))
+        self.crop_angle.set_value(0.0)
 
     def crop_to(self, ratio):
         """Crop to a shape (None: the whole photo), centered; one undo step."""
@@ -906,6 +1037,9 @@ class EditorPage(Gtk.Box):
         focus = self.get_root().get_focus()
         if isinstance(focus, Gtk.Editable):
             return False
+        if self.cropping and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
+            self.crop_btn.set_active(False)
+            return True
         # rating keys work with a slider focused too: it keeps the focus after a drag
         if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
             action = action_for(chr(keyval)) if 0 < keyval < 128 else None
@@ -936,6 +1070,8 @@ class EditorPage(Gtk.Box):
             self.zoom_by(-1)
         elif keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             self.zoom_btn.set_active(not self.zoomed)
+        elif keyval in (Gdk.KEY_c, Gdk.KEY_C):
+            self.crop_btn.set_active(not self.crop_btn.get_active())
         elif keyval in (Gdk.KEY_j, Gdk.KEY_J):
             self.clip_btn.set_active(not self.clip_btn.get_active())
         elif keyval == Gdk.KEY_backslash:
@@ -1010,6 +1146,8 @@ class EditorPage(Gtk.Box):
 
     def local_panel_adjustment(self):
         """The mask to draw on the picture: the selected local adjustment, unless the picture is zoomed or panned."""
+        if self.cropping:
+            return None
         if self.zoomed or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
             return None
         a = self.local_panel.selected

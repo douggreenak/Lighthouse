@@ -1,0 +1,103 @@
+"""The crop frame drawn over the picture, to be dragged the way Lightroom's is: pull a corner or an edge, drag inside to
+move it, or drag outside to draw a new one. The part outside is dimmed and a rule-of-thirds grid shows inside."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk  # noqa: E402
+
+from . import local_overlay as geo  # noqa: E402
+from .cropmath import MIN_SIDE, crop_drag, crop_hit  # noqa: E402
+
+GRAB = 12      # pixels within which a press takes a handle
+
+
+class CropOverlay(Gtk.DrawingArea):
+    """`active()` says whether the tool is open; `get_rect()` and `set_rect(rect)` read and write the frame (fractions of the
+    picture); `get_shape()` is the shape to keep or None; `begin()` and `end()` bracket a drag."""
+
+    def __init__(self, picture, active, get_rect, set_rect, get_shape, begin, end, over_controls=lambda x, y: False):
+        super().__init__(hexpand=True, vexpand=True, can_target=False)
+        self.picture, self.active, self.get_rect, self.set_rect = picture, active, get_rect, set_rect
+        self.get_shape, self.begin, self.end = get_shape, begin, end
+        self.over_controls = over_controls     # a press on the tool's own buttons is theirs, not a drag of the frame
+        self._held = None
+        self.set_draw_func(self._draw)
+        self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self.gesture.connect("drag-begin", self._begin)
+        self.gesture.connect("drag-update", self._update)
+        self.gesture.connect("drag-end", self._end)
+
+    def _image_rect(self):
+        p = self.picture.get_paintable()
+        w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
+        return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+
+    def _unit(self, rect, x, y):
+        return (min(max((x - rect[0]) / rect[2], 0.0), 1.0), min(max((y - rect[1]) / rect[3], 0.0), 1.0))
+
+    def _begin(self, gesture, x, y):
+        rect = self._image_rect()
+        if not self.active() or rect[2] <= 0 or self.over_controls(x, y):
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        start = self._unit(rect, x, y)
+        cur = self.get_rect()
+        handle = crop_hit(cur, start, GRAB / max(min(rect[2], rect[3]), 1.0))
+        self.begin()
+        if handle is None:
+            # outside the frame: a new one grows from here
+            cur = (start[0], start[1], min(start[0] + MIN_SIDE, 1.0), min(start[1] + MIN_SIDE, 1.0))
+            handle = "bottomright"
+        self._held = (handle, cur, start, (x, y))
+
+    def _update(self, _gesture, dx, dy):
+        if self._held is None:
+            return
+        handle, start_rect, start, (x0, y0) = self._held
+        rect = self._image_rect()
+        now = self._unit(rect, x0 + dx, y0 + dy)
+        self.set_rect(crop_drag(start_rect, handle, start, now, self.get_shape()))
+        self.queue_draw()
+
+    def _end(self, *_a):
+        if self._held is not None:
+            self._held = None
+            self.end()
+
+    def _draw(self, _area, cr, width, height):
+        if not self.active():
+            return
+        rect = self._image_rect()
+        if rect[2] <= 0:
+            return
+        l, t, r, b = self.get_rect()
+        fx, fy = rect[0] + l * rect[2], rect[1] + t * rect[3]
+        fw, fh = (r - l) * rect[2], (b - t) * rect[3]
+        # the part outside the frame is dimmed
+        cr.set_source_rgba(0, 0, 0, 0.55)
+        cr.rectangle(rect[0], rect[1], rect[2], rect[3])
+        cr.rectangle(fx, fy, fw, fh)
+        cr.set_fill_rule(1)       # even-odd
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, 1)
+        cr.set_line_width(1.5)
+        cr.rectangle(fx, fy, fw, fh)
+        cr.stroke()
+        cr.set_source_rgba(1, 1, 1, 0.45)
+        cr.set_line_width(0.75)
+        for i in (1, 2):
+            cr.move_to(fx + fw * i / 3, fy)
+            cr.line_to(fx + fw * i / 3, fy + fh)
+            cr.move_to(fx, fy + fh * i / 3)
+            cr.line_to(fx + fw, fy + fh * i / 3)
+        cr.stroke()
+        points = [(fx, fy, 11), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),
+                  (fx + fw, fy + fh, 11), (fx + fw / 2, fy + fh, 8), (fx, fy + fh, 11), (fx, fy + fh / 2, 8)]
+        for hx, hy, s in points:
+            cr.rectangle(hx - s / 2, hy - s / 2, s, s)
+            cr.set_source_rgba(1, 1, 1, 1)
+            cr.fill_preserve()
+            cr.set_source_rgba(0, 0, 0, 0.5)
+            cr.set_line_width(0.75)
+            cr.stroke()
