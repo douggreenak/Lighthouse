@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     private double _screenshotDelay = 6;
     private bool _openFirst;
     private bool _zoomFirst;
+    private bool _cropFirst;
     private readonly List<(string Key, double Value)> _sets = [];
     private string? _addLocal;
     private bool _slideshow;
@@ -88,6 +89,7 @@ public sealed partial class MainWindow : Window
                 case "--map" when next is not null: _mapAt = next; break;
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
+                case "--crop": _cropFirst = true; break;       // for screenshots: open the crop tool
                 case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var num): _sets.Add((k, num)); break;   // for screenshots: move a slider
                 case "--cull" when next is not null: _cullKeys = next; break;                                    // for screenshots: keys typed on the first photo
@@ -156,6 +158,7 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(1500);
                 foreach (var (k, v) in _sets) _editor?.MoveSlider(k, v);
                 if (_zoomSteps != 0) { _editor?.ZoomForScreenshot(_zoomSteps); await Task.Delay(3500); }
+                if (_cropFirst) { _editor?.SetCropping(true); await Task.Delay(2500); }
                 if (_addLocal == "brush") _editor?.AddBrushForScreenshot();
                 else if (_addLocal == "spot") _editor?.AddSpotForScreenshot();
                 else if (_addLocal is not null) _editor?.AddLocalForScreenshot(_addLocal == "radial");

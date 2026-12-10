@@ -65,7 +65,8 @@
                               ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
                 <ToggleButton x:Name="ClipButton" Content="Clipping" Click="OnClipClick"
                               ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
-                <Button x:Name="AspectButton" Content="Crop" ToolTipService.ToolTip="Crop to a shape, centered" />
+                <ToggleButton x:Name="CropButton" Content="Crop" Click="OnCropClick"
+                              ToolTipService.ToolTip="Crop and straighten on the picture (C)" />
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
             </Border>
@@ -97,6 +98,25 @@
                            VerticalAlignment="Center" />
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
+                <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
+                        PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
+                        PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
+                <StackPanel x:Name="CropBar" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            Margin="0,12,0,0" Padding="12,6" CornerRadius="8" Visibility="Collapsed"
+                            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                    <Button x:Name="AspectButton" Content="Free" ToolTipService.ToolTip="The shape the crop keeps while you drag it" />
+                    <Button Click="OnSwapShape" ToolTipService.ToolTip="Turn the crop from landscape to portrait and back"
+                            AutomationProperties.Name="Turn the crop">
+                        <FontIcon Glyph="&#xE7AD;" FontSize="14" />
+                    </Button>
+                    <TextBlock Text="Angle" VerticalAlignment="Center" />
+                    <Slider x:Name="CropAngle" Width="200" Minimum="-45" Maximum="45" StepFrequency="0.1" IsThumbToolTipEnabled="False"
+                            ValueChanged="OnCropAngle" AutomationProperties.Name="Angle"
+                            ToolTipService.ToolTip="Straighten: turn the photo to level the horizon" />
+                    <TextBlock x:Name="CropAngleText" Text="0.0°" Width="44" VerticalAlignment="Center" />
+                    <Button Content="Reset" Click="OnCropReset" ToolTipService.ToolTip="Put the whole photo back and straighten it" />
+                    <Button Content="Done" Click="OnCropDone" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Apply the crop (Enter)" />
+                </StackPanel>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>

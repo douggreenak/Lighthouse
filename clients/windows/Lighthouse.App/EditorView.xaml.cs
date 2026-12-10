@@ -861,6 +861,7 @@ public sealed partial class EditorView : UserControl
 
     private void DrawMask()
     {
+        DrawCrop();
         MaskCanvas.Children.Clear();
         MaskCanvas.Width = Scroller.ActualWidth;
         MaskCanvas.Height = Scroller.ActualHeight;
@@ -1124,13 +1125,154 @@ public sealed partial class EditorView : UserControl
     private void BuildAspectMenu()
     {
         var menu = new MenuFlyout();
+        var free = new MenuFlyoutItem { Text = "Free" };
+        free.Click += (_, _) => ChooseShape("Free", null);
+        menu.Items.Add(free);
+        var original = new MenuFlyoutItem { Text = "Original" };
+        original.Click += (_, _) => ChooseShape("Original", _session.FrameRatio > 0 ? _session.FrameRatio : PictureRatio);
+        menu.Items.Add(original);
         foreach (var (name, ratio) in CropMath.Aspects)
         {
+            if (ratio is null) continue;
             var item = new MenuFlyoutItem { Text = name };
-            item.Click += (_, _) => _session.SetCrop(ratio, _pixelHeight > 0 ? _pixelWidth / (double)_pixelHeight : 1.5);
+            item.Click += (_, _) => ChooseShape(name, ratio);
             menu.Items.Add(item);
         }
         AspectButton.Flyout = menu;
+    }
+
+    // -- the crop tool ---------------------------------------------------
+    private double? _cropAspect;           // width over height of the photo's pixels to keep; null is free
+    private (CropHandle Handle, CropFrame Start, (double X, double Y) From)? _cropHeld;
+    private bool _cropSync;
+
+    private double PictureRatio => _pixelHeight > 0 ? _pixelWidth / (double)_pixelHeight : 1.5;
+    private double? CropShape => _cropAspect is { } a ? a / PictureRatio : null;
+
+    private void OnCropClick(object sender, RoutedEventArgs e) => SetCropping(CropButton.IsChecked == true);
+
+    public void SetCropping(bool on)
+    {
+        if (on && _session.Zoomed) SetZoom(false);
+        CropButton.IsChecked = on;
+        _session.SetCropActive(on);
+        CropCanvas.Visibility = CropBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on)
+        {
+            _cropSync = true;
+            CropAngle.Value = _session.Values.GetValueOrDefault("ashift.rotation");
+            CropAngleText.Text = $"{CropAngle.Value:F1}°";
+            _cropSync = false;
+        }
+        DrawMask();
+    }
+
+    private void OnCropDone(object sender, RoutedEventArgs e) => SetCropping(false);
+
+    private void OnCropAngle(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        CropAngleText.Text = $"{e.NewValue:F1}°";
+        if (!_cropSync && _sliders.TryGetValue("ashift.rotation", out var s)) s.Slider.Value = e.NewValue;
+    }
+
+    private void ChooseShape(string name, double? ratio)
+    {
+        _session.BeginCropEdit();
+        AspectButton.Content = name;
+        _cropAspect = ratio;
+        if (CropShape is { } shape) { _session.SetCropFrame(CropFrames.Fit(shape, _session.CropFrameNow)); _session.CropEditEnded(); }
+        DrawCrop();
+    }
+
+    private void OnSwapShape(object sender, RoutedEventArgs e)
+    {
+        if (_cropAspect is not { } a) return;
+        _session.BeginCropEdit();
+        _cropAspect = 1 / a;
+        if (CropShape is { } shape) { _session.SetCropFrame(CropFrames.Fit(shape, _session.CropFrameNow)); _session.CropEditEnded(); }
+        DrawCrop();
+    }
+
+    private void OnCropReset(object sender, RoutedEventArgs e)
+    {
+        _session.BeginCropEdit();
+        _cropAspect = null;
+        AspectButton.Content = "Free";
+        _session.SetCropFrame(CropFrame.Whole);
+        CropAngle.Value = 0;
+        _session.CropEditEnded();
+        DrawCrop();
+    }
+
+    private (double X, double Y) CropUnit(Windows.Foundation.Point p, MaskGeometry.Rect r) =>
+        (Math.Clamp((p.X - r.X) / r.W, 0, 1), Math.Clamp((p.Y - r.Y) / r.H, 0, 1));
+
+    private void OnCropPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_session.CropActive || _pixelWidth <= 0) return;
+        var r = MaskRect();
+        if (r.W <= 0) return;
+        var start = CropUnit(e.GetCurrentPoint(CropCanvas).Position, r);
+        var cur = _session.CropFrameNow;
+        var handle = CropFrames.Hit(cur, start, 12 / Math.Max(Math.Min(r.W, r.H), 1));
+        _session.BeginCropEdit();
+        if (handle is null)
+        {
+            // outside the frame: a new one grows from here
+            cur = new CropFrame(start.X, start.Y, Math.Min(start.X + CropFrames.MinSide, 1), Math.Min(start.Y + CropFrames.MinSide, 1));
+            handle = CropHandle.BottomRight;
+        }
+        _cropHeld = (handle.Value, cur, start);
+        CropCanvas.CapturePointer(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void OnCropMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_cropHeld is not { } held) return;
+        var now = CropUnit(e.GetCurrentPoint(CropCanvas).Position, MaskRect());
+        _session.SetCropFrame(CropFrames.Drag(held.Start, held.Handle, held.From, now, CropShape));
+        DrawCrop();
+        e.Handled = true;
+    }
+
+    private void OnCropReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (_cropHeld is null) return;
+        _cropHeld = null;
+        CropCanvas.ReleasePointerCaptures();
+        _session.CropEditEnded();
+    }
+
+    /// <summary>The frame over the picture: the part outside dimmed, a rule-of-thirds grid inside, a handle on each corner and edge.</summary>
+    private void DrawCrop()
+    {
+        CropCanvas.Children.Clear();
+        if (!_session.CropActive || _pixelWidth <= 0) return;
+        var r = MaskRect();
+        if (r.W <= 0) return;
+        var f = _session.CropFrameNow;
+        double fx = r.X + f.L * r.W, fy = r.Y + f.T * r.H, fw = f.Width * r.W, fh = f.Height * r.H;
+        var white = new SolidColorBrush(Colors.White);
+        var dim = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        dim.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(r.X, r.Y, r.W, r.H) });
+        dim.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(fx, fy, fw, fh) });
+        CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = dim, Fill = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), IsHitTestVisible = false });
+        var border = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = fw, Height = fh, Stroke = white, StrokeThickness = 1.5, IsHitTestVisible = false };
+        Canvas.SetLeft(border, fx); Canvas.SetTop(border, fy);
+        CropCanvas.Children.Add(border);
+        for (var i = 1; i <= 2; i++)
+        {
+            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = fx + fw * i / 3, Y1 = fy, X2 = fx + fw * i / 3, Y2 = fy + fh, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
+            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = fx, Y1 = fy + fh * i / 3, X2 = fx + fw, Y2 = fy + fh * i / 3, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
+        }
+        foreach (var (hx, hy, s) in new[] { (fx, fy, 11.0), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),
+                                            (fx + fw, fy + fh, 11), (fx + fw / 2, fy + fh, 8), (fx, fy + fh, 11), (fx, fy + fh / 2, 8) })
+        {
+            var h = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = s, Height = s, Fill = white, Stroke = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0)), StrokeThickness = 0.75, IsHitTestVisible = false };
+            Canvas.SetLeft(h, hx - s / 2); Canvas.SetTop(h, hy - s / 2);
+            CropCanvas.Children.Add(h);
+        }
     }
 
     /// <summary>Count the preview's pixels; the newest picture wins.</summary>
@@ -1238,6 +1380,9 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
             case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
+            case VirtualKey.C: e.Handled = true; SetCropping(!_session.CropActive); break;
+            case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
+            case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;
             case VirtualKey.Left or VirtualKey.Up when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
             case VirtualKey.Right or VirtualKey.Down when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;

@@ -61,11 +61,47 @@ public sealed class EditorSession
     {
         var stack = new JsonArray();
         foreach (var curve in CurveEntries()) stack.Add(curve);
-        foreach (var e in DevelopTable.StackFor(Values, ActiveOps)) stack.Add(e!.DeepClone());
+        foreach (var e in DevelopTable.StackFor(RenderValues(), ActiveOps)) stack.Add(e!.DeepClone());
         foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
         foreach (var e in Spots.Entries()) stack.Add(e);
         return stack;
     }
+
+    // -- the crop tool --------------------------------------------------
+    /// <summary>The crop tool is open: the whole frame is shown, with the crop drawn over it to be dragged.</summary>
+    public bool CropActive { get; private set; }
+
+    public void SetCropActive(bool on)
+    {
+        if (CropActive == on) return;
+        CropActive = on;
+        RequestPreview();       // the whole frame while the crop is being set, the cropped photo after
+    }
+
+    /// <summary>The values the preview is drawn from: the crop is left out while its tool is open.</summary>
+    private Dictionary<string, double> RenderValues()
+    {
+        if (!CropActive) return Values;
+        var v = new Dictionary<string, double>(Values) { ["crop.cx"] = 0, ["crop.cy"] = 0, ["crop.cw"] = 100, ["crop.ch"] = 100 };
+        return v;
+    }
+
+    public CropFrame CropFrameNow => new(Values.GetValueOrDefault("crop.cx") / 100, Values.GetValueOrDefault("crop.cy") / 100,
+                                         Values.GetValueOrDefault("crop.cw", 100) / 100, Values.GetValueOrDefault("crop.ch", 100) / 100);
+
+    /// <summary>Start a change to the crop: one undo step.</summary>
+    public void BeginCropEdit() => Checkpoint();
+
+    /// <summary>Move the frame. The picture shown is the whole frame whatever the crop, so only the saved edit changes.</summary>
+    public void SetCropFrame(CropFrame f)
+    {
+        Values["crop.cx"] = f.L * 100; Values["crop.cy"] = f.T * 100; Values["crop.cw"] = f.R * 100; Values["crop.ch"] = f.B * 100;
+        _dirtyOps.Add("crop");
+        ScheduleCommit();
+    }
+
+    /// <summary>The drag is over: the crop sliders follow the frame.</summary>
+    public void CropEditEnded() => ValuesReset?.Invoke();
 
     /// <summary>The tone curve was edited: preview it and save it shortly.</summary>
     public void CurveChanged() => LocalsChanged();
