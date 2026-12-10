@@ -115,25 +115,87 @@ struct DevSlider: View {
 
     var body: some View {
         let value = live ?? model.cell(param.key).value
+        let edited = !param.isNeutral(value)
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
+            HStack(spacing: 6) {
                 Text(param.label)
-                    .onTapGesture(count: 2) { model.checkpoint(); model.set(param.key, to: param.neutral) }
-                    .help("Double-click to reset")
+                    .onTapGesture(count: 2) { reset() }
+                    .help(Develop.hint(param))
                 Spacer()
                 Text(param.show(value))
-                    .foregroundStyle(param.isNeutral(value) ? .secondary : .primary)
+                    .foregroundStyle(edited ? .primary : .secondary)
                     .monospacedDigit()
+                // each control has its own reset; it is there but dim when there is nothing to reset, so rows do not shift
+                Button { reset() } label: { Image(systemName: "arrow.counterclockwise").font(.caption) }
+                    .buttonStyle(.borderless)
+                    .opacity(edited ? 1 : 0.0)
+                    .allowsHitTesting(edited)
+                    .help("Reset \(param.label) to \(param.show(param.neutral))")
+                    .accessibilityLabel("Reset \(param.label)")
+                    .accessibilityHidden(!edited)
             }
             .font(.callout)
-            Slider(value: Binding(get: { value }, set: { v in
-                if dragging { live = v; model.setWhileDragging(param.key, to: v) } else { model.set(param.key, to: v) }
-            }),
-                   in: param.lo...param.hi, step: param.step) { editing in
-                if editing { dragging = true; model.checkpoint() } else { dragging = false; model.finishDragging(); live = nil }
+            CenterSlider(value: value, range: param.lo...param.hi, neutral: param.neutral, step: param.step,
+                         onBegin: { dragging = true; model.checkpoint() },
+                         onChange: { v in live = v; model.setWhileDragging(param.key, to: v) },
+                         onEnd: { dragging = false; model.finishDragging(); live = nil },
+                         onStep: { v in model.checkpoint(); model.set(param.key, to: v) })
+                .help(Develop.hint(param))
+                .accessibilityLabel(param.label)
+                .accessibilityValue(param.show(value))
+        }
+    }
+
+    private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral) }
+}
+
+/// A slider that shows where "no change" is: a tick at the default, a fill that runs from the default to the thumb (so a
+/// slider left of the default fills leftwards), and a small magnet that lands the thumb on the default.
+struct CenterSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let neutral: Double
+    let step: Double
+    let onBegin: () -> Void
+    let onChange: (Double) -> Void
+    let onEnd: () -> Void
+    let onStep: (Double) -> Void
+    @State private var active = false
+
+    private let thumb: CGFloat = 18
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(geo.size.width, thumb + 1)
+            let span = range.upperBound - range.lowerBound
+            let x = { (v: Double) -> CGFloat in CGFloat((v - range.lowerBound) / span) * (w - thumb) + thumb / 2 }
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary).frame(height: 4)
+                Capsule().fill(Color.accentColor).frame(width: abs(x(value) - x(neutral)), height: 4)
+                    .offset(x: min(x(value), x(neutral)))
+                Capsule().fill(.secondary).frame(width: 2, height: 12).offset(x: x(neutral) - 1)
+                Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
+                    .frame(width: thumb, height: thumb).offset(x: x(value) - thumb / 2)
             }
-            .accessibilityLabel(param.label)
-            .accessibilityValue(param.show(value))
+            .frame(height: 22)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    if !active { active = true; onBegin() }
+                    var v = range.lowerBound + Double((g.location.x - thumb / 2) / (w - thumb)) * span
+                    v = min(max(v, range.lowerBound), range.upperBound)
+                    if abs(v - neutral) < span * 0.012 { v = neutral }          // the magnet
+                    else if step > 0 { v = (v / step).rounded() * step }
+                    if v != value { onChange(min(max(v, range.lowerBound), range.upperBound)) }
+                }
+                .onEnded { _ in active = false; onEnd() })
+        }
+        .frame(height: 22)
+        .accessibilityElement()
+        .accessibilityAdjustableAction { dir in
+            let big = max(step, (range.upperBound - range.lowerBound) / 50)
+            let v = value + (dir == .increment ? big : -big)
+            onStep(min(max(v, range.lowerBound), range.upperBound))
         }
     }
 }

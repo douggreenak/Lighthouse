@@ -60,10 +60,32 @@ public struct DevGroup: Identifiable, Sendable {
 public enum Develop {
     private typealias P = DevParam
 
+    /// What a slider does, in a sentence: the tool-tip, and what a screen reader says.
+    public static func hint(_ p: DevParam) -> String {
+        let name = hints["\(p.op).\(p.field)"] ?? ""
+        let about = name.isEmpty ? p.label : name
+        return "\(about). Double-click the name to reset it to \(p.show(p.neutral))."
+    }
+
+    private static let hints: [String: String] = [
+        "channelmixerrgb.temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). The middle is the daylight white point",
+        "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
+        "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
+        "shadhi.highlights": "Negative recovers detail in the brightest areas, positive brightens them",
+        "shadhi.shadows": "Positive opens up detail in the darkest areas, negative deepens them",
+        "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
+        "exposure.black": "The black point: positive makes the darkest tones deeper black, negative lifts and fades them",
+        "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
+        "contrastntexture.gain_coarse": "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
+        "hazeremoval.strength": "Positive cuts through haze and fog, negative adds a soft haze",
+        "colorbalancergb.vibrance": "Saturation that favours dull colors and leaves strong ones alone, so skin stays natural",
+        "colorbalancergb.saturation_global": "How colorful everything is: -100 is black and white, +100 is double",
+    ]
+
     public static let sections: [DevSection] = [
         DevSection(id: "basic", title: "Basic", symbol: "slider.horizontal.3", groups: [
             DevGroup("White balance", [
-                P("Temp", "channelmixerrgb", "temperature", 2500, 12000, step: 50, neutral: 6500,
+                P("Temp", "channelmixerrgb", "temperature", 2000, 11000, step: 50, neutral: 6500,
                   unit: " K", signed: false),
             ]),
             DevGroup("Tone", [
