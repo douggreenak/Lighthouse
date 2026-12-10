@@ -17,7 +17,17 @@ final class EditorModel {
     @ObservationIgnored var firstPictureMs: Double?
     @ObservationIgnored var loadStartMs = 0.0
     @ObservationIgnored var viewCallMs = 0.0
-    var image: NSImage?
+    var image: NSImage? {
+        didSet {
+            // LIGHTHOUSE_TRACE_IMAGE=<file>: what the viewer showed and when (for chasing a picture that changes quality)
+            guard let path = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"], let img = image,
+                  let rep = img.representations.first else { return }
+            let line = String(format: "%.3f %@ pixels %dx%d points %dx%d\n", Date().timeIntervalSince1970, traceNote, rep.pixelsWide, rep.pixelsHigh, Int(img.size.width), Int(img.size.height))
+            if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+            else { try? Data(line.utf8).write(to: URL(fileURLWithPath: path)) }
+        }
+    }
+    @ObservationIgnored var traceNote = ""
     var before: NSImage?
     var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
     var histogram: Histogram?
@@ -132,6 +142,7 @@ final class EditorModel {
         viewCallMs = ms(ContinuousClock.now - viewStart)
         if let r = viewResult, let data = r.imageData,
            shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
+            traceNote = "view"
             image = img
             noteFirstPicture()
         }
@@ -515,6 +526,7 @@ final class EditorModel {
                 guard mine >= shown else { return }
                 shown = mine
                 shownCount += 1
+                traceNote = draft ? "draft size=\(size)" : "preview size=\(size)"
                 image = img
                 noteFirstPicture()
                 if !status.isEmpty { status = "" }
