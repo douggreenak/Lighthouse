@@ -150,7 +150,7 @@ struct EditorView: View {
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)
-            Button { showPresets.toggle() } label: { Label("Presets", systemImage: "wand.and.stars") }
+            Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {
                     PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) })
