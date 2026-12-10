@@ -22,7 +22,8 @@ final class EditorModel {
             // LIGHTHOUSE_TRACE_IMAGE=<file>: what the viewer showed and when (for chasing a picture that changes quality)
             guard let path = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"], let img = image,
                   let rep = img.representations.first else { return }
-            let line = String(format: "%.3f %@ pixels %dx%d points %dx%d\n", Date().timeIntervalSince1970, traceNote, rep.pixelsWide, rep.pixelsHigh, Int(img.size.width), Int(img.size.height))
+            var line = String(format: "%.3f %@ pixels %dx%d points %dx%d\n", Date().timeIntervalSince1970, traceNote, rep.pixelsWide, rep.pixelsHigh, Int(img.size.width), Int(img.size.height))
+            if traceNote.isEmpty { line += Thread.callStackSymbols.prefix(7).joined(separator: "\n") + "\n" }
             if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
             else { try? Data(line.utf8).write(to: URL(fileURLWithPath: path)) }
         }
