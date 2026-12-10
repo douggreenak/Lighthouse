@@ -101,22 +101,40 @@
                 <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
                         PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
                         PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
-                <StackPanel x:Name="CropBar" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Top"
-                            Margin="0,12,0,0" Padding="12,6" CornerRadius="8" Visibility="Collapsed"
-                            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                <Grid x:Name="CropBar" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="12,12,12,0" Padding="12,8"
+                      CornerRadius="8" Visibility="Collapsed" RowSpacing="6" ColumnSpacing="8"
+                      Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <Button x:Name="AspectButton" Content="Free" ToolTipService.ToolTip="The shape the crop keeps while you drag it" />
-                    <Button Click="OnSwapShape" ToolTipService.ToolTip="Turn the crop from landscape to portrait and back"
+                    <Button Grid.Column="1" Click="OnSwapShape" ToolTipService.ToolTip="Turn the crop from landscape to portrait and back"
                             AutomationProperties.Name="Turn the crop">
                         <FontIcon Glyph="&#xE7AD;" FontSize="14" />
                     </Button>
-                    <TextBlock Text="Angle" VerticalAlignment="Center" />
-                    <Slider x:Name="CropAngle" Width="200" Minimum="-45" Maximum="45" StepFrequency="0.1" IsThumbToolTipEnabled="False"
-                            ValueChanged="OnCropAngle" AutomationProperties.Name="Angle"
-                            ToolTipService.ToolTip="Straighten: turn the photo to level the horizon" />
-                    <TextBlock x:Name="CropAngleText" Text="0.0°" Width="44" VerticalAlignment="Center" />
-                    <Button Content="Reset" Click="OnCropReset" ToolTipService.ToolTip="Put the whole photo back and straighten it" />
-                    <Button Content="Done" Click="OnCropDone" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Apply the crop (Enter)" />
-                </StackPanel>
+                    <Button Grid.Column="3" Content="Reset" Click="OnCropReset" ToolTipService.ToolTip="Put the whole photo back and straighten it" />
+                    <Button Grid.Column="4" Content="Done" Click="OnCropDone" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Apply the crop (Enter)" />
+                    <Grid Grid.Row="1" Grid.ColumnSpan="5" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Angle" VerticalAlignment="Center" />
+                        <Slider x:Name="CropAngle" Grid.Column="1" Minimum="-45" Maximum="45" StepFrequency="0.1" IsThumbToolTipEnabled="False"
+                                ValueChanged="OnCropAngle" AutomationProperties.Name="Angle"
+                                ToolTipService.ToolTip="Straighten: turn the photo to level the horizon" />
+                        <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.0°" Width="44" VerticalAlignment="Center" TextAlignment="Right" />
+                    </Grid>
+                </Grid>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
