@@ -2000,7 +2000,7 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
   *cached = FALSE;
   cairo_surface_t *surf = _render_surface(NULL, imgid, size, size, NULL, FALSE, -1, err);
   if(!surf) return FALSE;
-  const gboolean ok = _encode_jpeg(surf, 100, out, len);
+  const gboolean ok = _encode_jpeg(surf, 98, out, len);
   cairo_surface_destroy(surf);
   if(!ok) { _seterr(err, "JPEG encoding failed"); return FALSE; }
   // an undeveloped image gets its auto-applied history on the first render, so the key is derived again

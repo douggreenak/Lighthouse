@@ -4,7 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.10
 
-- The picture in the viewer is now near lossless once it has loaded. It was a quality 90 JPEG with half the color resolution, which softened edges and fine color detail and looked like a step down from the original. The sharp picture and the screen-size picture shown first are now quality 100 with every color sample (51 dB against the lossless picture, 41 dB before), and the sharp one is never smaller than the first. The picture while a slider moves stays a fast, lower-quality draft until you let go. The pictures kept on disk are about 5 times bigger.
+- The picture in the viewer is now visually lossless once it has loaded. It was a quality 90 JPEG with half the color resolution, which softened edges and fine color detail and looked like a step down from the original. The sharp picture and the screen-size picture shown first are now quality 98 with every color sample (48.6 dB against the lossless picture, 43.6 dB before; above about 45 dB the eye cannot tell), and the sharp one is never smaller than the first. The picture while a slider moves stays a fast, lower-quality draft until you let go. The pictures kept on disk are about 3 times bigger; quality 100 was tried and decoded twice as slowly for no visible gain.
 - Fixed thumbnails with red and blue swapped (blue sky orange, ice yellow) on pictures that had not been edited yet. They came from darktable's thumbnail cache, whose pixels are laid out in the other order, and were written to the library's thumbnail files as they were. Those files are made again.
 
 ## 1.0.9

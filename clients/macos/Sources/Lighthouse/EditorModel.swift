@@ -483,7 +483,7 @@ final class EditorModel {
                 }
             }
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 100, "stack": stack]) }
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 98, "stack": stack]) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription
