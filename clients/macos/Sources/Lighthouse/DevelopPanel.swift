@@ -8,10 +8,10 @@ struct DevelopPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HistogramView(histogram: model.histogram)
+                HistogramHost(model: model)
                     .frame(height: 96)
                     .padding(.horizontal, 16).padding(.top, 12)
-                InfoLine(info: model.info, photo: model.photo)
+                InfoHost(model: model)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
                 Divider()
                 ForEach(Develop.sections) { section in
@@ -27,6 +27,17 @@ struct DevelopPanel: View {
             }
         }
     }
+}
+
+/// Each reads its one value of the model, so a new histogram redraws the histogram and not the whole panel.
+struct HistogramHost: View {
+    let model: EditorModel
+    var body: some View { HistogramView(histogram: model.histogram) }
+}
+
+struct InfoHost: View {
+    let model: EditorModel
+    var body: some View { InfoLine(info: model.info, photo: model.photo) }
 }
 
 struct InfoLine: View {

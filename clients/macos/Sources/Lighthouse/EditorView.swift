@@ -79,67 +79,7 @@ struct EditorView: View {
 
     // MARK: - picture
 
-    private var canvas: some View {
-        ZStack {
-            Color(nsColor: .underPageBackgroundColor)
-            if let img = model.displayed {
-                if model.zoom100 { zoomed(img) } else { fitted(img) }
-            }
-            if model.busy {
-                ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(16)
-            }
-            if model.showBefore {
-                Text("Before").font(.callout.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                    .lighthouseGlass(cornerRadius: 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(16)
-            }
-        }
-    }
-
-    private func fitted(_ img: NSImage) -> some View {
-        ZStack {
-            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel(model.photo.name)
-            if model.showClipping, let c = model.clipping, !model.showBefore {
-                Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
-            }
-        }
-        .overlay { MaskOverlay(model: model, imageSize: img.size) }
-        .padding(12)
-        .background(GeometryReader { geo in
-            Color.clear.onChange(of: geo.size, initial: true) { _, size in
-                let scale = NSScreen.main?.backingScaleFactor ?? 2
-                if img.size.width > 0, img.size.height > 0 {
-                    model.fitLevel = min((size.width - 24) / (img.size.width / scale), (size.height - 24) / (img.size.height / scale))
-                }
-            }
-        })
-        .onTapGesture(count: 2) { model.zoom100 = true }
-    }
-
-    /// 1 image pixel to 1 screen pixel, scrollable.
-    private func zoomed(_ img: NSImage) -> some View {
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let size = CGSize(width: img.size.width / scale * model.zoomLevel, height: img.size.height / scale * model.zoomLevel)
-        return GeometryReader { geo in
-            ScrollView([.horizontal, .vertical]) {
-                ZStack {
-                    Image(nsImage: img).resizable().interpolation(model.zoomLevel > 2 ? .none : .high)
-                        .frame(width: size.width, height: size.height)
-                    if model.showClipping, let c = model.clipping, !model.showBefore {
-                        Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
-                    }
-                }
-                .frame(minWidth: geo.size.width, minHeight: geo.size.height)     // centered while smaller than the window
-                .onTapGesture(count: 2) { model.zoom100 = false }
-            }
-        }
-        .background(ZoomWheel { model.zoomBy($0) })
-        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(Foundation.log(Double(v.magnification)) / Foundation.log(1.25)) })
-    }
+    private var canvas: some View { EditorCanvas(model: model) }
 
     // MARK: - keys and toolbar
 
@@ -233,4 +173,72 @@ extension Notification.Name {
     static let copySettings = Notification.Name("LighthouseCopySettings")
     static let pasteSettings = Notification.Name("LighthousePasteSettings")
     static let resetEdits = Notification.Name("LighthouseResetEdits")
+}
+
+/// The picture and what is drawn on it. It is a view of its own so that a new picture (many a second while a slider moves)
+/// redraws this and not the toolbar, the panel and the filmstrip with it.
+struct EditorCanvas: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .underPageBackgroundColor)
+            if let img = model.displayed {
+                if model.zoom100 { zoomed(img) } else { fitted(img) }
+            }
+            if model.busy {
+                ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(16)
+            }
+            if model.showBefore {
+                Text("Before").font(.callout.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                    .lighthouseGlass(cornerRadius: 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(16)
+            }
+        }
+    }
+
+    private func fitted(_ img: NSImage) -> some View {
+        ZStack {
+            Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+                .accessibilityLabel(model.photo.name)
+            if model.showClipping, let c = model.clipping, !model.showBefore {
+                Image(nsImage: c).resizable().aspectRatio(contentMode: .fit)
+            }
+        }
+        .overlay { MaskOverlay(model: model, imageSize: img.size) }
+        .padding(12)
+        .background(GeometryReader { geo in
+            Color.clear.onChange(of: geo.size, initial: true) { _, size in
+                let scale = NSScreen.main?.backingScaleFactor ?? 2
+                if img.size.width > 0, img.size.height > 0 {
+                    model.fitLevel = min((size.width - 24) / (img.size.width / scale), (size.height - 24) / (img.size.height / scale))
+                }
+            }
+        })
+        .onTapGesture(count: 2) { model.zoom100 = true }
+    }
+
+    /// 1 image pixel to 1 screen pixel, scrollable.
+    private func zoomed(_ img: NSImage) -> some View {
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let size = CGSize(width: img.size.width / scale * model.zoomLevel, height: img.size.height / scale * model.zoomLevel)
+        return GeometryReader { geo in
+            ScrollView([.horizontal, .vertical]) {
+                ZStack {
+                    Image(nsImage: img).resizable().interpolation(model.zoomLevel > 2 ? .none : .high)
+                        .frame(width: size.width, height: size.height)
+                    if model.showClipping, let c = model.clipping, !model.showBefore {
+                        Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
+                    }
+                }
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height)     // centered while smaller than the window
+                .onTapGesture(count: 2) { model.zoom100 = false }
+            }
+        }
+        .background(ZoomWheel { model.zoomBy($0) })
+        .gesture(MagnifyGesture().onEnded { v in model.zoomBy(Foundation.log(Double(v.magnification)) / Foundation.log(1.25)) })
+    }
 }
