@@ -54,10 +54,14 @@ final class EditorModel {
     /// (a Retina screen has twice the window's size in points), never more than the photo has.
     private var fitSize: Int {
         let edge = max(info?.width ?? 0, info?.height ?? 0)
-        // never fewer pixels than the picture shown first (the screen-size view), or the sharp one would look like a step down
-        guard edge > 0, fitLevel != 1.0 else { return min(Self.viewSize, max(edge, 1600)) }   // 1.0 is what it is before the view has measured
-        let shown = max(Int(fitLevel * Double(edge) * (NSScreen.main?.backingScaleFactor ?? 2)), Self.viewSize)
-        return max(1600, min(shown, edge, Self.maxPreview))
+        // never fewer pixels than the picture shown first (the screen-size view), or the sharp one would look like a step
+        // down. The photo's size is not known until its metadata has arrived, which is after the first preview is asked for
+        // (asking for 1600 then made the sharp picture softer than the view it replaced)
+        var want = Self.viewSize
+        if edge > 0, fitLevel != 1.0 {      // 1.0 is what it is before the view has measured
+            want = max(want, Int(fitLevel * Double(edge) * (NSScreen.main?.backingScaleFactor ?? 2)))
+        }
+        return min(want, edge > 0 ? edge : Self.maxPreview, Self.maxPreview)
     }
 
     /// Zoom by `steps` notches of 1.25x. Below the fit size it goes back to Fit.
