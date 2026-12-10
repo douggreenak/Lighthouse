@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.9
+
+- Dragging a slider no longer queues behind the save of the last move. The app saved each change by asking for a small render, which decodes the whole photo (1.7 s at 45 megapixels) and held up the next preview. The engine has a new `commit_edit` call that only saves (12 ms), and every client edit on macOS uses it. The saved history and the pictures are identical to the render path.
+- macOS: pictures and thumbnails are turned into bitmaps off the main thread, so drawing a preview no longer decodes a JPEG on the thread that handles the mouse.
+
 ## 1.0.8
 
 - Much faster sliders and photo switching, found by measuring the app instead of guessing:
