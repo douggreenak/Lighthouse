@@ -20,7 +20,7 @@ final class EditorModel {
     var image: NSImage? {
         didSet {
             // LIGHTHOUSE_TRACE_IMAGE=<file>: what the viewer showed and when (for chasing a picture that changes quality)
-            guard let path = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"], let img = image,
+            guard let path = Self.tracePath, let img = image,
                   let rep = img.representations.first else { return }
             var line = String(format: "%.3f %@ pixels %dx%d points %dx%d\n", Date().timeIntervalSince1970, traceNote, rep.pixelsWide, rep.pixelsHigh, Int(img.size.width), Int(img.size.height))
             if traceNote.isEmpty { line += Thread.callStackSymbols.prefix(7).joined(separator: "\n") + "\n" }
@@ -29,6 +29,7 @@ final class EditorModel {
         }
     }
     @ObservationIgnored var traceNote = ""
+    private static let tracePath = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"]
     var before: NSImage?
     var showBefore = false { didSet { if showBefore { Task { await loadBefore() } } } }
     var histogram: Histogram?
