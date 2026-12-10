@@ -60,6 +60,9 @@ void dt_bridge_preview_interrupt(int newsize);
 /** true once if the last preview was stopped by dt_bridge_preview_interrupt (the caller then reports it as cancelled) */
 gboolean dt_bridge_preview_cancelled(void);
 
+/** save a stack onto a library image without rendering it (see dt_bridge_render_png, which also saves one) */
+gboolean dt_bridge_commit_edit(int imgid, void *stack_jsonarray, char **err);
+
 /** a screen-sized JPEG of a library image as saved, cached on disk like the thumbnails (see dt_bridge_thumbnail_png) */
 gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gboolean *cached, char **err);
 

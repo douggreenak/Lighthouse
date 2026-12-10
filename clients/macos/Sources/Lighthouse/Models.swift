@@ -637,7 +637,7 @@ final class LibraryModel {
         merged.merge(values) { _, new in new }
         let stack = curves + Develop.stack(for: merged)
         for p in photos {
-            _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
+            _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             photoEdited(p)
         }
         message = "Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
@@ -849,7 +849,7 @@ final class LibraryModel {
             if stack.isEmpty { message = "The copied settings have nothing in \(section.title)"; return }
         }
         for p in photos {
-            _ = try? await engine.call("render", ["input": ["imgid": p.id], "width": 64, "height": 64, "stack": stack])
+            _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             photoEdited(p)
         }
         message = "Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")"

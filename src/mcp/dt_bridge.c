@@ -1740,6 +1740,37 @@ static cairo_surface_t *_render_surface(const char *path, int imgid_in, int widt
   return surf;
 }
 
+// save a stack onto an image: the first half of a render, without the rendering. A client saves a slider move
+// a moment after it stops, and the render that used to carry the save took the engine 1.7 s on a 45 megapixel photo
+// (it decodes the whole image) while the next drag waited behind it
+gboolean dt_bridge_commit_edit(int imgid_in, void *stack_jsonarray, char **err)
+{
+  if(imgid_in <= 0) { _seterr(err, "commit_edit: imgid is required"); return FALSE; }
+  const dt_image_t *img = dt_image_cache_get(imgid_in, 'r');
+  const gboolean developed = img && (img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED);
+  if(img) dt_image_cache_read_release(img);
+  if(!developed)
+  {
+    // the first render of an image applies its automatic modules and marks it so; saving alone leaves that mark
+    // unset, and the picture saved then differs from what a render saves. So the once-only cost stays with the first
+    // save (a client that has already made the photo's view or thumbnail has paid it)
+    cairo_surface_t *surf = _render_surface(NULL, imgid_in, 64, 64, (JsonArray *)stack_jsonarray, FALSE, -1, err);
+    if(!surf) return FALSE;
+    cairo_surface_destroy(surf);
+    return TRUE;
+  }
+  dt_mcp_scratch_t sc = { FALSE, NO_FILMID, NULL, { NULL, FALSE } };
+  const dt_imgid_t work = _resolve_input(NULL, imgid_in, &sc, err);
+  if(!dt_is_valid_imgid(work)) return FALSE;
+  dt_mcp_pristine_t pr;
+  _pristine_hold(sc.active ? NO_IMGID : work, &pr);
+  int history_end = -1;
+  const gboolean ok = _commit_stack(work, (JsonArray *)stack_jsonarray, FALSE, &history_end, sc.active, err);
+  _pristine_release(&pr);
+  if(sc.active) _drop_scratch(&sc);
+  return ok;
+}
+
 static cairo_status_t _png_writer(void *closure, const unsigned char *data,
                                   unsigned int length)
 {

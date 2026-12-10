@@ -580,15 +580,14 @@ final class EditorModel {
         for i in locals.indices { locals[i].commit(localEntries) }
         spotSet.commit(spotEntries)
         locals.removeAll { $0.removed }
-        _ = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 64, "height": 64,
-                                              "stack": curveEntries + stack + localEntries + spotEntries])
+        _ = try? await engine.call("commit_edit", ["imgid": photo.id, "stack": curveEntries + stack + localEntries + spotEntries])
         library.photoEdited(photo)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }
         dirtyOps = []
         if !changed.isEmpty {
             for other in library.syncTargets(for: photo) {
-                _ = try? await engine.call("render", ["input": ["imgid": other.id], "width": 64, "height": 64, "stack": changed])
+                _ = try? await engine.call("commit_edit", ["imgid": other.id, "stack": changed])
                 library.photoEdited(other)
             }
         }
