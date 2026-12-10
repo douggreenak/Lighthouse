@@ -143,6 +143,9 @@ struct EditorView: View {
             .pickerStyle(.segmented).help("Fit or 100% (Z)")
         }
         ToolbarItemGroup {
+            Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
+                .help("Set the tone sliders to recommended values for this photo (⌘U)")
+                .keyboardShortcut("u", modifiers: .command)
             Button { showPresets.toggle() } label: { Label("Presets", systemImage: "wand.and.stars") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {

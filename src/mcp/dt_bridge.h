@@ -61,6 +61,7 @@ void dt_bridge_preview_interrupt(int newsize);
 gboolean dt_bridge_preview_cancelled(void);
 
 /** save a stack onto a library image without rendering it (see dt_bridge_render_png, which also saves one) */
+char *dt_bridge_auto_settings_json(int imgid, char **err);
 gboolean dt_bridge_commit_edit(int imgid, void *stack_jsonarray, char **err);
 
 /** a screen-sized JPEG of a library image as saved, cached on disk like the thumbnails (see dt_bridge_thumbnail_png) */

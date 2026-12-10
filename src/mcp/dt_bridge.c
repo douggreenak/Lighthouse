@@ -2504,6 +2504,134 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   return ok;
 }
 
+// sRGB code value (0..1) to linear light and back
+static double _srgb_to_lin(const double v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+static double _lin_to_srgb(const double l)
+{
+  const double c = l < 0 ? 0 : (l > 1 ? 1 : l);
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+// recommended values for the basic tone sliders of a photo, from how its unedited picture is spread between black and white.
+// the numbers are in the clients' slider units (exposure in EV, the rest -100..100). Judged on the picture as imported
+// (history end 0), so asking again gives the same answer whatever has been done to the photo since
+char *dt_bridge_auto_settings_json(const int imgid, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "auto_settings: imgid is required"); return NULL; }
+  cairo_surface_t *surf = _render_surface(NULL, imgid, 512, 512, NULL, FALSE, 0, err);
+  if(!surf) return NULL;
+  cairo_surface_flush(surf);
+  const int w = cairo_image_surface_get_width(surf);
+  const int h = cairo_image_surface_get_height(surf);
+  const int stride = cairo_image_surface_get_stride(surf);
+  const unsigned char *data = cairo_image_surface_get_data(surf);
+
+  guint64 hist[256];
+  memset(hist, 0, sizeof(hist));
+  guint64 total = 0;
+  for(int y = 0; y < h; y++)
+  {
+    const uint32_t *row = (const uint32_t *)(data + (size_t)y * stride);
+    for(int x = 0; x < w; x++)
+    {
+      const uint32_t px = row[x];
+      const int r = (px >> 16) & 0xff, g = (px >> 8) & 0xff, b = px & 0xff;
+      hist[(int)(0.2126 * r + 0.7152 * g + 0.0722 * b + 0.5)]++;
+      total++;
+    }
+  }
+  cairo_surface_destroy(surf);
+  if(!total) { _seterr(err, "auto_settings: empty picture"); return NULL; }
+
+  // where the darkest 0.5 %, the middle and the brightest 0.5 % of the pixels are, as 0..1 code values
+  double lo = 0, mid = 0, hi = 1;
+  {
+    guint64 acc = 0;
+    gboolean a = FALSE, b = FALSE, c = FALSE;
+    for(int v = 0; v < 256; v++)
+    {
+      acc += hist[v];
+      if(!a && acc * 200 >= total) { lo = v / 255.0; a = TRUE; }
+      if(!b && acc * 2 >= total) { mid = v / 255.0; b = TRUE; }
+      if(!c && acc * 200 >= total * 199) { hi = v / 255.0; c = TRUE; }
+    }
+  }
+
+  // exposure: bring the middle toward a mid-grey, partly (a dark scene stays darker than a bright one), and never so far
+  // that the brightest part would run well past white (the whites slider takes what is left)
+  double ev = 0;
+  {
+    const double want = _srgb_to_lin(0.45), have = _srgb_to_lin(fmax(mid, 0.02));
+    ev = 0.7 * log2(want / have);
+    const double head = log2(1.12 / fmax(_srgb_to_lin(hi), 0.01));
+    if(ev > head) ev = head;
+    // a picture that already reaches white is not darkened for its middle's sake: that would only be undone by Whites
+    if(hi > 0.88) ev = fmax(ev, log2(_srgb_to_lin(0.88) / _srgb_to_lin(hi)));
+    ev = fmax(-2.0, fmin(1.5, ev));
+    if(fabs(ev) < 0.1) ev = 0;
+  }
+  const double gain = pow(2.0, ev);
+
+  // the same picture after that exposure, as code values
+  double hist2[256];
+  memset(hist2, 0, sizeof(hist2));
+  for(int v = 0; v < 256; v++)
+  {
+    const double e = _lin_to_srgb(_srgb_to_lin(v / 255.0) * gain);
+    hist2[(int)(e * 255.0 + 0.5)] += (double)hist[v];
+  }
+  const double lo2 = _lin_to_srgb(_srgb_to_lin(lo) * gain), hi2 = _lin_to_srgb(_srgb_to_lin(hi) * gain);
+  double dark = 0, bright = 0;
+  for(int v = 0; v < 256; v++)
+  {
+    if(v < 0.16 * 255) dark += hist2[v];
+    if(v > 0.92 * 255) bright += hist2[v];
+  }
+  dark /= (double)total;
+  bright /= (double)total;
+
+  double whites = 0, blacks = 0, shadows = 0, highlights = 0, contrast = 0;
+  if(hi2 < 0.92) whites = fmin(60.0, (0.96 - hi2) * 250.0);
+  else if(bright > 0.01) whites = -fmin(40.0, bright * 400.0);
+  if(lo2 > 0.05) blacks = -fmin(60.0, (lo2 - 0.02) * 400.0);          // a negative Blacks deepens the black point
+  shadows = fmin(55.0, dark * 100.0);
+  highlights = -fmin(60.0, bright * 600.0);
+  const double spread = hi2 - lo2;
+  if(spread < 0.78) contrast = fmin(30.0, (0.86 - spread) * 100.0);
+
+  JsonBuilder *jb = json_builder_new();
+  json_builder_begin_object(jb);
+  json_builder_set_member_name(jb, "values");
+  json_builder_begin_object(jb);
+#define PUT(k, v) do { json_builder_set_member_name(jb, k); json_builder_add_double_value(jb, round((v) * 100.0) / 100.0); } while(0)
+  PUT("exposure.exposure", ev);
+  PUT("colorbalancergb.contrast", round(contrast));
+  PUT("shadhi.highlights", round(highlights));
+  PUT("shadhi.shadows", round(shadows));
+  PUT("toneequal.whites", round(whites));
+  PUT("exposure.black", round(blacks));
+#undef PUT
+  json_builder_end_object(jb);
+  json_builder_set_member_name(jb, "analysis");
+  json_builder_begin_object(jb);
+  json_builder_set_member_name(jb, "median");
+  json_builder_add_double_value(jb, mid);
+  json_builder_set_member_name(jb, "black");
+  json_builder_add_double_value(jb, lo);
+  json_builder_set_member_name(jb, "white");
+  json_builder_add_double_value(jb, hi);
+  json_builder_end_object(jb);
+  json_builder_end_object(jb);
+  JsonGenerator *gen = json_generator_new();
+  JsonNode *root = json_builder_get_root(jb);
+  json_generator_set_root(gen, root);
+  char *out = json_generator_to_data(gen, NULL);
+  json_node_free(root);
+  g_object_unref(gen);
+  g_object_unref(jb);
+  return out;
+}
+
 char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int height,
                                  void *stack_jsonarray, gboolean disable_tone_mappers,
                                  int history_end, char **err)

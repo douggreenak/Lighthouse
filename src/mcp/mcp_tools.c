@@ -234,6 +234,21 @@ static JsonNode *_tool_commit_edit(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_auto_settings(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_auto_settings_json(_arg_int(args, "imgid", 0), &err);
+  if(!json)
+  {
+    JsonNode *r = _text_result(err ? err : "auto_settings failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  JsonNode *r = _text_result(json, FALSE);
+  g_free(json);
+  return r;
+}
+
 static JsonNode *_tool_thumbnail(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
@@ -706,6 +721,7 @@ static const mcp_handler_t _handlers[] = {
   { "thumbnail",        _tool_thumbnail },
   { "view",             _tool_view },
   { "commit_edit",      _tool_commit_edit },
+  { "auto_settings",    _tool_auto_settings },
   { "preview",          _tool_preview },
   { "image_stats",      _tool_image_stats },
   { "list_images",      _tool_list_images },
@@ -869,7 +885,7 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
       // must see the library as it really is
       // (these never list the library, so they leave the preview's pipeline alone: a thumbnail, a history read or the
       // save that follows a slider move would otherwise cost the next move a rebuild)
-      if(g_strcmp0(name, "preview") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "get_history")
+      if(g_strcmp0(name, "preview") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "auto_settings") && g_strcmp0(name, "get_history")
          && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
         dt_bridge_preview_release();
       return _handlers[i].fn(arguments);

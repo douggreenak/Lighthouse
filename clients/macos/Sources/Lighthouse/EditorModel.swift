@@ -297,6 +297,22 @@ final class EditorModel {
         changed()
     }
 
+    /// Set the basic tone sliders to what the engine recommends for this photo (it looks at the picture as imported, so
+    /// pressing it again gives the same result). One undo step.
+    func autoAdjust() async {
+        guard let r = try? await engine.call("auto_settings", ["imgid": photo.id]), !r.isError,
+              let json = try? r.decodeJSON() as? [String: Any], let vals = json["values"] as? [String: Double] else {
+            status = "Auto could not read this photo"
+            return
+        }
+        checkpoint()
+        for (k, v) in vals {
+            values[k] = v
+            dirtyOps.insert(String(k.prefix { $0 != "." }))
+        }
+        changed()
+    }
+
     func resetAll() {
         checkpoint()
         values = Develop.neutralValues()

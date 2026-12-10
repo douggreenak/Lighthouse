@@ -74,7 +74,7 @@ public enum Develop {
         "shadhi.highlights": "Negative recovers detail in the brightest areas, positive brightens them",
         "shadhi.shadows": "Positive opens up detail in the darkest areas, negative deepens them",
         "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
-        "exposure.black": "The black point: positive makes the darkest tones deeper black, negative lifts and fades them",
+        "exposure.black": "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
         "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
         "contrastntexture.gain_coarse": "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
         "hazeremoval.strength": "Positive cuts through haze and fog, negative adds a soft haze",
