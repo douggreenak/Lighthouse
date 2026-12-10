@@ -288,10 +288,14 @@ class LibraryWindow(Adw.ApplicationWindow):
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_grid_key)
         self.grid.add_controller(keys)
-        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
+        scroll = self.scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", self._on_drop)
         scroll.add_controller(drop)
+        wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        wheel.connect("scroll", self._on_strip_wheel)
+        scroll.add_controller(wheel)
         click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
         click.connect("pressed", self._on_right_click)
         self.grid.add_controller(click)
@@ -299,7 +303,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.empty = Adw.StatusPage(
             icon_name="folder-pictures-symbolic", title="No photos yet",
             description="Import a folder of photos to get started.")
-        self.stack = Gtk.Stack()
+        self.stack = Gtk.Stack(vhomogeneous=False)     # else the strip is as tall as the tallest page, the empty-library message
         self.stack.add_named(scroll, "grid")
         self.stack.add_named(self.empty, "empty")
         # shown until the first list arrives, so an empty-looking library is never mistaken for an empty one
@@ -835,6 +839,45 @@ class LibraryWindow(Adw.ApplicationWindow):
         if photo is not None:
             self.open_editor(photo)
 
+    def _on_strip_wheel(self, _ctrl, _dx, dy):
+        """The mouse wheel moves the filmstrip sideways (a vertical wheel has nothing to scroll in a one row strip)."""
+        if self.editor is None:
+            return False
+        adj = self.scroll.get_hadjustment()
+        adj.set_value(adj.get_value() + dy * (self.tile_px + 12))
+        return True
+
+    def _set_strip(self, on):
+        """While editing, the grid is one row of thumbnails that scrolls sideways (the wheel moves it too, as a
+        scrolled window with only a horizontal scrollbar turns the wheel sideways); otherwise it wraps and scrolls down."""
+        if on:
+            if getattr(self, "_grid_tile_px", None) is None:
+                self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
+            self.set_tile_size(STRIP_TILE_PX)
+            self.grid.set_orientation(Gtk.Orientation.HORIZONTAL)   # fills a column first, so with one row per column a single row
+            self.grid.set_min_columns(1)
+            self.grid.set_max_columns(1)
+            self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            h = self.tile_px + 12 + 18                      # a tile, its margins and the scrollbar
+            self.scroll.set_vexpand(False)                    # else the single row is stretched to the height it is given
+            self.scroll.set_propagate_natural_height(True)
+            self.scroll.set_min_content_height(h)
+            self.scroll.set_max_content_height(h)
+            self.stack.set_size_request(-1, h)
+        else:
+            if getattr(self, "_grid_tile_px", None) is not None:
+                self.set_tile_size(self._grid_tile_px)
+                self._grid_tile_px = None
+            self.grid.set_orientation(Gtk.Orientation.VERTICAL)
+            self.grid.set_min_columns(2)
+            self.grid.set_max_columns(12)
+            self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            self.scroll.set_vexpand(True)
+            self.scroll.set_propagate_natural_height(False)
+            self.scroll.set_min_content_height(-1)
+            self.scroll.set_max_content_height(-1)
+            self.stack.set_size_request(-1, -1)
+
     def open_editor(self, photo):
         if self.editor is not None:
             self.editor.close()
@@ -843,7 +886,14 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.editor_slot.set_visible(True)
         self.content_header.set_visible(False)     # the editor has its own bar; one set of window buttons
         self.stack.set_vexpand(False)
-        self.stack.set_size_request(-1, 150)     # the grid becomes a strip
+        self._set_strip(True)
+        if os.environ.get("LIGHTHOUSE_DEBUG_LAYOUT"):
+            def dump():
+                for n, w in (("slot", self.editor_slot), ("stack", self.stack), ("scroll", self.scroll), ("grid", self.grid)):
+                    print(n, "h", w.get_height(), "vexpand", w.get_vexpand(), "computed", w.compute_expand(Gtk.Orientation.VERTICAL),
+                          "min/nat", w.measure(Gtk.Orientation.VERTICAL, -1)[:2], flush=True)
+                return False
+            GLib.timeout_add(3000, dump)
         self.editor.grab_focus()
 
     def close_editor(self):
@@ -853,7 +903,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.editor_slot.set_child(None)
         self.editor_slot.set_visible(False)
         self.content_header.set_visible(True)
-        self.stack.set_size_request(-1, -1)
+        self._set_strip(False)
         self.stack.set_vexpand(True)
         self.grid.grab_focus()
 
@@ -1249,6 +1299,9 @@ class LibraryWindow(Adw.ApplicationWindow):
 def default_recents():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return projects.Recents(os.path.join(base, "lighthouse", "recent-projects.json"))
+
+
+STRIP_TILE_PX = 104      # a thumbnail in the editor's filmstrip
 
 
 class LighthouseApp(Adw.Application):
