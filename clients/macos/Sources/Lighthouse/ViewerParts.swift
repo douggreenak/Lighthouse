@@ -83,6 +83,7 @@ struct Filmstrip: View {
         }
         .frame(height: 78)
         .background(.bar)
+        .background(SidewaysWheel())
     }
 }
 
