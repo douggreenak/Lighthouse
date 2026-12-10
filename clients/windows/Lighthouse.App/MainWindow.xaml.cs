@@ -653,7 +653,7 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
-        GridRow.Height = new GridLength(224);              // a tile is about 200 high, plus the grid's padding
+        GridRow.Height = new GridLength(178);              // a strip tile is about 145 high, plus the grid's padding and scroll bar
         SetFilmstrip(true);
         PageHeader.Visibility = Visibility.Collapsed;      // the editor has its own toolbar; the room goes to the photo
         _editor.Focus(FocusState.Programmatic);
@@ -662,6 +662,10 @@ public sealed partial class MainWindow : Window
     /// <summary>While editing, the grid is one row of thumbnails that scrolls sideways; otherwise it wraps and scrolls down.</summary>
     private void SetFilmstrip(bool on)
     {
+        _stripTiles = on;
+        PhotoGrid.Padding = on ? new Thickness(11, 6, 11, 10) : new Thickness(20, 4, 20, 16);   // the strip lines up with the photo panel above it
+        foreach (var photo in _photos)
+            if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
         ScrollViewer.SetHorizontalScrollBarVisibility(PhotoGrid, on ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
         ScrollViewer.SetHorizontalScrollMode(PhotoGrid, on ? ScrollMode.Enabled : ScrollMode.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(PhotoGrid, on ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);

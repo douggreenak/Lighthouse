@@ -64,11 +64,16 @@ public sealed partial class MainWindow
             if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
     }
 
+    /// <summary>The width of a tile in the editor's filmstrip: small, so the photo keeps the room.</summary>
+    private const double StripTileWidth = 150;
+    private bool _stripTiles;
+
     private void SizeTile(DependencyObject container)
     {
         if (container is not GridViewItem { ContentTemplateRoot: FrameworkElement tile }) return;
-        tile.Width = SizeSlider.Value;
-        if (tile is StackPanel sp && sp.Children.FirstOrDefault() is Border art) art.Height = SizeSlider.Value * 0.75;
+        var width = _stripTiles ? StripTileWidth : SizeSlider.Value;
+        tile.Width = width;
+        if (tile is StackPanel sp && sp.Children.FirstOrDefault() is Border art) art.Height = width * 0.75;
     }
 
     // -- drop to import --------------------------------------------------
