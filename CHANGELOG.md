@@ -2,6 +2,16 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.13
+
+- Dragging a slider on macOS no longer stutters. The picture is drawn by a layer that is handed each new image directly, and each slider watches its own value, so a new picture or a moved slider redraws only itself. On the test Mac the interface waits about 40 % less for the main thread while a slider is dragged, and it shows about a third more pictures.
+- Auto: a button (Cmd/Ctrl+U) that sets Exposure, Contrast, Highlights, Shadows, Whites and Blacks to values the engine recommends from how the picture's tones are spread. It judges the picture as imported, so pressing it again gives the same answer, and it is one undo step. On every system.
+- Every slider has its own reset button, which shows once the slider has moved, and a tool-tip saying what it does. Double-click the name still resets it.
+- macOS sliders show where the default is: a tick, a fill that runs from the default to the thumb, and a small magnet that lands the thumb on it.
+- Temp is centered on its default (6500 K) on every system.
+- Zoom: pinch on a trackpad, or hold Option or Command (Ctrl or Alt on Windows and GNOME) and scroll. A plain scroll now pans the zoomed photo instead of zooming it.
+- Windows: the toolbar says Crop, so Auto fits.
+
 ## 1.0.12
 
 - The filmstrip under the photo in the editor scrolls sideways on every system, in one row of small tiles. On GNOME it was the whole grid squeezed into a third of the window and scrolled up and down; the mouse wheel now moves it sideways there and on macOS, as it already did on Windows.
