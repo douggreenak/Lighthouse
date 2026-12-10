@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.10
+
+- Fixed thumbnails with red and blue swapped (blue sky orange, ice yellow) on pictures that had not been edited yet. They came from darktable's thumbnail cache, whose pixels are laid out in the other order, and were written to the library's thumbnail files as they were. Those files are made again.
+
 ## 1.0.9
 
 - Dragging a slider no longer queues behind the save of the last move. The app saved each change by asking for a small render, which decodes the whole photo (1.7 s at 45 megapixels) and held up the next preview. The engine has a new `commit_edit` call that only saves (12 ms), and every client edit on macOS uses it. The saved history and the pictures are identical to the render path.

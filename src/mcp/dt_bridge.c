@@ -1866,7 +1866,8 @@ static char *_thumbnail_cache_file(int imgid, int size)
   dt_loc_get_user_cache_dir(cachedir, sizeof(cachedir));
   char *dir = g_build_filename(cachedir, "thumbnails", NULL);
   g_mkdir_with_parents(dir, 0755);
-  char *name = g_strdup_printf("%d-%d-%s.png", imgid, size, sum);
+  // "-c" marks files written after the red/blue fix to the mipmap thumbnails; older ones are never read again
+  char *name = g_strdup_printf("%d-%d-%s-c.png", imgid, size, sum);
   char *file = g_build_filename(dir, name, NULL);
   g_free(name);
   g_free(sum);
@@ -1902,6 +1903,19 @@ static gboolean _thumbnail_from_mipmap(int imgid, int size, uint8_t **png_out, s
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
     cairo_paint(cr);
     cairo_destroy(cr);
+    // the mipmap holds its pixels as R,G,B,x bytes while a cairo RGB24 surface reads B,G,R,x, so the picture came out
+    // with red and blue swapped (blue skies orange). swap them back before the PNG is written
+    cairo_surface_flush(dst);
+    unsigned char *px = cairo_image_surface_get_data(dst);
+    const int stride = cairo_image_surface_get_stride(dst);
+    for(int y = 0; y < h; y++)
+      for(int x = 0; x < w; x++)
+      {
+        unsigned char *q = px + (size_t)y * stride + 4 * (size_t)x, t = q[0];
+        q[0] = q[2];
+        q[2] = t;
+      }
+    cairo_surface_mark_dirty(dst);
     GByteArray *buf = g_byte_array_new();
     if(cairo_surface_write_to_png_stream(dst, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
     {
