@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.11
+
+- macOS: the picture no longer gets fuzzier a second after a photo opens. The screen-size picture shown first is 2560 px wide on a large screen, and the sharp picture that replaced it was asked for at 1600 px, because the photo's size is not known yet when it is requested. It is now never smaller than the first picture.
+
 ## 1.0.10
 
 - The picture in the viewer is now visually lossless once it has loaded. It was a quality 90 JPEG with half the color resolution, which softened edges and fine color detail and looked like a step down from the original. The sharp picture and the screen-size picture shown first are now quality 98 with every color sample (48.6 dB against the lossless picture, 43.6 dB before; above about 45 dB the eye cannot tell), and the sharp one is never smaller than the first. The picture while a slider moves stays a fast, lower-quality draft until you let go. The pictures kept on disk are about 3 times bigger; quality 100 was tried and decoded twice as slowly for no visible gain.
