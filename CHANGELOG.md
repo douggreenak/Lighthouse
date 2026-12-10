@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.14
+
+- Crop on the picture, as in Lightroom, on every system: press Crop (or C) and a frame appears over the whole photo with a rule-of-thirds grid. Drag a corner or an edge to resize it, drag inside to move it, drag outside to draw a new one. Pick a shape (Free, Original, 1:1, 4:5, 3:2, 16:9 and more) and the frame keeps it as you drag, turn it between landscape and portrait, straighten with the Angle slider, Reset, and Done (Enter) to apply. The crop sliders in the Geometry panel follow the frame.
+- macOS: Presets has its own toolbar icon, apart from Auto.
+- Docs: Auto, the slider resets and hints, zoom with the scroll wheel and pinch, and the crop tool.
+
 ## 1.0.13
 
 - Dragging a slider on macOS no longer stutters. The picture is drawn by a layer that is handed each new image directly, and each slider watches its own value, so a new picture or a moved slider redraws only itself. On the test Mac the interface waits about 40 % less for the main thread while a slider is dragged, and it shows about a third more pictures.

@@ -13,6 +13,8 @@ On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt
 | `N` | Survey the selected photos. |
 | `Ctrl+A` | Select all. |
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo. |
+| `Ctrl+U` (`Cmd+U` on macOS) | Auto: set the tone sliders to recommended values. |
+| `C` | Crop and straighten on the picture; `Enter` applies it, `Esc` leaves it. |
 | `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
 | `Esc` | Close the viewer and go back to the library (the back button does the same). |
 
