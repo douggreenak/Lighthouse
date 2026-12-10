@@ -43,8 +43,9 @@ final class EditorModel {
     /// (a Retina screen has twice the window's size in points), never more than the photo has.
     private var fitSize: Int {
         let edge = max(info?.width ?? 0, info?.height ?? 0)
-        guard edge > 0, fitLevel != 1.0 else { return 1600 }      // 1.0 is what it is before the view has measured
-        let shown = Int(fitLevel * Double(edge) * (NSScreen.main?.backingScaleFactor ?? 2))
+        // never fewer pixels than the picture shown first (the screen-size view), or the sharp one would look like a step down
+        guard edge > 0, fitLevel != 1.0 else { return min(Self.viewSize, max(edge, 1600)) }   // 1.0 is what it is before the view has measured
+        let shown = max(Int(fitLevel * Double(edge) * (NSScreen.main?.backingScaleFactor ?? 2)), Self.viewSize)
         return max(1600, min(shown, edge, Self.maxPreview))
     }
 
@@ -482,7 +483,7 @@ final class EditorModel {
                 }
             }
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "stack": stack]) }
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 100, "stack": stack]) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription

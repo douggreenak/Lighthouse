@@ -1826,6 +1826,10 @@ static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t *
   cinfo.in_color_space = JCS_RGB;
   jpeg_set_defaults(&cinfo);
   jpeg_set_quality(&cinfo, quality, TRUE);
+  // the default halves the colors' resolution (4:2:0), which softens fine colored detail and edges; a picture asked
+  // for at high quality keeps every color sample
+  if(quality >= 95)
+    for(int c = 0; c < 3; c++) cinfo.comp_info[c].h_samp_factor = cinfo.comp_info[c].v_samp_factor = 1;
   jpeg_start_compress(&cinfo, TRUE);
   unsigned char *row = g_malloc((size_t)w * 3);
   while(cinfo.next_scanline < cinfo.image_height)
@@ -1996,7 +2000,7 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
   *cached = FALSE;
   cairo_surface_t *surf = _render_surface(NULL, imgid, size, size, NULL, FALSE, -1, err);
   if(!surf) return FALSE;
-  const gboolean ok = _encode_jpeg(surf, 90, out, len);
+  const gboolean ok = _encode_jpeg(surf, 100, out, len);
   cairo_surface_destroy(surf);
   if(!ok) { _seterr(err, "JPEG encoding failed"); return FALSE; }
   // an undeveloped image gets its auto-applied history on the first render, so the key is derived again
@@ -2359,6 +2363,10 @@ void dt_bridge_preview_sweep(void)
   _xmp_unmute(&mute);
 }
 
+// the quality of the next preview's JPEG; the engine serves one request at a time, so a setter before the call is enough
+static int _preview_jpeg_quality = 90;
+void dt_bridge_preview_set_jpeg_quality(int q) { _preview_jpeg_quality = CLAMP(q, 1, 100); }
+
 static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                              uint8_t **png_out, size_t *png_len, char **err);
 
@@ -2462,7 +2470,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   if(jpeg)
   {
     // a PNG of a 1600 px preview takes about 0.6 s to compress, six times the render; a JPEG takes a few ms
-    ok = _encode_jpeg(surf, 90, png_out, png_len);
+    ok = _encode_jpeg(surf, _preview_jpeg_quality, png_out, png_len);
     if(!ok) _seterr(err, "JPEG encoding failed");
   }
   else
