@@ -60,7 +60,7 @@ struct SectionView: View {
         _open = AppStorage(wrappedValue: section.id == "basic", "section.\(section.id)")
     }
 
-    private var edited: Bool { Develop.isEdited(section, model.values) }
+    private var edited: Bool { section.params.contains { !$0.isNeutral(model.cell($0.key).value) } }
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
@@ -103,7 +103,7 @@ struct DevSlider: View {
     @State private var dragging = false
 
     var body: some View {
-        let value = live ?? model.values[param.key] ?? param.neutral
+        let value = live ?? model.cell(param.key).value
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(param.label)

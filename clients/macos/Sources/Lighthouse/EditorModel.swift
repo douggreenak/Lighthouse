@@ -4,6 +4,12 @@ import LighthouseCore
 import Observation
 import SwiftUI
 
+/// One slider's value, observable on its own.
+@Observable final class ValueCell {
+    var value: Double
+    init(_ value: Double) { self.value = value }
+}
+
 /// State of the viewer: slider values, the picture on screen, and saving.
 @MainActor @Observable
 final class EditorModel {
@@ -11,7 +17,25 @@ final class EditorModel {
     private let engine: Engine
     private let library: LibraryModel
 
-    var values = Develop.neutralValues()
+    /// The slider values. They are not observed as one thing: a dictionary that is observed makes every view that read any entry
+    /// of it redraw when one entry changes, so dragging a slider redrew all of the panel. Each slider watches its own `cell`.
+    @ObservationIgnored var values = Develop.neutralValues() { didSet { publishValues(old: oldValue) } }
+    @ObservationIgnored private var cells: [String: ValueCell] = [:]
+
+    /// The observable value of one slider; reading it makes a view depend on that slider alone.
+    func cell(_ key: String) -> ValueCell {
+        if let c = cells[key] { return c }
+        let c = ValueCell(values[key] ?? 0)
+        cells[key] = c
+        return c
+    }
+
+    private func publishValues(old: [String: Double]) {
+        for (k, v) in values where old[k] != v {
+            let c = cell(k)
+            if c.value != v { c.value = v }
+        }
+    }
     /// For measuring: how long after this viewer opened a picture that is not the thumbnail was first on screen.
     @ObservationIgnored let opened = ContinuousClock.now
     @ObservationIgnored var firstPictureMs: Double?
