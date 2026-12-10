@@ -109,12 +109,6 @@
                           IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging" PointerWheelChanged="OnFilmstripWheel"
                           AllowDrop="True" DragOver="OnGridDragOver" Drop="OnGridDrop" RightTapped="OnGridRightTapped"
                           DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
-                    <GridView.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <!-- centered, so the room left over by whole tiles is split between both sides, not all on the right -->
-                            <ItemsWrapGrid Orientation="Horizontal" HorizontalAlignment="Center" />
-                        </ItemsPanelTemplate>
-                    </GridView.ItemsPanel>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:PhotoItem">
                             <StackPanel x:Name="Tile" Width="210" Spacing="0">
