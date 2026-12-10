@@ -1982,7 +1982,7 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
   if(size > 3600) size = 3600;
 
   char *base = _thumbnail_cache_file(imgid, size);
-  char *file = g_strdup_printf("%.*sv.jpg", (int)(strlen(base) - 3), base);   // ".png" becomes ".v.jpg"
+  char *file = g_strdup_printf("%.*sq.v.jpg", (int)(strlen(base) - 3), base);   // ".png" becomes ".v.jpg"
   g_free(base);
   gchar *data = NULL;
   gsize n = 0;
@@ -2005,7 +2005,7 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
   if(!ok) { _seterr(err, "JPEG encoding failed"); return FALSE; }
   // an undeveloped image gets its auto-applied history on the first render, so the key is derived again
   base = _thumbnail_cache_file(imgid, size);
-  file = g_strdup_printf("%.*sv.jpg", (int)(strlen(base) - 3), base);
+  file = g_strdup_printf("%.*sq.v.jpg", (int)(strlen(base) - 3), base);
   g_free(base);
   g_file_set_contents(file, (const gchar *)*out, *len, NULL);   // a failed write only costs speed
   g_free(file);
