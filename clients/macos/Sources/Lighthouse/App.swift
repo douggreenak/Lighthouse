@@ -25,7 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         let o0 = LibraryModel.shared.options
-        if o0.windowWidth > 0 {      // for screenshots: a bigger window shows more of the app
+        if o0.windowWidth > 0 {      // for screenshots: a bigger window shows more of the app, even taller than the screen
+            if let a = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:))),
+               let b = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.lh_unconstrained(_:to:))) {
+                method_exchangeImplementations(a, b)
+            }
             DispatchQueue.main.async {
                 if let w = NSApp.windows.first(where: { $0.isVisible }) {
                     w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - CGFloat(o0.windowHeight),
@@ -66,6 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LibraryModel.shared.engine?.close()   // exit() skips applicationWillTerminate; the engine writes styles and settings on shutdown
         exit(0)
     }
+}
+
+extension NSWindow {
+    /// Stands in for `constrainFrameRect(_:to:)` when a screenshot asks for a window bigger than the screen.
+    @objc func lh_unconstrained(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 @main
