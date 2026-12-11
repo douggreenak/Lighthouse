@@ -318,6 +318,17 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.stack.set_vexpand(True)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         body.append(self.editor_slot)
+        # a bar above the strip to drag up or down: the thumbnails grow and shrink with it
+        self.strip_grip = Gtk.Box(height_request=10, visible=False, css_classes=["strip-grip"],
+                                  tooltip_text="Drag to resize the filmstrip")
+        self.strip_grip.set_cursor_from_name("ns-resize")
+        self.strip_grip.append(Gtk.Separator(hexpand=True, valign=Gtk.Align.CENTER))
+        grip = Gtk.GestureDrag()
+        grip.connect("drag-begin", lambda *_a: setattr(self, "_grip_from", self.strip_px))
+        grip.connect("drag-update", lambda _g, _dx, dy: self._resize_strip(self._grip_from - dy))
+        grip.connect("drag-end", lambda *_a: self._save_strip_px())
+        self.strip_grip.add_controller(grip)
+        body.append(self.strip_grip)
         body.append(self.stack)
         view = Adw.ToolbarView(content=body)
         view.add_top_bar(header)
@@ -847,24 +858,54 @@ class LibraryWindow(Adw.ApplicationWindow):
         adj.set_value(adj.get_value() + dy * (self.tile_px + 12))
         return True
 
+    _strip_file = os.path.join(GLib.get_user_config_dir(), "lighthouse-gtk-strip")
+
+    @property
+    def strip_px(self):
+        if getattr(self, "_strip_px", None) is None:
+            try:
+                self._strip_px = min(max(int(open(self._strip_file).read().strip()), STRIP_MIN_PX), STRIP_MAX_PX)
+            except (OSError, ValueError):
+                self._strip_px = STRIP_TILE_PX
+        return self._strip_px
+
+    def _save_strip_px(self):
+        try:
+            with open(self._strip_file, "w") as f:
+                f.write(str(self.strip_px))
+        except OSError:
+            pass
+
+    def _resize_strip(self, px):
+        self._strip_px = int(min(max(px, STRIP_MIN_PX), STRIP_MAX_PX))
+        self._fit_strip()
+
+    def _fit_strip(self):
+        self.set_tile_size(self.strip_px)
+        h = self.tile_px + 12 + 18                      # a tile, its margins and the scrollbar
+        self.scroll.set_min_content_height(h)
+        self.scroll.set_max_content_height(h)
+        self.scroll.set_size_request(-1, h)
+        self.stack.set_size_request(-1, h)
+
     def _set_strip(self, on):
         """While editing, the grid is one row of thumbnails that scrolls sideways (the wheel moves it too, as a
         scrolled window with only a horizontal scrollbar turns the wheel sideways); otherwise it wraps and scrolls down."""
         if on:
             if getattr(self, "_grid_tile_px", None) is None:
                 self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
-            self.set_tile_size(STRIP_TILE_PX)
+            self.strip_grip.set_visible(True)
             self.grid.set_orientation(Gtk.Orientation.HORIZONTAL)   # fills a column first, so with one row per column a single row
             self.grid.set_min_columns(1)
             self.grid.set_max_columns(1)
             self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-            h = self.tile_px + 12 + 18                      # a tile, its margins and the scrollbar
             self.scroll.set_vexpand(False)                    # else the single row is stretched to the height it is given
-            self.scroll.set_propagate_natural_height(True)
-            self.scroll.set_min_content_height(h)
-            self.scroll.set_max_content_height(h)
-            self.stack.set_size_request(-1, h)
+            self.scroll.set_propagate_natural_height(False)   # its height is the one set in _fit_strip, not the grid's own
+            self.stack.set_vexpand(False)                     # the strip is as tall as its row, the photo takes the rest
+            self._fit_strip()
         else:
+            self.strip_grip.set_visible(False)
+            self.stack.set_vexpand(True)
             if getattr(self, "_grid_tile_px", None) is not None:
                 self.set_tile_size(self._grid_tile_px)
                 self._grid_tile_px = None
@@ -876,6 +917,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.scroll.set_propagate_natural_height(False)
             self.scroll.set_min_content_height(-1)
             self.scroll.set_max_content_height(-1)
+            self.scroll.set_size_request(-1, -1)
             self.stack.set_size_request(-1, -1)
 
     def open_editor(self, photo):
@@ -1301,7 +1343,8 @@ def default_recents():
     return projects.Recents(os.path.join(base, "lighthouse", "recent-projects.json"))
 
 
-STRIP_TILE_PX = 104      # a thumbnail in the editor's filmstrip
+STRIP_TILE_PX = 72       # a thumbnail in the editor's filmstrip, until the strip is resized
+STRIP_MIN_PX, STRIP_MAX_PX = 44, 220
 
 
 class LighthouseApp(Adw.Application):

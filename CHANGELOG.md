@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.15
+
+- GNOME: the filmstrip under the photo is about half as tall (112 px instead of 211), so the photo gets the room. A bar above it can be dragged up or down to resize the strip from small thumbnails to large ones, and the size is remembered.
+
 ## 1.0.14
 
 - Crop on the picture, as in Lightroom, on every system: press Crop (or C) and a frame appears over the whole photo with a rule-of-thirds grid. Drag a corner or an edge to resize it, drag inside to move it, drag outside to draw a new one. Pick a shape (Free, Original, 1:1, 4:5, 3:2, 16:9 and more) and the frame keeps it as you drag, turn it between landscape and portrait, straighten with the Angle slider, Reset, and Done (Enter) to apply. The crop sliders in the Geometry panel follow the frame.
