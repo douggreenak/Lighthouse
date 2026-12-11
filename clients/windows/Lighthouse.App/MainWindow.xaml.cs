@@ -64,6 +64,8 @@ public sealed partial class MainWindow : Window
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
         AppWindow.Resize(_windowSize ?? new Windows.Graphics.SizeInt32(1280, 800));
         // a picture of the content has no Mica behind it, so give it a plain background of the theme's own
+        // the picture is of the content at the size asked for, which may be bigger than the screen the app is on
+        if (_screenshot is not null && _windowSize is { } big && Content is Grid sized) { sized.Width = big.Width; sized.Height = big.Height; }
         if (_screenshot is not null && Content is Grid root)
             root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
         Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
