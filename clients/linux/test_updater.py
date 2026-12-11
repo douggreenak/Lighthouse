@@ -62,5 +62,14 @@ def main():
     print("updater ok")
 
 
+def test_clean_env():
+    from lighthouse_gtk.updater import clean_env
+    env = clean_env({"APPDIR": "/tmp/.mount_x", "ARGV0": "a", "HOME": "/h", "LD_LIBRARY_PATH": "/tmp/.mount_x/usr/lib:/usr/lib",
+                     "GI_TYPELIB_PATH": "/tmp/.mount_x/usr/lib/girepository"}, "/tmp/.mount_x")
+    assert env == {"HOME": "/h", "LD_LIBRARY_PATH": "/usr/lib"}, env
+    print("clean_env ok")
+
+
 if __name__ == "__main__":
     main()
+    test_clean_env()

@@ -108,5 +108,26 @@ def install(path, target):
     os.remove(path)
 
 
+def clean_env(environ, appdir):
+    """The environment without what the running AppImage set up: the new one gets its own mount, and paths into the old
+    mount (library, schema and plugin paths) would send it to files that are gone."""
+    env = {}
+    for k, v in environ.items():
+        if k in ("APPDIR", "ARGV0", "OWD"):
+            continue
+        if appdir and appdir in v:
+            keep = [part for part in v.split(os.pathsep) if appdir not in part]
+            if not keep:
+                continue
+            v = os.pathsep.join(keep)
+        env[k] = v
+    return env
+
+
 def restart(target):
-    os.execv(target, [target])
+    """Start the new AppImage after this process has gone (it waits a moment for the old mount to be released), then exit."""
+    import subprocess
+    env = clean_env(os.environ, os.environ.get("APPDIR", ""))
+    subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0"', target], env=env, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os._exit(0)

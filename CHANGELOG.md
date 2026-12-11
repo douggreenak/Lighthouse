@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.16
+
+- GNOME: the in-app updater works. Releases never stamped their version into the client, so it always believed it was 1.0.1: the About text and the "newest version" check were wrong, and an update could be offered over and over. The release build now writes the real version, and the restart after an update starts the new AppImage with a clean environment instead of re-executing into the old, unmounted one.
+- GNOME: middle-click (the wheel button) flags or unflags the photo under the pointer, in the grid and in the editor.
+- GNOME: the right-click photo menu opens where you clicked, on the photo you clicked (a photo outside the selection becomes the selection), and no longer leaves a hidden popover behind each time.
+
 ## 1.0.15
 
 - GNOME: the filmstrip under the photo is about half as tall (112 px instead of 211), so the photo gets the room. A bar above it can be dragged up or down to resize the strip from small thumbnails to large ones, and the size is remembered.

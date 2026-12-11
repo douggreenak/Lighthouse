@@ -299,6 +299,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
         click.connect("pressed", self._on_right_click)
         self.grid.add_controller(click)
+        # the wheel's middle button flags the photo under the pointer
+        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE)
+        middle.connect("pressed", self._on_middle_click)
+        self.grid.add_controller(middle)
 
         self.empty = Adw.StatusPage(
             icon_name="folder-pictures-symbolic", title="No photos yet",
@@ -367,6 +371,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         overlay.add_overlay(spinner)
         item.set_child(overlay)
         item._widgets = (pic, stars, dots, spinner)
+        overlay._item = item
 
     def _cell_bind(self, _f, item):
         photo = item.get_item()
@@ -823,8 +828,28 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.import_folder(folder)
         return bool(folders)
 
+    def _photo_at(self, x, y):
+        """The photo under a point of the grid, as (its place in the list, the photo), or (None, None)."""
+        w = self.grid.pick(x, y, Gtk.PickFlags.DEFAULT)
+        while w is not None and w is not self.grid:
+            item = getattr(w, "_item", None)
+            if item is not None and item.get_item() is not None:
+                return item.get_position(), item.get_item()
+            w = w.get_parent()
+        return None, None
+
+    def _on_middle_click(self, _gesture, _n, x, y):
+        """A middle click flags the photo under the pointer (or takes the flag off)."""
+        _pos, photo = self._photo_at(x, y)
+        if photo is not None:
+            self.cull([photo], ("flag",))
+
     def _on_right_click(self, gesture, _n, x, y):
-        """The photo menu: what a right click offers on the photos under it."""
+        """The photo menu, where the pointer is, for the photo under it: a photo outside the selection becomes the selection."""
+        pos, photo = self._photo_at(x, y)
+        if photo is not None and not self.selection.is_selected(pos):
+            self.selection.unselect_all()
+            self.selection.select_item(pos, True)
         picked = self.picked_photos()
         if not picked:
             return
@@ -836,8 +861,15 @@ class LibraryWindow(Adw.ApplicationWindow):
         menu.append("Export…", "win.export-selected")
         menu.append("Show in folder", "win.show-in-folder")
         pop = Gtk.PopoverMenu(menu_model=menu, has_arrow=False)
-        pop.set_parent(self.grid)
-        pop.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
+        # parented to the scrolled window, whose origin does not move: the grid's own can sit scrolled off
+        got = self.grid.translate_coordinates(self.scroll, x, y)
+        sx, sy = got if got else (x, y)
+        pop.set_parent(self.scroll)
+        pop.set_halign(Gtk.Align.START)
+        rect = Gdk.Rectangle()          # the positional constructor leaves every field at zero
+        rect.x, rect.y, rect.width, rect.height = int(sx), int(sy), 1, 1
+        pop.set_pointing_to(rect)
+        pop.connect("closed", lambda p: GLib.idle_add(p.unparent))     # else every click leaves one behind
         pop.popup()
 
     def show_in_folder(self):
@@ -1308,8 +1340,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                 GLib.idle_add(self._update_done, dlg, target, None)
             except InterruptedError:
                 pass
-            except (OSError, ValueError) as e:
-                GLib.idle_add(self._update_done, dlg, target, str(e))
+            except Exception as e:      # whatever went wrong is shown, not lost in the thread
+                GLib.idle_add(self._update_done, dlg, target, str(e) or type(e).__name__)
         threading.Thread(target=work, daemon=True).start()
 
     def _update_done(self, dlg, target, err):

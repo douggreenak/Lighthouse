@@ -173,6 +173,14 @@ jobs:
           git config submodule.src/tests/integration.update none
           git submodule update
           popd
+      - name: Stamp the version into the GNOME client
+        run: |
+          # the client reports this, and the in-app updater compares it with the newest release; left alone it would
+          # say 1.0.1 for ever and offer the update it already has
+          V="${GITHUB_REF_NAME#v}"
+          case "$V" in [0-9]*) ;; *) V="0.0.0+${GITHUB_SHA::7}" ;; esac
+          sed -i "s/^__version__ = .*/__version__ = \"$V\"/" src/clients/linux/lighthouse_gtk/__init__.py
+          grep __version__ src/clients/linux/lighthouse_gtk/__init__.py
       - name: Update Lensfun data
         run: |
           sudo lensfun-update-data
