@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.17
+
+- A new Lighthouse icon on every platform: a cleaner lighthouse with a warm beam on a deep navy tile, drawn to stay readable down to 16 px.
+- The README screenshots show more of the app: they are taken with a larger window (new `--window WxH` option, also usable for your own screenshots).
+
 ## 1.0.16
 
 - GNOME: the in-app updater works. Releases never stamped their version into the client, so it always believed it was 1.0.1: the About text and the "newest version" check were wrong, and an update could be offered over and over. The release build now writes the real version, and the restart after an update starts the new AppImage with a clean environment instead of re-executing into the old, unmounted one.
