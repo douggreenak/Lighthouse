@@ -375,17 +375,22 @@ public sealed partial class EditorView : UserControl
     private void BuildLocalPanel()
     {
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
-        var add = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var add = new Grid { ColumnSpacing = 8, RowSpacing = 8 };      // two by two: a row of four is wider than the tool panel
+        add.ColumnDefinitions.Add(new ColumnDefinition()); add.ColumnDefinitions.Add(new ColumnDefinition());
+        add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         foreach (var (ellipse, text) in new[] { (false, "Add linear gradient"), (true, "Add radial") })
         {
-            var b = new Button { Content = text };
+            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
             b.Click += (_, _) => AddLocal(ellipse);
+            Grid.SetColumn(b, ellipse ? 1 : 0);
             add.Children.Add(b);
         }
-        var brush = new Button { Content = "Add brush" };
+        var brush = new Button { Content = "Add brush", HorizontalAlignment = HorizontalAlignment.Stretch };
         brush.Click += (_, _) => AddLocal(false, true);
+        Grid.SetRow(brush, 1);
         add.Children.Add(brush);
-        var subject = new Button { Content = "Select subject" };
+        var subject = new Button { Content = "Select subject", HorizontalAlignment = HorizontalAlignment.Stretch };
+        Grid.SetRow(subject, 1); Grid.SetColumn(subject, 1);
         ToolTipService.SetToolTip(subject, "Click the subject and Lighthouse outlines it (runs on this computer)");
         subject.Click += async (_, _) => await StartSubject();
         add.Children.Add(subject);
