@@ -198,7 +198,7 @@ public sealed partial class EditorView : UserControl
             var tool = _tools.FirstOrDefault(t => t.Title == title);
             if (tool.Content is null) continue;
             var b = new ToggleButton { Content = short_[title], Tag = title };
-            AutomationProperties.SetName(b, title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             ToolTipService.SetToolTip(b, title);
             b.Click += (_, _) => ShowTool(b.IsChecked == true ? title : null);
             _toolButtons.Add(b);
