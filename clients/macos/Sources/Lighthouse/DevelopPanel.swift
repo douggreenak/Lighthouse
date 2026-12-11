@@ -360,12 +360,16 @@ struct LocalSection: View {
 
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button("Add linear gradient") { model.addLocal(.gradient) }
-                    Button("Add radial") { model.addLocal(.ellipse) }
-                    Button("Add brush") { model.addLocal(.brush) }
-                    Button("Select subject") { model.startSubject() }
-                        .help("Click the subject and Lighthouse outlines it (runs on this computer)")
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        Button("Add linear gradient") { model.addLocal(.gradient) }
+                        Button("Add radial") { model.addLocal(.ellipse) }
+                    }
+                    GridRow {
+                        Button("Add brush") { model.addLocal(.brush) }
+                        Button("Select subject") { model.startSubject() }
+                            .help("Click the subject and Lighthouse outlines it (runs on this computer)")
+                    }
                 }
                 .buttonStyle(.borderless).font(.callout)
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }

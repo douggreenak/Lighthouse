@@ -27,6 +27,16 @@ struct EditorView: View {
         self.onNeighbor = onNeighbor
         self.onOpen = onOpen
         _model = State(initialValue: EditorModel(photo: photo, engine: engine, library: .shared))
+        // for screenshots: `--section local|curve|spots|hsl|grading` opens that tool
+        let start: EditorTool? = switch LibraryModel.shared.options.section {
+        case "local": .masks
+        case "curve": .curve
+        case "spots": .heal
+        case "hsl": .color
+        case "grading": .grading
+        default: nil
+        }
+        _tool = State(initialValue: start)
     }
 
     var body: some View {
