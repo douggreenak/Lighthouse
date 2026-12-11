@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     private double _screenshotDelay = 6;
     private bool _openFirst;
     private bool _zoomFirst;
+    private Windows.Graphics.SizeInt32? _windowSize;
     private bool _cropFirst;
     private readonly List<(string Key, double Value)> _sets = [];
     private string? _addLocal;
@@ -61,7 +62,7 @@ public sealed partial class MainWindow : Window
         PhotoGrid.ItemsSource = _photos;
         BuildFilterControls();
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+        AppWindow.Resize(_windowSize ?? new Windows.Graphics.SizeInt32(1280, 800));
         // a picture of the content has no Mica behind it, so give it a plain background of the theme's own
         if (_screenshot is not null && Content is Grid root)
             root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
@@ -89,6 +90,10 @@ public sealed partial class MainWindow : Window
                 case "--map" when next is not null: _mapAt = next; break;
                 case "--open-first": _openFirst = true; break;     // for screenshots: show the first photo in the viewer
                 case "--zoom": _zoomFirst = true; break;
+                case "--window" when next is not null:          // for screenshots: `--window 1800x1100`, the window's size
+                    var wh = next.ToLowerInvariant().Split('x');
+                    if (wh.Length == 2 && int.TryParse(wh[0], out var ww) && int.TryParse(wh[1], out var wht)) _windowSize = new Windows.Graphics.SizeInt32(ww, wht);
+                    break;
                 case "--crop": _cropFirst = true; break;       // for screenshots: open the crop tool
                 case "--set" when next is not null && next.Split('=') is [var k, var v] && double.TryParse(v, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var num): _sets.Add((k, num)); break;   // for screenshots: move a slider

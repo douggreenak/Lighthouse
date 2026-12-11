@@ -24,6 +24,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
+        let o0 = LibraryModel.shared.options
+        if o0.windowWidth > 0 {      // for screenshots: a bigger window shows more of the app
+            DispatchQueue.main.async {
+                if let w = NSApp.windows.first(where: { $0.isVisible }) {
+                    w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - CGFloat(o0.windowHeight),
+                                      width: CGFloat(o0.windowWidth), height: CGFloat(o0.windowHeight)), display: true)
+                }
+            }
+        }
         if let path = LibraryModel.shared.options.screenshot {
             let o = LibraryModel.shared.options
             // when driving, the library model takes the picture as soon as it has finished

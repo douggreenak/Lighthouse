@@ -1,34 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824" width="1024" height="1024">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0b1d3a"/><stop offset="1" stop-color="#1f4e79"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16324f"/>
+      <stop offset="0.62" stop-color="#0d1f35"/>
+      <stop offset="1" stop-color="#08121f"/>
     </linearGradient>
-    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ffe9a3" stop-opacity="0.95"/><stop offset="1" stop-color="#ffe9a3" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="beamL" x1="1" y1="0" x2="0" y2="0">
-      <stop offset="0" stop-color="#ffe9a3" stop-opacity="0.95"/><stop offset="1" stop-color="#ffe9a3" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#fff6cc" stop-opacity="0.9"/><stop offset="1" stop-color="#fff6cc" stop-opacity="0"/>
+    <radialGradient id="glow" cx="512" cy="372" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.55"/>
+      <stop offset="0.45" stop-color="#ffb347" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffb347" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="tile"><rect width="256" height="256" rx="52"/></clipPath>
+    <linearGradient id="beamR" x1="512" y1="0" x2="940" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe3a0" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffe3a0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beamL" x1="512" y1="0" x2="84" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe3a0" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffe3a0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="tower" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#cfd8e3"/>
+      <stop offset="0.5" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#b9c5d3"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1c3b5c"/>
+      <stop offset="0.5" stop-color="#2b5380"/>
+      <stop offset="1" stop-color="#16314e"/>
+    </linearGradient>
+    <linearGradient id="lamp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4cf"/>
+      <stop offset="1" stop-color="#ffc857"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d4468"/>
+      <stop offset="1" stop-color="#0a1828"/>
+    </linearGradient>
+    <clipPath id="shape"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <clipPath id="tw"><path d="M452 468 L572 468 L604 800 L420 800 Z"/></clipPath>
   </defs>
-  <g clip-path="url(#tile)">
-    <rect width="256" height="256" fill="url(#sky)"/>
-    <circle cx="128" cy="86" r="78" fill="url(#glow)"/>
-    <polygon points="128,86 256,40 256,132" fill="url(#beam)"/>
-    <polygon points="128,86 0,40 0,132" fill="url(#beamL)"/>
-    <path d="M0 214 Q64 196 128 210 T256 206 V256 H0 Z" fill="#12335a"/>
-    <path d="M0 232 Q64 218 128 230 T256 226 V256 H0 Z" fill="#0b2442"/>
-    <polygon points="104,214 112,98 144,98 152,214" fill="#f4f6f8"/>
-    <polygon points="108.5,176 110.2,150 145.8,150 147.5,176" fill="#d93a3a"/>
-    <polygon points="112.7,126 113.7,108 142.3,108 143.3,126" fill="#d93a3a"/>
-    <rect x="106" y="94" width="44" height="8" rx="2" fill="#2b3a4d"/>
-    <rect x="112" y="68" width="32" height="26" rx="3" fill="#ffd966"/>
-    <rect x="125" y="68" width="6" height="26" fill="#e0a92a"/>
-    <polygon points="108,68 128,48 148,68" fill="#d93a3a"/>
-    <rect x="124" y="42" width="8" height="8" rx="2" fill="#2b3a4d"/>
-    <rect x="92" y="208" width="72" height="12" rx="3" fill="#3a4a5e"/>
+
+  <g clip-path="url(#shape)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <!-- light beams -->
+    <path d="M512 372 L940 262 L940 482 Z" fill="url(#beamR)"/>
+    <path d="M512 372 L84 262 L84 482 Z" fill="url(#beamL)"/>
+    <!-- sea -->
+    <path d="M100 782 C 250 752 360 812 512 782 C 664 752 774 812 924 782 L924 924 L100 924 Z" fill="url(#sea)"/>
+    <!-- rock -->
+    <path d="M300 924 C 330 840 400 800 512 794 C 624 800 694 840 724 924 Z" fill="#0b1726"/>
+    <!-- tower -->
+    <path d="M452 468 L572 468 L604 800 L420 800 Z" fill="url(#tower)"/>
+    <g clip-path="url(#tw)">
+      <rect x="400" y="560" width="230" height="64" fill="url(#band)"/>
+      <rect x="400" y="680" width="230" height="64" fill="url(#band)"/>
+    </g>
+    <!-- gallery and lantern -->
+    <rect x="428" y="448" width="168" height="26" rx="8" fill="#e6ecf3"/>
+    <rect x="428" y="468" width="168" height="8" fill="#9fb0c4"/>
+    <rect x="466" y="356" width="92" height="94" rx="10" fill="url(#lamp)"/>
+    <rect x="466" y="356" width="92" height="94" rx="10" fill="none" stroke="#e6ecf3" stroke-width="8"/>
+    <rect x="506" y="360" width="12" height="86" fill="#e6ecf3"/>
+    <!-- roof -->
+    <path d="M452 360 L512 300 L572 360 Z" fill="#e6ecf3"/>
+    <circle cx="512" cy="290" r="11" fill="#e6ecf3"/>
   </g>
 </svg>

@@ -29,6 +29,8 @@ public struct LaunchOptions: Equatable, Sendable {
     public var openFirst = false
     public var zoom = false
     public var crop = false                 // for screenshots: open the crop tool
+    public var windowWidth = 0              // for screenshots: `--window 1800x1100`, the window's size in points
+    public var windowHeight = 0
     public var sets: [SliderSetting] = []
     public var preset: String?
     public var undo = false
@@ -74,6 +76,10 @@ public struct LaunchOptions: Equatable, Sendable {
             else if a == "--open-first" { o.openFirst = true }
             else if a == "--zoom" { o.zoom = true }
             else if a == "--crop" { o.crop = true }
+            else if let v = value(a, "--window") {
+                let parts = v.lowercased().split(separator: "x").compactMap { Int($0) }
+                if parts.count == 2 { o.windowWidth = parts[0]; o.windowHeight = parts[1] }
+            }
             else if a == "--reset" { o.reset = true }
             else if let v = value(a, "--section") { o.section = v }
             else if let v = value(a, "--save-preset") { o.savePreset = v }
