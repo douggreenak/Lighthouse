@@ -2,6 +2,89 @@ import LighthouseCore
 import SwiftUI
 
 /// The right-hand inspector of the viewer: histogram, photo info, and every develop panel.
+private struct InPopoutKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True inside a tool popout, where a section shows its controls and no collapsible header.
+    var inPopout: Bool {
+        get { self[InPopoutKey.self] }
+        set { self[InPopoutKey.self] = newValue }
+    }
+}
+
+/// The tools that open from the top bar instead of living in the side panel.
+enum EditorTool: String, CaseIterable, Identifiable {
+    case masks, curve, heal, color, grading
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .masks: "Masking"
+        case .curve: "Tone Curve"
+        case .heal: "Spot Removal"
+        case .color: "Color Mixer"
+        case .grading: "Color Grading"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .masks: "circle.lefthalf.filled"
+        case .curve: "point.topleft.down.curvedto.point.bottomright.up"
+        case .heal: "bandage"
+        case .color: "drop.halffull"
+        case .grading: "circle.lefthalf.filled.righthalf.striped.horizontal"
+        }
+    }
+    /// The develop section whose sliders the popout shows, for the tools that are one.
+    var sectionID: String? {
+        switch self {
+        case .color: "hsl"
+        case .grading: "grading"
+        default: nil
+        }
+    }
+    static let sectionIDs = Set(allCases.compactMap(\.sectionID))
+}
+
+/// A tool's controls in a panel over the top right of the photo. It is not modal: the photo stays clickable (masks and
+/// spots are placed on it), and the same top-bar button, Escape or the close button put it away.
+struct ToolPopout: View {
+    let tool: EditorTool
+    @Bindable var model: EditorModel
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: tool.symbol).foregroundStyle(Color.accentColor)
+                Text(tool.title).font(.headline)
+                Spacer()
+                Button { onClose() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless).help("Close (Esc)").accessibilityLabel("Close \(tool.title)")
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            Divider()
+            ScrollView {
+                Group {
+                    switch tool {
+                    case .masks: LocalSection(model: model)
+                    case .curve: CurveSection(model: model)
+                    case .heal: SpotSection(model: model)
+                    case .color, .grading:
+                        if let section = Develop.sections.first(where: { $0.id == tool.sectionID }) {
+                            SectionView(section: section, model: model)
+                        }
+                    }
+                }
+                .environment(\.inPopout, true)
+            }
+        }
+        .frame(width: 340)
+        .frame(maxHeight: 560)
+        .fixedSize(horizontal: false, vertical: true)
+        .lighthouseGlass(cornerRadius: 14)
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 4)
+    }
+}
+
 struct DevelopPanel: View {
     @Bindable var model: EditorModel
 
@@ -14,16 +97,10 @@ struct DevelopPanel: View {
                 InfoHost(model: model)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
                 Divider()
-                ForEach(Develop.sections) { section in
+                ForEach(Develop.sections.filter { !EditorTool.sectionIDs.contains($0.id) }) { section in
                     SectionView(section: section, model: model)
                     Divider()
                 }
-                CurveSection(model: model)
-                Divider()
-                LocalSection(model: model)
-                Divider()
-                SpotSection(model: model)
-                Divider()
             }
         }
     }
@@ -73,8 +150,9 @@ struct SectionView: View {
 
     private var edited: Bool { section.params.contains { !$0.isNeutral(model.cell($0.key).value) } }
 
-    var body: some View {
-        DisclosureGroup(isExpanded: $open) {
+    @Environment(\.inPopout) private var inPopout
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(section.groups) { group in
                     VStack(alignment: .leading, spacing: 10) {
@@ -87,6 +165,14 @@ struct SectionView: View {
                 }
             }
             .padding(.top, 8).padding(.bottom, 14)
+    }
+
+    var body: some View {
+        if inPopout {
+            content.padding(.horizontal, 16).padding(.vertical, 10)
+        } else {
+        DisclosureGroup(isExpanded: $open) {
+            content
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: section.symbol).frame(width: 18).foregroundStyle(edited ? Color.accentColor : .secondary)
@@ -102,6 +188,7 @@ struct SectionView: View {
             .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+        }
     }
 }
 
@@ -269,8 +356,9 @@ struct LocalSection: View {
     @Bindable var model: EditorModel
     @AppStorage("section.local") private var open = false
 
-    var body: some View {
-        DisclosureGroup(isExpanded: $open) {
+    @Environment(\.inPopout) private var inPopout
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Button("Add linear gradient") { model.addLocal(.gradient) }
@@ -283,6 +371,14 @@ struct LocalSection: View {
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
             }
             .padding(.top, 8).padding(.bottom, 14)
+    }
+
+    var body: some View {
+        if inPopout {
+            content.padding(.horizontal, 16).padding(.vertical, 10)
+        } else {
+        DisclosureGroup(isExpanded: $open) {
+            content
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "circle.lefthalf.filled").frame(width: 18)
@@ -294,6 +390,7 @@ struct LocalSection: View {
             .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+        }
     }
 }
 
@@ -373,8 +470,9 @@ struct CurveSection: View {
     @State private var grab: Int?
     @State private var selected: Int?
 
-    var body: some View {
-        DisclosureGroup(isExpanded: $open) {
+    @Environment(\.inPopout) private var inPopout
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 10) {
                 GeometryReader { geo in
                     let w = geo.size.width, h = geo.size.height
@@ -439,6 +537,14 @@ struct CurveSection: View {
                 .font(.callout)
             }
             .padding(.top, 8).padding(.bottom, 14)
+    }
+
+    var body: some View {
+        if inPopout {
+            content.padding(.horizontal, 16).padding(.vertical, 10)
+        } else {
+        DisclosureGroup(isExpanded: $open) {
+            content
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "point.topleft.down.curvedto.point.bottomright.up").frame(width: 18)
@@ -450,6 +556,7 @@ struct CurveSection: View {
             .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+        }
     }
 }
 
@@ -458,8 +565,9 @@ struct SpotSection: View {
     @Bindable var model: EditorModel
     @AppStorage("section.spots") private var open = false
 
-    var body: some View {
-        DisclosureGroup(isExpanded: $open) {
+    @Environment(\.inPopout) private var inPopout
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Place spots on the photo", isOn: $model.placingSpots).toggleStyle(.button).font(.callout)
                     .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
@@ -483,6 +591,14 @@ struct SpotSection: View {
                     .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.spots.isEmpty)
             }
             .padding(.top, 8).padding(.bottom, 14)
+    }
+
+    var body: some View {
+        if inPopout {
+            content.padding(.horizontal, 16).padding(.vertical, 10)
+        } else {
+        DisclosureGroup(isExpanded: $open) {
+            content
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "bandage").frame(width: 18)
@@ -494,5 +610,6 @@ struct SpotSection: View {
             .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+        }
     }
 }

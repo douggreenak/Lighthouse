@@ -14,6 +14,7 @@ struct EditorView: View {
     @State private var model: EditorModel
     @State private var showPanel = ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_PANEL"] == nil
     @State private var showPresets = false
+    @State private var tool: EditorTool?
     @State private var confirmReset = false
     @FocusState private var focused: Bool
 
@@ -32,6 +33,12 @@ struct EditorView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 canvas
+                if let tool {
+                    ToolPopout(tool: tool, model: model, onClose: { self.tool = nil })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(14)
+                        .transition(.opacity)
+                }
                 if model.cropping { CropBar(model: model).frame(maxHeight: .infinity, alignment: .top).padding(.top, 12) }
                 else { RatingBar(photo: photo).padding(.bottom, 14) }
             }
@@ -42,7 +49,7 @@ struct EditorView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onKeyPress(phases: .down) { press in handleKey(press) }
+        .onKeyPress(phases: [.down, .repeat]) { press in handleKey(press) }
         .inspector(isPresented: $showPanel) {
             DevelopPanel(model: model).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
@@ -70,6 +77,8 @@ struct EditorView: View {
             await model.load()
             focused = true
         }
+        .onChange(of: tool) { _, t in if t != .heal { model.placingSpots = false } }
+        .onChange(of: model.cropping) { _, on in if on { tool = nil } }
         .onAppear { library.opened = photo }
         .onDisappear { Task { await model.commit() } }   // an edit still waiting is not lost
         .onReceive(NotificationCenter.default.publisher(for: .undoEdit)) { _ in model.undo() }
@@ -84,6 +93,16 @@ struct EditorView: View {
     private var canvas: some View { EditorCanvas(model: model) }
 
     // MARK: - keys and toolbar
+
+    /// One photo per key press, and a held key flips through them: a repeat waits until the last photo has begun
+    /// to show (and for a short interval), so a held key does not queue up a renders nobody sees.
+    @State private var lastStep = Date.distantPast
+    private func stepPhoto(_ delta: Int, repeating: Bool) {
+        let now = Date()
+        if repeating && now.timeIntervalSince(lastStep) < 0.14 { return }
+        lastStep = now
+        onNeighbor(delta)
+    }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         // Option and the arrows move the selected local mask; with Shift they turn and size it (Command for fine steps)
@@ -102,9 +121,11 @@ struct EditorView: View {
             }
         }
         switch press.key {
-        case .escape: if model.cropping { model.cropping = false } else { onClose() }; return .handled
-        case .leftArrow, .upArrow: onNeighbor(-1); return .handled
-        case .rightArrow, .downArrow: onNeighbor(1); return .handled
+        case .escape:
+            if tool != nil { tool = nil } else if model.cropping { model.cropping = false } else { onClose() }
+            return .handled
+        case .leftArrow, .upArrow: stepPhoto(-1, repeating: press.phase == .repeat); return .handled
+        case .rightArrow, .downArrow: stepPhoto(1, repeating: press.phase == .repeat); return .handled
         default: break
         }
         guard press.modifiers.isEmpty else { return .ignored }
@@ -143,6 +164,14 @@ struct EditorView: View {
                 Text(model.zoom100 ? "\(Int((model.zoomLevel * 100).rounded()))%" : "100%").tag(true)
             }
             .pickerStyle(.segmented).help("Fit or 100% (Z)")
+        }
+        ToolbarItemGroup {
+            ForEach(EditorTool.allCases) { t in
+                Toggle(isOn: Binding(get: { tool == t }, set: { on in tool = on ? t : nil })) {
+                    Label(t.title, systemImage: t.symbol)
+                }
+                .help(t.title)
+            }
         }
         ToolbarItemGroup {
             Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
@@ -188,6 +217,15 @@ extension Notification.Name {
 struct EditorCanvas: View {
     @Bindable var model: EditorModel
     @State private var pinched = 1.0
+    @State private var viewport = CGSize.zero
+
+    /// Zoom by `steps` around `point` (the pointer, from the canvas's top-left corner): that part of the photo stays under it.
+    private func zoom(_ steps: Double, at point: CGPoint) {
+        if let f = model.photoFraction(at: point, viewport: viewport) {
+            model.zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1, vx: Double(point.x), vy: Double(point.y))
+        }
+        model.zoomBy(steps)
+    }
 
     var body: some View {
         ZStack {
@@ -208,12 +246,20 @@ struct EditorCanvas: View {
             }
         }
         // Option or Command and the scroll, and a pinch, zoom in both Fit and 100%
-        .background(ZoomWheel { model.zoomBy($0) })
+        .task {     // for screenshots: zoom around a point of the canvas, as the wheel would
+            let o = LibraryModel.shared.options
+            guard o.zoomAtX >= 0, o.zoomSteps != 0 else { return }
+            while viewport.width < 50 || model.displayed == nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            zoom(o.zoomSteps, at: CGPoint(x: o.zoomAtX * viewport.width, y: o.zoomAtY * viewport.height))
+        }
+        .background(ZoomWheel { steps, at in zoom(steps, at: at) })
+        .background(GeometryReader { geo in Color.clear.onChange(of: geo.size, initial: true) { _, s in viewport = s } })
         .simultaneousGesture(MagnifyGesture()
             .onChanged { g in
                 let step = Foundation.log(Double(g.magnification) / pinched) / Foundation.log(1.25)
                 pinched = Double(g.magnification)
-                model.zoomBy(step)
+                zoom(step, at: g.startLocation)
             }
             .onEnded { _ in pinched = 1 })
     }
@@ -237,23 +283,13 @@ struct EditorCanvas: View {
         .onTapGesture(count: 2) { model.zoom100 = true }
     }
 
-    /// 1 image pixel to 1 screen pixel, scrollable.
+    /// 1 image pixel to 1 screen pixel, scrollable; a zoom keeps the point under the pointer in place.
     private func zoomed(_ img: NSImage) -> some View {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         let size = CGSize(width: img.size.width / scale * model.zoomLevel, height: img.size.height / scale * model.zoomLevel)
-        return GeometryReader { geo in
-            ScrollView([.horizontal, .vertical]) {
-                ZStack {
-                    Image(nsImage: img).resizable().interpolation(model.zoomLevel > 2 ? .none : .high)
-                        .frame(width: size.width, height: size.height)
-                    if model.showClipping, let c = model.clipping, !model.showBefore {
-                        Image(nsImage: c).resizable().frame(width: size.width, height: size.height)
-                    }
-                }
-                .frame(minWidth: geo.size.width, minHeight: geo.size.height)     // centered while smaller than the window
-                .onTapGesture(count: 2) { model.zoom100 = false }
-            }
-        }
+        let overlay: NSImage? = (model.showClipping && !model.showBefore) ? model.clipping : nil
+        return ZoomedScroll(model: model, image: img, overlay: overlay, size: size, crisp: model.zoomLevel > 2,
+                            onDoubleClick: { model.zoom100 = false })
     }
 }
 

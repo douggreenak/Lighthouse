@@ -29,6 +29,9 @@ public struct LaunchOptions: Equatable, Sendable {
     public var openFirst = false
     public var zoom = false
     public var crop = false                 // for screenshots: open the crop tool
+    public var zoomAtX = -1.0               // for screenshots: `--zoom-at 0.8,0.3 --zoom-steps 6` zooms in around that part of the canvas
+    public var zoomAtY = -1.0
+    public var zoomSteps = 0.0
     public var windowWidth = 0              // for screenshots: `--window 1800x1100`, the window's size in points
     public var windowHeight = 0
     public var sets: [SliderSetting] = []
@@ -76,6 +79,11 @@ public struct LaunchOptions: Equatable, Sendable {
             else if a == "--open-first" { o.openFirst = true }
             else if a == "--zoom" { o.zoom = true }
             else if a == "--crop" { o.crop = true }
+            else if let v = value(a, "--zoom-at") {
+                let parts = v.split(separator: ",").compactMap { Double($0) }
+                if parts.count == 2 { o.zoomAtX = parts[0]; o.zoomAtY = parts[1] }
+            }
+            else if let v = value(a, "--zoom-steps") { o.zoomSteps = Double(v) ?? 0 }
             else if let v = value(a, "--window") {
                 let parts = v.lowercased().split(separator: "x").compactMap { Int($0) }
                 if parts.count == 2 { o.windowWidth = parts[0]; o.windowHeight = parts[1] }

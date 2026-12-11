@@ -41,6 +41,11 @@ HISTOGRAM_WIDTH = 384     # the picture is shrunk to this before it is counted
 CLIP_SHOWN = 0.001        # clip markers light up above this fraction of the pixels
 
 
+# develop sections that open from the top bar instead of the side panel: id -> (title, icon)
+POPOUT_SECTIONS = {"hsl": ("Color mixer", "color-select-symbolic"),
+                   "grading": ("Color grading", "applications-graphics-symbolic")}
+
+
 class EditorPage(Gtk.Box):
     def __init__(self, window, photo):
         name = photo.path.rsplit("/", 1)[-1]
@@ -163,6 +168,7 @@ class EditorPage(Gtk.Box):
                                      sidebar_width_fraction=0.28)
         split.set_content(overlay)
         split.set_sidebar(self._build_panel())
+        self._tool_buttons(header)
         panel_btn.bind_property("active", split, "show-sidebar",
                                 GObject.BindingFlags.BIDIRECTIONAL)
         view = Adw.ToolbarView(content=split)
@@ -191,24 +197,20 @@ class EditorPage(Gtk.Box):
         reset.add_css_class("flat")
         reset.connect("clicked", self._on_reset)
         box.append(reset)
+        # these tools open from the top bar, over the photo, instead of crowding the side panel
+        self._tools = []        # (title, icon, widget)
         for sec in SECTIONS:
-            box.append(self._section(sec))
+            if sec.id in POPOUT_SECTIONS:
+                self._tools.append((POPOUT_SECTIONS[sec.id][0], POPOUT_SECTIONS[sec.id][1], self._section(sec, expander=False)))
+            else:
+                box.append(self._section(sec))
         self.curve_panel = CurvePanel(self._curve_changed)
-        chead = Gtk.Box(spacing=8)
-        chead.append(Gtk.Image(icon_name="media-playlist-shuffle-symbolic"))
-        chead.append(Gtk.Label(label="Tone curve", css_classes=["title-4"]))
-        box.append(Gtk.Expander(label_widget=chead, child=self.curve_panel))
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
-        head = Gtk.Box(spacing=8)
-        head.append(Gtk.Image(icon_name="edit-select-symbolic"))
-        head.append(Gtk.Label(label="Local adjustments", css_classes=["title-4"]))
-        box.append(Gtk.Expander(label_widget=head, child=self.local_panel))
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled)
-        shead = Gtk.Box(spacing=8)
-        shead.append(Gtk.Image(icon_name="edit-clear-all-symbolic"))
-        shead.append(Gtk.Label(label="Spot removal", css_classes=["title-4"]))
-        box.append(Gtk.Expander(label_widget=shead, child=self.spot_panel))
+        self._tools = ([("Masking", "edit-select-symbolic", self.local_panel),
+                        ("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
+                        ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         done = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         done.connect("released", lambda *_a: GLib.idle_add(self._release_focus))
@@ -223,7 +225,30 @@ class EditorPage(Gtk.Box):
             self.grab_focus()
         return GLib.SOURCE_REMOVE
 
-    def _section(self, sec):
+    def _tool_buttons(self, header):
+        """One top-bar button per tool; its panel opens over the photo and stays open while you work on the photo."""
+        self._tool_pops = []
+        for title, icon, widget in self._tools:
+            pop = Gtk.Popover(autohide=False, has_arrow=True)
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=8, margin_bottom=8, margin_start=10, margin_end=10)
+            head = Gtk.Box(spacing=8)
+            head.append(Gtk.Label(label=title, css_classes=["title-4"], xalign=0, hexpand=True))
+            close = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"], tooltip_text="Close")
+            close.update_property([Gtk.AccessibleProperty.LABEL], ["Close " + title])
+            close.connect("clicked", lambda _b, p=pop: p.popdown())
+            head.append(close)
+            body.append(head)
+            body.append(Gtk.ScrolledWindow(child=widget, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                           max_content_height=520, min_content_width=320))
+            pop.set_child(body)
+            btn = Gtk.MenuButton(icon_name=icon, popover=pop, tooltip_text=title)
+            btn.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            # one tool at a time
+            pop.connect("show", lambda p: [q.popdown() for q in self._tool_pops if q is not p])
+            self._tool_pops.append(pop)
+            header.pack_start(btn)
+
+    def _section(self, sec, expander=True):
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=8,
                         margin_bottom=10)
         for group in sec.groups:
@@ -240,6 +265,8 @@ class EditorPage(Gtk.Box):
         head.append(Gtk.Image(icon_name=sec.icon))
         head.append(Gtk.Label(label=sec.title, css_classes=["title-4"]))
         head.append(dot)
+        if not expander:
+            return inner
         return Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
 
     def _slider_row(self, s):
@@ -1106,7 +1133,11 @@ class EditorPage(Gtk.Box):
         elif keyval == Gdk.KEY_Escape:
             self.window.close_editor()
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
-            self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
+            # a held key flips through the photos, a little slower than the key repeats so the renders do not pile up
+            now = GLib.get_monotonic_time()
+            if now - getattr(self, "_last_step", 0) > 140000:
+                self._last_step = now
+                self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
         else:
             return False
         return True

@@ -126,6 +126,17 @@ public sealed partial class EditorView : UserControl
 
     private void ShowRating() => RatingText.Text = Photo.Stars;
 
+    private static long _lastStep;
+    /// <summary>One photo per key press; a held key flips through them, a little slower than the key repeats so renders do not pile up.</summary>
+    private async Task StepPhotoAsync(int delta)
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastStep < 140) return;
+        _lastStep = now;
+        await _session.FlushCommitAsync();
+        _host.OpenNeighbor(Photo, delta);
+    }
+
     // -- panel ----------------------------------------------------------
     /// <summary>The develop panel that starts open (the screenshot options pick another).</summary>
     public static string InitialSection { get; set; } = "basic";
@@ -152,6 +163,7 @@ public sealed partial class EditorView : UserControl
             };
             ToolTipService.SetToolTip(dot, "This section has edits");
             _dots[section.Id] = dot;
+            if (PopoutSections.TryGetValue(section.Id, out var popTitle)) { _tools.Add((popTitle, inner)); continue; }
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             header.Children.Add(new TextBlock { Text = section.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 });
             header.Children.Add(dot);
@@ -164,7 +176,53 @@ public sealed partial class EditorView : UserControl
         BuildCurvePanel();
         BuildLocalPanel();
         BuildSpotPanel();
+        BuildToolButtons();
     }
+
+    // -- tools that open from the top bar -----------------------------------
+    /// <summary>Develop sections that open as a tool over the photo instead of sitting in the side panel.</summary>
+    private static readonly Dictionary<string, string> PopoutSections = new() { ["hsl"] = "Color mixer", ["grading"] = "Color grading" };
+    private readonly List<(string Title, UIElement Content)> _tools = [];
+    private readonly List<ToggleButton> _toolButtons = [];
+
+    private void AddTool(string title, StackPanel inner) => _tools.Add((title, inner));
+
+    private void BuildToolButtons()
+    {
+        // the order of the top bar: masking first, then curve and spots, then the colour tools
+        var order = new[] { "Masking", "Tone curve", "Spot removal", "Color mixer", "Color grading" };
+        var short_ = new Dictionary<string, string> { ["Masking"] = "Masks", ["Tone curve"] = "Curve", ["Spot removal"] = "Heal", ["Color mixer"] = "Color", ["Color grading"] = "Grading" };
+        foreach (var title in order)
+        {
+            var tool = _tools.FirstOrDefault(t => t.Title == title);
+            if (tool.Content is null) continue;
+            var b = new ToggleButton { Content = short_[title], Tag = title };
+            AutomationProperties.SetName(b, title);
+            ToolTipService.SetToolTip(b, title);
+            b.Click += (_, _) => ShowTool(b.IsChecked == true ? title : null);
+            _toolButtons.Add(b);
+            ToolButtons.Children.Add(b);
+        }
+        // for screenshots: `--section curve|local|spots|hsl|grading` opens that tool
+        var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masking", "spots" => "Spot removal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
+        if (start is not null && _toolButtons.Any(b => (string?)b.Tag == start)) ShowTool(start);
+    }
+
+    private string? _tool;
+
+    /// <summary>Open one tool's panel over the photo (it stays open while you click the photo), or put it away with null.</summary>
+    private void ShowTool(string? title)
+    {
+        _tool = title;
+        foreach (var b in _toolButtons) b.IsChecked = (string?)b.Tag == title;
+        ToolScroll.Content = null;
+        if (title is null) { ToolPopout.Visibility = Visibility.Collapsed; return; }
+        ToolTitle.Text = title;
+        ToolScroll.Content = _tools.First(t => t.Title == title).Content;
+        ToolPopout.Visibility = Visibility.Visible;
+    }
+
+    private void OnToolClose(object sender, RoutedEventArgs e) => ShowTool(null);
 
     // -- tone curve ------------------------------------------------------
     private Canvas? _curveCanvas;
@@ -263,12 +321,7 @@ public sealed partial class EditorView : UserControl
         row.Children.Add(reset);
         inner.Children.Add(_curveCanvas);
         inner.Children.Add(row);
-        Sections.Children.Add(new Expander
-        {
-            Header = new TextBlock { Text = "Tone curve", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
-            Content = inner, IsExpanded = InitialSection == "curve",
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        }.AsCard());
+        AddTool("Tone curve", inner);
         DrawCurve();
     }
 
@@ -338,12 +391,7 @@ public sealed partial class EditorView : UserControl
         _localCards = new StackPanel { Spacing = 10 };
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
-        Sections.Children.Add(new Expander
-        {
-            Header = new TextBlock { Text = "Local adjustments", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
-            Content = inner, IsExpanded = InitialSection == "local",
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        }.AsCard());
+        AddTool("Masking", inner);
     }
 
     private void RebuildLocals()
@@ -450,12 +498,7 @@ public sealed partial class EditorView : UserControl
         var clear = new Button { Content = "Remove all spots" };
         clear.Click += (_, _) => { _session.Spots.Spots.Clear(); DrawMask(); _session.LocalsChanged(); };
         inner.Children.Add(clear);
-        Sections.Children.Add(new Expander
-        {
-            Header = new TextBlock { Text = "Spot removal", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 },
-            Content = inner, IsExpanded = InitialSection == "spots",
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        }.AsCard());
+        AddTool("Spot removal", inner);
     }
 
     private void DrawSpots(MaskGeometry.Rect r)
@@ -1388,10 +1431,11 @@ public sealed partial class EditorView : UserControl
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
             case VirtualKey.C: e.Handled = true; SetCropping(!_session.CropActive); break;
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
+            case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;
-            case VirtualKey.Left or VirtualKey.Up when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, -1); break;
-            case VirtualKey.Right or VirtualKey.Down when focus is not Slider: e.Handled = true; await _session.FlushCommitAsync(); _host.OpenNeighbor(Photo, 1); break;
+            case VirtualKey.Left or VirtualKey.Up when focus is not Slider: e.Handled = true; await StepPhotoAsync(-1); break;
+            case VirtualKey.Right or VirtualKey.Down when focus is not Slider: e.Handled = true; await StepPhotoAsync(1); break;
             case VirtualKey.Add or (VirtualKey)187: e.Handled = true; ZoomBy(1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
             case VirtualKey.Subtract or (VirtualKey)189: e.Handled = true; ZoomBy(-1, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2); break;
         }

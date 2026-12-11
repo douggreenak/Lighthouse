@@ -90,6 +90,23 @@ final class EditorModel {
     var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 }; requestPreview() } } }
     /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
     var zoomLevel = 1.0
+    /// Where the next zoom is aimed (set just before `zoomBy`, used and cleared by the scroll view).
+    @ObservationIgnored var zoomAnchor: ZoomAnchor?
+    /// Asks the zoomed scroll view which part of the photo (0...1) lies under a point of the viewport.
+    @ObservationIgnored var zoomProbe: ((CGPoint) -> (Double, Double)?)?
+
+    /// The part of the photo under `p` (from the canvas's top-left corner): from the scroll view when zoomed in, else
+    /// from where the fitted picture sits in the canvas (12 points of padding).
+    func photoFraction(at p: CGPoint, viewport: CGSize) -> (Double, Double)? {
+        if zoom100 { return zoomProbe?(p) }
+        let a = displayedAspect
+        guard a.width > 0, a.height > 0, viewport.width > 24, viewport.height > 24 else { return nil }
+        let room = CGSize(width: viewport.width - 24, height: viewport.height - 24)
+        let s = min(room.width / a.width, room.height / a.height)
+        let w = a.width * s, h = a.height * s
+        let x0 = (viewport.width - w) / 2, y0 = (viewport.height - h) / 2
+        return (min(max(Double((p.x - x0) / w), 0), 1), min(max(Double((p.y - y0) / h), 0), 1))
+    }
     var fitLevel = 1.0            // the zoom at which the whole photo fits the window; set by the view
     static let maxZoom = 16.0
     /// The longest preview the engine makes.

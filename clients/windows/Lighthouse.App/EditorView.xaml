@@ -23,7 +23,7 @@
                 <Style TargetType="Button" BasedOn="{StaticResource QuietButton}" />
                 <Style TargetType="ToggleButton" BasedOn="{StaticResource QuietToggle}" />
             </Border.Resources>
-            <StackPanel Orientation="Horizontal" Spacing="2">
+            <StackPanel x:Name="ToolBarPanel" Orientation="Horizontal" Spacing="2">
                 <Button x:Name="BackButton" AutomationProperties.Name="Back to the library" ToolTipService.ToolTip="Back to the library (Esc)" Click="OnBack">
                     <SymbolIcon Symbol="Back" />
                 </Button>
@@ -73,6 +73,7 @@
             <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <StackPanel x:Name="ToolButtons" Orientation="Horizontal" Spacing="2" />
                 <TextBlock x:Name="RatingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            ToolTipService.ToolTip="Keys 0-5 rate, X rejects, 6-9 label" />
                 <ToggleButton x:Name="PanelButton" AutomationProperties.Name="Show or hide the edit panel" IsChecked="True" Click="OnPanelToggle"
@@ -135,6 +136,20 @@
                         <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.0°" Width="44" VerticalAlignment="Center" TextAlignment="Right" />
                     </Grid>
                 </Grid>
+                <Border x:Name="ToolPopout" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,12,12,0" Width="340" MaxHeight="560" CornerRadius="12" Padding="14,8,14,10"
+                        Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                        <Grid>
+                            <TextBlock x:Name="ToolTitle" Style="{StaticResource SubtitleTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
+                            <Button HorizontalAlignment="Right" Padding="6,2" Click="OnToolClose" AutomationProperties.Name="Close the tool"
+                                    ToolTipService.ToolTip="Close (Esc)"><SymbolIcon Symbol="Cancel" /></Button>
+                        </Grid>
+                        <ScrollViewer x:Name="ToolScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" />
+                    </Grid>
+                </Border>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
