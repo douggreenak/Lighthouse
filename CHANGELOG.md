@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.18
+
+- Holding an arrow key flips through the photos (one photo per press, a held key at about seven a second). It only moved one photo on macOS before.
+- macOS: zooming (Option or Command and scroll, or a pinch) keeps the point under the pointer in place instead of jumping to the top-left corner. It also drags like a hand tool at 100% and above.
+- The side panel is shorter: Masking, Tone Curve, Spot Removal, Color Mixer and Color Grading open from buttons in the top bar as panels over the photo, which stay open while you work on the photo (Esc closes them). On macOS, GNOME and Windows.
+
 ## 1.0.17
 
 - A new Lighthouse icon on every platform: a cleaner lighthouse with a warm beam on a deep navy tile, drawn to stay readable down to 16 px.

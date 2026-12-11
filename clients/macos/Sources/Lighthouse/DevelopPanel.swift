@@ -371,7 +371,7 @@ struct LocalSection: View {
                             .help("Click the subject and Lighthouse outlines it (runs on this computer)")
                     }
                 }
-                .buttonStyle(.borderless).font(.callout)
+                .buttonStyle(.bordered).font(.callout)
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
             }
             .padding(.top, 8).padding(.bottom, 14)
