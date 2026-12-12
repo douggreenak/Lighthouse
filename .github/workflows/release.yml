@@ -210,7 +210,6 @@ jobs:
         with:
           path: |
             ${{ github.workspace }}/src/build/Lighthouse-*.AppImage*
-            ${{ github.workspace }}/src/build/Lighthouse-*.deb
           name: artifact-appimage-${{ runner.arch }}
           retention-days: 7
 
@@ -619,10 +618,12 @@ jobs:
           omitNameDuringUpdate: true
           omitPrereleaseDuringUpdate: true
           tag: ${{ github.ref_name }}
+          # one download per platform: the AppImage, the Windows installer, and the Mac disk image that holds both
+          # Apple Silicon and Intel (merged from the arm64 build of this run and the Intel build, by
+          # packaging/macosx/make_universal.sh, so the arm64 build stays a run artifact)
           artifacts: |
             artifact-appimage-*/*
-            artifact-macos-*/*
-            artifact-winclient/*
+            artifact-winclient/*-setup.exe
 
   upload_intel_mac:
     # the Intel disk image arrives hours after the rest, so it is attached to the release by itself

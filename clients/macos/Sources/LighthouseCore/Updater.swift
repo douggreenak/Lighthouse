@@ -36,13 +36,8 @@ public enum Updater {
         return false
     }
 
-    public static var assetSuffix: String {
-        #if arch(arm64)
-        return "-arm64.dmg"
-        #else
-        return "-x86_64.dmg"
-        #endif
-    }
+    /// One disk image holds the app for both Apple Silicon and Intel Macs.
+    public static var assetSuffix: String { "-macos.dmg" }
 
     /// GitHub's latest-release JSON; nil when it has no package for this Mac.
     public static func parseRelease(_ data: Data, suffix: String = assetSuffix) -> ReleaseInfo? {

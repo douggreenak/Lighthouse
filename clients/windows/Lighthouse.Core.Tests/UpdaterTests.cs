@@ -9,7 +9,7 @@ public class UpdaterTests
     const string Json = """
         {"tag_name":"v0.5.0","body":"Notes here","assets":[
           {"name":"Lighthouse-0.5.0-win64.exe","size":5,"browser_download_url":"https://x/a.exe"},
-          {"name":"Lighthouse-native-win64.zip","size":3,"browser_download_url":"https://x/n.zip","digest":"sha256:ABC123"}]}
+          {"name":"Lighthouse-9.9.9-win64-setup.exe","size":3,"browser_download_url":"https://x/n.exe","digest":"sha256:ABC123"}]}
         """;
 
     [Fact]
@@ -17,10 +17,20 @@ public class UpdaterTests
     {
         var r = Updater.Parse(Json)!;
         Assert.Equal(new Version(0, 5, 0), r.Version);
-        Assert.Equal("https://x/n.zip", r.AssetUrl);
+        Assert.Equal("https://x/n.exe", r.AssetUrl);
         Assert.Equal("ABC123", r.Sha256);
         Assert.Equal("Notes here", r.Notes);
         Assert.Null(Updater.Parse(Json, "nothing.zip"));
+    }
+
+    [Fact]
+    public void TheInstallerScriptWaitsRunsSetupSilentlyOverTheInstallAndStartsTheApp()
+    {
+        var s = Updater.InstallerScriptText(@"C:\w\Lighthouse-1-win64-setup.exe", @"C:\Apps\Light'house", "Lighthouse.exe", 42);
+        Assert.Contains("Wait-Process -Id 42", s);
+        Assert.Contains("/VERYSILENT", s);
+        Assert.Contains("Light''house", s);
+        Assert.Contains("Start-Process -FilePath 'C:\Apps\Light''house\Lighthouse.exe'", s);
     }
 
     [Theory]

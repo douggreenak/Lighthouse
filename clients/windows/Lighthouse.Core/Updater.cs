@@ -13,7 +13,8 @@ public sealed record ReleaseInfo(string Tag, Version Version, string Notes, stri
 public static class Updater
 {
     public const string DefaultApi = "https://api.github.com/repos/douggreenak/Lighthouse/releases/latest";
-    public const string AssetName = "Lighthouse-native-win64.zip";
+    /// <summary>The release's Windows package is the installer, Lighthouse-VERSION-win64-setup.exe.</summary>
+    public const string AssetName = "-win64-setup.exe";
 
     /// <summary>The running build's version: the assembly version the release workflow stamps from the tag.</summary>
     public static Version Current(System.Reflection.Assembly? asm = null)
@@ -37,7 +38,7 @@ public static class Updater
     }
 
     /// <summary>Read GitHub's "latest release" JSON. Null when the release has no package for this platform.</summary>
-    public static ReleaseInfo? Parse(string json, string assetName = AssetName)
+    public static ReleaseInfo? Parse(string json, string assetSuffix = AssetName)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -47,7 +48,8 @@ public static class Updater
         if (!root.TryGetProperty("assets", out var assets)) return null;
         foreach (var a in assets.EnumerateArray())
         {
-            if (a.GetProperty("name").GetString() != assetName) continue;
+            var assetName = a.GetProperty("name").GetString() ?? "";
+            if (!assetName.EndsWith(assetSuffix, StringComparison.Ordinal)) continue;
             string? sha = null;
             if (a.TryGetProperty("digest", out var d) && d.GetString() is { } dg && dg.StartsWith("sha256:"))
                 sha = dg["sha256:".Length..];
@@ -183,6 +185,28 @@ public static class Updater
             Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
         else
             Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+    }
+
+    /// <summary>Run the downloaded installer silently once this process has exited, over the install it came from (it keeps
+    /// to the same all-users or current-user choice), then start the app again. The caller then quits.</summary>
+    public static void StageInstaller(string setupPath, string installDir, string exeName, int pid, string workDir)
+    {
+        var script = Path.Combine(workDir, "apply-update.ps1");
+        File.WriteAllText(script, InstallerScriptText(setupPath, installDir, exeName, pid));
+        var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
+        Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
+    }
+
+    public static string InstallerScriptText(string setupPath, string installDir, string exeName, int pid)
+    {
+        static string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        var dir = installDir.Replace("\"", "");
+        return $@"try {{ Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue }} catch {{}}
+Start-Sleep -Milliseconds 500
+$p = Start-Process -FilePath {Q(setupPath)} -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS',{Q("/DIR=\"" + dir + "\"")} -Wait -PassThru
+Remove-Item {Q(setupPath)} -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath {Q(Path.Combine(installDir, exeName))}
+";
     }
 
     public static bool IsWritable(string dir)

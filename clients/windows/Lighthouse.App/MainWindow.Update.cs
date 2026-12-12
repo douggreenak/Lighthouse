@@ -34,7 +34,7 @@ public sealed partial class MainWindow
                     Content = new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
-                        Text = $"You have {Updater.Current()}. The full package is {rel.Size / 1048576} MB; Lighthouse downloads only the files that changed when it can, and checks what it gets before installing. Your photos and library are not touched.\n\n{notes}",
+                        Text = $"You have {Updater.Current()}. The update is {rel.Size / 1048576} MB. Lighthouse checks it before installing it, and your photos and library are not touched.\n\n{notes}",
                     },
                 },
             };
@@ -46,26 +46,14 @@ public sealed partial class MainWindow
             progress.CloseButtonText = "Cancel";
             progress.CloseButtonClick += (_, _) => cts.Cancel();
             var work = Path.Combine(Path.GetTempPath(), "lighthouse-update");
-            string zip;
             var shown = progress.ShowAsync();
             try
             {
                 var install = AppContext.BaseDirectory.TrimEnd('\\', '/');
                 var prog = new Progress<double>(p => bar.Value = p);
-                // only the files that changed, when the package allows it; the whole package otherwise
-                var delta = await Updater.DownloadDeltaAsync(rel, install, work, prog, cts.Token);
-                if (delta is not null)
-                {
-                    if (_engine is not null) await _engine.DisposeAsync();
-                    Updater.StageFolder(delta, install, "Lighthouse.exe", Environment.ProcessId, work);
-                }
-                else
-                {
-                    bar.Value = 0;
-                    zip = await Updater.DownloadAsync(rel, work, prog, cts.Token);
-                    if (_engine is not null) await _engine.DisposeAsync();
-                    Updater.Stage(zip, install, "Lighthouse.exe", Environment.ProcessId, work);
-                }
+                var setup = await Updater.DownloadAsync(rel, work, prog, cts.Token);
+                if (_engine is not null) await _engine.DisposeAsync();
+                Updater.StageInstaller(setup, install, "Lighthouse.exe", Environment.ProcessId, work);
             }
             catch (OperationCanceledException) { return; }
             finally { progress.Hide(); }

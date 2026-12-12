@@ -73,9 +73,11 @@ I tested this against a synthetic catalog, and confirmed that Lighthouse imports
 
 Download a package from the [releases page](https://github.com/douggreenak/Lighthouse/releases) when one is attached:
 
-- Linux: the `.deb` (`sudo apt install ./Lighthouse-*.deb`) on Debian, Ubuntu and Mint, or the `.AppImage` (make it executable and run it) anywhere.
-- Windows: `Lighthouse-X.Y.Z-win64-setup.exe`, a normal installer (you choose: just for you, no administrator needed, or for all users; Start menu entry and an uninstaller). `Lighthouse-native-win64.zip` is the same app as a folder you can unzip anywhere. Either one updates itself from the app
-- macOS: the `.dmg` for your Mac (`arm64` for Apple Silicon, `x86_64` for Intel; macOS 15 or newer). It holds the native Lighthouse app.
+- Linux: `Lighthouse-X.Y.Z-x86_64.AppImage` (make it executable and run it).
+- Windows: `Lighthouse-X.Y.Z-win64-setup.exe`, a normal installer (you choose: just for you, no administrator needed, or for all users; Start menu entry and an uninstaller).
+- macOS: `Lighthouse-X.Y.Z-macos.dmg`, one app for Apple Silicon and Intel Macs (macOS 15 or newer).
+
+Each updates itself from inside the app.
 
 ## Building
 
