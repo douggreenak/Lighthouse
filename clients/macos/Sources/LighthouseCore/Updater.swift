@@ -171,6 +171,7 @@ public enum Updater {
     /// Swap in an app that is already unpacked (from `downloadDelta`), then start it.
     public static func stage(app: URL, bundle: URL, workDir: URL) throws {
         guard bundle.pathExtension == "app" else { throw UpdateError.notABundle }
+        try checkReplaceable(bundle)
         let id = Bundle(url: bundle)?.bundleIdentifier
         guard id != nil, Bundle(url: app)?.bundleIdentifier == id else { throw UpdateError.wrongApp }
         let sh = workDir.appendingPathComponent("apply-update.sh")
@@ -183,14 +184,28 @@ public enum Updater {
     }
 
     public enum UpdateError: LocalizedError {
-        case badChecksum, notABundle, wrongApp, mountFailed
+        case badChecksum, notABundle, wrongApp, mountFailed, notReplaceable(String)
         public var errorDescription: String? {
             switch self {
             case .badChecksum: return "The download does not match the checksum GitHub published. It was discarded."
             case .notABundle: return "This copy of Lighthouse is not running from an app bundle, so it cannot replace itself. Update it the way you installed it."
             case .wrongApp: return "The package in this release is not this app, so it was not installed."
             case .mountFailed: return "The downloaded disk image could not be opened."
+            case .notReplaceable(let why): return why
             }
+        }
+    }
+
+    /// Whether this copy of the app can swap itself for a new one: it must not run from a read-only place (a disk
+    /// image, or the temporary copy macOS makes of an app opened straight from Downloads) and its folder must be writable.
+    public static func checkReplaceable(_ bundle: URL, fm: FileManager = .default) throws {
+        let path = bundle.path
+        if path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/") {
+            throw UpdateError.notReplaceable("Lighthouse is running from a temporary or read-only place (\(path)). Drag it into your Applications folder, open it from there, and update again.")
+        }
+        let parent = bundle.deletingLastPathComponent().path
+        guard fm.isWritableFile(atPath: parent) else {
+            throw UpdateError.notReplaceable("Lighthouse cannot replace itself in \(parent) because your account may not change that folder. Move it to your Applications folder (or ~/Applications) and update again.")
         }
     }
 
@@ -200,8 +215,9 @@ public enum Updater {
         return """
         #!/bin/sh
         while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         rm -rf \(q(bundle)).old
-        mv \(q(bundle)) \(q(bundle)).old && ditto \(q(newApp)) \(q(bundle)) || { mv \(q(bundle)).old \(q(bundle)); open \(q(bundle)); exit 1; }
+        mv \(q(bundle)) \(q(bundle)).old && ditto \(q(newApp)) \(q(bundle)) || { rm -rf \(q(bundle)); mv \(q(bundle)).old \(q(bundle)); open \(q(bundle)); osascript -e 'display alert "Lighthouse could not install the update" message "The old version was put back. Download the new one from the releases page and drag it into Applications."' >/dev/null 2>&1; exit 1; }
         xattr -dr com.apple.quarantine \(q(bundle)) 2>/dev/null
         rm -rf \(q(bundle)).old
         \(mount.isEmpty ? "" : "hdiutil detach \(q(mount)) -quiet")
@@ -214,6 +230,7 @@ public enum Updater {
     /// The caller quits right after.
     public static func stage(dmg: URL, bundle: URL, workDir: URL) throws {
         guard bundle.pathExtension == "app" else { throw UpdateError.notABundle }
+        try checkReplaceable(bundle)
         let mount = workDir.appendingPathComponent("mnt")
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
         guard run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-mountpoint", mount.path, "-quiet"]) == 0
