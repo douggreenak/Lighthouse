@@ -184,7 +184,7 @@ public enum Updater {
             switch self {
             case .badChecksum: return "The download does not match the checksum GitHub published. It was discarded."
             case .notABundle: return "This copy of Lighthouse is not running from an app bundle, so it cannot replace itself. Update it the way you installed it."
-            case .wrongApp: return "The package in this release is not this app, so it was not installed."
+            case .wrongApp: return "This copy of Lighthouse is not a release build (it has no version or app identifier, as a build from the source tree does), so it cannot replace itself. Install the release from the releases page; later updates then work from inside the app."
             case .mountFailed: return "The downloaded disk image could not be opened."
             case .notReplaceable(let why): return why
             }
