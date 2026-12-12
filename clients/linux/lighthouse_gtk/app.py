@@ -78,6 +78,7 @@ class ThumbLoader:
     def __init__(self, engine):
         self.engine = engine
         self._stack = []
+        self.in_order = False      # the filmstrip loads left to right, from the photo being edited; a grid, the newest first
         self._cv = threading.Condition()
         self._stop = False
         threading.Thread(target=self._run, daemon=True).start()
@@ -106,7 +107,7 @@ class ThumbLoader:
                     self._cv.wait()
                 if self._stop:
                     return
-                photo = self._stack.pop()
+                photo = self._stack.pop(0 if self.in_order else -1)
             photo.queued = False
             if not photo.wanted:
                 continue
@@ -926,6 +927,7 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _set_strip(self, on):
         """While editing, the grid is one row of thumbnails that scrolls sideways (the wheel moves it too, as a
         scrolled window with only a horizontal scrollbar turns the wheel sideways); otherwise it wraps and scrolls down."""
+        self.loader.in_order = on
         if on:
             if getattr(self, "_grid_tile_px", None) is None:
                 self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
@@ -1151,10 +1153,11 @@ class LibraryWindow(Adw.ApplicationWindow):
         if seq != self._reload_seq:
             return GLib.SOURCE_REMOVE
         images = self.filter.order(images)
-        self.store.remove_all()
-        for im in images:
-            self.store.append(Photo(im["imgid"], im["path"], im.get("rating", 0),
-                                    im.get("color_labels", []), bool(im.get("rejected")), bool(im.get("flagged"))))
+        # one splice, not an append each: every append makes the grid lay itself out again, which on a big library
+        # is most of the wait
+        self.store.splice(0, self.store.get_n_items(), [
+            Photo(im["imgid"], im["path"], im.get("rating", 0), im.get("color_labels", []),
+                  bool(im.get("rejected")), bool(im.get("flagged"))) for im in images])
         n = len(images)
         self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
                                                     " (filtered)" if self.filter.active else ""))
@@ -1369,7 +1372,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         if self.editor is not None:
             self.editor.close()
         self.loader.stop()
-        self.engine.close()
+        self.engine.close_async()      # not waited for: the window goes at once
         return False
 
 

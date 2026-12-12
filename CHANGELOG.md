@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.21
+
+- GNOME: the Home button (back to your projects) no longer freezes the window while the engine shuts down; the window closes at once and the engine finishes in the background (opening the same library again waits for it).
+- GNOME: a big library loads into the grid in one step instead of one photo at a time, and the editor's filmstrip loads its thumbnails from the photo you are editing outward, left to right.
+
 ## 1.0.20
 
 - GNOME: the middle button flags a photo every time, wherever on the photo cell the pointer is (it worked only now and then before), in the grid and in the editor.

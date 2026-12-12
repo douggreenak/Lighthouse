@@ -55,11 +55,19 @@ class Result:
 
 
 class Engine:
+    _closing = {}          # configdir -> the thread still shutting its engine down
+    _closing_lock = threading.Lock()
+
     def __init__(self, configdir, binary=None, extra_core_args=()):
         self.binary = binary or find_engine()
         if not self.binary:
             raise EngineError("lighthouse-engine was not found; set LIGHTHOUSE_ENGINE")
         os.makedirs(configdir, exist_ok=True)
+        self.configdir = os.path.realpath(configdir)
+        with Engine._closing_lock:
+            pending = Engine._closing.get(self.configdir)
+        if pending is not None:
+            pending.join(timeout=30)       # the library is locked until the last engine has let go of it
         self._next_id = 0
         self._pending = {}
         self._lock = threading.Lock()
@@ -164,3 +172,11 @@ class Engine:
             self._proc.wait(timeout=10)
         except (OSError, subprocess.TimeoutExpired):
             self._proc.kill()
+
+    def close_async(self):
+        """Let the engine go without making the caller wait: it saves and exits in a thread of its own (it takes
+        seconds on a big library), and opening the same library again waits for it."""
+        t = threading.Thread(target=self.close)
+        with Engine._closing_lock:
+            Engine._closing[self.configdir] = t
+        t.start()
