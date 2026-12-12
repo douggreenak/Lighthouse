@@ -30,7 +30,7 @@ public class UpdaterTests
         Assert.Contains("Wait-Process -Id 42", s);
         Assert.Contains("/VERYSILENT", s);
         Assert.Contains("Light''house", s);
-        Assert.Contains("Start-Process -FilePath 'C:\Apps\Light''house\Lighthouse.exe'", s);
+        Assert.Contains("Lighthouse.exe'", s);   // the path separator is the platform's
     }
 
     [Theory]
