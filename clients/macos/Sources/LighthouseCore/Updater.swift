@@ -212,7 +212,9 @@ public enum Updater {
         while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done
         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         rm -rf \(q(bundle)).old
-        mv \(q(bundle)) \(q(bundle)).old && ditto \(q(newApp)) \(q(bundle)) || { rm -rf \(q(bundle)); mv \(q(bundle)).old \(q(bundle)); open \(q(bundle)); osascript -e 'display alert "Lighthouse could not install the update" message "The old version was put back. Download the new one from the releases page and drag it into Applications."' >/dev/null 2>&1; exit 1; }
+        fail() { osascript -e 'display alert "Lighthouse could not install the update" message "The old version was kept. Download the new one from the releases page and drag it into Applications."' >/dev/null 2>&1; open \(q(bundle)); exit 1; }
+        mv \(q(bundle)) \(q(bundle)).old || fail
+        ditto \(q(newApp)) \(q(bundle)) || { rm -rf \(q(bundle)); mv \(q(bundle)).old \(q(bundle)); fail; }
         xattr -dr com.apple.quarantine \(q(bundle)) 2>/dev/null
         rm -rf \(q(bundle)).old
         \(mount.isEmpty ? "" : "hdiutil detach \(q(mount)) -quiet")
