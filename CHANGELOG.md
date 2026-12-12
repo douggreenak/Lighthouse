@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.22
+
+- One download per platform: `Lighthouse-X.Y.Z-x86_64.AppImage` for Linux, `Lighthouse-X.Y.Z-win64-setup.exe` for Windows and `Lighthouse-X.Y.Z-macos.dmg` for macOS, which is one app for both Apple Silicon and Intel Macs. The .deb, the Windows zip and the separate Mac images are gone.
+- Updating: the Mac app updates from that one image, and the Windows app runs the installer quietly over the existing install. **Copies older than 1.0.22 on macOS and Windows look for the old file names, so install 1.0.22 from the release page once by hand; updates work from there.**
+- macOS: if an update cannot be installed the old app is kept (a failed swap could remove it before) and an alert says so.
+
 ## 1.0.21
 
 - GNOME: the Home button (back to your projects) no longer freezes the window while the engine shuts down; the window closes at once and the engine finishes in the background (opening the same library again waits for it).
