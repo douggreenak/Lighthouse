@@ -1065,6 +1065,163 @@ static gboolean _pair(JsonObject *o, const char *k, float out[2], char **err)
   return TRUE;
 }
 
+
+// ---- the frame a client draws masks in ---------------------------------------------------------------------
+// darktable keeps a drawn mask in the frame of the photo as it was read (before any crop, rotation, straighten or
+// lens shift), but a client draws and drags it over the picture it shows, which has all of those applied. Shapes
+// cross the API in the picture's frame (fractions of what the client sees) and are converted here, in
+// `_apply_mask` going in and `_history_mask_json` coming out, with the same distortions the pipe applies
+typedef struct
+{
+  dt_develop_t *dev;
+  dt_develop_t own;        // a develop of our own, for reading a saved image's masks
+  gboolean owned, open, plain;
+  dt_imgid_t imgid;
+  dt_dev_pixelpipe_t pipe;
+  float iw, ih;            // the photo as read
+  float vw, vh;            // the picture a client sees
+} _frame_t;
+static _frame_t _frame;
+
+static void _frame_close(void)
+{
+  if(_frame.open)
+  {
+    dt_dev_pixelpipe_cleanup(&_frame.pipe);
+    if(_frame.owned) dt_dev_cleanup(&_frame.own);
+  }
+  memset(&_frame, 0, sizeof(_frame));
+}
+
+static gboolean _frame_build(dt_develop_t *dev)
+{
+  const int w = dev->image_storage.width, h = dev->image_storage.height;
+  if(w < 1 || h < 1 || !dt_dev_pixelpipe_init_dummy(&_frame.pipe, 1, 1)) return FALSE;
+  dt_dev_pixelpipe_set_input(&_frame.pipe, dev, NULL, w, h, 1.0f);
+  dt_dev_pixelpipe_create_nodes(&_frame.pipe, dev);
+  dt_dev_pixelpipe_synch_all(&_frame.pipe, dev);
+  int pw = 0, ph = 0;
+  dt_dev_pixelpipe_get_dimensions(&_frame.pipe, dev, w, h, &pw, &ph);
+  _frame.dev = dev;
+  _frame.iw = w; _frame.ih = h; _frame.vw = pw; _frame.vh = ph;
+  _frame.open = TRUE;
+  if(pw < 1 || ph < 1) { _frame_close(); return FALSE; }
+  return TRUE;
+}
+
+// the picture is the photo as read: shapes need no conversion, and are left bit for bit as they were
+static gboolean _frame_is_plain(void)
+{
+  if(_frame.vw != _frame.iw || _frame.vh != _frame.ih) return FALSE;
+  const float probe[3][2] = { { 0.1f, 0.2f }, { 0.8f, 0.3f }, { 0.4f, 0.9f } };
+  for(int i = 0; i < 3; i++)
+  {
+    float q[2] = { probe[i][0] * _frame.vw, probe[i][1] * _frame.vh };
+    if(!dt_dev_distort_backtransform_plus(_frame.dev, &_frame.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, q, 1)
+       || fabsf(q[0] / _frame.iw - probe[i][0]) > 1e-4f || fabsf(q[1] / _frame.ih - probe[i][1]) > 1e-4f)
+      return FALSE;
+  }
+  return TRUE;
+}
+
+// the frame of the develop being edited (nothing to do while the picture is the photo as read)
+static gboolean _frame_for(dt_develop_t *dev)
+{
+  if(_frame.open && _frame.dev == dev && !_frame.owned) return !_frame.plain;
+  _frame_close();
+  if(!_frame_build(dev)) return FALSE;
+  _frame.plain = _frame_is_plain();
+  return !_frame.plain;
+}
+
+// the frame of a saved image's current edits
+static gboolean _frame_for_image(const dt_imgid_t imgid)
+{
+  if(_frame.open && _frame.owned && _frame.imgid == imgid) return !_frame.plain;
+  _frame_close();
+  dt_dev_init(&_frame.own, FALSE);
+  dt_dev_load_image(&_frame.own, imgid);
+  _frame.owned = TRUE;
+  _frame.imgid = imgid;
+  if(!_frame_build(&_frame.own))
+  {
+    dt_dev_cleanup(&_frame.own);
+    memset(&_frame, 0, sizeof(_frame));
+    return FALSE;
+  }
+  _frame.owned = TRUE;
+  _frame.imgid = imgid;
+  _frame.plain = _frame_is_plain();
+  return !_frame.plain;
+}
+
+// one point, as fractions of the frame it comes from to fractions of the frame it goes to
+static gboolean _frame_pt(const gboolean to_photo, float *xy)
+{
+  const float fw = to_photo ? _frame.vw : _frame.iw, fh = to_photo ? _frame.vh : _frame.ih;
+  const float tw = to_photo ? _frame.iw : _frame.vw, th = to_photo ? _frame.ih : _frame.vh;
+  float q[2] = { xy[0] * fw, xy[1] * fh };
+  const gboolean ok = to_photo
+    ? dt_dev_distort_backtransform_plus(_frame.dev, &_frame.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, q, 1)
+    : dt_dev_distort_transform_plus(_frame.dev, &_frame.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, q, 1);
+  if(!ok || !isfinite(q[0]) || !isfinite(q[1])) return FALSE;
+  xy[0] = q[0] / tw; xy[1] = q[1] / th;
+  return TRUE;
+}
+
+// a length given as a fraction of the shorter side, as the same fraction in the other frame, measured near `at`
+static float _frame_len_scale(const gboolean to_photo, const float at[2])
+{
+  const float fu = to_photo ? fminf(_frame.vw, _frame.vh) : fminf(_frame.iw, _frame.ih);
+  const float tu = to_photo ? fminf(_frame.iw, _frame.ih) : fminf(_frame.vw, _frame.vh);
+  const float fw = to_photo ? _frame.vw : _frame.iw, fh = to_photo ? _frame.vh : _frame.ih;
+  float a[2] = { at[0], at[1] }, b[2] = { at[0] + 100.0f / fw, at[1] };
+  if(!_frame_pt(to_photo, a) || !_frame_pt(to_photo, b)) return fu / tu;
+  const float tw = to_photo ? _frame.iw : _frame.vw, th = to_photo ? _frame.ih : _frame.vh;
+  const float d = hypotf((b[0] - a[0]) * tw, (b[1] - a[1]) * th);
+  (void)fh;
+  return d > 1e-6f ? (d / 100.0f) * fu / tu : fu / tu;
+}
+
+static void _frame_gradient(const gboolean to_photo, float anchor[2], float *rotation)
+{
+  const float fw = to_photo ? _frame.vw : _frame.iw, fh = to_photo ? _frame.vh : _frame.ih;
+  const float tw = to_photo ? _frame.iw : _frame.vw, th = to_photo ? _frame.ih : _frame.vh;
+  const float r = deg2radf(*rotation);
+  float a[2] = { anchor[0], anchor[1] };
+  float b[2] = { a[0] + (-sinf(r)) * 100.0f / fw, a[1] + (-cosf(r)) * 100.0f / fh };
+  if(!_frame_pt(to_photo, a) || !_frame_pt(to_photo, b)) return;
+  const float dx = (b[0] - a[0]) * tw, dy = (b[1] - a[1]) * th;
+  if(hypotf(dx, dy) > 1e-6f) *rotation = atan2f(-dx, -dy) * 180.0f / (float)M_PI;
+  anchor[0] = a[0]; anchor[1] = a[1];
+}
+
+static void _frame_ellipse(const gboolean to_photo, float center[2], float radius[2], float *rotation, float *border)
+{
+  const float fw = to_photo ? _frame.vw : _frame.iw, fh = to_photo ? _frame.vh : _frame.ih;
+  const float tw = to_photo ? _frame.iw : _frame.vw, th = to_photo ? _frame.ih : _frame.vh;
+  const float fu = fminf(fw, fh), tu = fminf(tw, th);
+  const float r = deg2radf(*rotation);
+  float c[2] = { center[0], center[1] };
+  float u[2] = { c[0] + cosf(r) * radius[0] * fu / fw, c[1] + sinf(r) * radius[0] * fu / fh };
+  float v[2] = { c[0] - sinf(r) * radius[1] * fu / fw, c[1] + cosf(r) * radius[1] * fu / fh };
+  if(!_frame_pt(to_photo, c) || !_frame_pt(to_photo, u) || !_frame_pt(to_photo, v)) return;
+  const float ux = (u[0] - c[0]) * tw, uy = (u[1] - c[1]) * th;
+  const float vx = (v[0] - c[0]) * tw, vy = (v[1] - c[1]) * th;
+  const float ru = hypotf(ux, uy) / tu, rv = hypotf(vx, vy) / tu;
+  if(ru < 1e-6f || rv < 1e-6f) return;
+  const float was = radius[0] + radius[1];
+  *border *= (ru + rv) / (was > 1e-6f ? was : 1.0f);
+  *rotation = atan2f(uy, ux) * 180.0f / (float)M_PI;
+  center[0] = c[0]; center[1] = c[1];
+  radius[0] = ru; radius[1] = rv;
+}
+
+static gboolean _entry_has_mask(JsonObject *entry)
+{
+  return entry && (json_object_has_member(entry, "mask") || json_object_has_member(entry, "spots"));
+}
+
 // give `mod` a drawn mask: {"shapes":[{"type":"gradient"|"ellipse",...}], "opacity":0-100, "invert":bool}
 // coordinates are fractions of the image (0..1)
 static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
@@ -1074,6 +1231,7 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
   if(mod->flags() & IOP_FLAGS_NO_MASKS) { _seterr(err, "module '%s' cannot have a mask", mod->op); return FALSE; }
 
   _clear_module_mask(dev, mod);
+  const gboolean conv = _frame_for(dev);   // shapes arrive in the picture's frame, see _frame_t
   dt_masks_form_t *grp = dt_masks_module_group_create(dev, mod);
   for(guint i = 0; i < json_array_get_length(shapes); i++)
   {
@@ -1089,6 +1247,7 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       g->steepness = (float)_num(s, "steepness", 0.0);
       g->curvature = CLAMP((float)_num(s, "curvature", 0.0), -2.0f, 2.0f);
       g->state = DT_MASKS_GRADIENT_STATE_LINEAR;
+      if(conv) _frame_gradient(TRUE, g->anchor, &g->rotation);
       form = dt_masks_create(DT_MASKS_GRADIENT);
       form->points = g_list_append(NULL, g);
     }
@@ -1099,6 +1258,7 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       e->rotation = (float)_num(s, "rotation", 90.0);
       e->border = (float)_num(s, "border", 0.05);
       e->flags = DT_MASKS_ELLIPSE_PROPORTIONAL;
+      if(conv) _frame_ellipse(TRUE, e->center, e->radius, &e->rotation, &e->border);
       form = dt_masks_create(DT_MASKS_ELLIPSE);
       form->points = g_list_append(NULL, e);
     }
@@ -1109,7 +1269,16 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       JsonArray *pts = json_object_has_member(s, "points") ? json_object_get_array_member(s, "points") : NULL;
       const guint n = pts ? json_array_get_length(pts) : 0;
       if(n < 1 || n > 1000) { _seterr(err, "a brush shape needs 1 to 1000 'points'"); return FALSE; }
-      const float size = CLAMP((float)_num(s, "size", 0.05), 0.001f, 0.5f);
+      float size = CLAMP((float)_num(s, "size", 0.05), 0.001f, 0.5f);
+      if(conv && n > 0)
+      {
+        JsonArray *p0 = json_array_get_array_element(pts, 0);
+        if(p0 && json_array_get_length(p0) == 2)
+        {
+          const float at[2] = { (float)json_array_get_double_element(p0, 0), (float)json_array_get_double_element(p0, 1) };
+          size = CLAMP(size * _frame_len_scale(TRUE, at), 0.001f, 0.5f);
+        }
+      }
       const float hardness = CLAMP((float)_num(s, "hardness", 0.5), 0.0f, 1.0f);
       const float density = CLAMP((float)_num(s, "density", 1.0), 0.0f, 1.0f);
       form = dt_masks_create(DT_MASKS_BRUSH);
@@ -1125,8 +1294,10 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
           return FALSE;
         }
         dt_masks_point_brush_t *bp = calloc(1, sizeof(*bp));
-        bp->corner[0] = CLAMP((float)json_array_get_double_element(pt, 0), 0.0f, 1.0f);
-        bp->corner[1] = CLAMP((float)json_array_get_double_element(pt, 1), 0.0f, 1.0f);
+        float xy[2] = { (float)json_array_get_double_element(pt, 0), (float)json_array_get_double_element(pt, 1) };
+        if(conv) _frame_pt(TRUE, xy);
+        bp->corner[0] = CLAMP(xy[0], 0.0f, 1.0f);
+        bp->corner[1] = CLAMP(xy[1], 0.0f, 1.0f);
         bp->ctrl1[0] = bp->ctrl2[0] = bp->corner[0];
         bp->ctrl1[1] = bp->ctrl2[1] = bp->corner[1];
         bp->border[0] = bp->border[1] = size;
@@ -1175,7 +1346,14 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
         pp->ctrl1[1] = (float)json_array_get_double_element(nd, 3);
         pp->ctrl2[0] = (float)json_array_get_double_element(nd, 4);
         pp->ctrl2[1] = (float)json_array_get_double_element(nd, 5);
-        pp->border[0] = pp->border[1] = border;
+        const float ksc = conv ? _frame_len_scale(TRUE, pp->corner) : 1.0f;
+        if(conv)
+        {
+          _frame_pt(TRUE, pp->corner);
+          _frame_pt(TRUE, pp->ctrl1);
+          _frame_pt(TRUE, pp->ctrl2);
+        }
+        pp->border[0] = pp->border[1] = border * ksc;
         pp->state = DT_MASKS_POINT_STATE_USER;
         form->points = g_list_append(form->points, pp);
       }
@@ -1306,6 +1484,7 @@ static gboolean _apply_spots(dt_develop_t *dev, dt_iop_module_t *mod, JsonArray 
   memset(rt, 0, _RT_FORMS * sizeof(_rt_form_t));
   _clear_module_mask(dev, mod);
   dt_masks_module_group_create(dev, mod);
+  const gboolean conv = _frame_for(dev);   // spots arrive in the picture's frame, see _frame_t
   for(guint i = 0; i < n; i++)
   {
     JsonObject *s = json_array_get_object_element(spots, i);
@@ -1326,6 +1505,14 @@ static gboolean _apply_spots(dt_develop_t *dev, dt_iop_module_t *mod, JsonArray 
     }
     c->radius = CLAMP((float)_num(s, "radius", 0.03), 0.002f, 0.5f);
     c->border = CLAMP((float)_num(s, "feather", 0.02), 0.0f, 0.5f);
+    if(conv)
+    {
+      const float k = _frame_len_scale(TRUE, c->center);
+      c->radius = CLAMP(c->radius * k, 0.002f, 0.5f);
+      c->border = CLAMP(c->border * k, 0.0f, 0.5f);
+      _frame_pt(TRUE, c->center);
+      if(a == 1 || a == 2) _frame_pt(TRUE, source);
+    }
     dt_masks_form_t *form = dt_masks_create(DT_MASKS_CIRCLE | ((a == 1 || a == 2) ? DT_MASKS_CLONE : DT_MASKS_NON_CLONE));
     form->points = g_list_append(NULL, c);
     form->source[0] = source[0];
@@ -1681,18 +1868,23 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
       }
     }
 
-    for(guint i = 0; i < n_stack; i++)
-    {
-      JsonNode *en = json_array_get_element(stack, i);
-      if(!JSON_NODE_HOLDS_OBJECT(en)
-         || !_apply_entry(&dev, json_node_get_object(en), err))
+    // entries without a mask first: a mask is converted with the crop, rotation and straightening in place
+    for(guint pass = 0; pass < 2; pass++)
+      for(guint i = (_frame_close(), 0); i < n_stack; i++)
       {
-        if(JSON_NODE_HOLDS_OBJECT(en) == FALSE)
-          _seterr(err, "stack[%u] is not an object", i);
-        dt_dev_cleanup(&dev);
-        return FALSE;
+        JsonNode *en = json_array_get_element(stack, i);
+        if(JSON_NODE_HOLDS_OBJECT(en) && _entry_has_mask(json_node_get_object(en)) != (pass == 1)) continue;
+        if(!JSON_NODE_HOLDS_OBJECT(en)
+           || !_apply_entry(&dev, json_node_get_object(en), err))
+        {
+          if(JSON_NODE_HOLDS_OBJECT(en) == FALSE)
+            _seterr(err, "stack[%u] is not an object", i);
+          _frame_close();
+          dt_dev_cleanup(&dev);
+          return FALSE;
+        }
       }
-    }
+    _frame_close();
 
     dt_dev_write_history_ext(&dev, work);
     dt_dev_cleanup(&dev);
@@ -2185,15 +2377,22 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   // back to the edits the image started with, then the stack on top of them, in memory only
   dt_dev_pop_history_items_ext(dev, _live.base_end);
   const guint n_stack = stack ? json_array_get_length(stack) : 0;
-  for(guint i = 0; i < n_stack; i++)
+  for(guint pass = 0; pass < 2; pass++)   // masks last: they are converted with the geometry in place
   {
-    // sealed: a change to the module that ends the saved history starts an item of its own. Merged into that
-    // item it would rewrite the picture's own edits, and every later preview would start from the rewrite
-    dt_dev_history_seal(dev, TRUE);
-    const gboolean applied = _apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), err);
-    dt_dev_history_seal(dev, FALSE);
-    if(!applied) return NULL;
+    _frame_close();
+    for(guint i = 0; i < n_stack; i++)
+    {
+      JsonObject *entry = json_node_get_object(json_array_get_element(stack, i));
+      if(_entry_has_mask(entry) != (pass == 1)) continue;
+      // sealed: a change to the module that ends the saved history starts an item of its own. Merged into that
+      // item it would rewrite the picture's own edits, and every later preview would start from the rewrite
+      dt_dev_history_seal(dev, TRUE);
+      const gboolean applied = _apply_entry(dev, entry, err);
+      dt_dev_history_seal(dev, FALSE);
+      if(!applied) { _frame_close(); return NULL; }
+    }
   }
+  _frame_close();
   if((int)g_list_length(dev->iop) != _live.n_modules) return NULL;   // a module appeared: not the quick kind of stack
 
   // the modules this stack touches, and the ones the last stack touched (they are back to the saved edits now)
@@ -2325,12 +2524,19 @@ static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *st
   char *err = NULL;
   gboolean ok = TRUE;
   const guint n = stack ? json_array_get_length(stack) : 0;
-  for(guint i = 0; i < n && ok; i++)
+  for(guint pass = 0; pass < 2 && ok; pass++)
   {
-    dt_dev_history_seal(dev, TRUE);
-    ok = _apply_entry(dev, json_node_get_object(json_array_get_element(stack, i)), &err);
-    dt_dev_history_seal(dev, FALSE);
+    _frame_close();
+    for(guint i = 0; i < n && ok; i++)
+    {
+      JsonObject *entry = json_node_get_object(json_array_get_element(stack, i));
+      if(_entry_has_mask(entry) != (pass == 1)) continue;
+      dt_dev_history_seal(dev, TRUE);
+      ok = _apply_entry(dev, entry, &err);
+      dt_dev_history_seal(dev, FALSE);
+    }
   }
+  _frame_close();
   g_free(err);
   if(!ok || (int)g_list_length(dev->iop) != _live.n_modules) { _live_drop(); return; }
   _live.base_end = dev->history_end;
@@ -3607,6 +3813,7 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
     }
   }
   gboolean opened = FALSE;
+  const gboolean conv = members->len && _frame_for_image(imgid);   // shapes leave in the picture's frame, see _frame_t
   for(guint m = 0; m < members->len; m++)
     for(guint i = 0; i < rows->len; i++)
     {
@@ -3635,7 +3842,9 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       json_builder_set_member_name(b, "type");
       if(grad)
       {
-        const dt_masks_point_gradient_t *g = p;
+        dt_masks_point_gradient_t gv = *(const dt_masks_point_gradient_t *)p;
+        if(conv) _frame_gradient(FALSE, gv.anchor, &gv.rotation);
+        const dt_masks_point_gradient_t *g = &gv;
         json_builder_add_string_value(b, "gradient");
         json_builder_set_member_name(b, "anchor");
         json_builder_begin_array(b);
@@ -3658,18 +3867,16 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_begin_array(b);
         for(int k = 0; k < cnt; k++)
         {
+          float n6[6] = { pp[k].corner[0], pp[k].corner[1], pp[k].ctrl1[0], pp[k].ctrl1[1],
+                          pp[k].ctrl2[0], pp[k].ctrl2[1] };
+          if(conv) for(int qi = 0; qi < 6; qi += 2) _frame_pt(FALSE, n6 + qi);
           json_builder_begin_array(b);
-          json_builder_add_double_value(b, pp[k].corner[0]);
-          json_builder_add_double_value(b, pp[k].corner[1]);
-          json_builder_add_double_value(b, pp[k].ctrl1[0]);
-          json_builder_add_double_value(b, pp[k].ctrl1[1]);
-          json_builder_add_double_value(b, pp[k].ctrl2[0]);
-          json_builder_add_double_value(b, pp[k].ctrl2[1]);
+          for(int qi = 0; qi < 6; qi++) json_builder_add_double_value(b, n6[qi]);
           json_builder_end_array(b);
         }
         json_builder_end_array(b);
         json_builder_set_member_name(b, "border");
-        json_builder_add_double_value(b, pp->border[0]);
+        json_builder_add_double_value(b, conv ? pp->border[0] * _frame_len_scale(FALSE, pp->corner) : pp->border[0]);
       }
       else if(brush)
       {
@@ -3680,14 +3887,16 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_begin_array(b);
         for(int k = 0; k < cnt; k++)
         {
+          float xy[2] = { br[k].corner[0], br[k].corner[1] };
+          if(conv) _frame_pt(FALSE, xy);
           json_builder_begin_array(b);
-          json_builder_add_double_value(b, br[k].corner[0]);
-          json_builder_add_double_value(b, br[k].corner[1]);
+          json_builder_add_double_value(b, xy[0]);
+          json_builder_add_double_value(b, xy[1]);
           json_builder_end_array(b);
         }
         json_builder_end_array(b);
         json_builder_set_member_name(b, "size");
-        json_builder_add_double_value(b, br->border[0]);
+        json_builder_add_double_value(b, conv ? br->border[0] * _frame_len_scale(FALSE, br->corner) : br->border[0]);
         json_builder_set_member_name(b, "hardness");
         json_builder_add_double_value(b, br->hardness);
         json_builder_set_member_name(b, "density");
@@ -3695,7 +3904,9 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       }
       else
       {
-        const dt_masks_point_ellipse_t *e = p;
+        dt_masks_point_ellipse_t ev = *(const dt_masks_point_ellipse_t *)p;
+        if(conv) _frame_ellipse(FALSE, ev.center, ev.radius, &ev.rotation, &ev.border);
+        const dt_masks_point_ellipse_t *e = &ev;
         json_builder_add_string_value(b, "ellipse");
         json_builder_set_member_name(b, "center");
         json_builder_begin_array(b);
@@ -3748,6 +3959,17 @@ static void _history_spots_json(sqlite3 *db, const int imgid, const int num, con
       const dt_masks_point_circle_t *c = sqlite3_column_blob(st, 1);
       const int slen = sqlite3_column_bytes(st, 2);
       const float *src = slen >= (int)(2 * sizeof(float)) ? sqlite3_column_blob(st, 2) : NULL;
+      // the picture's frame, see _frame_t
+      float ctr[2] = { c->center[0], c->center[1] }, srcv[2] = { src ? src[0] : 0.0f, src ? src[1] : 0.0f };
+      float spot_radius = c->radius, spot_border = c->border;
+      if(_frame_for_image(imgid))
+      {
+        const float k = _frame_len_scale(FALSE, ctr);
+        spot_radius *= k;
+        spot_border *= k;
+        _frame_pt(FALSE, ctr);
+        if(src) _frame_pt(FALSE, srcv);
+      }
       if(!opened)
       {
         json_builder_set_member_name(b, "spots");
@@ -3760,21 +3982,21 @@ static void _history_spots_json(sqlite3 *db, const int imgid, const int num, con
       json_builder_add_string_value(b, names[rt[i].algorithm]);
       json_builder_set_member_name(b, "target");
       json_builder_begin_array(b);
-      json_builder_add_double_value(b, c->center[0]);
-      json_builder_add_double_value(b, c->center[1]);
+      json_builder_add_double_value(b, ctr[0]);
+      json_builder_add_double_value(b, ctr[1]);
       json_builder_end_array(b);
       if(src && (rt[i].algorithm == 1 || rt[i].algorithm == 2))
       {
         json_builder_set_member_name(b, "source");
         json_builder_begin_array(b);
-        json_builder_add_double_value(b, src[0]);
-        json_builder_add_double_value(b, src[1]);
+        json_builder_add_double_value(b, srcv[0]);
+        json_builder_add_double_value(b, srcv[1]);
         json_builder_end_array(b);
       }
       json_builder_set_member_name(b, "radius");
-      json_builder_add_double_value(b, c->radius);
+      json_builder_add_double_value(b, spot_radius);
       json_builder_set_member_name(b, "feather");
-      json_builder_add_double_value(b, c->border);
+      json_builder_add_double_value(b, spot_border);
       if(rt[i].algorithm == 3)
       {
         json_builder_set_member_name(b, "blur_radius");
@@ -3884,6 +4106,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
     json_builder_end_object(b);
   }
   sqlite3_finalize(st);
+  _frame_close();
   dt_ioppr_iop_order_list_free(order_list);
   json_builder_end_array(b);
   char *out = _builder_to_string(b);
