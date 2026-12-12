@@ -300,7 +300,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         click.connect("pressed", self._on_right_click)
         self.grid.add_controller(click)
         # the wheel's middle button flags the photo under the pointer
-        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE)
+        # in the capture phase: the photo cells and the scrolled window also answer a press, and one that claims it first
+        # left the flag to work only now and then
+        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
         middle.connect("pressed", self._on_middle_click)
         self.grid.add_controller(middle)
 
@@ -838,10 +840,11 @@ class LibraryWindow(Adw.ApplicationWindow):
             w = w.get_parent()
         return None, None
 
-    def _on_middle_click(self, _gesture, _n, x, y):
+    def _on_middle_click(self, gesture, _n, x, y):
         """A middle click flags the photo under the pointer (or takes the flag off)."""
         _pos, photo = self._photo_at(x, y)
         if photo is not None:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             self.cull([photo], ("flag",))
 
     def _on_right_click(self, gesture, _n, x, y):

@@ -310,8 +310,9 @@ class EditorPage(Gtk.Box):
         click.connect("pressed", lambda _g, n, _x, _y: n == 2 and self.zoom_btn.set_active(
             not self.zoomed))
         self.scroller.add_controller(click)
-        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE)
-        middle.connect("pressed", lambda *_a: self.window.cull([self.photo], ("flag",)))
+        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        middle.connect("pressed", lambda g, *_a: (g.set_state(Gtk.EventSequenceState.CLAIMED),
+                                                  self.window.cull([self.photo], ("flag",))))
         self.scroller.add_controller(middle)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self._pan_begin)

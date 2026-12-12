@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.20
+
+- GNOME: the middle button flags a photo every time, wherever on the photo cell the pointer is (it worked only now and then before), in the grid and in the editor.
+- macOS: when Lighthouse cannot replace itself during an update (it runs from a read-only copy or a folder your account cannot change) it now says so and tells you what to do, and shows an alert if the swap fails; before it quietly reopened the old version.
+
 ## 1.0.19
 
 - Masks act where they are drawn. On a cropped, straightened or rotated photo the outline of a mask (and a spot's target and source) did not match the area that was edited, because the engine keeps masks in the photo as it was read and the apps draw them on the picture shown. The engine now converts both ways, so every platform is fixed, for gradients, ellipses, brush strokes, subject outlines and spots.
