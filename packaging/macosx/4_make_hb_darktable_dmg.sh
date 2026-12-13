@@ -80,13 +80,13 @@ echo '
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {400, 100, 900, 430}
+        set the bounds of container window to {200, 160, 860, 560}
         set theViewOptions to the icon view options of container window
         set arrangement of theViewOptions to not arranged
-        set icon size of theViewOptions to 72
+        set icon size of theViewOptions to 104
         set background picture of theViewOptions to background
-        set position of item "'${PROGN}'" of container window to {100, 150}
-        set position of item "Applications" of container window to {400, 150}
+        set position of item "'${PROGN}'" of container window to {180, 205}
+        set position of item "Applications" of container window to {480, 205}
         update without registering applications
     end tell
  end tell

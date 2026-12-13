@@ -592,12 +592,22 @@ jobs:
       - name: Release notes
         uses: actions/checkout@v7
         with:
-          sparse-checkout: doc/release-notes
+          sparse-checkout: |
+            doc/release-notes
+            CHANGELOG.md
       - name: Write the release body
         run: |
           v="${GITHUB_REF_NAME#v}"
-          if [ -f "doc/release-notes/$v.md" ]; then cp "doc/release-notes/$v.md" body.md
-          else echo "See CHANGELOG.md for what changed." > body.md; fi
+          printf "## What's new\n\n" > body.md
+          if [ -f "doc/release-notes/$v.md" ]; then cat "doc/release-notes/$v.md" >> body.md
+          else
+            # no hand-written notes for this version: use its section of the changelog
+            awk -v v="$v" '$0 == "## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+            [ -s notes.md ] || echo "See CHANGELOG.md for what changed." > notes.md
+            cat notes.md >> body.md
+          fi
+          printf '\n' >> body.md
+          cat doc/release-notes/INSTALL.md >> body.md
       - name: Download artifacts
         uses: actions/download-artifact@v8
       - name: Rename packages to Lighthouse

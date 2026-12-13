@@ -38,7 +38,30 @@ codesign --deep --force -i "io.github.douggreenak.Lighthouse" -s - "$APP"
 codesign --verify --deep --strict "$APP" && echo "signature ok"
 
 DMG="$OUT/Lighthouse-$VERSION-macos.dmg"
-STAGE="$OUT/dmg"; mkdir -p "$STAGE"; ditto "$APP" "$STAGE/Lighthouse.app"; ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Lighthouse $VERSION" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$DMG" >/dev/null
-rm -rf "$STAGE"
+# the disk image gets its window, background and icon places from dmgbuild, which writes them without a Finder session
+HERE="$(cd "$(dirname "$0")" && pwd)"
+python3 -m venv "$OUT/venv" && "$OUT/venv/bin/pip" -q install dmgbuild
+tiffutil -cathidpicheck "$HERE/macos_install_background.png" "$HERE/macos_install_background@2x.png" -out "$OUT/background.tiff"
+cat > "$OUT/dmg_settings.py" <<PY
+application = "$APP"
+format = "UDZO"
+filesystem = "HFS+"
+files = [application]
+symlinks = {"Applications": "/Applications"}
+background = "$OUT/background.tiff"
+icon = "$HERE/Icons.icns"
+icon_size = 104
+text_size = 13
+window_rect = ((200, 160), (660, 400))
+default_view = "icon-view"
+show_status_bar = False
+show_tab_view = False
+show_toolbar = False
+show_pathbar = False
+show_sidebar = False
+arrange_by = None
+icon_locations = {"Lighthouse.app": (180, 205), "Applications": (480, 205)}
+PY
+"$OUT/venv/bin/dmgbuild" -s "$OUT/dmg_settings.py" "Lighthouse $VERSION" "$DMG"
+rm -rf "$OUT/venv" "$OUT/background.tiff" "$OUT/dmg_settings.py"
 ls -l "$DMG"
