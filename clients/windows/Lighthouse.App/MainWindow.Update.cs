@@ -52,6 +52,7 @@ public sealed partial class MainWindow
                 var install = AppContext.BaseDirectory.TrimEnd('\\', '/');
                 var prog = new Progress<double>(p => bar.Value = p);
                 var setup = await Updater.DownloadAsync(rel, work, prog, cts.Token);
+                if (_editor is not null) await _editor.FlushAsync();     // an edit still waiting is saved before the engine goes
                 if (_engine is not null) await _engine.DisposeAsync();
                 Updater.StageInstaller(setup, install, "Lighthouse.exe", Environment.ProcessId, work);
             }

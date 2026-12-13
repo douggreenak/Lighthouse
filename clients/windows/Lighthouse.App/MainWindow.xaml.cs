@@ -68,6 +68,16 @@ public sealed partial class MainWindow : Window
         if (_screenshot is not null && _windowSize is { } big && Content is Grid sized) { sized.Width = big.Width; sized.Height = big.Height; }
         if (_screenshot is not null && Content is Grid root)
             root.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ApplicationPageBackgroundThemeBrush"];
+        // closing the window with an edit still waiting for its delay: save it first, then close for real
+        var flushedOnClose = false;
+        AppWindow.Closing += async (_, e) =>
+        {
+            if (_editor is null || flushedOnClose) return;
+            e.Cancel = true;
+            flushedOnClose = true;
+            try { await _editor.FlushAsync(); } catch (Exception) { }
+            Close();
+        };
         Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
         // an error dialog needs a loaded window, so start once the content is up
         ((FrameworkElement)Content).Loaded += (_, _) => _ = BeginAsync();

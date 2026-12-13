@@ -19,6 +19,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // the Linux client quits with its window, and closes the engine so it lets go of the library
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // quitting with an edit still waiting for its delay: save it, then go
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let editor = LibraryModel.shared.activeEditor else { return .terminateNow }
+        Task { @MainActor in
+            await editor.commit()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) {
         LibraryModel.shared.engine?.close()
     }

@@ -84,6 +84,8 @@ final class LibraryModel {
     var updateProgress: Double?          // while it downloads
     private var updateTask: Task<Void, Never>?
     var startupError: String?
+    /// The editor on screen, so quitting can save an edit that is still waiting for its delay.
+    @ObservationIgnored weak var activeEditor: EditorModel?
     var opened: Photo? {                 // the photo in the viewer, if any
         didSet {
             // the builder only runs while no photo is open: the engine does one thing at a time, and a slider matters more
