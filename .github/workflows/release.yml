@@ -190,6 +190,11 @@ jobs:
         run: |
           cd src
           bash tools/appimage-build-script.sh
+      - name: Tidy the AppImage file name
+        run: |
+          cd src/build
+          for f in Lighthouse-*+dirty*.AppImage*; do [ -e "$f" ] && mv "$f" "${f/+dirty/}"; done
+          ls Lighthouse-*.AppImage*
       - name: Build the .deb
         run: |
           cd src
