@@ -1,4 +1,5 @@
-"""In-app updates from the project's GitHub releases (no browser): check, download, replace the AppImage.
+"""In-app updates from the project's GitHub releases (no browser): check, download, then replace the AppImage or run the
+installer over the installed copy.
 
 Pure Python and no GTK, so it is tested in CI. The version is __version__, which the release workflow stamps from the tag.
 """
@@ -22,8 +23,16 @@ def parse_tag(tag):
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
 
 
+def installed_dir():
+    """The folder the installer put this copy in (its launcher sets LIGHTHOUSE_INSTALLED), or None."""
+    p = os.environ.get("LIGHTHOUSE_INSTALLED")
+    return p if p and os.path.isdir(p) else None
+
+
 def asset_suffix():
-    return "-%s.AppImage" % ("aarch64" if platform.machine() in ("aarch64", "arm64") else "x86_64")
+    arch = "aarch64" if platform.machine() in ("aarch64", "arm64") else "x86_64"
+    # an installed copy updates by running the newer installer over itself; a bare AppImage replaces itself
+    return "-%s.run" % arch if installed_dir() else "-%s.AppImage" % arch
 
 
 def parse_release(data, suffix=None):
@@ -129,5 +138,15 @@ def restart(target):
     import subprocess
     env = clean_env(os.environ, os.environ.get("APPDIR", ""))
     subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0"', target], env=env, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os._exit(0)
+
+
+def run_installer(path):
+    """Start the downloaded installer without a window (it replaces the installed copy once this process has gone and
+    starts the new one), then exit."""
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k != "LIGHTHOUSE_INSTALLED"}
+    subprocess.Popen(["sh", "-c", 'sleep 1; exec sh "$0" --silent --relaunch', path], env=env, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os._exit(0)

@@ -70,6 +70,26 @@ def test_clean_env():
     print("clean_env ok")
 
 
+def test_installed_copy():
+    """A copy the installer put in place (its launcher sets LIGHTHOUSE_INSTALLED) takes the installer from a release."""
+    data = {"tag_name": "v9.0.0", "assets": [
+        {"name": "Lighthouse-9.0.0-x86_64.AppImage", "size": 1, "browser_download_url": "a"},
+        {"name": "Lighthouse-9.0.0-linux-x86_64.run", "size": 2, "browser_download_url": "b"}]}
+    old = os.environ.pop("LIGHTHOUSE_INSTALLED", None)
+    try:
+        assert updater.parse_release(data)["name"].endswith(".AppImage")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["LIGHTHOUSE_INSTALLED"] = tmp
+            assert updater.installed_dir() == tmp
+            assert updater.parse_release(data)["name"].endswith("-x86_64.run")
+    finally:
+        os.environ.pop("LIGHTHOUSE_INSTALLED", None)
+        if old:
+            os.environ["LIGHTHOUSE_INSTALLED"] = old
+    print("installed copy ok")
+
+
 if __name__ == "__main__":
     main()
     test_clean_env()
+    test_installed_copy()

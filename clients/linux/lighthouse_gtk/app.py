@@ -1314,13 +1314,14 @@ class LibraryWindow(Adw.ApplicationWindow):
                 else:
                     self.toast("Lighthouse %s is the newest version." % __version__)
             return
-        target = updater.target_appimage()
+        installed = updater.installed_dir()
+        target = installed or updater.target_appimage()
         dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))
         notes = rel["notes"][:1200] + ("…" if len(rel["notes"]) > 1200 else "")
         body = "You have %s. The update is %d MB and is checked against GitHub's checksum before it is installed." % (
             __version__, rel["size"] // 1048576)
         if not target:
-            body += ("\n\nThis copy was not started from an AppImage, so it cannot replace itself. "
+            body += ("\n\nThis copy was not started from an AppImage or the installer, so it cannot replace itself. "
                      "Update it the way you installed it.")
         dlg.set_body(body + ("\n\n" + notes if notes else ""))
         dlg.add_response("later", "Later")
@@ -1340,10 +1341,12 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         def work():
             try:
-                path = updater.download(rel, os.path.dirname(target),
+                installed = updater.installed_dir()
+                path = updater.download(rel, os.path.join(installed, "updates") if installed else os.path.dirname(target),
                                         lambda f: GLib.idle_add(bar.set_fraction, f), stop.is_set)
-                updater.install(path, target)
-                GLib.idle_add(self._update_done, dlg, target, None)
+                if not installed:
+                    updater.install(path, target)
+                GLib.idle_add(self._update_done, dlg, path if installed else target, None)
             except InterruptedError:
                 pass
             except Exception as e:      # whatever went wrong is shown, not lost in the thread
@@ -1356,6 +1359,8 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._error("Could not update: " + err)
             return
         self._on_close()
+        if updater.installed_dir():
+            updater.run_installer(target)       # here target is the downloaded installer
         updater.restart(target)
 
     def _error(self, message):

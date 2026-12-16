@@ -205,11 +205,29 @@ jobs:
           echo "$out" | head -c 600
           echo "$out" | grep -q '"result"' || { echo "the installed engine did not answer"; exit 1; }
           sudo apt-get remove -y lighthouse
+      - name: Build the installer
+        run: |
+          cd src
+          V="${GITHUB_REF_NAME#v}"
+          case "$V" in [0-9]*) ;; *) V="0.0.0+${GITHUB_SHA::7}" ;; esac
+          bash tools/make-installer.sh AppDir "$V" build
+      - name: Run the installer and start the engine from it
+        run: |
+          export LIGHTHOUSE_INSTALL_HOME="$RUNNER_TEMP/lh-home"; mkdir -p "$LIGHTHOUSE_INSTALL_HOME"
+          sh src/build/Lighthouse-*.run --silent
+          eng="$LIGHTHOUSE_INSTALL_HOME/.local/share/lighthouse/app/usr/bin/lighthouse-engine-run"
+          test -x "$eng" && test -f "$LIGHTHOUSE_INSTALL_HOME/.local/share/applications/io.github.douggreenak.Lighthouse.desktop"
+          req='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          out=$(echo "$req" | timeout 60 "$eng" --core --configdir "$RUNNER_TEMP/lh-cfg2" --cachedir "$RUNNER_TEMP/lh-cfg2/cache" --disable-opencl 2>&1 | head -c 800 || true)
+          echo "$out" | head -c 600
+          echo "$out" | grep -q '"result"' || { echo "the installed engine did not answer"; exit 1; }
+          python3 "$LIGHTHOUSE_INSTALL_HOME/.local/share/lighthouse/uninstall.py" --uninstall --silent
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
           path: |
             ${{ github.workspace }}/src/build/Lighthouse-*.AppImage*
+            ${{ github.workspace }}/src/build/Lighthouse-*.run
           name: artifact-appimage-${{ runner.arch }}
           retention-days: 7
 

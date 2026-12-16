@@ -207,6 +207,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_printing.py"
           python3 "${SRC_DIR}/clients/linux/test_curve.py"
           python3 "${SRC_DIR}/clients/linux/test_updater.py"
+          python3 "${SRC_DIR}/clients/linux/test_installer.py"
           python3 "${SRC_DIR}/clients/linux/test_local_overlay.py"
           python3 "${SRC_DIR}/clients/linux/test_projects.py"
           python3 "${SRC_DIR}/clients/linux/test_lr_presets.py"

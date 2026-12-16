@@ -1,12 +1,12 @@
 ## Install
 
-One download per system. Pick yours from the files below.
+One download per system. Pick yours from the files below (the Linux AppImage is a portable alternative, see below).
 
 | System | Download |
 |---|---|
 | Windows 10 and 11 | `Lighthouse-X.Y.Z-win64-setup.exe` |
 | macOS 15 or newer, Apple Silicon and Intel | `Lighthouse-X.Y.Z-macos.dmg` |
-| Linux, any distribution (64-bit Intel/AMD) | `Lighthouse-X.Y.Z-x86_64.AppImage` |
+| Linux, any distribution (64-bit Intel/AMD) | `Lighthouse-X.Y.Z-linux-x86_64.run` |
 
 ### Windows
 
@@ -26,12 +26,14 @@ The app is not signed or notarized, so macOS refuses to open it the first time. 
 
 ### Linux
 
-1. Download `Lighthouse-X.Y.Z-x86_64.AppImage`.
-2. Make it runnable: in a terminal, `chmod +x Lighthouse-*.AppImage`, or right-click the file, open Properties and turn on **Allow executing file as program**.
-3. Double-click it, or run `./Lighthouse-*.AppImage`.
+1. Download `Lighthouse-X.Y.Z-linux-x86_64.run`.
+2. Make it runnable: in a terminal, `chmod +x Lighthouse-*.run`, or right-click the file, open Properties and turn on **Allow executing file as program**.
+3. Double-click it (or run `./Lighthouse-*.run`). A setup window opens: press **Install**, then **Open Lighthouse**.
 
-Nothing else needs installing. Keep the file where you want to run it from; updates replace it in place. If it does not start, install FUSE 2 (`sudo apt install libfuse2` on Ubuntu and Debian), or run it with `--appimage-extract-and-run`.
+It installs for your account only, so no password is needed, and puts Lighthouse in your applications menu. Remove it from the menu entry's **Uninstall Lighthouse** action, or run `python3 ~/.local/share/lighthouse/uninstall.py --uninstall`. Your photos and library are never touched. Without a desktop (or with `--silent`) it installs from the terminal.
+
+Prefer something portable? `Lighthouse-X.Y.Z-x86_64.AppImage` needs no installation: `chmod +x` it and run it. If it does not start, install FUSE 2 (`sudo apt install libfuse2` on Ubuntu and Debian), or run it with `--appimage-extract-and-run`.
 
 ### Updating
 
-Lighthouse checks for a new release and offers it. Say yes and it downloads, installs and restarts by itself. Your photos and library are never touched. Copies older than 1.0.22 on Mac and Windows need one manual install of the newest release first.
+Lighthouse checks for a new release and offers it. Say yes and it downloads, installs and restarts by itself. Your photos and library are never touched. Copies older than 1.0.22 on Mac and Windows need one manual install of the newest release first. An AppImage keeps updating itself as an AppImage; a copy made by the Linux installer updates by running the newer installer.

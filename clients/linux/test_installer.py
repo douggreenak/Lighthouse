@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""The Linux installer: build one from a small stand-in AppDir, install it into a temporary home from the terminal, install
+again over it (an update), then remove it. No window and no network; needs tar and xz.
+
+usage: test_installer.py
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def sh(*cmd, env=None):
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert r.returncode == 0, (cmd, r.stdout, r.stderr)
+    return r.stdout
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = os.path.join(tmp, "AppDir")
+        for d in ("usr/bin", "usr/share/icons/hicolor/256x256/apps"):
+            os.makedirs(os.path.join(app, d))
+        for name in ("lighthouse-engine", "lighthouse-gtk"):
+            open(os.path.join(app, "usr/bin", name), "w").write("#!/bin/sh\necho engine\n")
+            os.chmod(os.path.join(app, "usr/bin", name), 0o755)
+        open(os.path.join(app, "AppRun"), "w").write("#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(app, "AppRun"), 0o755)
+        open(os.path.join(app, "usr/share/icons/hicolor/256x256/apps/io.github.douggreenak.Lighthouse.png"), "wb").write(b"png")
+        out = os.path.join(tmp, "out")
+        sh("bash", os.path.join(ROOT, "tools/make-installer.sh"), app, "7.7.7", out)
+        run = os.path.join(out, "Lighthouse-7.7.7-linux-%s.run" % os.uname().machine)
+        assert os.access(run, os.X_OK), os.listdir(out)
+
+        home = os.path.join(tmp, "home")
+        os.makedirs(home)
+        env = dict(os.environ, LIGHTHOUSE_INSTALL_HOME=home)
+        env.pop("DISPLAY", None)
+        env.pop("WAYLAND_DISPLAY", None)
+        log = sh(run, "--silent", env=env)
+        assert "100%" in log and "Lighthouse is installed" in log, log
+        share = os.path.join(home, ".local/share/lighthouse")
+        cmd = os.path.join(home, ".local/bin/lighthouse")
+        assert os.path.islink(cmd) and os.access(cmd, os.X_OK), "the command is linked"
+        assert open(os.path.join(share, "version")).read().strip() == "7.7.7"
+        desktop = open(os.path.join(home, ".local/share/applications/io.github.douggreenak.Lighthouse.desktop")).read()
+        assert "Exec=%s %%F" % cmd in desktop and "Icon=io.github.douggreenak.Lighthouse" in desktop, desktop
+        assert os.path.isfile(os.path.join(home, ".local/share/icons/hicolor/256x256/apps/io.github.douggreenak.Lighthouse.png"))
+        assert os.path.isfile(os.path.join(share, "uninstall.py"))
+        # the launcher marks the copy as installed, which is what makes the in-app update run the installer
+        assert "LIGHTHOUSE_INSTALLED" in open(os.path.join(share, "app/usr/bin/lighthouse")).read()
+
+        # a second run is an update: the app is replaced whole, a leftover from the first is gone
+        open(os.path.join(share, "app/stale-file"), "w").write("x")
+        sh(run, "--silent", env=env)
+        assert not os.path.exists(os.path.join(share, "app/stale-file")), "an update replaces the app"
+        assert not os.path.exists(os.path.join(share, "app.new")) and not os.path.exists(os.path.join(share, "app.old"))
+
+        # a damaged installer says so and leaves the installed copy alone
+        bad = os.path.join(tmp, "bad.run")
+        data = open(run, "rb").read()
+        open(bad, "wb").write(data[:len(data) // 2])
+        os.chmod(bad, 0o755)
+        r = subprocess.run([bad, "--silent"], capture_output=True, text=True, env=env)
+        assert r.returncode != 0 and os.path.isdir(os.path.join(share, "app")), r.stderr
+        assert not os.path.exists(os.path.join(share, "app.new")), "a failed install cleans up after itself"
+
+        sh("python3", os.path.join(share, "uninstall.py"), "--uninstall", "--silent", env=env)
+        assert not os.path.exists(share) and not os.path.lexists(cmd)
+        assert not os.path.exists(os.path.join(home, ".local/share/applications/io.github.douggreenak.Lighthouse.desktop"))
+    print("installer ok")
+
+
+main()
