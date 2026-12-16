@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.23
 
 - Linux: a real installer, `Lighthouse-X.Y.Z-linux-x86_64.run`. It opens a Lighthouse-styled setup window (or installs from the terminal), puts the app in your home folder with an applications-menu entry and an Uninstall action, and starts the native interface when your system has libadwaita 1.6 or newer. A copy made this way updates itself by running the newer installer. The AppImage stays as the portable option.
 - Mac: the disk image has its own window, background and icon places.
