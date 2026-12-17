@@ -150,3 +150,30 @@ def run_installer(path):
     subprocess.Popen(["sh", "-c", 'sleep 1; exec sh "$0" --silent --relaunch', path], env=env, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os._exit(0)
+
+
+def plain_notes(text, limit=900):
+    """Release notes for a dialog: markdown made readable, and cut where the install steps start (the user is already
+    running the app)."""
+    import re
+    out, blank = [], True
+    for line in (text or "").replace("\r", "").split("\n"):
+        s = line.strip()
+        if re.match(r"#{1,6}\s*(install|how to install)", s, re.I):
+            break
+        s = re.sub(r"^#{1,6}\s*", "", s)
+        if s.lower() == "what's new":
+            continue
+        s = re.sub(r"^[-*]\s+", "\u2022 ", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+        s = re.sub(r"`([^`]*)`", r"\1", s)
+        s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+        if not s:
+            if not blank:
+                out.append("")
+            blank = True
+            continue
+        out.append(s)
+        blank = False
+    r = "\n".join(out).strip()
+    return r if len(r) <= limit else r[:limit].rsplit(" ", 1)[0] + "\u2026"

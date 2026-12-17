@@ -11,7 +11,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
 from .app_text import describe_photo, rating_text  # noqa: E402
-from .culling import action_for, plan  # noqa: E402
+from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import filters  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
@@ -21,7 +21,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
-from . import projects, updater  # noqa: E402
+from . import prefs, projects, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
 from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
@@ -45,6 +45,18 @@ CSS = b"""
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
 .label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
 """
+
+
+SHORTCUTS = [
+    ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
+                            ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
+    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"),
+                 ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
+                 ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
+    ("Editor", [("Esc", "Back to the library"), ("Left / Right", "Previous / next photo"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
+                ("Z", "Fit or 100%"), ("C", "Crop"), ("J", "Show clipping"), ("\\", "Before and after"),
+                ("I", "Photo information"), ("Tab or F8", "Hide or show the edit panel"), ("Ctrl+U", "Auto tone")]),
+]
 
 
 class Photo(GObject.Object):
@@ -139,8 +151,12 @@ class ThumbLoader:
 
 class LibraryWindow(Adw.ApplicationWindow):
     def __init__(self, app, engine, project=None):
+        win = prefs.get("window") or {}
         super().__init__(application=app, title=project.name if project else "Lighthouse",
-                         default_width=1280, default_height=800)
+                         default_width=max(640, int(win.get("w", 1280))), default_height=max(480, int(win.get("h", 800))))
+        if win.get("max"):
+            self.maximize()
+        self._cull_undo = []          # what the last rating, flag and label changes replaced, newest last
         self.engine = engine
         self.project = project
         self._external_timer = 0
@@ -159,6 +175,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(child=self.nav)
         self.set_content(self.toasts)
         self.connect("close-request", self._on_close)
+        wkeys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        wkeys.connect("key-pressed", self._on_window_key)
+        self.add_controller(wkeys)
+        self.split = split
         self.refresh()
         if not os.environ.get("LIGHTHOUSE_NO_UPDATE_CHECK"):
             GLib.timeout_add_seconds(5, lambda: self.check_updates(silent=True) or GLib.SOURCE_REMOVE)
@@ -220,6 +240,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Map…", "win.map")
         photo_menu.append("Print…", "win.print")
         photo_menu.append("Reset edits", "win.reset-edits")
+        photo_menu.append("Keyboard shortcuts", "win.shortcuts")
         photo_menu.append("Check for updates…", "win.check-updates")
         photo_menu.append("Check library for missing photos…", "win.check-library")
         photo_menu.append("Restore library from a backup…", "win.restore-library")
@@ -229,6 +250,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("open-selected", lambda *_a: (self.picked_photos() or [None])[0] and self.open_editor(self.picked_photos()[0])),
                               ("export-selected", lambda *_a: self._on_export(None)),
                               ("show-in-folder", lambda *_a: self.show_in_folder()),
+                              ("copy-path", lambda *_a: self.copy_path()),
+                              ("shortcuts", lambda *_a: self.show_shortcuts()),
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
@@ -726,13 +749,117 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         picker.select_folder(self, None, chosen)
 
+    def _on_window_key(self, _ctl, keyval, _code, state):
+        """F11 full screen and F1 the shortcut list work everywhere; Tab hides the library sidebar from the grid."""
+        if keyval == Gdk.KEY_F11:
+            self.set_fullscreened(not self.is_fullscreen())
+            return True
+        if keyval == Gdk.KEY_F1 or (keyval in (Gdk.KEY_question, Gdk.KEY_slash) and state & Gdk.ModifierType.CONTROL_MASK):
+            self.show_shortcuts()
+            return True
+        if self.editor is not None and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            # the filmstrip below the photo has the focus as often as the photo does, and keys there never reach the editor
+            focus = self.get_focus()
+            if focus is None or not (isinstance(focus, Gtk.Editable) or focus.is_ancestor(self.editor)):
+                if keyval in (Gdk.KEY_i, Gdk.KEY_I):
+                    self.editor.toggle_info()
+                    return True
+                if keyval in (Gdk.KEY_F8, Gdk.KEY_Tab):
+                    self.editor.panel_btn.set_active(not self.editor.panel_btn.get_active())
+                    return True
+        if keyval == Gdk.KEY_Tab and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK) \
+                and self.editor is None and self._focus_in_grid():
+            self.split.set_collapsed(not self.split.get_collapsed())
+            self.split.set_show_content(True)
+            GLib.idle_add(self.grid.grab_focus)      # else the focus lands on the search box and the next Tab walks on
+            return True
+        return False
+
+    def _focus_in_grid(self):
+        """True unless the focus is in a text box or on a header button, where Tab keeps its usual meaning."""
+        focus = self.get_focus()
+        if focus is None:
+            return True
+        return not isinstance(focus, Gtk.Editable) and not focus.is_ancestor(self.content_header) \
+            and not focus.is_ancestor(self.roll_list)
+
+    def show_shortcuts(self):
+        dlg = Adw.Dialog(title="Keyboard shortcuts", content_width=460, content_height=560)
+        page = Adw.PreferencesPage()
+        for heading, rows in SHORTCUTS:
+            group = Adw.PreferencesGroup(title=heading)
+            for keys, what in rows:
+                group.add(self._shortcut_row(keys, what))
+            page.add(group)
+        view = Adw.ToolbarView(content=page)
+        view.add_top_bar(Adw.HeaderBar())
+        dlg.set_child(view)
+        dlg.present(self)
+
+    @staticmethod
+    def _shortcut_row(keys, what):
+        row = Adw.ActionRow(title=what)
+        row.add_suffix(Gtk.Label(label=keys, css_classes=["dim-label", "monospace"]))
+        return row
+
+    def copy_path(self):
+        photos = self.picked_photos()
+        if photos:
+            self.get_clipboard().set("\n".join(p.path for p in photos))
+            self.toast("Copied %s" % ("the path" if len(photos) == 1 else "%d paths" % len(photos)))
+
+    def invert_selection(self):
+        sel = self.selection
+        n = self.store.get_n_items()
+        for i in range(n):
+            if sel.is_selected(i):
+                sel.unselect_item(i)
+            else:
+                sel.select_item(i, False)
+
+    def undo_cull(self):
+        """Ctrl+Z in the grid: put back the stars, flag, reject and labels the last change replaced."""
+        if not self._cull_undo:
+            self.toast("Nothing to undo")
+            return
+        entries = self._cull_undo.pop()
+        items = [(p.imgid, old, state_of(p)) for p, old in entries]
+        for p, old in entries:
+            p.rating, p.rejected, p.labels, p.flagged = old[0], old[1], list(old[2]), old[3]
+        futures = [self.engine.call(tool, **args) for tool, args in undo_calls(items)]
+
+        def done(_f):
+            try:
+                bad = [f.result() for f in futures if f.result().is_error]
+            except EngineError as e:
+                GLib.idle_add(self._cull_failed, str(e))
+                return
+            if bad:
+                GLib.idle_add(self._cull_failed, bad[0].text)
+            else:
+                GLib.idle_add(self.refresh_counts)
+        if futures:
+            futures[-1].add_done_callback(done)
+        if self.filter.unrated:
+            GLib.timeout_add(600, lambda: self.reload() or GLib.SOURCE_REMOVE)    # photos that left the cull list return
+        self.toast("Undid the last change to %d photo%s" % (len(entries), "" if len(entries) == 1 else "s"))
+
     def _on_grid_key(self, _ctl, keyval, _code, state):
         if keyval == Gdk.KEY_Escape and self.editor is not None:
             self.close_editor()
             return True
         ctrl_shift = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
         if keyval in (Gdk.KEY_a, Gdk.KEY_A) and state & Gdk.ModifierType.CONTROL_MASK:
-            self.selection.select_all()
+            if state & Gdk.ModifierType.SHIFT_MASK:
+                self.selection.unselect_all()
+            else:
+                self.selection.select_all()
+            return True
+        if keyval in (Gdk.KEY_i, Gdk.KEY_I) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.invert_selection()
+            return True
+        if keyval in (Gdk.KEY_z, Gdk.KEY_Z) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.undo_cull()
             return True
         if keyval in (Gdk.KEY_n, Gdk.KEY_N) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.survey()
@@ -756,6 +883,8 @@ class LibraryWindow(Adw.ApplicationWindow):
     def cull(self, photos, action):
         """Rate, reject or label `photos`: shown at once, then sent to the engine."""
         calls, after = plan(photos, action)
+        self._cull_undo.append([(p, state_of(p)) for p in photos])
+        del self._cull_undo[:-50]
         if action[0] == "flag":
             now = not all(p.flagged for p in photos)
             for p in photos:
@@ -774,6 +903,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                 return
             if bad:
                 GLib.idle_add(self._cull_failed, bad[0].text)
+            else:
+                GLib.idle_add(self.refresh_counts)
 
         if futures:
             futures[-1].add_done_callback(done)
@@ -864,6 +995,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         menu.append("Reset edits", "win.reset-edits")
         menu.append("Export…", "win.export-selected")
         menu.append("Show in folder", "win.show-in-folder")
+        menu.append("Copy file path", "win.copy-path")
         pop = Gtk.PopoverMenu(menu_model=menu, has_arrow=False)
         # parented to the scrolled window, whose origin does not move: the grid's own can sit scrolled off
         got = self.grid.translate_coordinates(self.scroll, x, y)
@@ -1031,8 +1163,13 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _export_finished(self, done, folder, failure, shown):
         self.busy_spinner.set_visible(False)
         self.count_label.set_text(shown)
-        self.toast("Export failed: %s" % failure if failure else
-                   "Exported %d photo%s to %s" % (done, "" if done == 1 else "s", folder))
+        if failure:
+            self.toast("Export failed: %s" % failure)
+        else:
+            t = Adw.Toast(title="Exported %d photo%s to %s" % (done, "" if done == 1 else "s", folder),
+                          button_label="Show folder", timeout=10)
+            t.connect("button-clicked", lambda _t: Gtk.FileLauncher.new(Gio.File.new_for_path(folder)).launch(self, None, None))
+            self.toasts.add_toast(t)
         return GLib.SOURCE_REMOVE
 
     # -- data -----------------------------------------------------------
@@ -1060,6 +1197,34 @@ class LibraryWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._refreshed, seq, rolls, counts, tags)
         threading.Thread(target=work, daemon=True).start()
 
+    def refresh_counts(self):
+        """Bring the quick-filter numbers up to date after a rating, flag or label changed, without rebuilding the
+        sidebar (which would drop the roll or filter the user is looking at)."""
+        if getattr(self, "_counts_timer", 0):
+            return
+        def go():
+            self._counts_timer = 0
+            fut = self.engine.call("list_images")
+
+            def work():
+                try:
+                    counts = filters.view_counts(fut.result(60).json)
+                except EngineError:
+                    return
+                GLib.idle_add(self._counts_ready, counts)
+            threading.Thread(target=work, daemon=True).start()
+            return GLib.SOURCE_REMOVE
+        self._counts_timer = GLib.timeout_add(400, go)
+
+    def _counts_ready(self, counts):
+        row = self.roll_list.get_first_child()
+        while row is not None:
+            lbl = getattr(row, "count_label", None)
+            if lbl is not None:
+                lbl.set_text(str(counts.get(row.view, 0)))
+            row = row.get_next_sibling()
+        return GLib.SOURCE_REMOVE
+
     def _refreshed(self, seq, rolls, counts, tags):
         if seq != self._refresh_seq:
             return GLib.SOURCE_REMOVE      # a newer refresh is on its way
@@ -1082,7 +1247,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                     [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
             for title, view in quick:
                 row = Adw.ActionRow(title=GLib.markup_escape_text(title))
-                row.add_suffix(Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"]))
+                row.count_label = Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"])
+                row.add_suffix(row.count_label)
                 row.roll, row.tag, row.view = None, None, view
                 self.roll_list.append(row)
         if tags:
@@ -1317,7 +1483,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         installed = updater.installed_dir()
         target = installed or updater.target_appimage()
         dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))
-        notes = rel["notes"][:1200] + ("…" if len(rel["notes"]) > 1200 else "")
+        notes = updater.plain_notes(rel["notes"])
         body = "You have %s. The update is %d MB and is checked against GitHub's checksum before it is installed." % (
             __version__, rel["size"] // 1048576)
         if not target:
@@ -1374,6 +1540,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.close()
 
     def _on_close(self, *_a):
+        if not self.is_fullscreen():
+            prefs.put("window", {"w": self.get_width(), "h": self.get_height(), "max": self.is_maximized()})
         if self.editor is not None:
             self.editor.close()
         self.loader.stop()

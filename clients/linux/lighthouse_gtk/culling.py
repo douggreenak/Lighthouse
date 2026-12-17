@@ -67,3 +67,33 @@ def plan(photos, action):
             labels.remove(color) if color in labels else labels.append(color)
             after[p.imgid] = (p.rating, p.rejected, labels)
     return calls, after
+
+
+def state_of(p):
+    """The part of a photo that culling changes, as a tuple that can be put back."""
+    return (p.rating, bool(p.rejected), tuple(p.labels or ()), bool(getattr(p, "flagged", False)))
+
+
+def undo_calls(items):
+    """Engine calls that put photos back as they were. `items` is a list of (imgid, before, now), each state from
+    state_of(). Stars are set first, because setting stars clears the reject flag, then the flag, then the labels."""
+    calls = []
+    groups = {}
+    for imgid, old, now in items:
+        if (old[0], old[1]) != (now[0], now[1]):
+            groups.setdefault((max(old[0], 0), old[1]), []).append(imgid)
+    for (stars, rejected), ids in sorted(groups.items()):
+        calls.append(("set_rating", {"imgids": ids, "rating": stars}))
+        if rejected:
+            calls.append(("set_rating", {"imgids": ids, "reject": True}))
+    for want in (True, False):
+        ids = [i for i, old, now in items if old[3] != now[3] and old[3] == want]
+        if ids:
+            calls.append(("tag_images", {"imgids": ids, "tags": [FLAG_TAG], "remove": not want}))
+    colors = {}
+    for imgid, old, now in items:
+        for c in set(old[2]) ^ set(now[2]):
+            colors.setdefault(c, []).append(imgid)
+    for c, ids in sorted(colors.items()):
+        calls.append(("set_color_label", {"imgids": ids, "color": c, "toggle": True}))
+    return calls

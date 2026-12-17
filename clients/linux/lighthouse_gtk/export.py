@@ -7,6 +7,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from . import prefs  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 FORMATS = [("JPEG", "jpeg", True), ("PNG", "png", False), ("TIFF", "tiff", False),
@@ -30,8 +31,9 @@ class ExportDialog(Adw.Dialog):
         super().__init__(title="Export", content_width=420)
         self.window = window
         self.photos = photos
-        self.folder = os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
-                                   or os.path.expanduser("~"), "Lighthouse Exports")
+        last = prefs.get("export") or {}
+        self.folder = last.get("folder") if os.path.isabs(str(last.get("folder", ""))) else os.path.join(
+            GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.expanduser("~"), "Lighthouse Exports")
 
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(
@@ -43,15 +45,22 @@ class ExportDialog(Adw.Dialog):
                                        model=Gtk.StringList.new([f[0] for f in FORMATS]))
         self.format_row.connect("notify::selected", self._format_changed)
         group.add(self.format_row)
+        names = [f[1] for f in FORMATS]
+        if last.get("format") in names:
+            self.format_row.set_selected(names.index(last["format"]))
 
         self.quality_row = Adw.SpinRow.new_with_range(1, 100, 1)
         self.quality_row.set_title("Quality")
-        self.quality_row.set_value(92)
+        self.quality_row.set_value(min(100, max(1, int(last.get("quality", 92)))))
         group.add(self.quality_row)
 
         self.size_row = Adw.ComboRow(title="Longest side",
                                      model=Gtk.StringList.new([s[0] for s in SIZES]))
         group.add(self.size_row)
+        edges = [s[1] for s in SIZES]
+        if last.get("size") in edges:
+            self.size_row.set_selected(edges.index(last["size"]))
+        self._format_changed()
 
         self.folder_row = Adw.ActionRow(title="Folder", subtitle=self.folder,
                                         subtitle_lines=1)
@@ -73,6 +82,8 @@ class ExportDialog(Adw.Dialog):
         self.set_child(view)
 
     def _format_changed(self, *_a):
+        if not hasattr(self, "quality_row"):
+            return          # the saved format is chosen before the quality row exists
         self.quality_row.set_visible(FORMATS[self.format_row.get_selected()][2])
 
     def _choose_folder(self, _btn):
@@ -91,6 +102,8 @@ class ExportDialog(Adw.Dialog):
         args = export_arguments([p.imgid for p in self.photos], self.folder, fmt,
                                 self.quality_row.get_value() if lossy else None,
                                 SIZES[self.size_row.get_selected()][1])
+        prefs.put("export", {"format": fmt, "quality": int(self.quality_row.get_value()), "folder": self.folder,
+                             "size": SIZES[self.size_row.get_selected()][1]})
         # the window does the work in the background and this dialog goes away at once
         self.window.export_photos(args, self.folder)
         self.close()

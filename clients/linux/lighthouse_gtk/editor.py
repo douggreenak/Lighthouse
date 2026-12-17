@@ -8,9 +8,9 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from .app_text import rating_text  # noqa: E402
+from .app_text import info_lines, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
 from .crop_overlay import CropOverlay  # noqa: E402
@@ -74,6 +74,10 @@ class EditorPage(Gtk.Box):
         self.status = Gtk.Label(css_classes=["dim-label"])
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export this photo")
         export_btn.connect("clicked", lambda _b: self._export())
+        # the bar's own title is the library page's ("Photos", cut to "Pho..."): show the file instead
+        header.set_title_widget(Gtk.Label(label=os.path.basename(photo.path), css_classes=["heading"],
+                                          ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=22,
+                                          tooltip_text=photo.path))
         header.pack_end(self.status)
         self.rating_label = Gtk.Label(css_classes=["dim-label"],
                                       tooltip_text="Keys 0-5 rate, X rejects, 6-9 label")
@@ -133,6 +137,8 @@ class EditorPage(Gtk.Box):
                                      tooltip_text="Show or hide the edit panel")
         panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
         header.pack_end(panel_btn)
+        self.panel_btn = panel_btn
+        self.info_meta = None
 
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
                                    hexpand=True, vexpand=True)
@@ -146,6 +152,9 @@ class EditorPage(Gtk.Box):
         self._build_zoom_input()
         overlay = Gtk.Overlay(child=self.scroller)
         overlay.add_overlay(self.spinner)
+        self.info_label = Gtk.Label(css_classes=["slideshow-caption"], halign=Gtk.Align.START, valign=Gtk.Align.START,
+                                    margin_top=12, margin_start=12, xalign=0, visible=False, can_target=False)
+        overlay.add_overlay(self.info_label)
         self.cropping = False
         self.crop_aspect = None            # width over height of the photo's pixels to keep; None is free
         self.crop_aspect_name = "Free"
@@ -488,9 +497,18 @@ class EditorPage(Gtk.Box):
             d = fut.result().json.get("dimensions", {})
             self.img_w, self.img_h = int(d.get("width", 0)), int(d.get("height", 0))
             self.long_edge = max(self.img_w, self.img_h)
+            self.info_meta = fut.result().json
         except (EngineError, ValueError, AttributeError, TypeError):
             pass
+        self._fill_info()
         return GLib.SOURCE_REMOVE
+
+    def _fill_info(self):
+        self.info_label.set_text("\n".join(info_lines(self.info_meta)) or os.path.basename(self.photo.path))
+
+    def toggle_info(self):
+        """The photo's file, camera and exposure over the picture (I)."""
+        self.info_label.set_visible(not self.info_label.get_visible())
 
     # -- presets --------------------------------------------------------
     def _build_presets(self, header):
@@ -1129,6 +1147,10 @@ class EditorPage(Gtk.Box):
             self.crop_btn.set_active(not self.crop_btn.get_active())
         elif keyval in (Gdk.KEY_j, Gdk.KEY_J):
             self.clip_btn.set_active(not self.clip_btn.get_active())
+        elif keyval in (Gdk.KEY_i, Gdk.KEY_I):
+            self.toggle_info()
+        elif keyval == Gdk.KEY_F8 or (keyval == Gdk.KEY_Tab and self._focus_free()):
+            self.panel_btn.set_active(not self.panel_btn.get_active())
         elif keyval == Gdk.KEY_backslash:
             self.before_btn.set_active(not self.before_btn.get_active())
         elif keyval == Gdk.KEY_Escape:
@@ -1142,6 +1164,11 @@ class EditorPage(Gtk.Box):
         else:
             return False
         return True
+
+    def _focus_free(self):
+        """True when no control holds the focus, so Tab means "hide the panel" and not "next control"."""
+        focus = self.get_root().get_focus()
+        return focus is None or focus in (self, self.picture, self.scroller)
 
     # -- saving ---------------------------------------------------------
     def _schedule_commit(self):

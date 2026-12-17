@@ -89,7 +89,16 @@ def test_installed_copy():
     print("installed copy ok")
 
 
+def test_plain_notes():
+    n = updater.plain_notes("## What's new\n\n- A **bold** `thing` [link](http://x)\n- Two\n\n\n## Install\n\nstep 1")
+    assert n == "\u2022 A bold thing link\n\u2022 Two", repr(n)
+    assert "Install" not in n and "#" not in n
+    assert len(updater.plain_notes("word " * 500)) <= 901
+    print("plain notes ok")
+
+
 if __name__ == "__main__":
     main()
     test_clean_env()
     test_installed_copy()
+    test_plain_notes()
