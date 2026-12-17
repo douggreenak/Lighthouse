@@ -2,6 +2,16 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.25
+
+Found in a full audit of speed, stability and data safety (Linux and the Intel Mac; the Windows PC could not be reached):
+
+- Fixed: the engine crashed every time an app closed it, which ran the crash handler on each quit. It now exits cleanly in a fraction of a second. This was in all three platforms.
+- Faster: a 3,000-photo library opens in about 2 seconds of CPU instead of 20, and uses 300 MB instead of 450 MB. The Linux app now asks for thumbnails only for the photos on screen.
+- Lighter: the engine's worker threads no longer spin while waiting. Making a thumbnail used about a third of the CPU on Linux and the Mac (223 ms down to 64 ms on the Mac) and took no longer. This is now set in the Linux, Mac and Windows apps.
+- Linux: if the engine stops on its own, the app says so once and offers Restart, instead of a pile of "engine is not running" dialogs. Home and End jump to the first and last photo.
+- Checked and unchanged: after kill -9 during heavy rating and editing, the library passed its integrity check, no acknowledged rating was lost and no original file was touched.
+
 ## 1.0.24
 
 New in the Linux app:
