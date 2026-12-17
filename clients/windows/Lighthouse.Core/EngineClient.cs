@@ -89,6 +89,9 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         // OpenCL compiles every GPU program on the first start of a library (94 s measured on this
         // client's first Windows PC), and the previews are not GPU bound, so it stays off unless asked for.
         if (Environment.GetEnvironmentVariable("LIGHTHOUSE_OPENCL") != "1") psi.ArgumentList.Add("--disable-opencl");
+        // OpenMP threads that finish early spin, waiting for the next job. Measured on Linux and a Mac: a thumbnail cost
+        // 140-220 ms of CPU against 50-65 ms when the threads sleep, and took no longer (a fifth less on the Mac).
+        if (Environment.GetEnvironmentVariable("OMP_WAIT_POLICY") is null) psi.Environment["OMP_WAIT_POLICY"] = "passive";
         return StartAsync(psi);
     }
 

@@ -73,6 +73,11 @@ public actor Engine {
         // OpenCL compiles every GPU program on the first start of a library (94 s measured on a Windows PC),
         // and the previews are not GPU bound, so it stays off unless asked for.
         if ProcessInfo.processInfo.environment["LIGHTHOUSE_OPENCL"] != "1" { process.arguments! += ["--disable-opencl"] }
+        // OpenMP threads that finish early spin, waiting for the next job. Measured on an Intel Mac: a thumbnail cost
+        // 223 ms of CPU and 56 ms on the clock; with the threads asleep 64 ms and 45 ms.
+        var env = ProcessInfo.processInfo.environment
+        if env["OMP_WAIT_POLICY"] == nil { env["OMP_WAIT_POLICY"] = "passive" }
+        process.environment = env
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
