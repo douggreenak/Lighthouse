@@ -7,7 +7,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 import os  # noqa: E402
 
-from .ingest_args import DEFAULT_RENAME, ingest_args, summary  # noqa: E402
+from .ingest_args import DEFAULT_RENAME, ingest_args, rename_problem, summary  # noqa: E402
 from .ingest_presets import IngestPresets  # noqa: E402
 
 
@@ -159,6 +159,10 @@ class IngestDialog(Adw.Dialog):
     def _go(self, _btn):
         if not self.paths["source"] or not self.paths["destination"]:
             self.window.toast("Choose where to copy from and to")
+            return
+        problem = rename_problem(self.rename.get_text())
+        if problem:
+            self.window.toast(problem)
             return
         args = self.args()
         self.presets.remember(self._selected_preset())

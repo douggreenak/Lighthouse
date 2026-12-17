@@ -108,7 +108,11 @@ CURVE_NAMES = ("ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", 
 def parse_xmp(text):
     """crs settings from an XMP sidecar: {name: string}. A tone curve is a list of points in an rdf:Seq
     element; it comes back as "x,y;x,y" with Lightroom's 0-255 values."""
-    out = {m.group(1): m.group(2) for m in re.finditer(r'\bcrs:([A-Za-z0-9]+)="([^"]*)"', text)}
+    # attributes in either kind of quote (single quotes are valid XML), and plain elements, which some tools write
+    out = {m.group(1): m.group(2) if m.group(2) is not None else m.group(3)
+           for m in re.finditer(r'\bcrs:([A-Za-z0-9]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', text)}
+    for m in re.finditer(r"<crs:([A-Za-z0-9]+)>\s*([^<>\s][^<>]*?)\s*</crs:\1>", text):
+        out.setdefault(m.group(1), m.group(2))
     for m in re.finditer(r"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>", text, re.S):
         pts = re.findall(r"<rdf:li>\s*([-\d.]+)\s*,\s*([-\d.]+)\s*</rdf:li>", m.group(2))
         if pts:

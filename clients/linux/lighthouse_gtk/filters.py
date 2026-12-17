@@ -3,12 +3,19 @@
 Free of GTK so it can be tested without a display.
 """
 import os
+import re
 from dataclasses import dataclass
 
 from .culling import FLAG_TAG
 
 COLORS = ("red", "yellow", "green", "blue", "purple")
 SORTS = (("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"))
+
+
+def natural_key(name):
+    """File names as people count them: IMG_2 before IMG_10 (plain text order puts IMG_10 first). Numbers are padded so
+    the rest of the comparison stays ordinary text order."""
+    return re.sub(r"\d+", lambda m: m.group().zfill(12), name.lower())
 
 
 @dataclass
@@ -48,7 +55,7 @@ class LibraryFilter:
         if self.unrated:
             images = [im for im in images if not im.get("rating") and not im.get("rejected")]
         if self.sort == "name":
-            return sorted(images, key=lambda im: (os.path.basename(im["path"]).lower(), im["imgid"]))
+            return sorted(images, key=lambda im: (natural_key(os.path.basename(im["path"])), im["imgid"]))
         if self.sort == "rating":
             # a rejected photo goes last whatever stars it kept
             return sorted(images, key=lambda im: (bool(im.get("rejected")), -im.get("rating", 0),

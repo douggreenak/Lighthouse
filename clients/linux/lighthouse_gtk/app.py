@@ -1140,7 +1140,11 @@ class LibraryWindow(Adw.ApplicationWindow):
         answered after the photo being exported, not after the whole batch."""
         ids = list(args["imgids"])
         self.busy_spinner.set_visible(True)
-        shown = self.count_label.get_text()
+        # a second export started while one runs must not take "Exporting 1 of 3..." as the text to put back
+        self._exports = getattr(self, "_exports", 0) + 1
+        if self._exports == 1:
+            self._shown_before_export = self.count_label.get_text()
+        shown = self._shown_before_export
 
         def work():
             done, failure = 0, None
@@ -1161,8 +1165,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _export_finished(self, done, folder, failure, shown):
-        self.busy_spinner.set_visible(False)
-        self.count_label.set_text(shown)
+        self._exports = max(0, getattr(self, "_exports", 1) - 1)
+        if self._exports == 0:
+            self.busy_spinner.set_visible(False)
+            self.count_label.set_text(shown)
         if failure:
             self.toast("Export failed: %s" % failure)
         else:
@@ -1191,7 +1197,8 @@ class LibraryWindow(Adw.ApplicationWindow):
             except EngineError:
                 counts = {}
             try:
-                tags = [t for t in futs[2].result(30).json if t["count"] > 0]
+                tags = [t for t in futs[2].result(30).json
+                        if t["count"] > 0 and not t["name"].startswith("Lighthouse|")]   # the flag is a tag; "Flagged" above shows it
             except EngineError:
                 tags = []
             GLib.idle_add(self._refreshed, seq, rolls, counts, tags)
@@ -1605,7 +1612,8 @@ class LighthouseApp(Adw.Application):
         except EngineError as e:
             dlg = Adw.AlertDialog(heading="Lighthouse could not start its engine", body=str(e))
             dlg.add_response("ok", "OK")
-            host = self.welcome or Adw.ApplicationWindow(application=self)
+            # an empty window has no size of its own, and the alert in it was cut off to a few words
+            host = self.welcome or Adw.ApplicationWindow(application=self, default_width=560, default_height=360)
             host.present()
             dlg.present(host)
             return

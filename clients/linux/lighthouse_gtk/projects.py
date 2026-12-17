@@ -67,7 +67,10 @@ def load(path):
         raise ProjectError("%s is not a Lighthouse project" % os.path.basename(path)) from e
     if not isinstance(data, dict) or "lighthouse_project" not in data:
         raise ProjectError("%s is not a Lighthouse project" % os.path.basename(path))
-    if data["lighthouse_project"] > FORMAT:
+    version = data["lighthouse_project"]
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise ProjectError("%s is not a Lighthouse project" % os.path.basename(path))    # a text version would crash the compare
+    if version > FORMAT:
         raise ProjectError("%s was made by a newer Lighthouse" % os.path.basename(path))
     library = data.get("library") or _library_dir(path)
     if os.path.isabs(library) or ".." in library.replace("\\", "/").split("/"):
@@ -94,8 +97,10 @@ class Recents:
     def _write(self, items):
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
-            with open(self.store, "w", encoding="utf-8") as f:
+            tmp = self.store + ".tmp"       # written aside and renamed, so a crash cannot leave half a list
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(items, f, indent=2)
+            os.replace(tmp, self.store)
         except OSError:
             pass                    # a list that cannot be saved only costs the shortcut
 

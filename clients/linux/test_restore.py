@@ -32,4 +32,16 @@ with tempfile.TemporaryDirectory() as tmp:
     kept = restore(lib, bak)
     assert sqlite3.connect(lib).execute("SELECT COUNT(*) FROM images").fetchone()[0] == 2
     assert sqlite3.connect(kept).execute("SELECT COUNT(*) FROM images").fetchone()[0] == 5
+    # a library with changes still in its write-ahead log: the kept copy must have them
+    wlib = os.path.join(tmp, "wal.db")
+    live = sqlite3.connect(wlib)
+    live.execute("PRAGMA journal_mode=WAL")
+    live.execute("PRAGMA wal_autocheckpoint=0")
+    live.execute("CREATE TABLE images(id INTEGER)")
+    live.executemany("INSERT INTO images VALUES (?)", [(i,) for i in range(7)])
+    live.commit()
+    assert os.path.getsize(wlib + "-wal") > 0
+    kept = restore(wlib, bak)
+    assert sqlite3.connect(kept).execute("SELECT COUNT(*) FROM images").fetchone()[0] == 7, "the log was left out of the kept copy"
+    assert sqlite3.connect(wlib).execute("SELECT COUNT(*) FROM images").fetchone()[0] == 2
 print("restore test ok")

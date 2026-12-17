@@ -12,6 +12,13 @@ On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt
 | `6` `7` `8` `9` | Color label red, yellow, green, blue (toggle). |
 | `N` | Survey the selected photos. |
 | `Ctrl+A` | Select all. |
+| `Ctrl+Shift+A` | Select none (Linux). |
+| `Ctrl+I` | Invert the selection (Linux). |
+| `Ctrl+Z` in the library grid | Undo the last rating, flag, reject or label change (Linux). |
+| `Tab` | Hide or show the library sidebar; in the viewer, the edit panel. `F8` also hides the edit panel (Linux). |
+| `I` | In the viewer, show the photo's file, size, camera and exposure over the picture (Linux). |
+| `F11` | Full screen (Linux). |
+| `F1` or `Ctrl+?` | List these shortcuts in the app (Linux). |
 | `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo. |
 | `Ctrl+U` (`Cmd+U` on macOS) | Auto: set the tone sliders to recommended values. |
 | `C` | Crop and straighten on the picture; `Enter` applies it, `Esc` leaves it. |

@@ -57,6 +57,16 @@ def main():
         r.add(pr)
     assert len(json.load(open(r.store))) == P.MAX_RECENT
 
+    bad = os.path.join(d, "badver.lighthouse")
+    for v in ('"2"', "null", "true", "[1]"):
+        open(bad, "w").write('{"lighthouse_project": %s}' % v)
+        try:
+            P.load(bad)
+            raise AssertionError("a project with version %s opened" % v)
+        except P.ProjectError:
+            pass                                # told, not a TypeError crash
+    assert not os.path.exists(r.store + ".tmp"), "the list is written aside and renamed"
+
     assert P.ago(100, 130) == "just now" and P.ago(0, 300) == "5 minutes ago"
     assert P.ago(0, 3600) == "1 hour ago" and P.ago(0, 86400) == "yesterday" and P.ago(0, 86400 * 3) == "3 days ago"
     print("projects test ok")

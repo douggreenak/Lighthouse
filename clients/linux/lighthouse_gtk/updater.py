@@ -82,20 +82,26 @@ def download(rel, dest_dir, progress=None, cancelled=lambda: False):
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, rel["name"] + ".part")
     done = 0
-    with _open(rel["url"]) as r, open(path, "wb") as out:
-        total = int(r.headers.get("Content-Length") or rel["size"])
-        while True:
-            if cancelled():
-                out.close()
-                os.remove(path)
-                raise InterruptedError("cancelled")
-            block = r.read(1 << 20)
-            if not block:
-                break
-            out.write(block)
-            done += len(block)
-            if progress and total:
-                progress(done / total)
+    try:
+        with _open(rel["url"]) as r, open(path, "wb") as out:
+            total = int(r.headers.get("Content-Length") or rel["size"])
+            while True:
+                if cancelled():
+                    raise InterruptedError("cancelled")
+                block = r.read(1 << 20)
+                if not block:
+                    break
+                out.write(block)
+                done += len(block)
+                if progress and total:
+                    progress(done / total)
+    except BaseException:
+        # a dropped connection or a full disk must not leave a part-file of a couple of hundred MB behind
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
     if not verify(path, rel):
         os.remove(path)
         raise ValueError("The download does not match the checksum GitHub published. It was discarded.")

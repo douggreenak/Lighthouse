@@ -31,7 +31,16 @@ def restore(library, backup):
     os.makedirs(folder, exist_ok=True)
     kept = os.path.join(folder, "library-before-restore-%s.db" % time.strftime("%Y%m%d-%H%M%S"))
     if os.path.exists(library):
-        shutil.copy2(library, kept)
+        # copying the file alone would leave out what still sits in its write-ahead log; the next lines delete that log
+        try:
+            src, dst = sqlite3.connect(library), sqlite3.connect(kept)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()
+        except sqlite3.Error:
+            shutil.copy2(library, kept)         # not a readable database: keep the bytes as they are
     for ext in ("-wal", "-shm"):
         if os.path.exists(library + ext):
             os.remove(library + ext)

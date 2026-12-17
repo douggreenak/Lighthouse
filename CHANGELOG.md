@@ -2,6 +2,29 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.24
+
+New in the Linux app:
+
+- Ctrl+Z in the grid undoes the last rating, flag, reject or label change. Ctrl+I inverts the selection and Ctrl+Shift+A clears it.
+- Tab hides the library sidebar, and in the viewer the edit panel (F8 too). I shows the photo's file, size, camera and exposure over the picture. F11 is full screen. F1 or Ctrl+? lists the shortcuts.
+- The window reopens at the size you left it, and Export remembers its format, quality, size and folder. After an export, the notice offers Show folder. The right-click menu can copy a photo's file path.
+
+Fixed:
+
+- The numbers beside the sidebar's quick filters (Flagged, stars, labels) now follow ratings, flags and labels as you change them; they were stale until the next restart.
+- The update dialog showed raw formatting and the install steps; it now lists what is new in plain text.
+- The viewer bar showed a cut-off "Pho..." where the file name belongs.
+- Sorting by file name puts IMG_2 before IMG_10.
+- Two exports started together could leave "Exporting..." in the header for good.
+- The import dialog now refuses a rename pattern with an unknown word (a typo such as {nmae} was written into the file names) or with neither {name} nor {seq} (photos of one day overwrote each other).
+- A project file whose version is text no longer crashes the app, and the recent-projects list can no longer be left half written.
+- Restoring a library backup kept a safety copy of the old library without the changes still in its journal; it now keeps all of them.
+- A download for an update that broke off left a partial file of a couple of hundred MB behind.
+- Lightroom settings written with single quotes or as elements in an XMP file were ignored.
+- The internal "Lighthouse > Flagged" tag no longer appears as a keyword in the sidebar.
+- The message shown when the library is already open was cut off to a few words.
+
 ## 1.0.23
 
 - Linux: a real installer, `Lighthouse-X.Y.Z-linux-x86_64.run`. It opens a Lighthouse-styled setup window (or installs from the terminal), puts the app in your home folder with an applications-menu entry and an Uninstall action, and starts the native interface when your system has libadwaita 1.6 or newer. A copy made this way updates itself by running the newer installer. The AppImage stays as the portable option.

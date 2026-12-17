@@ -66,6 +66,9 @@ def main():
     seq = ('<crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>100, 80</rdf:li>'
            '<rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>'
            '<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>')
+    alt = parse_xmp("<rdf:Description crs:Exposure2012='+1.00' crs:Contrast2012=\"+20\"><crs:Highlights2012>-30</crs:Highlights2012>"
+                    "</rdf:Description>")
+    assert alt == {"Exposure2012": "+1.00", "Contrast2012": "+20", "Highlights2012": "-30"}, alt   # single quotes, elements
     x = parse_xmp(seq)
     assert x["ToneCurvePV2012Blue"] == "0,0;100,80;255,255"
     cs = to_curves(x)

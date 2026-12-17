@@ -210,6 +210,7 @@ jobs:
           python3 "${SRC_DIR}/clients/linux/test_prefs.py"
           python3 "${SRC_DIR}/clients/linux/test_info_text.py"
           python3 "${SRC_DIR}/clients/linux/test_cull_undo.py"
+          python3 "${SRC_DIR}/clients/linux/test_ingest_rename.py"
           python3 "${SRC_DIR}/clients/linux/test_installer.py"
           python3 "${SRC_DIR}/clients/linux/test_local_overlay.py"
           python3 "${SRC_DIR}/clients/linux/test_projects.py"

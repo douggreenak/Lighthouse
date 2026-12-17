@@ -22,6 +22,8 @@ def main():
     ids = lambda s: [i["imgid"] for i in LibraryFilter(sort=s).order(ims)]  # noqa: E731
     assert ids("import") == [1, 2, 3, 4]
     assert ids("name") == [2, 4, 3, 1], "case-insensitive, by file name not folder"
+    nat = [{"imgid": i, "path": "/x/" + n} for i, n in enumerate(["IMG_10.jpg", "IMG_2.jpg", "img_1.jpg", "IMG_2b.jpg"], 1)]
+    assert [i["imgid"] for i in LibraryFilter(sort="name").order(nat)] == [3, 2, 4, 1], "IMG_2 comes before IMG_10"
     assert ids("rating") == [1, 3, 4, 2], "best first, rejected last, ties by import order"
     assert LibraryFilter().query(None, "Lightroom|Collections|Trips") == {"tag": "Lightroom|Collections|Trips"}
     f = LibraryFilter(unrated=True)

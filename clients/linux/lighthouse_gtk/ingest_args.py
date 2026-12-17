@@ -27,3 +27,22 @@ def summary(result):
     if result.get("backed_up"):
         text += ", %d backed up" % result["backed_up"]
     return text
+
+
+KNOWN_TOKENS = ("name", "ext", "seq", "date", "year", "month", "day")
+
+
+def rename_problem(template):
+    """Why `template` would make a bad import, or None. The engine copies a name it does not know (a typo such as
+    {nmae}) into the file name as plain text, and a pattern that gives two photos the same name leaves the second one
+    uncopied, reported only as already there."""
+    import re
+    template = (template or "").strip()
+    if not template:
+        return None
+    for tok in re.findall(r"\{([^{}]*)\}", template):
+        if tok not in KNOWN_TOKENS:
+            return "{%s} is not a rename word. Use %s." % (tok, " ".join("{%s}" % t for t in KNOWN_TOKENS))
+    if "{name}" not in template and "{seq}" not in template:
+        return "Add {name} or {seq} to the rename pattern, or photos taken on the same day would overwrite each other."
+    return None

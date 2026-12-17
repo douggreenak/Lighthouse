@@ -97,8 +97,37 @@ def test_plain_notes():
     print("plain notes ok")
 
 
+def test_failed_download_leaves_nothing():
+    """A connection that drops half way raises and removes its part-file."""
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def serve():
+        c, _ = srv.accept()
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5000000\r\n\r\n" + b"x" * 1000)
+        c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    rel = {"name": "a.AppImage", "url": "http://127.0.0.1:%d/a" % srv.getsockname()[1], "size": 5000000, "sha256": None}
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            updater.download(rel, tmp)
+            raise AssertionError("a short download must raise")
+        except OSError:
+            pass
+        except Exception:                      # http.client.IncompleteRead is not an OSError
+            pass
+        assert os.listdir(tmp) == [], os.listdir(tmp)
+    srv.close()
+    print("failed download ok")
+
+
 if __name__ == "__main__":
     main()
     test_clean_env()
     test_installed_copy()
     test_plain_notes()
+    test_failed_download_leaves_nothing()
