@@ -162,6 +162,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.project = project
         self._external_timer = 0
         engine.on_change = self._engine_changed
+        engine.on_died = lambda: GLib.idle_add(self._engine_died)
+        self._engine_gone = False
         self.loader = ThumbLoader(engine)
         self.rolls = []
         self.filter = LibraryFilter()
@@ -1596,7 +1598,31 @@ class LibraryWindow(Adw.ApplicationWindow):
         updater.restart(target)
 
     def _error(self, message):
+        if self._engine_gone and "engine" in message:
+            return          # the one dialog about the engine has been shown; each later action would add another
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
+
+    def _engine_died(self):
+        """The engine stopped on its own (a crash): say so once and offer to start it again. Ratings and edits made
+        before are in the library, which the engine writes as it goes."""
+        if self._engine_gone:
+            return GLib.SOURCE_REMOVE
+        self._engine_gone = True
+        dlg = Adw.AlertDialog(heading="Lighthouse's engine stopped",
+                              body="Ratings and edits made before this are saved in your library (an edit from the last second may not be). Restart to carry on; this window closes.")
+        dlg.add_response("quit", "Close")
+        dlg.add_response("restart", "Restart")
+        dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("restart")
+        dlg.connect("response", lambda _d, r: self._restart_project() if r == "restart" else None)
+        dlg.present(self)
+        return GLib.SOURCE_REMOVE
+
+    def _restart_project(self):
+        app, project = self.get_application(), self.project
+        if project is not None and hasattr(app, "open_project"):
+            app.open_project(project)       # first: the app quits when its last window closes
+        self.close()
 
     def close_project(self):
         """Back to the welcome screen: this project's window and engine close, the app stays."""

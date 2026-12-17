@@ -66,6 +66,23 @@ def main():
             raise AssertionError("a closed engine should fail")
         except EngineError:
             pass
+        # an engine that dies on its own tells its owner once; one closed on purpose does not
+        import signal
+        import time
+        died = []
+        e2 = Engine(os.path.join(tmp, "cfg-died"), binary)
+        e2.on_died = lambda: died.append(1)
+        os.kill(e2._proc.pid, signal.SIGKILL)
+        for _ in range(50):
+            if died:
+                break
+            time.sleep(0.1)
+        assert died == [1], "an engine that was killed did not report it"
+        e3 = Engine(os.path.join(tmp, "cfg-closed"), binary)
+        e3.on_died = lambda: died.append(2)
+        e3.close()
+        time.sleep(0.5)
+        assert died == [1], "closing an engine on purpose reported a death"
     print("engine client test ok")
 
 

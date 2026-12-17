@@ -72,6 +72,8 @@ class Engine:
         self._pending = {}
         self._lock = threading.Lock()
         self._closed = False
+        self._shutdown = False      # set when the owner closes the engine on purpose
+        self.on_died = None         # called once, from the reader thread, when the engine stops without being asked
         # called from the reader thread with (what, imgids) when the library changes: what is a list of
         # "images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for an edit
         # made by another process
@@ -169,8 +171,14 @@ class Engine:
             waiting, self._pending = self._pending, {}
         for fut in waiting.values():
             fut.set_exception(EngineError("the engine stopped"))
+        if not self._shutdown and self.on_died:
+            try:
+                self.on_died()
+            except Exception:       # noqa: BLE001 - a bad listener must not hide the end of the reader
+                pass
 
     def close(self):
+        self._shutdown = True
         try:
             self._proc.stdin.close()
             self._proc.wait(timeout=10)
