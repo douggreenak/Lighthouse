@@ -333,6 +333,13 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
     if(now) *seen = now;
     g_mutex_lock(&q->lock);
   }
+  // input ended with nothing left to run: tell the loop. without this the code below took the head of an empty
+  // queue and the engine crashed (SIGSEGV) every time a client simply closed its end of the pipe
+  if(g_queue_is_empty(&q->messages))
+  {
+    g_mutex_unlock(&q->lock);
+    return NULL;
+  }
   // an interactive request (a preview, a list, an edit) goes ahead of queued bulk work, so a long
   // run of thumbnails or exports delays it by one item at most
   GList *pick = q->messages.head;
