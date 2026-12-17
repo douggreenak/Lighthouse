@@ -79,10 +79,14 @@ class Engine:
         # OpenCL compiles every GPU program on the first start of a library: 94 s measured on a
         # Windows PC. The previews are not GPU bound, so it stays off unless asked for.
         gpu = [] if os.environ.get("LIGHTHOUSE_OPENCL") == "1" else ["--disable-opencl"]
+        # OpenMP threads that finish early spin, waiting for the next job: measured on 300 thumbnails, 139 ms of CPU each
+        # against 50 ms when they sleep, with the same time on the clock. The wait is cheap to leave to the OS.
+        env = dict(os.environ)
+        env.setdefault("OMP_WAIT_POLICY", "passive")
         self._proc = subprocess.Popen(
             [self.binary, "--core", "--configdir", configdir,
              "--cachedir", os.path.join(configdir, "cache"), *gpu, *extra_core_args],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         # the engine explains why it cannot start (a locked library, say) on stderr
         self._errlines = collections.deque(maxlen=20)
         threading.Thread(target=self._err_loop, daemon=True).start()

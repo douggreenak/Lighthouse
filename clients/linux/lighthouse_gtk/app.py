@@ -156,6 +156,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                          default_width=max(640, int(win.get("w", 1280))), default_height=max(480, int(win.get("h", 800))))
         if win.get("max"):
             self.maximize()
+        self._bound = set()           # the grid cells holding a photo now
         self._cull_undo = []          # what the last rating, flag and label changes replaced, newest last
         self.engine = engine
         self.project = project
@@ -309,13 +310,25 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.grid.add_css_class("navigation-sidebar")
         self.grid.set_single_click_activate(False)
         self.grid.connect("activate", self._on_activate_photo)
-        keys = Gtk.EventControllerKey()
+        # capture phase: the grid itself answers Home and End first (the ends of a row) and keeps the key
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self._on_grid_key)
         self.grid.add_controller(keys)
         scroll = self.scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=self.grid)
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", self._on_drop)
         scroll.add_controller(drop)
+        for adj in (scroll.get_vadjustment(), scroll.get_hadjustment()):
+            adj.connect("value-changed", lambda *_a: self._schedule_visible())
+        size = [0, 0]
+
+        def resized(widget, _clock):        # a bigger window or a new strip height shows cells that were out of view
+            now = [widget.get_width(), widget.get_height()]
+            if now != size:
+                size[:] = now
+                self._schedule_visible()
+            return GLib.SOURCE_CONTINUE
+        scroll.add_tick_callback(resized)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
         wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         wheel.connect("scroll", self._on_strip_wheel)
@@ -437,9 +450,46 @@ class LibraryWindow(Adw.ApplicationWindow):
             photo.connect("notify::labels", render),
             photo.connect("notify::flagged", render),
         ]
-        self.loader.want(photo)
+        self._bound.add(item)
+        self._schedule_visible()
+
+    # GTK makes (and binds) cells for several hundred of the photos besides the ones on screen (385 of 3000, even in a
+    # bare GridView), and a thumbnail costs the engine about 50 ms: asking for all of them kept the first screen
+    # waiting for ~20 s. Only the cells inside the viewport, and one row around it, ask.
+    def _schedule_visible(self, tries=0):
+        if getattr(self, "_visible_timer", 0):
+            return
+        def go():
+            self._visible_timer = 0
+            if self.scroll.get_height() <= 0 and tries < 50:      # not laid out yet: look again shortly
+                self._schedule_visible(tries + 1)
+            else:
+                self._want_visible()
+            return GLib.SOURCE_REMOVE
+        self._visible_timer = GLib.timeout_add(60 if tries == 0 else 100, go)
+
+    def _want_visible(self):
+        w, h = self.scroll.get_width(), self.scroll.get_height()
+        pad = self.tile_px
+        seen = []
+        for item in list(self._bound):
+            photo, cell = item.get_item(), item.get_child()
+            if photo is None or cell is None:
+                continue
+            if cell.get_width() <= 0 or not cell.get_mapped():
+                self.loader.unwant(photo)       # made by the grid but never laid out: no place on screen
+                continue
+            ok, r = cell.compute_bounds(self.scroll)
+            if ok and r.get_x() + r.get_width() > -pad and r.get_x() < w + pad \
+                    and r.get_y() + r.get_height() > -pad and r.get_y() < h + pad:
+                seen.append((item.get_position(), photo))
+            else:
+                self.loader.unwant(photo)
+        for _pos, photo in sorted(seen, reverse=True):       # the loader takes the newest request first: the top left goes first
+            self.loader.want(photo)
 
     def _cell_unbind(self, _f, item):
+        self._bound.discard(item)
         photo = item.get_item()
         if photo is not None:
             for h in getattr(item, "_handlers", []):
@@ -854,6 +904,15 @@ class LibraryWindow(Adw.ApplicationWindow):
                 self.selection.unselect_all()
             else:
                 self.selection.select_all()
+            return True
+        if keyval in (Gdk.KEY_Home, Gdk.KEY_End, Gdk.KEY_KP_Home, Gdk.KEY_KP_End) and self.editor is None:
+            n = self.store.get_n_items()
+            if n:
+                pos = 0 if keyval in (Gdk.KEY_Home, Gdk.KEY_KP_Home) else n - 1
+                if not state & Gdk.ModifierType.SHIFT_MASK:
+                    self.selection.unselect_all()
+                self.selection.select_item(pos, False)
+                self.grid.scroll_to(pos, Gtk.ListScrollFlags.FOCUS, None)    # first and last photo, not the ends of a row
             return True
         if keyval in (Gdk.KEY_i, Gdk.KEY_I) and state & Gdk.ModifierType.CONTROL_MASK:
             self.invert_selection()
