@@ -77,8 +77,11 @@ public class EngineClientTests
     public async Task OutstandingRequestsFailWhenTheEngineDies()
     {
         await using var e = await Start();
+        var stopped = new TaskCompletionSource();
+        e.Stopped += () => stopped.TrySetResult();
         var ex = await Assert.ThrowsAsync<EngineException>(() => e.CallAsync("die"));
         Assert.Equal("the engine stopped", ex.Message);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<EngineException>(() => e.CallAsync("echo"));
     }
 

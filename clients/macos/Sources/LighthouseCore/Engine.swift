@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum EngineError: Error, LocalizedError {
     case notFound
@@ -66,6 +67,8 @@ public actor Engine {
         guard let exe = binary ?? Engine.locate() else { throw EngineError.notFound }
         try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
 
+        // a write to an engine that has just died would otherwise kill the whole app with SIGPIPE instead of throwing
+        signal(SIGPIPE, SIG_IGN)
         let stdin = Pipe(), stdout = Pipe()
         process.executableURL = exe
         process.arguments = ["--core", "--configdir", configDir.path,
@@ -104,6 +107,7 @@ public actor Engine {
 
     /// Safe from any thread; the app calls it as it quits so no engine is left holding the library.
     public nonisolated func close() {
+        closing.withLock { $0 = true }
         try? input.close()
         if process.isRunning { process.terminate() }
     }
@@ -156,8 +160,13 @@ public actor Engine {
         cont.resume(returning: Engine.parseResult(obj["result"] as? [String: Any] ?? [:]))
     }
 
+    /// Called once when the engine ends without `close()` having been asked for (a crash).
+    public nonisolated(unsafe) var onStopped: (@Sendable () -> Void)?
+    private nonisolated let closing = OSAllocatedUnfairLock(initialState: false)
+
     private func finish() {
         stopped = true
+        if !closing.withLock({ $0 }) { onStopped?() }
         let all = waiting
         waiting = [:]
         for (_, cont) in all { cont.resume(throwing: EngineError.stopped) }

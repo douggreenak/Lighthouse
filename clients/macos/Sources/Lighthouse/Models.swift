@@ -78,7 +78,11 @@ final class LibraryModel {
     var selectedTag: String?
     var allPhotos: [Photo] = []
     var message: String?                 // a toast
-    var alert: String?                   // an error dialog
+    var alert: String? {                 // an error dialog
+        didSet { if engineGone, alert != nil, alert != Self.engineGoneMessage { alert = Self.engineGoneMessage } }
+    }
+    private var engineGone = false
+    static let engineGoneMessage = "Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Quit Lighthouse and open it again to carry on."
     var importing = false
     var update: ReleaseInfo?             // a newer release GitHub offers, shown in the update sheet
     var updateProgress: Double?          // while it downloads
@@ -334,6 +338,13 @@ final class LibraryModel {
         do {
             engine = try await Engine(configDir: configDir)
             // another program changed the library (a second Lighthouse, a script): show it
+            engine?.onStopped = {
+                Task { @MainActor in
+                    let m = LibraryModel.shared
+                    m.engineGone = true
+                    m.alert = Self.engineGoneMessage
+                }
+            }
             engine?.onChange = { what in
                 if what.contains("external") { Task { @MainActor in LibraryModel.shared.externalChange() } }
             }

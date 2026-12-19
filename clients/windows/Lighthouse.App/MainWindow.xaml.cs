@@ -127,6 +127,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _engine = await EngineClient.StartAsync(_configDir);
+            _engine.Stopped += () => DispatcherQueue.TryEnqueue(() => _ = EngineStoppedAsync());
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
@@ -1058,8 +1059,19 @@ public sealed partial class MainWindow : Window
         timer.Start();
     }
 
+    private bool _engineGone;
+
+    /// <summary>The engine crashed: say so once (every later action would otherwise add its own error) and what is safe.</summary>
+    private async Task EngineStoppedAsync()
+    {
+        if (_engineGone) return;
+        _engineGone = true;
+        await ShowErrorAsync("Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Close Lighthouse and open it again to carry on.");
+    }
+
     private async Task ShowErrorAsync(string message)
     {
+        if (_engineGone && message.Contains("engine", StringComparison.OrdinalIgnoreCase) && !message.StartsWith("Lighthouse's engine stopped")) return;
         var dialog = new ContentDialog
         {
             Title = "Lighthouse",

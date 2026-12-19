@@ -55,6 +55,7 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
     private readonly Task _errReader;
     private int _nextId;
     private volatile bool _closed;
+    private volatile bool _disposing;
 
     private EngineClient(Process proc)
     {
@@ -169,6 +170,9 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
     /// <summary>The library changed: what kinds of state ("images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for another process's edit). Raised on a background thread.</summary>
     public event Action<string[]>? Changed;
 
+    /// <summary>The engine ended on its own (a crash), not because the client closed it. Raised once, on a background thread.</summary>
+    public event Action? Stopped;
+
     private async Task ReadLoop()
     {
         try
@@ -198,6 +202,8 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         foreach (var id in _pending.Keys)
             if (_pending.TryRemove(id, out var tcs))
                 tcs.TrySetException(new EngineException("the engine stopped"));
+        if (!_disposing)
+            try { Stopped?.Invoke(); } catch { /* a bad listener must not hide the end of the reader */ }
     }
 
     private async Task ReadErrors()
@@ -216,6 +222,7 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
 
     public async ValueTask DisposeAsync()
     {
+        _disposing = true;
         _closed = true;
         try { _proc.StandardInput.Close(); } catch (IOException) { }
         if (!_proc.WaitForExit(5000))
