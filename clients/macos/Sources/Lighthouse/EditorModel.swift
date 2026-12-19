@@ -145,6 +145,8 @@ final class EditorModel {
         withAnimation(.easeOut(duration: 0.18)) { zoomLevel = target! }
     }
     var busy = false
+    /// Slower jobs (auto, presets, the subject model) in flight: the spinner over the picture shows for them too.
+    var working = 0
     var status = ""
     var undoCount = 0
     /// The combined curve, then red, green and blue; `curve` is the one on screen.
@@ -317,6 +319,8 @@ final class EditorModel {
     /// Set the basic tone sliders to what the engine recommends for this photo (it looks at the picture as imported, so
     /// pressing it again gives the same result). One undo step.
     func autoAdjust() async {
+        working += 1
+        defer { working -= 1 }
         guard let r = try? await engine.call("auto_settings", ["imgid": photo.id]), !r.isError,
               let json = try? r.decodeJSON() as? [String: Any], let vals = json["values"] as? [String: Double] else {
             status = "Auto could not read this photo"
@@ -436,8 +440,9 @@ final class EditorModel {
         subjectOffer = nil
         status = "Downloading the model\u{2026} this takes a minute"
         busyWithSubject = true
+        working += 1
         Task {
-            defer { busyWithSubject = false }
+            defer { busyWithSubject = false; working -= 1 }
             let r = try? await engine.call("download_ai_model", ["model": id])
             if let r, !r.isError { armSubject() } else { status = "Could not download the model: \(r?.text ?? "the engine stopped")" }
         }
@@ -452,7 +457,9 @@ final class EditorModel {
     func pickSubject(_ fx: Double, _ fy: Double) {
         pickingSubject = false
         status = "Finding the subject\u{2026}"
+        working += 1
         Task {
+            defer { working -= 1 }
             let r = try? await engine.call("segment", ["imgid": photo.id, "points": [["x": fx, "y": fy]]])
             guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any], let shape = obj["shape"] as? [String: Any] else {
                 status = "Could not select a subject: \(r?.text ?? "the engine stopped")"; return
@@ -784,6 +791,8 @@ final class EditorModel {
     // MARK: - presets and copied settings
 
     func apply(_ preset: Preset) async {
+        working += 1
+        defer { working -= 1 }
         await commit()
         // the history length now is what Undo cuts back to; without it Undo can only restore sliders
         var nBefore = -1

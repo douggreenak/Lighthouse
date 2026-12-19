@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         var photos = SelectedPhotos();
         if (photos.Count != 1) { ShowToast("Select the one photo to print.", InfoBarSeverity.Informational); return; }
         var path = Path.Combine(Path.GetTempPath(), PrintOptions.FileName(photos[0].ImgId));
-        Busy.IsActive = true;
+        BusyBegin();
         try
         {
             var res = await _engine.CallAsync("export_images", PrintOptions.Arguments(photos[0].ImgId, path));
@@ -27,6 +27,6 @@ public sealed partial class MainWindow
         {
             ShowToast("Could not print: " + ex.Message, InfoBarSeverity.Error);
         }
-        finally { Busy.IsActive = false; }
+        finally { BusyEnd(); }
     }
 }

@@ -123,7 +123,7 @@ public sealed partial class MainWindow : Window
 
     private async Task StartAsync()
     {
-        Busy.IsActive = true;
+        BusyBegin();
         try
         {
             _engine = await EngineClient.StartAsync(_configDir);
@@ -196,7 +196,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            Busy.IsActive = false;
+            BusyEnd();
         }
         if (_screenshot is not null) _ = TakeScreenshotAsync(_screenshot, _screenshotDelay);
     }
@@ -301,7 +301,7 @@ public sealed partial class MainWindow : Window
         if (_engine is null) return;
         // an empty-looking library is not an empty one until the engine has answered
         var waiting = _photos.Count == 0;
-        if (waiting) { EmptyState.Visibility = Visibility.Collapsed; Busy.IsActive = true; }
+        if (waiting) { EmptyState.Visibility = Visibility.Collapsed; BusyBegin(); }
         try
         {
             var view = ViewFilter();
@@ -322,7 +322,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            if (waiting) Busy.IsActive = false;
+            if (waiting) BusyEnd();
         }
     }
 
@@ -458,6 +458,13 @@ public sealed partial class MainWindow : Window
 
     private async Task PasteSettingsAsync(ISet<string>? only = null)
     {
+        BusyBegin();
+        try { await PasteSettingsAsyncCore(only); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task PasteSettingsAsyncCore(ISet<string>? only)
+    {
         if (_engine is null) return;
         if (_clipboard is not { Count: > 0 }) { ShowToast("Copy settings from a photo first.", InfoBarSeverity.Informational); return; }
         var stackToPaste = only is null ? _clipboard : Settings.Only(_clipboard, only);
@@ -483,6 +490,13 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Pick a backup, then replace the library with it and exit; the app is opened again afterwards.</summary>
     private async void OnRestoreLibrary(object sender, RoutedEventArgs e)
+    {
+        BusyBegin();
+        try { await RestoreLibraryCore(sender, e); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task RestoreLibraryCore(object sender, RoutedEventArgs e)
     {
         if (_engine is null) return;
         try
@@ -526,6 +540,13 @@ public sealed partial class MainWindow : Window
 
     private async void OnCheckLibrary(object sender, RoutedEventArgs e)
     {
+        BusyBegin();
+        try { await CheckLibraryCore(sender, e); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task CheckLibraryCore(object sender, RoutedEventArgs e)
+    {
         if (_engine is null) return;
         try
         {
@@ -561,6 +582,13 @@ public sealed partial class MainWindow : Window
     }
 
     private async Task ResetEditsAsync()
+    {
+        BusyBegin();
+        try { await ResetEditsAsyncCore(); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task ResetEditsAsyncCore()
     {
         if (_engine is null) return;
         var photos = SelectedPhotos();
@@ -766,7 +794,7 @@ public sealed partial class MainWindow : Window
     private async Task ImportAsync(string folder)
     {
         if (_engine is null) return;
-        Busy.IsActive = true;
+        BusyBegin();
         try
         {
             var r = await _engine.CallAsync("import_images",
@@ -780,7 +808,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            Busy.IsActive = false;
+            BusyEnd();
         }
     }
 
@@ -887,7 +915,7 @@ public sealed partial class MainWindow : Window
         if (source.Length == 0 || destination.Length == 0) { ShowToast("Choose where to copy from and to.", InfoBarSeverity.Informational); return; }
         saved.Remember(presetBox.SelectedIndex > 0 ? presetNames[presetBox.SelectedIndex] : "");
         var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text);
-        Busy.IsActive = true;
+        BusyBegin();
         try
         {
             var res = await _engine.CallAsync("ingest_images", args);
@@ -895,7 +923,7 @@ public sealed partial class MainWindow : Window
             await RefreshAsync();
         }
         catch (EngineException ex) { await ShowErrorAsync(ex.Message); }
-        finally { Busy.IsActive = false; }
+        finally { BusyEnd(); }
     }
 
     private async void OnExportSelection(object sender, RoutedEventArgs e)
@@ -940,7 +968,7 @@ public sealed partial class MainWindow : Window
         // being exported, not after the whole batch; the window stays usable throughout
         var ids = photos.Select(p => p.ImgId).ToList();
         var shown = CountText.Text;
-        Busy.IsActive = true;
+        BusyBegin();
         var done = 0;
         string? failure = null;
         try
@@ -957,7 +985,7 @@ public sealed partial class MainWindow : Window
             }
         }
         catch (EngineException e) { failure = e.Message; }
-        finally { Busy.IsActive = false; CountText.Text = shown; }
+        finally { BusyEnd(); CountText.Text = shown; }
         ShowToast(failure is null ? $"Exported {done} photo{(done == 1 ? "" : "s")} to {folder}" : "Export failed: " + failure,
                   failure is null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
     }
@@ -1017,7 +1045,7 @@ public sealed partial class MainWindow : Window
     private async Task ImportLightroomAsync(Func<IEnumerable<Lightroom.Entry>> read, string? catalog = null)
     {
         if (_engine is null) return;
-        Busy.IsActive = true;
+        BusyBegin();
         var log = new StringBuilder();
         try
         {
@@ -1048,7 +1076,7 @@ public sealed partial class MainWindow : Window
         {
             await ShowErrorAsync("Could not read the Lightroom data: " + e.Message);
         }
-        finally { Busy.IsActive = false; }
+        finally { BusyEnd(); }
     }
 
     // -- messages --------------------------------------------------------
@@ -1098,6 +1126,17 @@ public sealed partial class MainWindow : Window
             }
         };
         _cardTimer.Start();
+    }
+
+    // -- the busy ring: a count, so two jobs at once keep it up until both are done
+    private int _busyJobs;
+
+    private void BusyBegin() { _busyJobs++; Busy.IsActive = true; }
+
+    private void BusyEnd()
+    {
+        _busyJobs = Math.Max(0, _busyJobs - 1);
+        if (_busyJobs == 0) Busy.IsActive = false;
     }
 
     private bool _engineGone;

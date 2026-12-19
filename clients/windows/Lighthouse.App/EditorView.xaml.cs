@@ -55,8 +55,8 @@ public sealed partial class EditorView : UserControl
         _session.ValuesReset += OnValuesReset;
         _session.Status += t => StatusText.Text = t;
         _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
-        _session.Busy += () => Spinner.IsActive = true;
-        _session.Idle += () => Spinner.IsActive = false;
+        _session.Busy += () => { _previewBusy = true; UpdateSpinner(); };
+        _session.Idle += () => { _previewBusy = false; UpdateSpinner(); };
         _session.Edited += () => host.PhotoEdited(photo);
         _session.SyncTargets = () => host.SyncTargetsFor(photo);
         _session.SyncedTo = host.PhotoSynced;
@@ -121,7 +121,7 @@ public sealed partial class EditorView : UserControl
     {
         var r = await _engine.CallAsync("list_styles", new() { ["limit"] = 2000 });
         var found = Preset.Matching(Preset.ParseList(r.IsError ? null : r.Json?["styles"]), text);
-        if (found.Count > 0) await _session.ApplyPresetAsync(found[0]);
+        if (found.Count > 0) await Working(async () => { await _session.ApplyPresetAsync(found[0]); return 0; });
         else StatusText.Text = "no preset matches " + text;
     }
 
@@ -438,7 +438,7 @@ public sealed partial class EditorView : UserControl
                 };
                 if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
                 StatusText.Text = "Downloading the model\u2026 this takes a minute";
-                var d = await _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = m.Id });
+                var d = await Working(() => _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = m.Id }));
                 if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
             }
             _pickingSubject = true;
@@ -451,10 +451,10 @@ public sealed partial class EditorView : UserControl
     {
         _pickingSubject = false;
         StatusText.Text = "Finding the subject\u2026";
-        var r = await _engine.CallAsync("segment", new JsonObject
+        var r = await Working(() => _engine.CallAsync("segment", new JsonObject
         {
             ["imgid"] = Photo.ImgId, ["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy }),
-        });
+        }));
         if (r.IsError) { StatusText.Text = "Could not select a subject: " + r.Text; return; }
         if (LocalAdjustment.Subject(JsonNode.Parse(r.Text)?["shape"], _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
@@ -704,11 +704,25 @@ public sealed partial class EditorView : UserControl
 
     private void OnResetAll(object sender, RoutedEventArgs e) => _session.ResetAll();
 
+    // the spinner shows while the preview renders and while a slower job (auto, a preset, the subject) runs
+    private bool _previewBusy;
+    private int _working;
+
+    private void UpdateSpinner() => Spinner.IsActive = _previewBusy || _working > 0;
+
+    private async Task<T> Working<T>(Func<Task<T>> job)
+    {
+        _working++;
+        UpdateSpinner();
+        try { return await job(); }
+        finally { _working--; UpdateSpinner(); }
+    }
+
     private async void OnAuto(object sender, RoutedEventArgs e)
     {
         try
         {
-            var r = await _engine.CallAsync("auto_settings", new JsonObject { ["imgid"] = Photo.ImgId });
+            var r = await Working(() => _engine.CallAsync("auto_settings", new JsonObject { ["imgid"] = Photo.ImgId }));
             if (r.IsError || r.Json?["values"] is not JsonObject vals) { StatusText.Text = "Auto could not read this photo"; return; }
             var set = new Dictionary<string, double>();
             foreach (var kv in vals) if (kv.Value is not null) set[kv.Key] = kv.Value.GetValue<double>();
@@ -779,7 +793,7 @@ public sealed partial class EditorView : UserControl
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
                 };
-                b.Click += async (_, _) => { PresetsButton.Flyout.Hide(); await _session.ApplyPresetAsync(preset); };
+                b.Click += async (_, _) => { PresetsButton.Flyout.Hide(); await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; }); };
                 PresetList.Children.Add(b);
             }
         }

@@ -181,4 +181,4 @@ class IngestDialog(Adw.Dialog):
             except Exception as e:
                 msg = str(e)
             GLib.idle_add(self.window.ingest_done, msg)
-        self.window.engine.call("ingest_images", **args).add_done_callback(done)
+        self.window.busy_for(self.window.engine.call("ingest_images", **args)).add_done_callback(done)

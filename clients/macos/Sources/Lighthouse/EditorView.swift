@@ -244,7 +244,7 @@ struct EditorCanvas: View {
             if model.displayedAspect.width > 0 {
                 if model.zoom100, let img = model.displayed { zoomed(img) } else if !model.zoom100 { fitted }
             }
-            if model.busy {
+            if model.busy || model.working > 0 {
                 ProgressView().controlSize(.small).padding(10).lighthouseGlass(cornerRadius: 14)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(16)

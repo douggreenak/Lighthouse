@@ -605,8 +605,8 @@ class EditorPage(Gtk.Box):
             self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
                 lambda g: GLib.idle_add(self._history_loaded, g))
             GLib.idle_add(self.window.photo_edited, self.photo)
-        self.engine.call("apply_style", name=name,
-                         imgids=[self.photo.imgid]).add_done_callback(done)
+        self.window.busy_for(self.engine.call("apply_style", name=name,
+                                              imgids=[self.photo.imgid])).add_done_callback(done)
 
     def _preset_failed(self, text):
         self._loading = False
@@ -712,7 +712,7 @@ class EditorPage(Gtk.Box):
         self._schedule_commit()
 
     def _auto(self):
-        fut = self.engine.call("auto_settings", imgid=self.photo.imgid)
+        fut = self.window.busy_for(self.engine.call("auto_settings", imgid=self.photo.imgid))
         fut.add_done_callback(lambda f: GLib.idle_add(self._auto_done, f))
 
     def _auto_done(self, fut):

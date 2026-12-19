@@ -264,7 +264,7 @@ struct ContentView: View {
                     .help("Back to your projects")
             }
             ToolbarItemGroup {
-                if library.importing || library.exportStatus != nil { ProgressView().controlSize(.small).help(library.exportStatus ?? "Importing photos") }
+                if library.isBusy { ProgressView().controlSize(.small).help(library.exportStatus ?? (library.importing ? "Importing photos" : "Working…")) }
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Add photos from a folder (⇧⌘I)")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {

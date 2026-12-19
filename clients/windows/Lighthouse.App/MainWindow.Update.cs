@@ -13,6 +13,14 @@ public sealed partial class MainWindow
 
     private async Task CheckForUpdatesAsync(bool silent)
     {
+        if (silent) { await CheckForUpdatesCoreAsync(silent); return; }
+        BusyBegin();
+        try { await CheckForUpdatesCoreAsync(silent); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task CheckForUpdatesCoreAsync(bool silent)
+    {
         if (_updating) return;
         _updating = true;
         try

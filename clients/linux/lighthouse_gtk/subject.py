@@ -58,8 +58,11 @@ class SubjectFlow:
                 self.busy = False
                 return
             self.toast("Downloading the model… this takes a minute")
-            self.editor.engine.call("download_ai_model", model=model["id"]).add_done_callback(
-                lambda f: GLib.idle_add(self._downloaded, f))
+            win = self.editor.get_root()
+            fut = self.editor.engine.call("download_ai_model", model=model["id"])
+            if hasattr(win, "busy_for"):
+                win.busy_for(fut)
+            fut.add_done_callback(lambda f: GLib.idle_add(self._downloaded, f))
         dlg.connect("response", answered)
         dlg.present(self.editor.get_root())
 
@@ -80,8 +83,11 @@ class SubjectFlow:
 
     def _clicked(self, fx, fy):
         self.toast("Finding the subject…")
-        self.editor.engine.call("segment", imgid=self.editor.photo.imgid, points=[{"x": fx, "y": fy}]).add_done_callback(
-            lambda f: GLib.idle_add(self._segmented, f))
+        win = self.editor.get_root()
+        fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, points=[{"x": fx, "y": fy}])
+        if hasattr(win, "busy_for"):
+            win.busy_for(fut)
+        fut.add_done_callback(lambda f: GLib.idle_add(self._segmented, f))
 
     def _segmented(self, fut):
         self.busy = False

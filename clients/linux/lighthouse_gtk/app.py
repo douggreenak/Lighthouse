@@ -552,7 +552,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         dlg.open(self, None, chosen)
 
     def clipboard_apply(self, photos, stack, what, note=""):
-        futures = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack)
+        futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
                    for p in photos]
 
         def done(_f):
@@ -581,7 +581,13 @@ class LibraryWindow(Adw.ApplicationWindow):
             return
         from .print_photo import print_photo
         self.toast("Preparing the print…")
-        print_photo(self, photos[0], done=lambda msg: msg and self.toast(msg))
+        self.busy_begin()
+
+        def printed(msg):
+            self.busy_end()
+            if msg:
+                self.toast(msg)
+        print_photo(self, photos[0], done=printed)
 
     def show_map(self):
         from .map_view import MapPage
@@ -641,7 +647,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         if not photos:
             self.toast("Select photos to paste onto")
             return
-        futures = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack)
+        futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
                    for p in photos]
 
         def done(_f):
@@ -680,7 +686,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         if not photos:
             self.toast("Select photos first")
             return
-        futures = [self.engine.call("reset_history", imgid=p.imgid) for p in photos]
+        futures = [self.busy_for(self.engine.call("reset_history", imgid=p.imgid)) for p in photos]
 
         def done(_f):
             for p in photos:
@@ -699,7 +705,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                 return
             GLib.idle_add(self._health_report, report)
 
-        self.engine.call("check_library").add_done_callback(done)
+        self.toast("Checking the library…")
+        self.busy_for(self.engine.call("check_library")).add_done_callback(done)
 
     def restore_library(self):
         """Pick a backup, then replace the library with it and close; the app is opened again afterwards."""
@@ -802,7 +809,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                     GLib.idle_add(self.toast, "Relinked: %d photos found there" % res.json["found"])
                     GLib.idle_add(self.refresh)
 
-            self.engine.call("relink_film_roll", film_roll=roll, folder=path).add_done_callback(done)
+            self.busy_for(self.engine.call("relink_film_roll", film_roll=roll, folder=path)).add_done_callback(done)
 
         picker.select_folder(self, None, chosen)
 
@@ -1011,6 +1018,24 @@ class LibraryWindow(Adw.ApplicationWindow):
     def export(self, photos):
         ExportDialog(self, photos).present(self)
 
+    def busy_begin(self):
+        """Show the spinner in the header bar for as long as anything slow runs (a count, so two jobs at once keep it
+        up until both are done). Main thread only."""
+        self._busy = getattr(self, "_busy", 0) + 1
+        self.busy_spinner.set_visible(True)
+
+    def busy_end(self):
+        self._busy = max(0, getattr(self, "_busy", 1) - 1)
+        if not self._busy:
+            self.busy_spinner.set_visible(False)
+        return GLib.SOURCE_REMOVE
+
+    def busy_for(self, future):
+        """Spin while this engine request is outstanding; hands the future back."""
+        self.busy_begin()
+        future.add_done_callback(lambda _f: GLib.idle_add(self.busy_end))
+        return future
+
     def toast(self, message):
         self.toasts.add_toast(Adw.Toast(title=message))
 
@@ -1205,7 +1230,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         """Export in the background, one photo per request: a preview or a list asked for in between is
         answered after the photo being exported, not after the whole batch."""
         ids = list(args["imgids"])
-        self.busy_spinner.set_visible(True)
+        self.busy_begin()
         # a second export started while one runs must not take "Exporting 1 of 3..." as the text to put back
         self._exports = getattr(self, "_exports", 0) + 1
         if self._exports == 1:
@@ -1232,8 +1257,8 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def _export_finished(self, done, folder, failure, shown):
         self._exports = max(0, getattr(self, "_exports", 1) - 1)
+        self.busy_end()
         if self._exports == 0:
-            self.busy_spinner.set_visible(False)
             self.count_label.set_text(shown)
         if failure:
             self.toast("Export failed: %s" % failure)
@@ -1490,6 +1515,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             return
         path = f.get_path()
         self.toast("Applying Lightroom edits…")
+        self.busy_begin()
 
         def work():
             try:
@@ -1510,6 +1536,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _lr_done(self, msg):
+        self.busy_end()
         self.toast(msg)
         self.refresh()
         return GLib.SOURCE_REMOVE
@@ -1540,23 +1567,28 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def import_folder(self, folder):
         self.count_label.set_text("Importing...")
-        self.busy_spinner.set_visible(True)
+        self.busy_begin()
         self.engine.call("import_images", folder=folder, recursive=True).add_done_callback(
             lambda _f: GLib.idle_add(self._import_finished))
 
     def _import_finished(self):
-        self.busy_spinner.set_visible(False)
+        self.busy_end()
         self.refresh()
         return GLib.SOURCE_REMOVE
 
     # -- updates ----------------------------------------------------------
     def check_updates(self, silent=False):
         """Ask GitHub for a newer release; offer it, download it here, swap it in and restart."""
+        if not silent:
+            self.busy_begin()
+
         def work():
             try:
                 rel, err = updater.check(), None
             except (OSError, ValueError) as e:
                 rel, err = None, str(e)
+            if not silent:
+                GLib.idle_add(self.busy_end)
             GLib.idle_add(self._update_found, rel, err, silent)
         threading.Thread(target=work, daemon=True).start()
 

@@ -86,6 +86,9 @@ final class LibraryModel {
     private var engineGone = false
     static let engineGoneMessage = "Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Quit Lighthouse and open it again to carry on."
     var importing = false
+    /// Slow jobs running (checking, pasting, restoring...): the toolbar spinner shows while this is above zero.
+    var busyCount = 0
+    var isBusy: Bool { importing || busyCount > 0 || exportStatus != nil }
     var update: ReleaseInfo?             // a newer release GitHub offers, shown in the update sheet
     var updateProgress: Double?          // while it downloads
     private var updateTask: Task<Void, Never>?
@@ -290,7 +293,8 @@ final class LibraryModel {
     /// Print the one selected photo.
     func printSelected() {
         guard let photo = selectedPhotos.first, selectedPhotos.count == 1 else { message = "Select the one photo to print"; return }
-        Task { let text = await PrintPhoto.run(photo, engine: engine); if !text.isEmpty { message = text } }
+        busyCount += 1
+        Task { let text = await PrintPhoto.run(photo, engine: engine); busyCount -= 1; if !text.isEmpty { message = text } }
     }
 
     /// A full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected.
@@ -581,6 +585,8 @@ final class LibraryModel {
     /// Copy Lightroom's develop settings onto photos already in the library, from a catalog or a folder of sidecars.
     /// Ask GitHub for a newer release; the sheet offers it. Silent checks say nothing when there is none.
     func checkForUpdates(silent: Bool) async {
+        if !silent { busyCount += 1 }
+        defer { if !silent { busyCount -= 1 } }
         do {
             if let rel = try await Updater.check() {
                 update = rel
@@ -634,6 +640,8 @@ final class LibraryModel {
     }
 
     func importLightroom(path: String, catalog: Bool, report: Bool) async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine else { return }
         let entries = await Task.detached { catalog ? Lightroom.fromCatalog(path) : Lightroom.fromFolder(path) }.value
         var (counts, log) = await Lightroom.apply(entries, using: engine)
@@ -686,6 +694,8 @@ final class LibraryModel {
     /// Report photos whose files are gone, and offer to point their folder at where it moved.
     /// Pick a backup, then replace the library with it and quit; the app is opened again afterwards.
     func restoreLibrary() async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine, let r = try? await engine.call("list_library_backups"),
               let info = try? r.decodeJSON() as? [String: Any], let library = info["library"] as? String,
               let backups = info["backups"] as? [[String: Any]], let newest = backups.first?["path"] as? String else {
@@ -716,6 +726,8 @@ final class LibraryModel {
     }
 
     func checkLibrary() async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine, let r = try? await engine.call("check_library"),
               let report = try? r.decodeJSON() as? [String: Any] else { message = "Could not check the library"; return }
         let missing = report["missing"] as? [[String: Any]] ?? []
@@ -824,6 +836,8 @@ final class LibraryModel {
     }
 
     func apply(_ preset: Preset, to photos: [Photo]) async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine, !photos.isEmpty else { return }
         let r = try? await engine.call("apply_style", ["name": preset.name, "imgids": photos.map(\.id)])
         if r?.isError == true { message = "Could not apply \(preset.title): \(r?.text ?? "")" }
@@ -879,6 +893,8 @@ final class LibraryModel {
 
     /// Paste the copied settings; `only` limits it to the modules of one develop section.
     func pasteSettings(to photos: [Photo], only section: DevSection? = nil) async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine, var stack = clipboard, !stack.isEmpty, !photos.isEmpty else { return }
         if let section {
             let ops = Set(section.params.map(\.op))
@@ -893,6 +909,8 @@ final class LibraryModel {
     }
 
     func resetEdits(of photos: [Photo]) async {
+        busyCount += 1
+        defer { busyCount -= 1 }
         guard let engine else { return }
         for p in photos {
             _ = try? await engine.call("reset_history", ["imgid": p.id])
