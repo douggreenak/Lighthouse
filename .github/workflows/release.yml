@@ -192,9 +192,11 @@ jobs:
           bash tools/appimage-build-script.sh
       - name: Tidy the AppImage file name
         run: |
+          # a tag build is named Lighthouse-X.Y.Z+dirty-...; a branch build has another name and needs no tidying
           cd src/build
-          for f in Lighthouse-*+dirty*.AppImage*; do [ -e "$f" ] && mv "$f" "${f/+dirty/}"; done
-          ls Lighthouse-*.AppImage*
+          shopt -s nullglob
+          for f in Lighthouse-*+dirty*.AppImage*; do mv "$f" "${f/+dirty/}"; done
+          ls -l *.AppImage* || true
       - name: Build the .deb
         run: |
           cd src
