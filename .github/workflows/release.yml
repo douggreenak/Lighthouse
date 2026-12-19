@@ -192,11 +192,17 @@ jobs:
           bash tools/appimage-build-script.sh
       - name: Tidy the AppImage file name
         run: |
-          # a tag build is named Lighthouse-X.Y.Z+dirty-...; a branch build has another name and needs no tidying
+          # the tool names the file after the desktop entry (Lighthouse_(native_preview)-1.0.26+dirty-x86_64.AppImage);
+          # the upload below and the in-app updater look for Lighthouse-VERSION-x86_64.AppImage
           cd src/build
           shopt -s nullglob
-          for f in Lighthouse-*+dirty*.AppImage*; do mv "$f" "${f/+dirty/}"; done
-          ls -l *.AppImage* || true
+          V="${GITHUB_REF_NAME#v}"
+          case "$V" in [0-9]*) ;; *) V="0.0.0+${GITHUB_SHA::7}" ;; esac
+          for f in Lighthouse*.AppImage*; do
+            case "$f" in "Lighthouse-$V-x86_64.AppImage"*) continue ;; esac
+            mv "$f" "Lighthouse-$V-x86_64.AppImage${f#*.AppImage}"
+          done
+          ls -l Lighthouse-*.AppImage*
       - name: Build the .deb
         run: |
           cd src
