@@ -126,7 +126,7 @@ final class LibraryModel {
                 guard let p = self.photos.first(where: { !self.viewsBuilt.contains($0.id) }) else { return }
                 // the visible grid is loading thumbnails through the same engine: wait for a quiet moment
                 if self.loader.isBusy { try? await Task.sleep(nanoseconds: 400_000_000); continue }
-                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize, "background": true])) != nil { self.viewsBuilt.insert(p.id) }
+                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize, "no_image": true])) != nil { self.viewsBuilt.insert(p.id) }
                 else { self.viewsBuilt.insert(p.id) }                   // a photo that cannot render is not retried in a loop
                 try? await Task.sleep(nanoseconds: 60_000_000)
             }
@@ -159,7 +159,7 @@ final class LibraryModel {
                 // milliseconds, so wait for the slider to have been still for a moment
                 while let e = self.editor, !e.isIdle, !Task.isCancelled, self.opened == photo { try? await Task.sleep(nanoseconds: 300_000_000) }
                 guard !Task.isCancelled, self.opened == photo else { return }
-                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize, "background": true])) != nil { self.viewsBuilt.insert(p.id) }
+                if (try? await engine.call("view", ["imgid": p.id, "size": EditorModel.viewSize, "no_image": true])) != nil { self.viewsBuilt.insert(p.id) }
             }
         }
     }

@@ -285,6 +285,15 @@ static JsonNode *_tool_view(JsonObject *args)
     g_free(err);
     return r;
   }
+  // a caller that only wants the picture on disk (the Mac client's background build of every photo) asks for no
+  // image: the reply is a few bytes instead of a megabyte of base64 to encode, send, parse and throw away
+  if(_arg_bool(args, "no_image", FALSE))
+  {
+    g_free(jpg);
+    JsonNode *r = _text_result("{\"ok\":true}", FALSE);
+    json_object_set_boolean_member(json_node_get_object(r), "cached", cached);
+    return r;
+  }
   JsonNode *r = _image_result(jpg, len, "image/jpeg");
   g_free(jpg);
   json_object_set_boolean_member(json_node_get_object(r), "cached", cached);
