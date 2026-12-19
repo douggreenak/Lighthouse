@@ -780,6 +780,37 @@ static gchar *_canonical_path(const char *path)
 
 // the one place a file becomes an image row. import_images keeps the result;
 // a render given input.path throws it away again (see _resolve_input)
+// a file named .jpg that holds text (a failed download, a renamed document) would otherwise become a photo that
+// never shows; the formats whose first bytes are fixed are checked here, an empty file is refused for any type
+static gboolean _plausible_image(const char *path, char **why)
+{
+  FILE *f = g_fopen(path, "rb");
+  if(!f)
+  {
+    if(why) *why = g_strdup_printf("'%s' cannot be opened", path);
+    return FALSE;
+  }
+  unsigned char h[8] = { 0 };
+  const size_t n = fread(h, 1, sizeof(h), f);
+  fclose(f);
+  if(n == 0)
+  {
+    if(why) *why = g_strdup_printf("'%s' is empty", path);
+    return FALSE;
+  }
+  gchar *low = g_ascii_strdown(path, -1);
+  gboolean ok = TRUE;
+  if(g_str_has_suffix(low, ".jpg") || g_str_has_suffix(low, ".jpeg"))
+    ok = n >= 3 && h[0] == 0xFF && h[1] == 0xD8;
+  else if(g_str_has_suffix(low, ".png"))
+    ok = n >= 8 && !memcmp(h, "\x89PNG\r\n\x1a\n", 8);
+  else if(g_str_has_suffix(low, ".tif") || g_str_has_suffix(low, ".tiff"))
+    ok = n >= 4 && (!memcmp(h, "II*\0", 4) || !memcmp(h, "MM\0*", 4));
+  g_free(low);
+  if(!ok && why) *why = g_strdup_printf("'%s' is not the kind of picture its name says", path);
+  return ok;
+}
+
 static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film,
                                gboolean *created_image, GList **created_ids,
                                char **err)
@@ -804,6 +835,16 @@ static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film,
     _seterr(err, "'%s' is not a readable file", path);
     g_free(norm);
     return NO_IMGID;
+  }
+  {
+    char *why = NULL;
+    if(!_plausible_image(path, &why))
+    {
+      _seterr(err, "%s", why);
+      g_free(why);
+      g_free(norm);
+      return NO_IMGID;
+    }
   }
 
   gchar *dir = g_path_get_dirname(path);

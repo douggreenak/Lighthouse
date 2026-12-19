@@ -258,7 +258,7 @@ static JsonNode *_tool_thumbnail(JsonObject *args)
   size_t len = 0;
   gboolean cached = FALSE;
   char *err = NULL;
-  if(!dt_bridge_thumbnail_png(imgid, _arg_int(args, "size", 256), &png, &len,
+  if(!dt_bridge_thumbnail_png(imgid, CLAMP(_arg_int(args, "size", 256), 16, 4096), &png, &len,
                               &cached, &err))
   {
     JsonNode *r = _text_result(err ? err : "thumbnail failed", TRUE);
@@ -279,7 +279,7 @@ static JsonNode *_tool_view(JsonObject *args)
   size_t len = 0;
   gboolean cached = FALSE;
   char *err = NULL;
-  if(!dt_bridge_view_jpeg(_arg_int(args, "imgid", 0), _arg_int(args, "size", 1600), &jpg, &len, &cached, &err))
+  if(!dt_bridge_view_jpeg(_arg_int(args, "imgid", 0), CLAMP(_arg_int(args, "size", 1600), 16, 8192), &jpg, &len, &cached, &err))
   {
     JsonNode *r = _text_result(err ? err : "view failed", TRUE);
     g_free(err);
@@ -304,7 +304,7 @@ static JsonNode *_tool_preview(JsonObject *args)
   const gboolean jpeg = !g_strcmp0(fmt, "jpeg");
   if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
   dt_bridge_preview_set_jpeg_quality(_arg_int(args, "quality", 90));
-  if(!dt_bridge_preview_png(imgid, _arg_int(args, "size", 1024), stack, jpeg, &png, &len,
+  if(!dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, 8192), stack, jpeg, &png, &len,
                             &err))
   {
     if(dt_bridge_preview_cancelled())

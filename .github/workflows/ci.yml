@@ -221,6 +221,7 @@ jobs:
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
           python3 "${SRC_DIR}/clients/linux/test_engine_exit.py" "${INSTALL_PREFIX}/bin/lighthouse-engine"
+          python3 "${SRC_DIR}/clients/linux/test_import_guard.py" "${INSTALL_PREFIX}/bin/lighthouse-engine" "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           python3 "${SRC_DIR}/src/tests/mcp/preview.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
