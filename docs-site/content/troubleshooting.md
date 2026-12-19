@@ -21,7 +21,15 @@ Releases 0.9.0 and 0.9.1 for macOS compared against a wrong version number. Inst
 
 ## Select subject says it is not available
 
-The Intel Mac app does not include it. Other builds do, and the first use needs an internet connection to download the model.
+The Intel Mac app does not include it. Other builds do, and the first use needs an internet connection to download the model. Select sky and Select background use the same model.
+
+## Select sky says no sky was found
+
+Sky is found by colour and position: smooth blue or overcast area reaching the top of the photo. Night skies, aerial views and photos where the sky is covered by trees are reported as having none. Use Select background, or Select subject with a click, instead.
+
+## A busy wheel stays on screen
+
+A spinner shows during slow jobs (checking the library, a backup restore, applying edits to many photos, selecting a subject, printing). It stops when the job ends. If one never stops, report it with what you were doing.
 
 ## Imported Lightroom edits look different
 

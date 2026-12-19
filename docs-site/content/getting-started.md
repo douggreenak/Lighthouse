@@ -18,6 +18,8 @@ Choose *Import* in the toolbar and pick a folder, or drag a folder or files onto
 
 Save the combination as a **named import preset** to reuse it.
 
+**Camera cards:** put a card (a disk with a `DCIM` folder) in and Lighthouse shows its name and how many photos it holds, with an *Import* button. That opens *Import with options* with the card as the source and your last preset. Only photos not already in the destination are copied, so the same card offers only what is new. Other external drives are ignored.
+
 ## Look through the library
 
 The grid shows each photo with its stars and color label. Use the search box for part of a file name, the sidebar for folders, collections and quick filters (Flagged, Rejected, a color, a star rating), and the sort menu. The size slider changes the thumbnails.

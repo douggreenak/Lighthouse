@@ -9,7 +9,7 @@ Work is tracked in [GitHub issues](https://github.com/douggreenak/Lighthouse/iss
 Lighthouse 1.0 is the first release that covers a Lightroom Classic workflow end to end on all three systems: import, cull, edit (including local adjustments, healing and subject selection), export, and bring a Lightroom catalog across. The latest release is on the [releases page](https://github.com/douggreenak/Lighthouse/releases); what changed in each is in [CHANGELOG.md](CHANGELOG.md).
 
 - A native client for each system: GTK 4 + libadwaita on Linux, SwiftUI on macOS, WinUI 3 on Windows, over one headless engine with a documented API ([doc/ENGINE_API.md](doc/ENGINE_API.md)).
-- Installers: a `.deb` and an AppImage for Linux, a `.dmg` for each Mac architecture, a Windows installer. None is signed or notarized, by choice.
+- Installers: a `.run` setup and an AppImage for Linux, one universal `.dmg` for Apple Silicon and Intel Macs, a Windows installer. None is signed or notarized, by choice. Each updates itself from inside the app.
 - Documentation site: https://douggreenak.github.io/Lighthouse/
 
 ### What 1.0 means
@@ -18,10 +18,10 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 
 - **Not signed.** macOS and Windows warn on first run. The install page says how to get past it.
 - **Lightroom import is partial.** Ratings, labels, flags, keywords, collections, simple smart collections, virtual copies, crops, curves, color grading, HSL and the basic sliders come across. Local adjustments, spot removal, black and white, AI masks and camera profiles do not; the import names them. See [doc/MIGRATING_FROM_LIGHTROOM.md](doc/MIGRATING_FROM_LIGHTROOM.md).
-- **Subject selection only.** Sky and background masks are not in (#53). Subject selection is not in the Intel Mac build.
-- **Accessibility is partly done.** Every control has an accessible name and the sliders work from the keyboard, but painting a brush, placing spots and dragging crop or mask handles need a pointer, and no screen reader pass has been done (#45).
-- **Preview speed.** About 0.1 s for a JPEG at 512 px; raw files and larger sizes are slower, and a full-resolution preview (up to 8192 px) takes longer (#46). Exports and thumbnails run in the background without holding up edits.
-- **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and one Windows PC.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
+- **Sky is a simple rule.** Select sky and Select background are in (1.0.31) and share the subject model; sky is found by colour and position, so night skies and aerial views report none. Only tested with the real model on Linux. Subject selection is not in the Intel Mac build.
+- **Accessibility is partly done.** Every control has an accessible name (Linux checked in the real accessibility tree), and the sliders work from the keyboard, but painting a brush, placing spots and dragging crop or mask handles need a pointer, and no one has yet used a screen reader or checked high contrast by eye (#57).
+- **Preview speed.** Measured on Linux with a 24-megapixel file: 14 ms at 512 px, 51 ms at 1024 px, 126 ms at 1600 px once open (#46, closed). A real compressed raw and Windows are not measured. Exports and thumbnails run in the background without holding up edits.
+- **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and a Mac VM; the Windows PC has been offline since 1.0.24.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
 
 ## Milestones
 
@@ -30,14 +30,14 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 | v0.3 to v0.6 | Engine API, the three native clients | done |
 | v0.7 Lightroom migration | Develop settings, collections, presets, virtual copies | done as far as the notes above say |
 | [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, slideshow, culling | done |
-| [v1.1 Polish](https://github.com/douggreenak/Lighthouse/milestone/7) | Sky and background masks, card detection, preview speed, screen reader pass | planned |
+| [v1.1 Polish](https://github.com/douggreenak/Lighthouse/milestone/7) | Sky and background masks, card detection, preview speed, accessibility | done except the hands-on screen reader and keyboard pass (#57) |
 
 ## Next up, in order
 
 1. **Lightroom local adjustments on import.** The reason many people will try this and the largest gap in the importer. Needs a catalog that contains graduated filters, radial filters and brushes to build against.
-2. **Preview speed (#46).** A persistent develop and pipe per open photo, or a smaller "smart preview" source while a slider moves. About 150 ms of each preview is fixed setup cost that only this removes. Also check Mac slider smoothness and the Windows filmstrip on real hardware.
-3. **Accessibility (#45).** Keyboard operation of the picture-area tools, then a pass with Orca, NVDA and VoiceOver.
-4. **Sky and background masks (#53)** and **card detection (#54).**
+2. **Preview speed.** The latency target is met on Linux (#46, closed). Still to do: measure with a real raw file and on Windows, and check Mac slider smoothness and the Windows filmstrip on real hardware.
+3. **Accessibility (#57).** Keyboard operation of the picture-area tools, then a pass with Orca, NVDA and VoiceOver, and high contrast on Windows and Mac.
+4. **A better sky model.** A model trained for the sky would also find night skies; the registry has none yet.
 
 ## Ideas for making it better
 
@@ -69,7 +69,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 ### Develop
 
-- Subject, sky and background masks from local models. The engine already ships an AI subsystem; expose it through the same API so all three clients get it at once.
+- ~~Subject, sky and background masks from local models.~~ Done: Select subject, Select sky and Select background in all three clients. Still open: a sky-trained model, and masks that combine.
 - Denoise and raw-quality improvements through the same route.
 - Before/after in split, side-by-side and swipe forms; snapshots to compare any two states.
 - A history panel with named, branchable edit states rather than a linear list.
@@ -79,8 +79,8 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 ### Import and export
 
-- ~~Ingest presets: rename, add keywords and a develop preset, copy to a second drive, all in one pass.~~ Done as "Import with copy, rename and preset" (engine tool `ingest_images`); saving the settings as a named preset is not done.
-- Detect a card or phone and offer to import only what is new.
+- ~~Ingest presets: rename, add keywords and a develop preset, copy to a second drive, all in one pass.~~ Done as "Import with copy, rename and preset" (engine tool `ingest_images`); the settings are saved as named import presets.
+- ~~Detect a card and offer to import only what is new.~~ Done in 1.0.28 for cards with a DCIM folder; phones are not detected.
 - Export presets with output sharpening, watermarks, size limits and per-destination naming; a queue that survives a restart.
 - Publish targets as plugins, not built in: folders, SFTP, and the services people actually use.
 
@@ -96,7 +96,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 - Golden-image tests: a fixed set of photos and edits whose output is compared in CI, per platform, so a change that alters everyone's images cannot merge unseen.
 - Real-catalog tests for the Lightroom importer (#7); a synthetic catalog proves little.
-- Accessibility (#45): screen reader labels, keyboard-only operation, and high-contrast checks, built in rather than added at the end.
+- Accessibility (#57): screen reader labels (done), keyboard-only operation and high-contrast checks (open), built in rather than added at the end.
 - Translations through the existing catalogs; strings in the native clients should come from the same place.
 - Crash and data-loss safety: the app must never lose an edit; an autosave and an undo history that outlives a crash.
 - No telemetry by default. If usage data is ever wanted, it is opt-in and documented.
@@ -110,7 +110,7 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 ## Rules of the road
 
 - The GTK 3 app stays as the full editor on every platform until a native client matches it.
-- Windows and macOS clients can only be compiled in CI from the Linux dev machine. Issues labeled `needs-device-testing` need someone with that hardware.
+- The Mac is tested on an Intel Mac and a Mac VM, Windows by CI only while the Windows PC is offline. Issues labeled `needs-device-testing` need someone with that hardware.
 - Dates are not promised. Milestones are ordered by dependency, not by calendar.
 
 ## Open questions

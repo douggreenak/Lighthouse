@@ -1,10 +1,13 @@
-# darktable
+# Lighthouse
 
-This is darktable, a free raw photo viewer and organizer.
+Lighthouse is a cross-platform photo library and non-destructive raw editor,
+built on the darktable engine. The root README.md says what it does and how
+to install it; this file is a short note on building the engine.
 
-Build dependencies for many platforms are listed here:
-
-https://redmine.darktable.org/projects/darktable/wiki/Building_darktable_20
+The engine is the headless program `lighthouse-engine` (`darktable-mcp` in the
+source tree). Its API is in ENGINE_API.md; the native clients are in
+`clients/`. The text below is darktable's own build summary, still correct for
+the engine.
 
 ### Requirements
 

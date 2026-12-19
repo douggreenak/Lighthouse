@@ -4,9 +4,9 @@ A native GTK 4 + libadwaita client for the Lighthouse engine. It follows the
 system dark mode, accent color and window controls. Written in Python
 (PyGObject); the engine is the C program `lighthouse-engine`.
 
-Status: usable. The library (film rolls, a thumbnail grid with ratings and
-color labels), folder import, a viewer with live preview, seven edit panels (Basic,
-Tone Equalizer, HSL, Color Grading, Detail, Effects, Geometry, 81 sliders in all) and
+Status: in daily use, and the reference client for the other two. The library (film rolls, a thumbnail grid with ratings,
+color labels and pick flags, search, filters, collections), folder import with options, a viewer with live preview, seven edit panels (Basic,
+Tone Equalizer, HSL, Color Grading, Detail, Effects, Geometry, 81 sliders in all), local adjustments (gradients, radial, brush, Select subject, Select sky, Select background), spot removal, culling and survey, map, slideshow, print and
 export. The slider table is shared in spirit with the macOS client
 (`clients/macos/.../Develop.swift`); keep the two in step. Undo and redo (Ctrl+Z, Ctrl+Shift+Z) group slider drags into one step. Z, the 1:1 button or a double-click zooms to 100% and a drag pans; the same again returns to fit. The Presets button applies a style (the camera styles, or your own) and saves the current edits as a new one; undo takes the whole preset back, including modules that have no slider, and redo applies it again.
 A live RGB histogram sits above the panels, with markers for clipped
@@ -14,7 +14,7 @@ shadows and highlights. Keys, in the grid (on the selected photos) and in the vi
 X reject (again to undo it), 6-9 red, yellow, green, blue (again to remove).
 A filter button in the grid header limits the view by rating, color label or
 rejected, and sorts by import order, name or rating; it lights up while photos
-are hidden. Not yet here: zoom, presets. See the v0.4 milestone.
+are hidden. The roadmap at the repository root says what is planned.
 
 Sharpening and noise reduction scale with the output size, so they show only
 once the slider stops and the large preview arrives.
@@ -47,12 +47,14 @@ library lock.
   an engine, checks the plans against what it really does.
 - `test_develop.py`, `test_histogram.py`: the slider mapping and the histogram,
   no engine needed.
+- `test_subject_page.py`: drives the local adjustments page in a real window, including Select subject, sky and background (needs a display and an AI-enabled engine with the model downloaded).
 - `test_develop_engine.py ENGINE PHOTO`: moves each of the 81 sliders through a
   real engine and checks the picture changes and the edit reads back.
 
 ## Known gaps
 
 - The engine is not restarted if it crashes; requests fail with an error.
+- The picture-area tools (brush, spots, crop frame, mask handles) need a pointer; see issue #57.
 - Headless machines without a session bus can stall for about 25 s at start on
   desktop-portal timeouts; run under `dbus-run-session` there.
 

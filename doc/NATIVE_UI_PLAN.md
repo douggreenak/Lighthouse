@@ -29,6 +29,10 @@ talks JSON-RPC. No GTK in the engine path, so each UI is written once, natively.
 The existing GTK 3 app stays as the full-featured editor until the native apps
 catch up, and is the fallback on all platforms.
 
+## Status
+
+All three clients exist and ship (see the root README and CHANGELOG.md). The gap list and order of work below are the original plan, kept for the reasoning; the gaps are closed (previews, thumbnails, module schemas, change events, masks, crops, curves), except as ROADMAP.md says.
+
 ## Known gaps in the engine API (to build first)
 
 1. **Thumbnails**: a fast cached thumbnail call (`render` works but is slow per image).
@@ -51,14 +55,8 @@ catch up, and is the fallback on all platforms.
 
 ## What can be verified where
 
-This development machine is Linux. Windows and macOS clients can only be built
-and compile-checked in GitHub Actions; nobody has looked at them on a real
-Windows or Mac display. Expect visual iteration to need the owner's testing and
-screenshots from those machines.
+The main development machine is Linux, with an Intel Mac and a Mac VM for macOS. Windows is checked in GitHub Actions (build and unit tests) and, when the Windows PC is online, by hand. Expect visual iteration on Windows to need screenshots from that machine.
 
 ## Honest scope
 
-A full replacement of the darkroom (masks, curves, 100+ module panels) in three
-native toolkits is a multi-month effort. The first native milestone is the
-library plus a Basic-panel editor; everything else remains in the GTK 3 app until
-ported.
+The native clients cover the Lightroom Classic workflow (library, develop panels, masks, healing, culling, export). Old darktable modules without a native control still run in the engine when a photo was edited elsewhere but have no sliders; see docs-site/content/limits.md.

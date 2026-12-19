@@ -1,5 +1,7 @@
 # Handoff: macOS client (for a Claude session running on a Mac)
 
+Status (1.0.31): everything below was written early on and is kept for the record of what was seen. The client now has all seven panels, local adjustments, spot removal, survey, map, slideshow, print, import presets and card detection, and is tested on an Intel Mac and a Mac VM. The release `.dmg` is universal and is assembled by hand on a Mac from the CI Apple Silicon build (`packaging/macosx/make_universal.sh`). Sky and background selection built and passed unit tests but has not been driven by hand on a Mac.
+
 Written on a Linux machine with no Swift toolchain, then built, run and driven
 on a real Mac (macOS 27.2, Apple silicon, Xcode 27). It compiles in CI (job
 `macOS_client_swift`; the engine test is skipped there). See "Seen on a real Mac"

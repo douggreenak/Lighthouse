@@ -1,11 +1,11 @@
 # Lighthouse for Windows
 
 A native WinUI 3 client for the Lighthouse engine: Mica backdrop, a
-NavigationView sidebar of film rolls, a thumbnail grid, a viewer with 57
-sliders, a histogram, undo, presets, 1:1 zoom, rating keys, filters, export and
+NavigationView sidebar of film rolls, a thumbnail grid, a viewer with 81
+sliders in seven panels, local adjustments (Select subject, sky and background too), a histogram, undo, presets, 1:1 zoom, rating keys, filters, export and
 Lightroom import. The look is Windows 11 Fluent; on Windows 10 the backdrop is plain.
 
-**Status: run on one Windows 11 PC against the real engine; see
+**Status: run on one Windows 11 PC against the real engine (that PC has been offline since 1.0.24, so later changes are checked by CI only: it builds the client and runs its unit tests); see
 [HANDOFF.md](HANDOFF.md) for what was seen and what was not.**
 
 - `Lighthouse.Core`: plain C# (net8.0), no Windows APIs. `EngineClient` speaks
@@ -31,7 +31,7 @@ beside it or in an `engine` folder next to it. Options: `--configdir DIR`
     pwsh clients/windows/package.ps1 -EngineDir C:\path\to\install -Out Lighthouse-windows.zip
 
 publishes the app self-contained and puts an engine install tree (`bin`, `lib`, `share`) in an `engine`
-folder beside it. Unzip anywhere and run `Lighthouse.exe`. Signing and an installer are issue #30.
+folder beside it. Unzip anywhere and run `Lighthouse.exe`. The release installer (`Lighthouse-X.Y.Z-win64-setup.exe`) is built by the release workflow from this package. Signing is issue #30.
 
 Screenshot options for checking the UI without a screen: `--screenshot FILE.png`, `--open-first`, `--zoom`,
 `--set key=value`, `--section ID` (the panel to open, such as `hsl`), `--preset NAME`, `--undo`, `--cull KEYS`, `--filter-rating N`, `--filter-rejected`.

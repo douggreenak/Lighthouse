@@ -1,4 +1,6 @@
-# Contributing to darktable
+# Contributing to Lighthouse
+
+Lighthouse is a fork of darktable. Issues and pull requests for the native clients, the engine API and the packaging go to https://github.com/douggreenak/Lighthouse. Bugs in the darktable modules themselves are best reported upstream. The rest of this file is darktable's own guidance and applies to the engine code.
 
 The darktable project welcomes contributions:
 

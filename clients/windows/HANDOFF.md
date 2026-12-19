@@ -1,5 +1,7 @@
 # Handoff: Windows client (for a Claude session running on Windows)
 
+Status (1.0.31): the early notes below are kept for the record. The client is feature-complete with the Linux one (viewer, 81 sliders, local adjustments with Select subject, sky and background, spot removal, survey, map, slideshow, print, import presets, card detection) and has a real installer. The test PC has been offline since 1.0.24, so recent features are checked only by CI's "Lighthouse for Windows (native client)" job (build plus unit tests); the new icon and the sky and background buttons have not been seen on a Windows screen.
+
 Written on a Linux machine with no .NET toolchain. `Lighthouse.Core` and its
 tests are checked in CI (job `Windows_client_core`), and the app compiles in CI
 (job `Windows_client_winui`). Nobody has launched the app. Everything below

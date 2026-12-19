@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## Unreleased
+
+- Documentation brought up to date: the engine API (`segment` takes `target: sky`), the docs site (sky and background, card detection, spinners, limits and preview timings), the README and roadmap (installers, icon, what is done and what is open), and the three client READMEs and handoff notes.
+
 ## 1.0.31
 
 - **Select sky and Select background** on Linux, Mac and Windows, next to Select subject. Sky needs no click: Lighthouse finds the smooth blue or overcast area at the top of the photo and outlines it. Background asks for a click on the subject and applies the adjustment to everything else. Both use the same on-device model as Select subject, so nothing more is downloaded.
