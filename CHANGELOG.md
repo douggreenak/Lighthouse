@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.27
+
+- Fixed: 1.0.26 went out without its AppImage, so an AppImage could not update itself. The AppImage is attached again. Nothing else changed from 1.0.26.
+
 ## 1.0.26
 
 - Fixed (Mac): while the app prepared a screen-size picture of every photo in the background, it grew by about 13 MB per photo (1.7 GB after 1,500 photos on an Intel Mac). The pictures now stay in the engine's cache and are not sent to the app, which stays at about 170 MB and uses a fifth of the CPU.
