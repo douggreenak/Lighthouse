@@ -59,6 +59,16 @@ class App(Adw.Application):
         dlg.preset_row.set_selected(1)
         dlg._delete_preset(None)
         assert store.names() == [] and dlg.preset_row.get_selected() == 0
+        # a card was inserted: the window offers it, and the dialog opens with the card as its source
+        opened = []
+        orig = A.LibraryWindow._ingest
+        A.LibraryWindow._ingest = lambda self, *a, source=None: opened.append(source)
+        w.card_inserted("/run/media/x/EOS/DCIM", "EOS_DIGITAL", 42)
+        pump(300)
+        A.LibraryWindow._ingest = orig
+        dlg2 = IngestDialog(w, store)
+        dlg2.set_source("/run/media/x/EOS/DCIM")
+        assert dlg2.paths["source"] == "/run/media/x/EOS/DCIM" and dlg2.rows["source"].get_subtitle() == "/run/media/x/EOS/DCIM"
         print("ingest dialog presets ok")
         self.quit()
 

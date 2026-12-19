@@ -544,3 +544,54 @@ public class CropMathTests
         Assert.Equal(75, b2 - t2, 6);
     }
 }
+
+public class CardTests
+{
+    private static void Touch(string root, string rel)
+    {
+        var f = Path.Combine(root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+        File.WriteAllText(f, "x");
+    }
+
+    [Fact]
+    public void CardFolderAndCount()
+    {
+        var t = Path.Combine(Path.GetTempPath(), "cards-" + Guid.NewGuid());
+        try
+        {
+            var card = Path.Combine(t, "EOS_DIGITAL");
+            for (var i = 0; i < 3; i++) Touch(card, $"DCIM/100CANON/IMG_000{i}.CR2");
+            Touch(card, "DCIM/100CANON/IMG_0000.JPG");
+            Touch(card, "DCIM/100CANON/._IMG_0001.JPG");     // macOS resource fork debris
+            Touch(card, "DCIM/100CANON/MVI_0001.THM");
+            Touch(card, "MISC/AUTPRINT.MRK");
+            var found = Cards.Source(card);
+            Assert.Equal("DCIM", Path.GetFileName(found!.Value.Folder));
+            Assert.Equal(4, found.Value.Count);
+
+            var lower = Path.Combine(t, "SD");
+            Touch(lower, "dcim/100/a.jpg");                   // FAT cards vary in case
+            Assert.Equal(1, Cards.Source(lower)!.Value.Count);
+
+            var empty = Path.Combine(t, "EMPTY");
+            Directory.CreateDirectory(Path.Combine(empty, "DCIM", "100CANON"));
+            Assert.Null(Cards.Source(empty));                 // a card with nothing on it is not offered
+
+            var drive = Path.Combine(t, "BACKUP");            // an external drive of photos is a library, not a card
+            for (var i = 0; i < 5; i++) Touch(drive, $"Photos/p{i}.jpg");
+            Assert.Null(Cards.Source(drive));
+            Assert.Null(Cards.Source(null));
+            Assert.Null(Cards.Source(Path.Combine(t, "nope")));
+        }
+        finally { Directory.Delete(t, true); }
+    }
+
+    [Fact]
+    public void MessageWording()
+    {
+        Assert.Equal("EOS_DIGITAL inserted: 1 photo", Cards.Message("EOS_DIGITAL", 1));
+        Assert.Equal("A camera card inserted: 12 photos", Cards.Message(null, 12));
+        Assert.Equal("X inserted: many photos", Cards.Message("X", Cards.MaxScan));
+    }
+}

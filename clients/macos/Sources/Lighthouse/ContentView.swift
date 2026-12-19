@@ -25,6 +25,7 @@ struct ContentView: View {
     /// what the open sheet exports; carried in the item so the sheet cannot show a stale list
     @State private var exportRequest: ExportRequest?
     @State private var ingesting = false
+    @State private var ingestSource: String?
     @State private var presetRequest: PresetRequest?
     @State private var resetTargets: [Photo]?
     @State private var gridWidth: CGFloat = 900
@@ -81,7 +82,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
         .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
-        .sheet(isPresented: $ingesting) { IngestSheet().environment(library) }
+        .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }
         .onReceive(NotificationCenter.default.publisher(for: .ingestPhotos)) { _ in ingesting = true }
         .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
         .sheet(item: $presetRequest) { req in
@@ -342,7 +343,17 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var toast: some View {
-        if let m = library.message {
+        if let card = library.card {
+            HStack(spacing: 12) {
+                Text(card.message)
+                Button("Import…") { ingestSource = card.folder; ingesting = true; library.card = nil }.buttonStyle(.borderless)
+                Button("Not now") { library.card = nil }.buttonStyle(.borderless).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .lighthouseGlass(cornerRadius: 20)
+            .padding(.bottom, 20)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let m = library.message {
             HStack(spacing: 12) {
                 Text(m)
                 if m.hasPrefix("Exported"), let folder = library.lastExportFolder {

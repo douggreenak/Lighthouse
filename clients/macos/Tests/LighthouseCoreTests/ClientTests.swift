@@ -856,3 +856,44 @@ final class SubjectTests: XCTestCase {
         XCTAssertEqual(back[0].opacity, 80)
     }
 }
+
+final class CardTests: XCTestCase {
+    private func touch(_ root: URL, _ path: String) throws {
+        let f = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: f)
+    }
+
+    func testCardFolderAndCount() throws {
+        let t = FileManager.default.temporaryDirectory.appendingPathComponent("cards-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: t) }
+        let card = t.appendingPathComponent("EOS_DIGITAL")
+        for i in 0..<3 { try touch(card, "DCIM/100CANON/IMG_000\(i).CR2") }
+        try touch(card, "DCIM/100CANON/IMG_0000.JPG")
+        try touch(card, "DCIM/100CANON/._IMG_0001.JPG")      // macOS resource fork debris
+        try touch(card, "DCIM/100CANON/MVI_0001.THM")
+        try touch(card, "MISC/AUTPRINT.MRK")
+        let found = Cards.source(in: card)
+        XCTAssertEqual(found?.folder.lastPathComponent, "DCIM")
+        XCTAssertEqual(found?.count, 4)
+
+        let lower = t.appendingPathComponent("SD")
+        try touch(lower, "dcim/100/a.jpg")                     // FAT cards vary in case
+        XCTAssertEqual(Cards.source(in: lower)?.count, 1)
+
+        let empty = t.appendingPathComponent("EMPTY")
+        try FileManager.default.createDirectory(at: empty.appendingPathComponent("DCIM/100CANON"), withIntermediateDirectories: true)
+        XCTAssertNil(Cards.source(in: empty), "a card with nothing on it is not offered")
+
+        let drive = t.appendingPathComponent("BACKUP")          // an external drive of photos is a library, not a card
+        for i in 0..<5 { try touch(drive, "Photos/p\(i).jpg") }
+        XCTAssertNil(Cards.source(in: drive))
+        XCTAssertNil(Cards.source(in: t.appendingPathComponent("nope")))
+    }
+
+    func testMessage() {
+        XCTAssertEqual(Cards.message(label: "EOS_DIGITAL", count: 1), "EOS_DIGITAL inserted: 1 photo")
+        XCTAssertEqual(Cards.message(label: nil, count: 12), "A camera card inserted: 12 photos")
+        XCTAssertEqual(Cards.message(label: "X", count: Cards.maxScan), "X inserted: many photos")
+    }
+}

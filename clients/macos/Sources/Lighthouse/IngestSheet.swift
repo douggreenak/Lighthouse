@@ -5,6 +5,8 @@ import SwiftUI
 struct IngestSheet: View {
     @Environment(LibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
+    /// The folder to copy from, filled in when a card was just inserted.
+    var source: String?
     @State private var options = IngestOptions()
     @State private var choosing: WritableKeyPath<IngestOptions, String>?
     @State private var working = false
@@ -40,6 +42,7 @@ struct IngestSheet: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .task {
+            if let source, options.source.isEmpty { options.source = source }
             await library.loadPresets()
             let last = IngestPresetStore.shared.last()
             if !last.isEmpty { chosen = last }

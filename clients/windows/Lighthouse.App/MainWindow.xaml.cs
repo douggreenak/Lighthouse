@@ -127,6 +127,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _engine = await EngineClient.StartAsync(_configDir);
+            WatchCards();
             _engine.Stopped += () => DispatcherQueue.TryEnqueue(() => _ = EngineStoppedAsync());
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
@@ -783,10 +784,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnIngest(object sender, RoutedEventArgs e)
+    private async void OnIngest(object sender, RoutedEventArgs e) => await IngestAsync(null);
+
+    /// <summary>Import with options; <paramref name="cardFolder"/> is the card that was just inserted, if that is how it started.</summary>
+    private async Task IngestAsync(string? cardFolder)
     {
         if (_engine is null) return;
-        string source = "", destination = "", backup = "";
+        string source = cardFolder ?? "", destination = "", backup = "";
         var presets = new List<string> { "None" };
         try
         {
@@ -829,7 +833,8 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(deleteButton, 3); presetRow.Children.Add(deleteButton);
         saveButton.VerticalAlignment = deleteButton.VerticalAlignment = VerticalAlignment.Bottom;
         panel.Children.Add(presetRow);
-        FolderRow("Copy from…", f => source = f);
+        var sourceText = FolderRow("Copy from…", f => source = f);
+        if (cardFolder is not null) sourceText.Text = cardFolder;
         var destinationText = FolderRow("Copy to…", f => destination = f);
         var backupText = FolderRow("Second copy (optional)…", f => backup = f);
         var rename = new TextBox { Header = "Rename as ({name} {ext} {seq} {date} {year} {month} {day})", Text = Ingest.DefaultRename };
@@ -1049,6 +1054,7 @@ public sealed partial class MainWindow : Window
     // -- messages --------------------------------------------------------
     private void ShowToast(string message, InfoBarSeverity severity)
     {
+        Toast.ActionButton = null;      // the card toast's Import button belongs to that toast only
         Toast.Message = message;
         Toast.Severity = severity;
         Toast.IsOpen = true;
@@ -1057,6 +1063,41 @@ public sealed partial class MainWindow : Window
         timer.IsRepeating = false;
         timer.Tick += (_, _) => Toast.IsOpen = false;
         timer.Start();
+    }
+
+    // -- camera cards: a removable drive that appears with a DCIM folder of pictures is offered for import
+    private HashSet<string> _seenDrives = [];
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _cardTimer;
+
+    private static HashSet<string> RemovableDrives() =>
+        DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Removable && d.IsReady).Select(d => d.RootDirectory.FullName).ToHashSet();
+
+    private void WatchCards()
+    {
+        if (_cardTimer is not null) return;
+        _ = Task.Run(() => { try { return RemovableDrives(); } catch (IOException) { return []; } }).ContinueWith(t => _seenDrives = t.Result);
+        _cardTimer = DispatcherQueue.CreateTimer();
+        _cardTimer.Interval = TimeSpan.FromSeconds(4);
+        _cardTimer.Tick += async (_, _) =>
+        {
+            var now = await Task.Run(() => { try { return RemovableDrives(); } catch (IOException) { return []; } });
+            var fresh = now.Except(_seenDrives).ToList();
+            _seenDrives = now;
+            foreach (var root in fresh)
+            {
+                var found = await Task.Run(() => Cards.Source(root));
+                if (found is not { } card) continue;
+                string label;
+                try { label = new DriveInfo(root).VolumeLabel; } catch (IOException) { label = ""; }
+                Toast.Message = Cards.Message(string.IsNullOrEmpty(label) ? root : label, card.Count);
+                Toast.Severity = InfoBarSeverity.Informational;
+                var import = new Button { Content = "Import…" };
+                import.Click += async (_, _) => { Toast.IsOpen = false; await IngestAsync(card.Folder); };
+                Toast.ActionButton = import;
+                Toast.IsOpen = true;
+            }
+        };
+        _cardTimer.Start();
     }
 
     private bool _engineGone;

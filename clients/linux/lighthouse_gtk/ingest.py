@@ -138,6 +138,11 @@ class IngestDialog(Adw.Dialog):
         self._apply_pending_style()
         return GLib.SOURCE_REMOVE
 
+    def set_source(self, folder):
+        """Start with the folder to copy from filled in (a card that was just inserted)."""
+        self.paths["source"] = folder
+        self.rows["source"].set_subtitle(folder)
+
     def _pick(self, key):
         dlg = Gtk.FileDialog(title=self.rows[key].get_title())
 

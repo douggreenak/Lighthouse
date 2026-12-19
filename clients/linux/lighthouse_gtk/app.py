@@ -164,6 +164,11 @@ class LibraryWindow(Adw.ApplicationWindow):
         engine.on_change = self._engine_changed
         engine.on_died = lambda: GLib.idle_add(self._engine_died)
         self._engine_gone = False
+        try:
+            from .cards import CardWatcher
+            self._cards = CardWatcher(self.card_inserted)
+        except Exception:       # no GIO volume monitor (a bare session): cards are simply not noticed
+            self._cards = None
         self.loader = ThumbLoader(engine)
         self.rolls = []
         self.filter = LibraryFilter()
@@ -1509,9 +1514,24 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.refresh()
         return GLib.SOURCE_REMOVE
 
-    def _ingest(self, *_a):
+    def _ingest(self, *_a, source=None):
         from .ingest import IngestDialog
-        IngestDialog(self).present(self)
+        dlg = IngestDialog(self)
+        if source:
+            dlg.set_source(source)
+        dlg.present(self)
+
+    def card_inserted(self, folder, label, count):
+        """A camera card was mounted: offer to import it with the last-used ingest preset (the destination, rename pattern
+        and so on come from that preset; the engine copies only files not already in the destination)."""
+        from . import cards
+        app = self.get_application()
+        if app is not None and app.get_active_window() not in (self, None):
+            return GLib.SOURCE_REMOVE       # another project's window is in front: it offers the card
+        t = Adw.Toast(title=cards.message(label, count), button_label="Import…", timeout=30)
+        t.connect("button-clicked", lambda _t: self._ingest(source=folder))
+        self.toasts.add_toast(t)
+        return GLib.SOURCE_REMOVE
 
     def ingest_done(self, msg):
         self.toast(msg)
@@ -1637,6 +1657,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         if self.editor is not None:
             self.editor.close()
         self.loader.stop()
+        if self._cards is not None:
+            self._cards.stop()
         self.engine.close_async()      # not waited for: the window goes at once
         return False
 

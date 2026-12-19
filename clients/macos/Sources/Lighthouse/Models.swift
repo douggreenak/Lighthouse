@@ -78,6 +78,8 @@ final class LibraryModel {
     var selectedTag: String?
     var allPhotos: [Photo] = []
     var message: String?                 // a toast
+    var card: CardOffer?                 // a camera card that was just inserted, offered for import
+    @ObservationIgnored private var cardObserver: NSObjectProtocol?
     var alert: String? {                 // an error dialog
         didSet { if engineGone, alert != nil, alert != Self.engineGoneMessage { alert = Self.engineGoneMessage } }
     }
@@ -332,12 +334,33 @@ final class LibraryModel {
         }
     }
 
+    // MARK: - camera cards
+
+    struct CardOffer: Equatable { var folder: String; var message: String }
+
+    /// Offer to import when a camera card (a disk with a DCIM folder of pictures) is mounted.
+    func watchCards() {
+        guard cardObserver == nil else { return }
+        cardObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { note in
+            guard let path = (note.userInfo?["NSDevicePath"] as? String) ?? (note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path else { return }
+            let root = URL(fileURLWithPath: path)
+            Task.detached {
+                guard let found = Cards.source(in: root) else { return }
+                let label = root.lastPathComponent
+                await MainActor.run {
+                    LibraryModel.shared.card = CardOffer(folder: found.folder.path, message: Cards.message(label: label, count: found.count))
+                }
+            }
+        }
+    }
+
     // MARK: - engine plumbing
 
     func start() async {
         do {
             engine = try await Engine(configDir: configDir)
             // another program changed the library (a second Lighthouse, a script): show it
+            watchCards()
             engine?.onStopped = {
                 Task { @MainActor in
                     let m = LibraryModel.shared
