@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.26
+
+- Fixed (Mac): while the app prepared a screen-size picture of every photo in the background, it grew by about 13 MB per photo (1.7 GB after 1,500 photos on an Intel Mac). The pictures now stay in the engine's cache and are not sent to the app, which stays at about 170 MB and uses a fifth of the CPU.
+- Fixed (Mac): if the engine had just stopped, the next write to it could close the whole app. It is ignored now, and the app says once that the engine stopped (as the Linux app does since 1.0.25). The Windows app says so too.
+- Fixed: a file named .jpg, .png or .tif that is not a picture (a text file, an empty file, a failed download) was imported as a photo that never showed. The import now reports it as failed and leaves it out of the library.
+- Fixed: asking the engine for a picture of size 0 or less gave a tiny blank image. Sizes are kept between 16 and 8192.
+
 ## 1.0.25
 
 Found in a full audit of speed, stability and data safety (Linux and the Intel Mac; the Windows PC could not be reached):
