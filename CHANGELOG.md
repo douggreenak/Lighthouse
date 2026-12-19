@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.31
+
+- **Select sky and Select background** on Linux, Mac and Windows, next to Select subject. Sky needs no click: Lighthouse finds the smooth blue or overcast area at the top of the photo and outlines it. Background asks for a click on the subject and applies the adjustment to everything else. Both use the same on-device model as Select subject, so nothing more is downloaded.
+- Accessibility: on Linux the search box and the sidebar section headings now have names a screen reader reads (checked by walking the real accessibility tree, as Orca sees it: 0 unnamed controls in the library and in the editor). On the Mac a photo's thumbnail is read as "name, 3 stars, red label, flagged", the label dots are read as labels, and with Differentiate Without Color on, each dot shows its colour's initial.
+
 ## 1.0.30
 
 - New app icon: a lighthouse on dark hills, with a soft beam, under a night sky. It replaces the old icon on Linux (menu, dock, installer), the Mac (app and dmg) and Windows (exe, window and installer).

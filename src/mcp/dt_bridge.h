@@ -154,7 +154,7 @@ char *dt_bridge_list_locations_json(int film_roll);
 // local AI (dt_bridge_ai.c); each returns NULL with *err set when it cannot
 char *dt_bridge_ai_models_json(char **err);
 char *dt_bridge_ai_download_json(const char *model_id, char **err);
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, char **err);
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err);
 gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
                                 gboolean clear, char **err);
 gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,

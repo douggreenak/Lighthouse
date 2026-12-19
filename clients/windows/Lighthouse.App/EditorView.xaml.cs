@@ -378,6 +378,7 @@ public sealed partial class EditorView : UserControl
         var add = new Grid { ColumnSpacing = 8, RowSpacing = 8 };      // two by two: a row of four is wider than the tool panel
         add.ColumnDefinitions.Add(new ColumnDefinition()); add.ColumnDefinitions.Add(new ColumnDefinition());
         add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         foreach (var (ellipse, text) in new[] { (false, "Add linear gradient"), (true, "Add radial") })
         {
             var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -394,6 +395,16 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(subject, "Click the subject and Lighthouse outlines it (runs on this computer)");
         subject.Click += async (_, _) => await StartSubject();
         add.Children.Add(subject);
+        var sky = new Button { Content = "Select sky", HorizontalAlignment = HorizontalAlignment.Stretch };
+        Grid.SetRow(sky, 2);
+        ToolTipService.SetToolTip(sky, "Lighthouse finds the sky and outlines it (runs on this computer)");
+        sky.Click += async (_, _) => await StartSubject("sky");
+        add.Children.Add(sky);
+        var background = new Button { Content = "Select background", HorizontalAlignment = HorizontalAlignment.Stretch };
+        Grid.SetRow(background, 2); Grid.SetColumn(background, 1);
+        ToolTipService.SetToolTip(background, "Click the subject; the adjustment applies to everything else");
+        background.Click += async (_, _) => await StartSubject("background");
+        add.Children.Add(background);
         _localCards = new StackPanel { Spacing = 10 };
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
@@ -413,11 +424,14 @@ public sealed partial class EditorView : UserControl
     // -- select subject -----------------------------------------------------
     private bool _pickingSubject;
     private bool _subjectBusy;
+    // "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
+    private string _subjectMode = "subject";
 
-    private async Task StartSubject()
+    private async Task StartSubject(string mode = "subject")
     {
         if (_subjectBusy) return;
-        if (_session.Zoomed) { StatusText.Text = "Zoom out to the whole photo to select a subject"; return; }
+        if (_session.Zoomed) { StatusText.Text = "Zoom out to the whole photo to make a selection"; return; }
+        _subjectMode = mode;
         _subjectBusy = true;
         try
         {
@@ -441,8 +455,9 @@ public sealed partial class EditorView : UserControl
                 var d = await Working(() => _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = m.Id }));
                 if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
             }
+            if (mode == "sky") { _subjectBusy = false; await PickSubject(0.5, 0); return; }     // the engine finds the sky itself
             _pickingSubject = true;
-            StatusText.Text = "Click the subject";
+            StatusText.Text = mode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection";
         }
         finally { _subjectBusy = false; }
     }
@@ -450,14 +465,16 @@ public sealed partial class EditorView : UserControl
     private async Task PickSubject(double fx, double fy)
     {
         _pickingSubject = false;
-        StatusText.Text = "Finding the subject\u2026";
-        var r = await Working(() => _engine.CallAsync("segment", new JsonObject
-        {
-            ["imgid"] = Photo.ImgId, ["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy }),
-        }));
-        if (r.IsError) { StatusText.Text = "Could not select a subject: " + r.Text; return; }
+        var mode = _subjectMode;
+        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : "Finding the subject\u2026";
+        var args = new JsonObject { ["imgid"] = Photo.ImgId };
+        if (mode == "sky") args["target"] = "sky";
+        else args["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy });
+        var r = await Working(() => _engine.CallAsync("segment", args));
+        if (r.IsError) { StatusText.Text = $"Could not select the {mode}: " + r.Text; return; }
         if (LocalAdjustment.Subject(JsonNode.Parse(r.Text)?["shape"], _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
+        a.Invert = mode == "background";
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
         _maskLocal = a;

@@ -1,4 +1,5 @@
-"""Select subject: click the subject and the engine's local AI outlines it as a mask for a local adjustment."""
+"""Select subject, sky or background: the engine's local AI outlines it as a mask for a local adjustment. Subject and
+background start from a click on the subject (background inverts the outline); sky is found from the picture itself."""
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -12,17 +13,20 @@ class SubjectFlow:
     def __init__(self, editor):
         self.editor = editor
         self.busy = False
+        self.mode = "subject"
 
     def toast(self, message):
         self.editor.window.toast(message)
 
-    def start(self):
-        """The Select subject button: make sure the model is there, then wait for a click on the picture."""
+    def start(self, mode="subject"):
+        """The Select subject, sky or background button: make sure the model is there, then wait for a click on the
+        picture (sky needs none)."""
         if self.busy:
             return
         if self.editor.zoomed:
-            self.toast("Zoom out to the whole photo to select a subject")
+            self.toast("Zoom out to the whole photo to make a selection")
             return
+        self.mode = mode
         self.busy = True
         self.editor.engine.call("list_ai_models").add_done_callback(lambda f: GLib.idle_add(self._models, f))
 
@@ -78,13 +82,17 @@ class SubjectFlow:
         self._arm()
 
     def _arm(self):
+        if self.mode == "sky":
+            self._clicked(0.5, 0.0)       # the engine finds the sky itself
+            return
         self.editor.mask_view.pick = self._clicked
-        self.toast("Click the subject")
+        self.toast("Click the subject" if self.mode == "subject" else "Click the subject to keep out of the selection")
 
     def _clicked(self, fx, fy):
-        self.toast("Finding the subject…")
+        self.toast("Finding the sky…" if self.mode == "sky" else "Finding the subject…")
         win = self.editor.get_root()
-        fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, points=[{"x": fx, "y": fy}])
+        args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
+        fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, **args)
         if hasattr(win, "busy_for"):
             win.busy_for(fut)
         fut.add_done_callback(lambda f: GLib.idle_add(self._segmented, f))
@@ -97,7 +105,7 @@ class SubjectFlow:
                 raise EngineError(res.text)
             shape = res.json["shape"]
         except (EngineError, ValueError, KeyError) as e:
-            self.toast("Could not select a subject: %s" % e)
+            self.toast("Could not select the %s: %s" % (self.mode, e))
             return
-        if not self.editor.local_panel.add_subject(shape):
+        if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background"):
             self.toast("All six local adjustments are used; remove one first")

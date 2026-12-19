@@ -216,6 +216,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(import_btn)
         search = Gtk.SearchEntry(placeholder_text="Search file names", width_chars=16)
         search.connect("search-changed", lambda e: self._set_filter(text=e.get_text()))
+        search.update_property([Gtk.AccessibleProperty.LABEL], ["Search file names"])
         self.search_entry = search
         header.pack_start(search)
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
@@ -1340,6 +1341,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 label="Quick filters", xalign=0, css_classes=["heading", "dim-label"],
                 margin_top=12, margin_start=12, margin_bottom=4))
             head.roll = head.tag = head.view = None
+            head.update_property([Gtk.AccessibleProperty.LABEL], ["Quick filters"])
             self.roll_list.append(head)
             quick = [("Flagged", "flagged"), ("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
                     [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
@@ -1354,6 +1356,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 label="Collections and keywords", xalign=0, css_classes=["heading", "dim-label"],
                 margin_top=12, margin_start=12, margin_bottom=4))
             head.roll = head.tag = head.view = None
+            head.update_property([Gtk.AccessibleProperty.LABEL], ["Collections and keywords"])
             self.roll_list.append(head)
             for t in tags:
                 row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")))

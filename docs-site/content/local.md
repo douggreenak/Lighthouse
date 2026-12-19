@@ -7,7 +7,7 @@ A local adjustment changes only part of a photo. You can have up to six on one p
 - **Linear gradient:** a line you move and turn on the photo, with a soft edge. Good for skies.
 - **Radial:** an oval with a feather. Good for a face or a vignette.
 - **Brush:** paint on the photo with the mouse. Size, hardness and flow are sliders.
-- **Subject:** click *Select subject* and then the subject on the photo; see [Select subject](subject.html).
+- **Subject:** click *Select subject* and then the subject on the photo; see [Select subject](subject.html). *Select sky* and *Select background* work the same way.
 
 Each adjustment has sliders for exposure, contrast, highlights, shadows, saturation, clarity and texture, plus **mask strength** (how strongly the mask applies) and **Invert the mask** (adjust everything but the shape).
 

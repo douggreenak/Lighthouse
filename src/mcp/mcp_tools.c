@@ -465,7 +465,7 @@ static JsonNode *_tool_segment(JsonObject *args)
 {
   char *err = NULL;
   char *json = dt_bridge_segment_json(_arg_int(args, "imgid", 0), _arg_array(args, "points"),
-                                      _arg_string(args, "model"), &err);
+                                      _arg_string(args, "model"), _arg_string(args, "target"), &err);
   return _json_text_or_err(json, err);
 }
 

@@ -48,7 +48,7 @@ All three clients do the same things: a welcome screen with recent projects; a l
 | HSL / Color | HSL and Color Grading |
 | Detail, Noise Reduction | Detail: sharpening and noise reduction |
 | Lens Corrections, Transform | Geometry: crop, rotate, lens and perspective |
-| Graduated, Radial and Brush masks | Local adjustments: gradients, radial masks, brush strokes and Select subject |
+| Graduated, Radial and Brush masks | Local adjustments: gradients, radial masks, brush strokes and Select subject, sky and background |
 | Spot Removal | Spot removal: heal or clone |
 | Presets | Presets, plus copy and paste of settings |
 | Collections, Folders, Keywords | The sidebar |

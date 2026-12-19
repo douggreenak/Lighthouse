@@ -439,13 +439,20 @@ struct PhotoCell: View {
     let photo: Photo
     let selected: Bool
     let height: Double
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
+
+    /// What VoiceOver says for the thumbnail: "name, 3 stars, red label, flagged".
+    private var spoken: String {
+        let stars = photo.rejected ? "rejected" : photo.rating == 0 ? "no stars" : "\(photo.rating) star\(photo.rating == 1 ? "" : "s")"
+        return ([photo.name, stars] + photo.labels.map { "\($0) label" } + (photo.flagged ? ["flagged"] : [])).joined(separator: ", ")
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Rectangle().fill(.quaternary)
             if let img = photo.thumbnail {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-                    .accessibilityLabel(photo.name)
+                    .accessibilityLabel(spoken)
             } else if !photo.thumbnailFailed {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity).accessibilityLabel("Loading \(photo.name)")
             }
@@ -465,7 +472,14 @@ struct PhotoCell: View {
                 }
                 Spacer()
                 if photo.flagged { Image(systemName: "flag.fill").font(.system(size: 10)).accessibilityLabel("flagged") }
-                ForEach(photo.labels, id: \.self) { Circle().fill(labelColor($0)).frame(width: 9, height: 9) }
+                // with "Differentiate without color" on, each label dot also carries its initial
+                ForEach(photo.labels, id: \.self) { c in
+                    ZStack {
+                        Circle().fill(labelColor(c)).frame(width: withoutColor ? 14 : 9, height: withoutColor ? 14 : 9)
+                        if withoutColor { Text(String(c.prefix(1)).uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(.black) }
+                    }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("\(c) label")
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 4)

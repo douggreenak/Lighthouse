@@ -46,12 +46,23 @@ class LocalPanel(Gtk.Box):
             b = Gtk.Button(label="Add " + label.lower(), css_classes=["flat"])
             b.connect("clicked", lambda _b, kind=kind: self._add(kind))
             add.append(b)
+        ai = Gtk.Box(spacing=8)
         if subject:
             pick = Gtk.Button(label="Select subject", css_classes=["flat"],
                               tooltip_text="Click the subject and Lighthouse outlines it (runs on this computer)")
-            pick.connect("clicked", lambda _b: self.on_subject())
-            add.append(pick)
+            pick.connect("clicked", lambda _b: self.on_subject("subject"))
+            ai.append(pick)
+            sky = Gtk.Button(label="Select sky", css_classes=["flat"],
+                             tooltip_text="Lighthouse finds the sky and outlines it (runs on this computer)")
+            sky.connect("clicked", lambda _b: self.on_subject("sky"))
+            ai.append(sky)
+            bg = Gtk.Button(label="Select background", css_classes=["flat"],
+                            tooltip_text="Click the subject; the adjustment applies to everything else")
+            bg.connect("clicked", lambda _b: self.on_subject("background"))
+            ai.append(bg)
         self.append(add)
+        if subject:
+            self.append(ai)
         self.append(self.cards)
 
     def set_adjustments(self, adjustments):
@@ -70,14 +81,16 @@ class LocalPanel(Gtk.Box):
         """The mask was moved on the picture: show its new numbers in the sliders."""
         self._rebuild()
 
-    def add_subject(self, shape):
-        """A subject outlined by the AI becomes a new adjustment. False when all six are used."""
-        return self._add("path", shape)
+    def add_subject(self, shape, invert=False):
+        """A subject, sky or background outlined by the AI becomes a new adjustment (the background is the subject's
+        outline, inverted). False when all six are used."""
+        return self._add("path", shape, invert)
 
-    def _add(self, kind, shape=None):
+    def _add(self, kind, shape=None, invert=False):
         a = local.new_adjustment(self.adjustments, kind, shape)
         if a is None:
             return False
+        a.invert = invert
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a
         self._rebuild()

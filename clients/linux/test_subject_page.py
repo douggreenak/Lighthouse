@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Select subject end to end: click the subject, get an outline, it becomes a local adjustment that edits only that
-subject (needs a display and an engine built with AI and the model downloaded).
+"""Select subject, sky and background end to end: click the subject, get an outline, it becomes a local adjustment that
+edits only that subject (the sky is found with no click; the background is the subject inverted) (needs a display and an engine built with AI and the model downloaded).
 
 usage: test_subject_page.py ENGINE_BINARY IMAGE [SCREENSHOT.png]
 """
@@ -69,7 +69,21 @@ class App(Adw.Application):
         ed.local_panel.refresh()
         if shot:
             subprocess.run(["import", "-window", "root", shot], check=False)
-        print("subject page ok", len(adj[0].shape["nodes"]), "nodes")
+        # the sky is found from the picture, with no click
+        ed.subject.start("sky")
+        pump(15000)
+        adj = ed.local_panel.adjustments
+        assert len(adj) == 2 and adj[1].kind == "path" and not adj[1].invert and len(adj[1].shape["nodes"]) >= 3, adj
+        # the background: click the subject, and the adjustment is that outline inverted
+        ed.subject.start("background")
+        pump(3000)
+        assert ed.mask_view.pick is not None, "waiting for a click on the subject"
+        ed.mask_view.pick, pick = None, ed.mask_view.pick
+        pick(0.5, 0.35)
+        pump(15000)
+        adj = ed.local_panel.adjustments
+        assert len(adj) == 3 and adj[2].invert, adj
+        print("subject page ok", len(adj[0].shape["nodes"]), "nodes; sky", len(adj[1].shape["nodes"]), "nodes; background inverted")
         self.quit()
 
 

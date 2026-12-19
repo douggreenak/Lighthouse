@@ -131,11 +131,91 @@ static double _area(const GList *pts)
   return fabs(a) / 2;
 }
 
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, char **err)
+
+// Sky has no single place to click, so find it from the pixels: smooth areas in the upper part of the
+// picture that are blue, or bright and nearly colorless (overcast). A few spread-out seed points from
+// those areas go to the model as positives; a couple near the bottom, if they are clearly not sky, as negatives.
+static gboolean _sky_candidate(const uint8_t *rgb, const int w, const int h, const int x, const int y)
 {
+  const uint8_t *p = rgb + 3 * ((size_t)y * w + x);
+  const int r = p[0], g = p[1], b = p[2];
+  const int lum = (2126 * r + 7152 * g + 722 * b) / 10000;
+  const int hi = MAX(r, MAX(g, b)), lo = MIN(r, MIN(g, b));
+  const gboolean blue = b >= r + 15 && b >= g && lum > 70;
+  const gboolean overcast = hi - lo < 28 && lum > 165;
+  if(!blue && !overcast) return FALSE;
+  // smooth: little change to the next pixel across and down
+  const uint8_t *q = p + (x + 1 < w ? 3 : -3), *d = p + (y + 1 < h ? 3 * w : -3 * (ptrdiff_t)w);
+  const int gx = abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]);
+  const int gy = abs(p[0] - d[0]) + abs(p[1] - d[1]) + abs(p[2] - d[2]);
+  return gx + gy < 40;
+}
+
+#define SKY_COLS 4
+#define SKY_ROWS 3
+
+// fills `out` with up to 10 points and returns how many, 0 when the picture has no sky.
+// Sky reaches the top edge: a cell only counts when the cells above it in its column count too, which keeps
+// bright snow, ice and haze lower in the picture (or an aerial view with no sky at all) from being picked.
+static int _sky_points(const uint8_t *rgb, const int w, const int h, dt_seg_point_t *out)
+{
+  const int top = (int)(h * 0.65);
+  const int cw = w / SKY_COLS, ch = MAX(1, top / SKY_ROWS);
+  double fx[SKY_ROWS][SKY_COLS], fy[SKY_ROWS][SKY_COLS];
+  gboolean ok[SKY_ROWS][SKY_COLS];
+  int ntop = 0;
+  for(int cy = 0; cy < SKY_ROWS; cy++)
+    for(int cx = 0; cx < SKY_COLS; cx++)
+    {
+      size_t hit = 0, all = 0;
+      double sx = 0, sy = 0;
+      for(int y = cy * ch; y < (cy + 1) * ch && y < top; y += 3)
+        for(int x = cx * cw; x < (cx + 1) * cw; x += 3)
+        {
+          all++;
+          if(_sky_candidate(rgb, w, h, x, y)) { hit++; sx += x; sy += y; }
+        }
+      // a cell counts when most of it looks like sky
+      ok[cy][cx] = all && hit * 10 >= all * 6 && (cy == 0 || ok[cy - 1][cx]);
+      fx[cy][cx] = hit ? sx / hit : 0;
+      fy[cy][cx] = hit ? sy / hit : 0;
+      if(cy == 0 && ok[cy][cx]) ntop++;
+    }
+  if(ntop < 2) return 0;
+  int n = 0;
+  for(int cy = 0; cy < SKY_ROWS; cy++)
+    for(int cx = 0; cx < SKY_COLS; cx++)
+      if(ok[cy][cx] && n < 8)
+      {
+        out[n].x = (float)fx[cy][cx];
+        out[n].y = (float)fy[cy][cx];
+        out[n].label = 1;
+        n++;
+      }
+  // two negatives low in the picture, only where the pixels are clearly not sky
+  const int xs[2] = { w * 3 / 10, w * 7 / 10 };
+  for(int i = 0; i < 2; i++)
+  {
+    gboolean skyish = FALSE;
+    for(int dy = 0; dy < 12 && !skyish; dy += 3)
+      skyish = _sky_candidate(rgb, w, h, xs[i], h - 1 - dy);
+    if(!skyish)
+    {
+      out[n].x = (float)xs[i];
+      out[n].y = (float)(h - 1 - 6);
+      out[n].label = 0;
+      n++;
+    }
+  }
+  return n;
+}
+
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err)
+{
+  const gboolean sky = target && !g_strcmp0(target, "sky");
   JsonArray *pts = points_jsonarray;
   const guint np = pts ? json_array_get_length(pts) : 0;
-  if(np < 1 || np > 32) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
+  if(!sky && (np < 1 || np > 32)) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
   if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
 
   char *model = model_id && model_id[0] ? g_strdup(model_id) : dt_ai_models_get_active_for_task("mask");
@@ -183,8 +263,14 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     _err(err, "the model could not read the image");
     goto done;
   }
-  dt_seg_point_t *prompts = g_new0(dt_seg_point_t, np);
-  for(guint i = 0; i < np; i++)
+  dt_seg_point_t *prompts = g_new0(dt_seg_point_t, sky ? 12 : np);
+  int nprompt = (int)np;
+  if(sky)
+  {
+    nprompt = _sky_points(rgb, rw, rh, prompts);
+    if(nprompt < 1) { _err(err, "no sky found in this photo"); g_free(prompts); goto done; }
+  }
+  for(guint i = 0; i < (sky ? 0 : np); i++)
   {
     JsonObject *o = json_array_get_object_element(pts, i);
     if(!o || !json_object_has_member(o, "x") || !json_object_has_member(o, "y"))
@@ -198,7 +284,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     prompts[i].label = json_object_has_member(o, "label") && json_object_get_int_member(o, "label") == 0 ? 0 : 1;
   }
   int mw = 0, mh = 0;
-  float *mask = dt_seg_compute_mask(seg, prompts, (int)np, &mw, &mh);
+  float *mask = dt_seg_compute_mask(seg, prompts, nprompt, &mw, &mh);
   g_free(prompts);
   if(!mask || mw <= 0 || mh <= 0)
   {
@@ -294,6 +380,6 @@ static char *_no_ai(char **err)
 
 char *dt_bridge_ai_models_json(char **err) { return _no_ai(err); }
 char *dt_bridge_ai_download_json(const char *model_id, char **err) { return _no_ai(err); }
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, char **err) { return _no_ai(err); }
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err) { return _no_ai(err); }
 
 #endif

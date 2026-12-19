@@ -418,10 +418,13 @@ final class EditorModel {
 
     var subjectOffer: String?      // a model that must be downloaded first: the user is asked
     var pickingSubject = false     // the next click on the photo outlines the subject under it
+    /// "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
+    var subjectMode = "subject"
 
-    func startSubject() {
+    func startSubject(_ mode: String = "subject") {
         guard !busyWithSubject else { return }
-        if zoom100 { status = "Zoom out to the whole photo to select a subject"; return }
+        if zoom100 { status = "Zoom out to the whole photo to make a selection"; return }
+        subjectMode = mode
         busyWithSubject = true
         Task {
             defer { busyWithSubject = false }
@@ -449,22 +452,27 @@ final class EditorModel {
     }
 
     private func armSubject() {
+        if subjectMode == "sky" { pickSubject(0.5, 0); return }       // the engine finds the sky itself
         pickingSubject = true
-        status = "Click the subject"
+        status = subjectMode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection"
     }
 
     /// The user clicked at (`fx`, `fy`), fractions of the image: outline what is there.
     func pickSubject(_ fx: Double, _ fy: Double) {
         pickingSubject = false
-        status = "Finding the subject\u{2026}"
+        let mode = subjectMode
+        status = mode == "sky" ? "Finding the sky\u{2026}" : "Finding the subject\u{2026}"
         working += 1
         Task {
             defer { working -= 1 }
-            let r = try? await engine.call("segment", ["imgid": photo.id, "points": [["x": fx, "y": fy]]])
+            let args: [String: Any] = mode == "sky" ? ["imgid": photo.id, "target": "sky"]
+                                                    : ["imgid": photo.id, "points": [["x": fx, "y": fy]]]
+            let r = try? await engine.call("segment", args)
             guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any], let shape = obj["shape"] as? [String: Any] else {
-                status = "Could not select a subject: \(r?.text ?? "the engine stopped")"; return
+                status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
             }
-            guard let a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
+            guard var a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
+            a.invert = mode == "background"
             locals.removeAll { $0.removed && $0.k == a.k }
             locals.append(a)
             selectedLocal = a.k

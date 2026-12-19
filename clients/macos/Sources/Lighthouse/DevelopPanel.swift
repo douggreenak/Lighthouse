@@ -370,6 +370,12 @@ struct LocalSection: View {
                         Button("Select subject") { model.startSubject() }
                             .help("Click the subject and Lighthouse outlines it (runs on this computer)")
                     }
+                    GridRow {
+                        Button("Select sky") { model.startSubject("sky") }
+                            .help("Lighthouse finds the sky and outlines it (runs on this computer)")
+                        Button("Select background") { model.startSubject("background") }
+                            .help("Click the subject; the adjustment applies to everything else")
+                    }
                 }
                 .buttonStyle(.bordered).font(.callout)
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
