@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.29
+
+- A spinner now shows for the slow things that used to leave you wondering: checking the library, relinking missing photos, restoring a backup, pasting or resetting edits on many photos, applying a preset, Auto, selecting a subject (and downloading its model), import with options, applying Lightroom edits, printing, and the manual check for updates. On Linux and Windows it is the busy indicator in the header or over the library; on the Mac it is the spinner in the toolbar, or over the picture in the viewer. When two jobs run at once it stays until both are done.
+
 ## 1.0.28
 
 - New: put a camera card in and Lighthouse offers to import it (Linux, Mac and Windows). A disk with a DCIM folder of pictures shows "EOS_DIGITAL inserted: 214 photos" with an Import button, which opens Import with options with the card as the source and your last preset. Only photos not already in the destination are copied, so putting the same card in again offers only the new ones. Other external drives are ignored. Windows checks for a new drive every few seconds; Linux and Mac use the system's notice.
