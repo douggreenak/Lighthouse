@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.30
+
+- New app icon: a lighthouse on dark hills, with a soft beam, under a night sky. It replaces the old icon on Linux (menu, dock, installer), the Mac (app and dmg) and Windows (exe, window and installer).
+
 ## 1.0.29
 
 - A spinner now shows for the slow things that used to leave you wondering: checking the library, relinking missing photos, restoring a backup, pasting or resetting edits on many photos, applying a preset, Auto, selecting a subject (and downloading its model), import with options, applying Lightroom edits, printing, and the manual check for updates. On Linux and Windows it is the busy indicator in the header or over the library; on the Mac it is the spinner in the toolbar, or over the picture in the viewer. When two jobs run at once it stays until both are done.

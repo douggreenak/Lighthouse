@@ -28,13 +28,13 @@ install(FILES io.github.douggreenak.Lighthouse.metainfo.xml
         COMPONENT DTApplication)
 
 # the app icon, under the app's own id so the desktop entry finds it
-foreach(size 16 22 24 32 48 64 256)
-  install(FILES ${CMAKE_CURRENT_LIST_DIR}/../../data/pixmaps/${size}x${size}/darktable.png
+foreach(size 16 22 24 32 48 64 128 256 512)
+  install(FILES ${CMAKE_CURRENT_LIST_DIR}/../../packaging/icons/lighthouse-${size}.png
           DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
           RENAME io.github.douggreenak.Lighthouse.png
           COMPONENT DTApplication)
 endforeach()
-install(FILES ${CMAKE_CURRENT_LIST_DIR}/../../data/pixmaps/scalable/darktable.svg
+install(FILES ${CMAKE_CURRENT_LIST_DIR}/../../packaging/icons/lighthouse.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.douggreenak.Lighthouse.svg
         COMPONENT DTApplication)
