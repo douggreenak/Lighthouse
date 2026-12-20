@@ -749,6 +749,9 @@ public sealed partial class EditorView : UserControl
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
+    private async void OnMergeHdr(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("hdr");
+    private async void OnMergePano(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("panorama");
+
     private void OnPanelToggle(object sender, RoutedEventArgs e)
     {
         PanelColumn.Width = PanelButton.IsChecked == true ? new GridLength(340) : new GridLength(0);

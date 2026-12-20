@@ -14,7 +14,7 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 Lighthouse does not yet match every feature of either. What is known to be missing (checked against the code of all three apps):
 
 - **Masks:** no luminance or colour range masks; masks cannot be added, subtracted or intersected yet.
-- **Merge:** no panorama or HDR merge.
+- **Merge:** HDR is exposure fusion (no raw merge into a 32-bit file); the panorama stitcher is automatic (no manual control points, no projection choice, no fill of the empty corners).
 - **Library:** no delete or move of photos from inside the app, no virtual copies you can make yourself (they only arrive with a Lightroom import), no filter by camera, lens or date, no export presets, no watermark.
 - **Develop:** no history list to step back through, no snapshots on macOS and Windows, no soft proofing, no red-eye or chromatic-aberration tool, no readout of the colour under the pointer.
 - **Old darktable modules** without a control (filmic, channel mixer, color calibration, retouch, liquify and many more) still run in the engine when a photo was edited elsewhere, but have no sliders here.

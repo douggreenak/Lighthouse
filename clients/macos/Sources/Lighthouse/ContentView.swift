@@ -272,6 +272,12 @@ struct ContentView: View {
                 }
                 .help("Export the selected photos (or all shown)")
                 .disabled(library.photos.isEmpty)
+                Menu {
+                    Button("Merge selected to HDR") { Task { await library.mergeSelected(mode: "hdr") } }
+                    Button("Stitch selected into a panorama") { Task { await library.mergeSelected(mode: "panorama") } }
+                } label: { Label("Merge", systemImage: "square.stack.3d.up") }
+                    .help("Combine the selected photos into an HDR picture or a panorama")
+                    .disabled(library.selection.count < 2)
             }
         }
     }

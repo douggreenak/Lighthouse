@@ -190,6 +190,14 @@ struct EditorView: View {
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)
+            Button { Task { await model.commit(); await library.mergeSelected(mode: "hdr") } } label: {
+                Label("HDR", systemImage: "square.stack.3d.up")
+            }
+            .help("Merge the selected photos (⌘-click or ⇧-click in the filmstrip) into one HDR picture")
+            Button { Task { await model.commit(); await library.mergeSelected(mode: "panorama") } } label: {
+                Label("Pano", systemImage: "pano")
+            }
+            .help("Stitch the selected photos (⌘-click or ⇧-click in the filmstrip) into a panorama")
             Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {

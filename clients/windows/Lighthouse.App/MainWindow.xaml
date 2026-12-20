@@ -72,6 +72,8 @@
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
+                                <MenuFlyoutItem Text="Merge selected to HDR" Click="OnMergeHdr" />
+                                <MenuFlyoutItem Text="Stitch selected into a panorama" Click="OnMergePano" />
                                 <MenuFlyoutItem Text="Map…" Click="OnMap" />
                                 <MenuFlyoutItem Text="Print…" Click="OnPrint" />
                                 <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />

@@ -11,6 +11,57 @@ namespace Lighthouse;
 /// <summary>Library niceties the other clients have: search, thumbnail size, drop to import, the photo menu, smart sidebar entries.</summary>
 public sealed partial class MainWindow
 {
+    private bool _merging;
+
+    private async void OnMergeHdr(object sender, RoutedEventArgs e) => await MergeSelectedAsync("hdr");
+    private async void OnMergePano(object sender, RoutedEventArgs e) => await MergeSelectedAsync("panorama");
+
+    /// <summary>Merge the selected photos into one HDR picture ("hdr") or stitch them into a panorama ("panorama"). The
+    /// photo open in the editor counts as one of them when others are selected. The result is a new photo beside the
+    /// first, and it opens.</summary>
+    public async Task MergeSelectedAsync(string mode)
+    {
+        if (_engine is null || _merging) return;
+        var what = mode == "hdr" ? "an HDR picture" : "a panorama";
+        var picked = SelectedPhotos();
+        if (_editor is not null && picked.Count > 0 && !picked.Any(p => p.ImgId == _editor.Photo.ImgId))
+            picked.Add(_editor.Photo);
+        picked = _photos.Where(p => picked.Any(q => q.ImgId == p.ImgId)).ToList();
+        if (picked.Count < 2)
+        {
+            ShowToast($"Select the photos for {what} first: Ctrl+click each one, or Shift+click a range.", InfoBarSeverity.Informational);
+            return;
+        }
+        _merging = true;
+        try
+        {
+            if (_editor is not null) await _editor.FlushAsync();     // the edits made so far go into the merge
+            ShowToast(mode == "hdr" ? "Merging to HDR…" : "Stitching the panorama…", InfoBarSeverity.Informational);
+            var ids = new JsonArray();
+            foreach (var p in picked) ids.Add(p.ImgId);
+            var r = await _engine.CallAsync("merge_images", new JsonObject { ["imgids"] = ids, ["mode"] = mode });
+            if (r.IsError || r.Json?["imgid"] is not { } id)
+            {
+                ShowToast("Could not merge the photos: " + r.Text, InfoBarSeverity.Error);
+                return;
+            }
+            var newId = id.GetValue<int>();
+            await RefreshAsync();
+            await LoadPhotosAsync();
+            if (_photos.FirstOrDefault(p => p.ImgId == newId) is { } made)
+            {
+                PhotoGrid.SelectedItems.Clear();
+                PhotoGrid.SelectedItems.Add(made);
+                if (_editor is not null) CloseEditor();
+                OpenEditor(made);
+            }
+            ShowToast(mode == "hdr" ? $"Merged {picked.Count} photos to HDR" : $"Stitched {picked.Count} photos into a panorama",
+                      InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { ShowToast("Could not merge the photos: " + ex.Message, InfoBarSeverity.Error); }
+        finally { _merging = false; }
+    }
+
     private string? _view;      // a sidebar entry that narrows the library: "rejected", "label:red", "stars:3"
 
     /// <summary>The filter the user set, narrowed by the sidebar entry in use.</summary>

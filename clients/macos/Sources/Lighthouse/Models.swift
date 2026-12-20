@@ -297,6 +297,35 @@ final class LibraryModel {
         Task { let text = await PrintPhoto.run(photo, engine: engine); busyCount -= 1; if !text.isEmpty { message = text } }
     }
 
+    /// Merge the selected photos into one HDR picture ("hdr") or stitch them into a panorama ("panorama"). The open photo
+    /// counts as one of them when others are picked. The result is a new photo beside the first, and it opens.
+    func mergeSelected(mode: String) async {
+        let what = mode == "hdr" ? "an HDR picture" : "a panorama"
+        var ids = Set(selection)
+        if let open = opened, !ids.isEmpty { ids.insert(open.id) }
+        let picked = photos.filter { ids.contains($0.id) }.map(\.id)
+        guard picked.count >= 2 else {
+            message = "Select the photos for \(what) first: ⌘-click each one, or ⇧-click a range"
+            return
+        }
+        guard !isBusy, let engine else { return }
+        busyCount += 1
+        defer { busyCount -= 1 }
+        do {
+            let r = try await engine.call("merge_images", ["imgids": picked, "mode": mode])
+            guard !r.isError, let info = try r.decodeJSON() as? [String: Any], let newId = info["imgid"] as? Int else {
+                alert = "Could not merge the photos: \(r.text)"
+                return
+            }
+            message = mode == "hdr" ? "Merged \(picked.count) photos to HDR" : "Stitched \(picked.count) photos into a panorama"
+            await reload()
+            selection = [newId]
+            if let p = photos.first(where: { $0.id == newId }) { opened = p }
+        } catch {
+            alert = "Could not merge the photos: \(error.localizedDescription)"
+        }
+    }
+
     /// A full-screen slideshow of the selected photos, or of everything in view when fewer than two are selected.
     func startSlideshow(shuffle: Bool, fullScreen: Bool = true) {
         let chosen = selectedPhotos.count > 1 ? selectedPhotos : photos

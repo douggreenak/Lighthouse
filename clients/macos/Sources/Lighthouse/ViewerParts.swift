@@ -72,7 +72,7 @@ struct Filmstrip: View {
                 LazyHStack(spacing: 6) {
                     ForEach(library.photos) { photo in
                         FilmstripCell(photo: photo, isCurrent: photo.id == current.id)
-                            .onTapGesture { onOpen(photo) }
+                            .onTapGesture { tap(photo) }
                             .id(photo.id)
                     }
                 }
@@ -84,6 +84,22 @@ struct Filmstrip: View {
         .frame(height: 78)
         .background(.bar)
         .background(SidewaysWheel())
+    }
+
+    /// A click opens the photo; ⌘-click and ⇧-click pick several (for an HDR merge or a panorama) and leave it open.
+    private func tap(_ photo: Photo) {
+        let mods = NSEvent.modifierFlags
+        if mods.contains(.command) {
+            if library.selection.isEmpty { library.selection = [current.id] }
+            if library.selection.contains(photo.id) && photo.id != current.id { library.selection.remove(photo.id) }
+            else { library.selection.insert(photo.id) }
+        } else if mods.contains(.shift), let a = library.photos.firstIndex(where: { $0.id == current.id }),
+                  let b = library.photos.firstIndex(where: { $0.id == photo.id }) {
+            library.selection = Set(library.photos[min(a, b)...max(a, b)].map(\.id))
+        } else {
+            library.selection = []
+            onOpen(photo)
+        }
     }
 }
 
@@ -101,6 +117,7 @@ struct FilmstripCell: View {
         .frame(width: 78, height: 60)
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: isCurrent ? 3 : 0))
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor.opacity(0.6), lineWidth: !isCurrent && library.selection.contains(photo.id) ? 2 : 0))
         .opacity(photo.rejected ? 0.4 : 1)
         .onAppear { library.loader.want(photo) }
         .onDisappear { library.loader.unwant(photo) }

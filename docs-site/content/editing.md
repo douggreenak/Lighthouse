@@ -42,6 +42,15 @@ Copy the settings of one photo and paste them on others from the Photo menu, or 
 
 Zoom to 100% and up to 1600%, and pan by dragging. Fit shows the whole photo again. Pinch on a trackpad, or hold Option (Command works too) and scroll on macOS, or hold Ctrl or Alt and scroll on Windows and GNOME, to zoom in and out. A plain scroll pans the zoomed photo.
 
+## HDR merge and panoramas
+
+Select two or more photos: in the library, or in the strip under the photo you are editing (`Ctrl+click` each one, or `Shift+click` a range; `Cmd+click` and `Shift+click` on macOS). Then press **HDR** or **Pano** in the editor's top bar, or choose *Merge selected to HDR* or *Stitch selected into a panorama* from the Photo menu (the Merge menu on macOS).
+
+- **HDR** blends an exposure bracket (2 to 12 photos of the same scene at different exposures) into one picture that keeps the detail of the dark and the bright frames. Handheld shifts are lined up first.
+- **Pano** stitches 2 to 30 photos that overlap by about a third into one wide picture, blends the seams and crops the empty edges.
+
+Each photo is developed with its own edits first, and none of the originals is changed. The result is a new photo (`name-HDR.jpg` or `name-Pano.jpg`) next to the first one, and it opens for editing. If the photos cannot be joined, Lighthouse says why.
+
 ## Reset
 
 *Reset* returns a photo to its unedited state.

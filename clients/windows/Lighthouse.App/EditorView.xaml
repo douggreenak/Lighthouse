@@ -59,6 +59,10 @@
                         ToolTipService.ToolTip="Set the tone sliders to recommended values for this photo (Ctrl+U)">
                     <Button.KeyboardAccelerators><KeyboardAccelerator Key="U" Modifiers="Control" /></Button.KeyboardAccelerators>
                 </Button>
+                <Button x:Name="HdrButton" Content="HDR" Click="OnMergeHdr"
+                        ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
+                <Button x:Name="PanoButton" Content="Pano" Click="OnMergePano"
+                        ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"
