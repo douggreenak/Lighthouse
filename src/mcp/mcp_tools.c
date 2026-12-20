@@ -598,6 +598,14 @@ static JsonNode *_tool_import_style(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_merge_images(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_merge_images_json(_arg_array(args, "imgids"), _arg_string(args, "mode"),
+                                           _arg_string(args, "out_path"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_export_images(JsonObject *args)
 {
   // deliberately not _parse_render_inputs: an export must not carry a stack or
@@ -761,6 +769,7 @@ static const mcp_handler_t _handlers[] = {
   { "get_conf",         _tool_get_conf },
   { "list_conf",        _tool_list_conf },
   { "export_images",    _tool_export_images },
+  { "merge_images",     _tool_merge_images },
 };
 static const size_t _n_handlers = sizeof(_handlers) / sizeof(_handlers[0]);
 

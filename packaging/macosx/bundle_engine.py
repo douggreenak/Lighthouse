@@ -69,6 +69,10 @@ def add(src, dest):
 # the roots
 engine_dest = os.path.join(macos, "lighthouse-engine")
 add(os.path.realpath(os.path.join(inst, "bin/lighthouse-engine")), engine_dest)
+# HDR merge and panorama stitching, when the build had OpenCV's photo and stitching modules
+merge_src = os.path.join(inst, "bin/lighthouse-merge")
+if os.path.exists(merge_src):
+    add(os.path.realpath(merge_src), os.path.join(macos, "lighthouse-merge"))
 for root, _, files in os.walk(inst_lib):
     for f in files:
         if f.endswith((".so", ".dylib")):

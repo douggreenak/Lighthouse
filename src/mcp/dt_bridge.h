@@ -118,6 +118,10 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
 char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
                                    gboolean recursive, char **err);
 
+/** merge several library images into one new library image: mode "hdr" (exposure fusion of a bracket) or "panorama"
+    (stitching). out_path is optional. {imgid, path, mode, inputs, width, height}, or NULL with *err set */
+char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, const char *out_path, char **err);
+
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
 char *dt_bridge_check_library_json(gboolean deep);

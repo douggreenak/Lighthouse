@@ -26,6 +26,8 @@ dtWorkingDir="$dtPackageDir"/"$dtAppName".app
 dtResourcesDir="$dtWorkingDir"/Contents/Resources
 dtExecDir="$dtWorkingDir"/Contents/MacOS
 dtExecutables=$(echo "$dtExecDir"/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify,-curve-tool,-noiseprofile} "$dtExecDir"/lighthouse-engine)
+# HDR merge and panorama stitching, when this build had OpenCV's photo and stitching modules
+[[ -x "$buildDir"/bin/lighthouse-merge ]] && dtExecutables="$dtExecutables $dtExecDir/lighthouse-merge"
 homebrewHome=$(brew --prefix)
 
 # Extract darktable version number and commit
@@ -229,6 +231,7 @@ cp "$buildDir"/bin/darktable{,-chart,-cli,-cltest,-generate-cache,-rs-identify} 
 
 # The headless engine the native Lighthouse app talks to (a copy of darktable-mcp)
 cp "$buildDir"/bin/lighthouse-engine "$dtExecDir"/
+[[ -x "$buildDir"/bin/lighthouse-merge ]] && cp "$buildDir"/bin/lighthouse-merge "$dtExecDir"/
 
 # Add darktable tools if existent
 if [[ -d "$buildDir"/libexec/darktable/tools ]]; then

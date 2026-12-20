@@ -1,0 +1,138 @@
+/*
+    This file is part of Lighthouse, a fork of darktable.
+
+    Lighthouse is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+*/
+
+// lighthouse-merge: combine several pictures into one, for the engine's merge_images tool.
+//
+//   lighthouse-merge hdr  OUT IN1 IN2 ...   an exposure bracket becomes one picture with the detail of all of them
+//   lighthouse-merge pano OUT IN1 IN2 ...   overlapping pictures are stitched into a panorama
+//
+// OUT is a .jpg, .png or .tif. On success it prints {"width":W,"height":H,"inputs":N} and exits 0. On failure it
+// prints a sentence a person can read to stderr and exits non-zero (2: the pictures cannot be combined, 1: other).
+// It is a separate program so the engine itself does not depend on OpenCV.
+
+#include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/photo.hpp>
+#include <opencv2/stitching.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+static int fail(const int code, const std::string &msg)
+{
+  fprintf(stderr, "%s\n", msg.c_str());
+  return code;
+}
+
+static std::string lower_ext(const std::string &p)
+{
+  const size_t dot = p.find_last_of('.');
+  std::string e = dot == std::string::npos ? "" : p.substr(dot + 1);
+  std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return (char)tolower(c); });
+  return e;
+}
+
+// write 8 bit data as is; 16 bit only to a format that keeps it
+static bool save(const std::string &out, const cv::Mat &bgr8, const cv::Mat &bgr16)
+{
+  const std::string e = lower_ext(out);
+  if((e == "png" || e == "tif" || e == "tiff") && !bgr16.empty()) return cv::imwrite(out, bgr16);
+  std::vector<int> p;
+  if(e == "jpg" || e == "jpeg") p = { cv::IMWRITE_JPEG_QUALITY, 95 };
+  return cv::imwrite(out, bgr8, p);
+}
+
+// exposure fusion (Mertens, Malik and Kautz): each pixel is taken from the exposure where it has the best contrast,
+// saturation and exposure, blended through a Laplacian pyramid so there are no seams. No camera response curve is
+// needed, so it works on the JPEGs the engine develops and gives a natural, tone-mapped result.
+static int do_hdr(const std::string &out, std::vector<cv::Mat> &imgs)
+{
+  for(size_t i = 1; i < imgs.size(); i++)
+    if(imgs[i].size() != imgs[0].size()) cv::resize(imgs[i], imgs[i], imgs[0].size(), 0, 0, cv::INTER_AREA);
+  // a handheld bracket moves a little between shots: shift each picture onto the first (median threshold bitmaps)
+  cv::Ptr<cv::AlignMTB> align = cv::createAlignMTB();
+  align->process(imgs, imgs);
+  cv::Mat fused;
+  cv::createMergeMertens()->process(imgs, fused);          // float, 0..1 (may overshoot a little)
+  cv::Mat out8, out16;
+  fused.convertTo(out8, CV_8UC3, 255.0);
+  fused.convertTo(out16, CV_16UC3, 65535.0);
+  if(!save(out, out8, out16)) return fail(1, "could not write the merged picture");
+  printf("{\"width\":%d,\"height\":%d,\"inputs\":%zu}\n", out8.cols, out8.rows, imgs.size());
+  return 0;
+}
+
+// the stitcher leaves black where the pictures do not reach; cut to a rectangle with no black in it
+static cv::Rect auto_crop(const cv::Mat &pano)
+{
+  cv::Mat gray, valid;
+  cv::cvtColor(pano, gray, cv::COLOR_BGR2GRAY);
+  cv::threshold(gray, valid, 3, 255, cv::THRESH_BINARY);
+  cv::morphologyEx(valid, valid, cv::MORPH_CLOSE, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5)));
+  cv::Rect r(0, 0, valid.cols, valid.rows);
+  const auto bad = [&](const cv::Rect &line) { return line.area() > 0 && cv::countNonZero(valid(line)) < line.area() * 0.995; };
+  int guard = valid.cols + valid.rows;
+  while(r.width > 16 && r.height > 16 && guard-- > 0)
+  {
+    bool moved = false;
+    if(bad(cv::Rect(r.x, r.y, r.width, 1))) { r.y++; r.height--; moved = true; }
+    if(r.height > 16 && bad(cv::Rect(r.x, r.y + r.height - 1, r.width, 1))) { r.height--; moved = true; }
+    if(bad(cv::Rect(r.x, r.y, 1, r.height))) { r.x++; r.width--; moved = true; }
+    if(r.width > 16 && bad(cv::Rect(r.x + r.width - 1, r.y, 1, r.height))) { r.width--; moved = true; }
+    if(!moved) break;
+  }
+  return r;
+}
+
+static int do_pano(const std::string &out, std::vector<cv::Mat> &imgs)
+{
+  cv::Ptr<cv::Stitcher> st = cv::Stitcher::create(cv::Stitcher::PANORAMA);
+  st->setPanoConfidenceThresh(0.6);
+  cv::Mat pano;
+  const cv::Stitcher::Status s = st->stitch(imgs, pano);
+  if(s == cv::Stitcher::ERR_NEED_MORE_IMGS)
+    return fail(2, "the pictures do not overlap enough to be joined (each should share about a third with the next)");
+  if(s == cv::Stitcher::ERR_HOMOGRAPHY_EST_FAIL)
+    return fail(2, "could not line the pictures up: they need more in common, or too little of the scene is detailed");
+  if(s == cv::Stitcher::ERR_CAMERA_PARAMS_ADJUST_FAIL)
+    return fail(2, "could not work out the camera positions for these pictures");
+  if(s != cv::Stitcher::OK || pano.empty()) return fail(1, "stitching failed");
+  const cv::Rect box = auto_crop(pano);
+  pano = pano(box).clone();
+  if(!save(out, pano, cv::Mat())) return fail(1, "could not write the panorama");
+  printf("{\"width\":%d,\"height\":%d,\"inputs\":%zu}\n", pano.cols, pano.rows, imgs.size());
+  return 0;
+}
+
+int main(int argc, char **argv)
+{
+  if(argc < 5) return fail(1, "usage: lighthouse-merge hdr|pano OUT IN1 IN2 [IN3 ...]");
+  const std::string mode = argv[1], out = argv[2];
+  std::vector<cv::Mat> imgs;
+  for(int i = 3; i < argc; i++)
+  {
+    cv::Mat m = cv::imread(argv[i], cv::IMREAD_COLOR);
+    if(m.empty()) return fail(1, std::string("could not read ") + argv[i]);
+    imgs.push_back(m);
+  }
+  try
+  {
+    if(mode == "hdr") return do_hdr(out, imgs);
+    if(mode == "pano") return do_pano(out, imgs);
+  }
+  catch(const cv::Exception &e)
+  {
+    return fail(1, std::string("merge failed: ") + e.what());
+  }
+  return fail(1, "mode must be hdr or pano");
+}

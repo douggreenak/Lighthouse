@@ -372,6 +372,16 @@ Import a .dtstyle file into the styles database.
 |---|---|---|---|
 | `path` | string | yes |  |
 
+### `merge_images`
+
+Combine several library pictures into one new library picture: mode `hdr` fuses an exposure bracket (the same scene shot darker and lighter, handheld shifts are lined up) into one picture with the detail of all of them, mode `panorama` stitches overlapping pictures taken as the camera turned (each should share about a third of its view with the next; the black edges are cropped). Each source is developed with its own edits first, the sources are never changed, and the result is written as a JPEG beside the first source (or to out_path) and imported. Takes a second or two per picture. Fails with a sentence saying why when the pictures cannot be combined, or when this build has no merge support (it needs the lighthouse-merge program that ships beside the engine).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | the pictures: 2 to 12 for hdr, 2 to 30 for panorama, in order for a panorama |
+| `mode` | string | yes |  |
+| `out_path` | string | no | where to write the merged JPEG; by default <first source's folder>/<its name>-HDR.jpg or -Pano.jpg, numbered when that exists |
+
 ### `export_images`
 
 Develop and write image files: one image via input, or several via imgids. names a target with out_path/out_dir, or leaves it to the engine's configured export location. reports the paths written, and under skipped/skipped_paths any target left alone because a file was already there and the engine's conflict policy says to skip.

@@ -80,7 +80,10 @@ jobs:
             libopencv-core-dev \
             libopencv-features2d-dev \
             libopencv-flann-dev \
+            libopencv-imgcodecs-dev \
             libopencv-imgproc-dev \
+            libopencv-photo-dev \
+            libopencv-stitching-dev \
             libosmgpsmap-1.0-dev \
             libpango1.0-dev \
             libpng-dev \

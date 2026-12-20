@@ -116,6 +116,14 @@ class EditorPage(Gtk.Box):
         self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
         self.auto_btn.connect("clicked", lambda _b: self._auto())
         header.pack_start(self.auto_btn)
+        # merge the photos selected in the filmstrip below (Ctrl+click each, or Shift+click a range)
+        for label, mode, tip in (("HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
+                                                "(Ctrl+click each bracketed shot below, then press this)"),
+                                 ("Pano", "panorama", "Stitch the photos selected in the filmstrip into a panorama "
+                                                      "(Ctrl+click each one below, in order, then press this)")):
+            b = Gtk.Button(label=label, tooltip_text=tip)
+            b.connect("clicked", lambda _b, m=mode: self.window.merge_selected(m))
+            header.pack_start(b)
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         header.pack_start(self.zoom_btn)

@@ -241,6 +241,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         header.pack_start(lr_btn)
         photo_menu = Gio.Menu()
         photo_menu.append("Survey selected photos", "win.survey")
+        photo_menu.append("Merge selected to HDR", "win.merge-hdr")
+        photo_menu.append("Stitch selected into a panorama", "win.merge-pano")
         photo_menu.append("Close project…", "win.close-project")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
@@ -273,6 +275,8 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
+                              ("merge-hdr", lambda *_a: self.merge_selected("hdr")),
+                              ("merge-pano", lambda *_a: self.merge_selected("panorama")),
                               ("print", lambda *_a: self.print_selected()),
                               ("map", lambda *_a: self.show_map()),
                               ("slideshow", lambda *_a: self.slideshow()),
@@ -359,6 +363,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
         middle.connect("pressed", self._on_middle_click)
         self.grid.add_controller(middle)
+        # in the editor's filmstrip a plain click opens a photo; Ctrl+click and Shift+click pick several for HDR or Pano (the grid's own selection)
+        pick = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        pick.connect("released", self._on_strip_click)
+        scroll.add_controller(pick)
 
         self.empty = Adw.StatusPage(
             icon_name="folder-pictures-symbolic", title="No photos yet",
@@ -521,6 +529,49 @@ class LibraryWindow(Adw.ApplicationWindow):
         """Only what is selected; empty when nothing is."""
         sel = self.selection.get_selection()
         return [self.store.get_item(i) for i in range(self.store.get_n_items()) if sel.contains(i)]
+
+    _merging = False
+
+    def merge_selected(self, mode):
+        """HDR merge or panorama stitch of the selected photos (in the order they are shown); the result is a new photo
+        beside them, opened for editing. The sources are not changed."""
+        what = "an HDR merge" if mode == "hdr" else "a panorama"
+        photos = self.picked_photos()
+        if len(photos) < 2:
+            self.toast("Select the photos for %s first: Ctrl+click each one, or Shift+click a range" % what)
+            return
+        if self._merging:
+            self.toast("A merge is already running")
+            return
+        self._merging = True
+        self.toast("Merging %d photos…" % len(photos) if mode == "hdr" else "Stitching %d photos…" % len(photos))
+        fut = self.busy_for(self.engine.call("merge_images", imgids=[p.imgid for p in photos], mode=mode))
+        fut.add_done_callback(lambda f: GLib.idle_add(self._merged, f, mode))
+
+    def _merged(self, fut, mode):
+        self._merging = False
+        try:
+            res = fut.result()
+            if res.is_error:
+                raise EngineError(res.text)
+            newid = res.json["imgid"]
+        except (EngineError, ValueError, KeyError) as e:
+            Adw.AlertDialog(heading="Could not merge the photos", body=str(e)).present(self)
+            return GLib.SOURCE_REMOVE
+        self.toast("%s done: %s" % ("HDR merge" if mode == "hdr" else "Panorama", os.path.basename(res.json["path"])))
+        self.refresh()
+        tries = [0]
+
+        def open_it():
+            for i in range(self.store.get_n_items()):
+                p = self.store.get_item(i)
+                if p.imgid == newid:
+                    self.open_editor(p)
+                    return GLib.SOURCE_REMOVE
+            tries[0] += 1
+            return GLib.SOURCE_CONTINUE if tries[0] < 40 else GLib.SOURCE_REMOVE   # the list is re-read in the background
+        GLib.timeout_add(150, open_it)
+        return GLib.SOURCE_REMOVE
 
     def selected_photos(self):
         """What export acts on: the selection, or everything when nothing is selected."""
@@ -1086,6 +1137,17 @@ class LibraryWindow(Adw.ApplicationWindow):
             w = w.get_parent()
         return None, None
 
+    def _on_strip_click(self, gesture, n_press, x, y):
+        """In the editor's filmstrip a plain click opens the photo. (The grid's own single-click activation ignores Ctrl
+        and Shift, so picking several photos for an HDR merge or a panorama would not work with it.)"""
+        mods = gesture.get_current_event_state()
+        if self.editor is None or n_press != 1 or mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK):
+            return
+        got = self.scroll.translate_coordinates(self.grid, x, y)
+        _pos, photo = self._photo_at(*got) if got else (None, None)
+        if photo is not None and photo is not self.editor.photo:
+            self.open_editor(photo)
+
     def _on_middle_click(self, gesture, _n, x, y):
         """A middle click flags the photo under the pointer (or takes the flag off)."""
         _pos, photo = self._photo_at(x, y)
@@ -1178,7 +1240,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             if getattr(self, "_grid_tile_px", None) is None:
                 self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
             self.strip_grip.set_visible(True)
-            self.grid.set_single_click_activate(True)       # a click on the strip opens that photo; the grid wants a double-click
+            self.grid.set_single_click_activate(False)      # Ctrl and Shift pick several; _on_strip_click opens on a plain click
             self.grid.set_orientation(Gtk.Orientation.HORIZONTAL)   # fills a column first, so with one row per column a single row
             self.grid.set_min_columns(1)
             self.grid.set_max_columns(1)

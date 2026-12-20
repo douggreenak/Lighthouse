@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.37
+
+- **HDR merge and panorama stitching:** **HDR** and **Pano** buttons in the editor's top bar, next to Auto and the tool buttons, and *Merge selected to HDR* / *Stitch selected into a panorama* in the Photo menu. Select the photos in the filmstrip (Ctrl+click each one, or Shift+click a range; a plain click still opens a photo) and press the button. HDR fuses an exposure bracket (Mertens exposure fusion; handheld shifts are lined up first) into one picture with the detail of all of them, with no camera calibration needed. Pano stitches overlapping photos (about a third shared with the next one), blends the seams and crops the black edges. Each source is developed with its own edits first and is never changed; the result is a new photo beside the first one (`name-HDR.jpg`, `name-Pano.jpg`), opened for editing. If the photos cannot be joined it says why. New engine tool `merge_images` and a new program, `lighthouse-merge`, that ships beside the engine (built when OpenCV's photo and stitching modules are present; CI installs them). Linux has the buttons; Mac and Windows have the engine tool but no buttons yet.
+- **Filmstrip selection:** in the editor's filmstrip Ctrl+click and Shift+click now select several photos; a plain click opens one.
+- **Checked: the preview is the export.** The picture drawn while you drag a slider, the full-size picture it settles into, and the exported file are the same pixels (see doc/PREVIEW_ACCURACY.md).
+
 ## 1.0.36
 
 - **Edge feather:** every mask in Masking (gradient, radial, brush and subject) has an **Edge feather** slider that softens its edge so the change fades in. The engine takes `feather` (0-1) in a mask and reports it back in the history.
