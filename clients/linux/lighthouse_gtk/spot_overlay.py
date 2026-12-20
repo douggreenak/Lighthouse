@@ -60,6 +60,8 @@ class SpotOverlay(Gtk.DrawingArea):
         rect = self._rect()
         if panel is None or rect[2] <= 0:
             return
+        if len(panel.spots.spots) > 8 and not panel.placing:
+            return              # the many circles of an AI Remove would hide the result; "Place spots" shows them again
         unit = min(rect[2], rect[3])
 
         def circle(c, r, dashed=False):

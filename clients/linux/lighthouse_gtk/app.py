@@ -53,7 +53,7 @@ SHORTCUTS = [
     ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"),
                  ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
-    ("Editor", [("Esc", "Back to the library"), ("Left / Right", "Previous / next photo"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
+    ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
                 ("Z", "Fit or 100%"), ("C", "Crop"), ("J", "Show clipping"), ("\\", "Before and after"),
                 ("I", "Photo information"), ("Tab or F8", "Hide or show the edit panel"), ("Ctrl+U", "Auto tone")]),
 ]
@@ -834,6 +834,10 @@ class LibraryWindow(Adw.ApplicationWindow):
         if keyval == Gdk.KEY_F1 or (keyval in (Gdk.KEY_question, Gdk.KEY_slash) and state & Gdk.ModifierType.CONTROL_MASK):
             self.show_shortcuts()
             return True
+        if self.editor is not None and keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down) \
+                and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK) \
+                and not isinstance(self.get_focus(), Gtk.Editable):
+            return self.editor.step_photo(keyval)       # always the picture: never a slider, button or the strip
         if self.editor is not None and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
             # the filmstrip below the photo has the focus as often as the photo does, and keys there never reach the editor
             focus = self.get_focus()
@@ -1260,8 +1264,69 @@ class LibraryWindow(Adw.ApplicationWindow):
                     self.open_editor(self.store.get_item(j))
                 return
 
+    # -- the next photos, rendered ahead --------------------------------
+    _PREFETCH_KEEP = 6
+    _edit_count = 0
+
+    def cached_preview(self, photo):
+        """The picture kept for `photo` (PNG bytes), or None."""
+        c = getattr(self, "_pre_cache", None)
+        entry = c.get(photo.imgid) if c else None
+        if entry is None:
+            return None
+        c.move_to_end(photo.imgid)
+        return entry
+
+    def drop_cached_preview(self, photo=None):
+        c = getattr(self, "_pre_cache", None)
+        if c:
+            c.pop(photo.imgid, None) if photo is not None else c.clear()
+
+    def prefetch_neighbors(self, photo, size):
+        """Render the photos either side of `photo` at `size` in the background so that moving to one shows it
+        at once. The engine renders them in a pipeline of their own, so the open photo is not disturbed; a kept
+        picture is dropped when its photo is edited. One at a time, and only once the open photo is on screen."""
+        import collections
+        if not hasattr(self, "_pre_cache"):
+            self._pre_cache = collections.OrderedDict()
+            self._pre_busy = False
+        if self._pre_busy:
+            return
+        pos = next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
+        if pos is None:
+            return
+        order = [pos + 1, pos - 1, pos + 2]
+        todo = [self.store.get_item(j) for j in order if 0 <= j < self.store.get_n_items()]
+        todo = [p for p in todo if p.imgid not in self._pre_cache]
+        if not todo:
+            return
+        target = todo[0]
+        edits = self._edit_count
+        self._pre_busy = True
+
+        def done(f):
+            try:
+                res = f.result()
+                png = None if res.is_error or res.cancelled else res.image_bytes
+            except Exception:
+                png = None
+            GLib.idle_add(self._prefetched, target, png, edits, photo, size)
+        self.engine.call("render", input={"imgid": target.imgid}, width=size, height=size).add_done_callback(done)
+
+    def _prefetched(self, target, png, edits, photo, size):
+        self._pre_busy = False
+        if png and edits == self._edit_count:           # nothing was edited while it rendered
+            self._pre_cache[target.imgid] = png
+            while len(self._pre_cache) > self._PREFETCH_KEEP:
+                self._pre_cache.popitem(last=False)
+        if self.editor is not None and self.editor.photo is photo:
+            self.prefetch_neighbors(photo, size)       # the next one in line
+        return GLib.SOURCE_REMOVE
+
     def photo_edited(self, photo):
         """An edit was saved: the cached thumbnail is out of date."""
+        self._edit_count += 1
+        self.drop_cached_preview(photo)
         photo.failed = False
         photo.stale = True      # keep showing the old picture until the new one arrives
         photo.queued = False
@@ -1317,6 +1382,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         """Re-read the sidebar. The engine answers off the main thread, so a slow answer (a busy
         render, a big library) never freezes the window."""
         self._refresh_seq = getattr(self, "_refresh_seq", 0) + 1
+        self._edit_count += 1
+        self.drop_cached_preview()                   # the library may have changed under us
         seq = self._refresh_seq
         futs = [self.engine.call(name) for name in ("list_film_rolls", "list_images", "list_tags")]
 

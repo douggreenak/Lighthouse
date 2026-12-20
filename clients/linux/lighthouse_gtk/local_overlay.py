@@ -126,7 +126,7 @@ def paint(shape, px, py, rect):
         return False
     fx, fy = _clamp01((px - rect[0]) / rect[2]), _clamp01((py - rect[1]) / rect[3])
     pts = shape["points"]
-    if pts:
+    if pts and len(pts) not in shape.get("breaks", ()):      # a new stroke may start anywhere, however close
         lx, ly = pts[-1]
         if math.hypot((fx - lx) * rect[2], (fy - ly) * rect[3]) < BRUSH_STEP * _unit(rect):
             return False

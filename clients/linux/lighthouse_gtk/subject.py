@@ -86,10 +86,11 @@ class SubjectFlow:
             self._clicked(0.5, 0.0)       # the engine finds the sky itself
             return
         self.editor.mask_view.pick = self._clicked
-        self.toast("Click the subject" if self.mode == "subject" else "Click the subject to keep out of the selection")
+        self.toast({"subject": "Click the subject", "remove": "Click what to remove"}.get(
+            self.mode, "Click the subject to keep out of the selection"))
 
     def _clicked(self, fx, fy):
-        self.toast("Finding the sky…" if self.mode == "sky" else "Finding the subject…")
+        self.toast({"sky": "Finding the sky…", "remove": "Finding the object…"}.get(self.mode, "Finding the subject…"))
         win = self.editor.get_root()
         args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
         fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, **args)
@@ -105,7 +106,10 @@ class SubjectFlow:
                 raise EngineError(res.text)
             shape = res.json["shape"]
         except (EngineError, ValueError, KeyError) as e:
-            self.toast("Could not select the %s: %s" % (self.mode, e))
+            self.toast("Could not find the object: %s" % e if self.mode == "remove" else "Could not select the %s: %s" % (self.mode, e))
+            return
+        if self.mode == "remove":
+            self.editor.remove_object(shape)
             return
         if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background"):
             self.toast("All six local adjustments are used; remove one first")

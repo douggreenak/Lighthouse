@@ -17,10 +17,12 @@ from .crop_overlay import CropOverlay  # noqa: E402
 from .develop import (SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import local as local_adj  # noqa: E402
+from . import scalekeys  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
+from . import ai_remove  # noqa: E402
 from .subject import SubjectFlow  # noqa: E402
 from .spot_overlay import SpotOverlay  # noqa: E402
 from .spot_panel import SpotPanel  # noqa: E402
@@ -103,6 +105,7 @@ class EditorPage(Gtk.Box):
         header.pack_start(self.redo_btn)
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
+        scalekeys.handler = self.step_photo
         self.zoom = 1.0                 # the zoom now shown, 1.0 = the photo's own pixels
         self.zoom_target = 1.0          # where the smooth zoom is heading
         self._zoom_anchor = None        # (fraction of the photo, pointer x, y) held still while zooming
@@ -113,7 +116,7 @@ class EditorPage(Gtk.Box):
         self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
         self.auto_btn.connect("clicked", lambda _b: self._auto())
         header.pack_start(self.auto_btn)
-        self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); Ctrl or Alt and scroll, or pinch, to zoom up to 1600%")
+        self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         header.pack_start(self.zoom_btn)
         self._last_png = self._before_png = None
@@ -144,6 +147,13 @@ class EditorPage(Gtk.Box):
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
                                    hexpand=True, vexpand=True)
         self.picture.set_paintable(photo.texture)   # the thumbnail, until the preview arrives
+        kept = self.window.cached_preview(photo)
+        if kept is not None:                        # a neighbour was rendered ahead of time: show it at once
+            try:
+                self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(kept)))
+                self._last_png = kept
+            except GLib.Error:
+                pass
         self.picture.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
         self.picture.add_css_class("viewer-surface")
         self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
@@ -217,7 +227,7 @@ class EditorPage(Gtk.Box):
         self.curve_panel = CurvePanel(self._curve_changed)
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
-        self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled)
+        self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start)
         self._tools = ([("Masking", "edit-select-symbolic", self.local_panel),
                         ("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
                         ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
@@ -298,6 +308,7 @@ class EditorPage(Gtk.Box):
                           has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
         scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
+        scalekeys.attach(scale)
         scale.connect("value-changed", self._on_slider, s, value, reset)
         reset.connect("clicked", lambda _b, sc=scale, s=s: sc.set_value(s.neutral))
         scale.set_tooltip_text(hint(s))
@@ -371,10 +382,10 @@ class EditorPage(Gtk.Box):
         return min(vw / w, vh / h) if vw > 0 and vh > 0 else 1.0
 
     def _wheel(self, ctl, _dx, dy):
-        # Ctrl or Alt and the scroll zoom (a plain scroll pans the zoomed photo); a touchpad pinch also arrives as
-        # Ctrl and a scroll on some systems
+        # the scroll wheel zooms about the pointer (as in Lightroom); Shift and the wheel pans the zoomed photo, and
+        # dragging pans it too. A touchpad pinch also arrives as Ctrl and a scroll on some systems
         mods = ctl.get_current_event_state()
-        if not mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+        if mods & Gdk.ModifierType.SHIFT_MASK:
             return False
         self.zoom_by(-dy, *(self._pointer or (self.scroller.get_width() / 2, self.scroller.get_height() / 2)))
         return True
@@ -735,6 +746,9 @@ class EditorPage(Gtk.Box):
         except Exception:
             self.status.set_text("Auto could not read this photo")
             return GLib.SOURCE_REMOVE
+        if res.json.get("good"):
+            self.status.set_text("This photo already looks good, so Auto left it alone")
+            return GLib.SOURCE_REMOVE
         # one undo step for all of it: the group stays open while the sliders move
         self._checkpoint()
         for key, v in values.items():
@@ -881,6 +895,8 @@ class EditorPage(Gtk.Box):
             self._show_preview()
         if seq == self._seq:
             self.spinner.set_visible(False)
+            if not res.is_error and info and info[1] == self.fit_size() and not self.zoomed:
+                self.window.prefetch_neighbors(self.photo, info[1])     # the next and previous photo, ready before you ask
         return GLib.SOURCE_REMOVE
 
     def _on_clip(self, _btn):
@@ -951,6 +967,7 @@ class EditorPage(Gtk.Box):
                                     adjustment=Gtk.Adjustment(value=0, lower=-45, upper=45, step_increment=0.1, page_increment=1),
                                     width_request=220, tooltip_text="Straighten: turn the photo to level the horizon")
         self.crop_angle.add_mark(0, Gtk.PositionType.BOTTOM, None)
+        scalekeys.attach(self.crop_angle)
         self.crop_angle.update_property([Gtk.AccessibleProperty.LABEL], ["Angle"])
         self.crop_angle.connect("value-changed", self._crop_angle_changed)
         reset = Gtk.Button(label="Reset", tooltip_text="Put the whole photo back and straighten it")
@@ -1161,7 +1178,9 @@ class EditorPage(Gtk.Box):
             else:
                 self.undo()
             return True
-        # a slider you reached with Tab keeps its arrow keys; one you dragged does not (see _release_focus)
+        # the arrows always change the picture, a slider's focus or not (see scalekeys); only a text box keeps them
+        if keyval in scalekeys.ARROWS and not isinstance(self.get_root().get_focus(), Gtk.Editable):
+            return self.step_photo(keyval)
         if isinstance(self.get_root().get_focus(), (Gtk.Editable, Gtk.Scale)):
             return False
         if keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
@@ -1183,11 +1202,7 @@ class EditorPage(Gtk.Box):
         elif keyval == Gdk.KEY_Escape:
             self.window.close_editor()
         elif keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
-            # a held key flips through the photos, a little slower than the key repeats so the renders do not pile up
-            now = GLib.get_monotonic_time()
-            if now - getattr(self, "_last_step", 0) > 140000:
-                self._last_step = now
-                self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
+            self.step_photo(keyval)
         else:
             return False
         return True
@@ -1247,6 +1262,42 @@ class EditorPage(Gtk.Box):
         """The spot panel while spots can be placed on the picture (not while it is zoomed)."""
         return None if self.zoomed or not hasattr(self, "spot_panel") else self.spot_panel
 
+    def _photo_pixels(self, long_edge=320):
+        """The picture on screen as small RGB rows, for choosing where AI Remove copies from; None when it is not shown yet."""
+        if self._last_png is None:
+            return None
+        try:
+            loader = GdkPixbuf.PixbufLoader()
+            loader.write(self._last_png)
+            loader.close()
+            pb = loader.get_pixbuf()
+            k = long_edge / max(pb.get_width(), pb.get_height())
+            if k < 1:
+                pb = pb.scale_simple(max(int(pb.get_width() * k), 1), max(int(pb.get_height() * k), 1),
+                                     GdkPixbuf.InterpType.BILINEAR)
+            data, n, stride = pb.get_pixels(), pb.get_n_channels(), pb.get_rowstride()
+            w, h = pb.get_width(), pb.get_height()
+            rows = [bytes(b for x in range(w) for b in data[y * stride + x * n:y * stride + x * n + 3]) for y in range(h)]
+            return (w, h, rows)
+        except GLib.Error:
+            return None
+
+    def remove_object(self, shape):
+        """AI Remove: heal over the outlined object. One undo step; the spots stay editable in Spot removal."""
+        pt = self.picture.get_paintable()
+        aspect = pt.get_intrinsic_width() / max(pt.get_intrinsic_height(), 1) if pt else 1.5
+        found = ai_remove.plan(shape, aspect, self._photo_pixels())
+        room = spots_mod.MAX_SPOTS - len(self.spot_panel.spots.spots)
+        if not found or room <= 0:
+            self.window.toast("That is too big to remove; click a smaller object" if not found else "Spot removal is full; remove some spots first")
+            return
+        self._checkpoint()
+        self.spot_panel.spots.spots += found[:room]
+        self.spot_panel.refresh()
+        self._spots_changed()
+        self.window.toast("Removed it with %d heal spot%s. Open Spot removal to adjust them." % (
+            len(found[:room]), "" if len(found[:room]) == 1 else "s"))
+
     def _spots_changed(self):
         self.spot_view.queue_draw()
         self._request_preview(self._draft_size())
@@ -1292,8 +1343,19 @@ class EditorPage(Gtk.Box):
                                  stack=changed).add_done_callback(
                     lambda _f, p=other: GLib.idle_add(self.window.photo_edited, p))
 
+    def step_photo(self, keyval):
+        """An arrow key: the previous or next photo. A held key flips through the photos, a little slower than the key
+        repeats so the renders do not pile up. Always True: the arrows never do anything else in the editor."""
+        now = GLib.get_monotonic_time()
+        if now - getattr(self, "_last_step", 0) > 140000:
+            self._last_step = now
+            self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
+        return True
+
     def close(self):
         """Called when the editor leaves the window: drop handlers, save a pending edit."""
+        if scalekeys.handler == self.step_photo:
+            scalekeys.handler = None
         for h in self._photo_handlers:
             self.photo.disconnect(h)
         self._photo_handlers = []

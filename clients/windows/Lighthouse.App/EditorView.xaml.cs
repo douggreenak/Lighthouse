@@ -741,6 +741,7 @@ public sealed partial class EditorView : UserControl
         {
             var r = await Working(() => _engine.CallAsync("auto_settings", new JsonObject { ["imgid"] = Photo.ImgId }));
             if (r.IsError || r.Json?["values"] is not JsonObject vals) { StatusText.Text = "Auto could not read this photo"; return; }
+            if (r.Json?["good"]?.GetValue<bool>() == true) { StatusText.Text = "This photo already looks good, so Auto left it alone"; return; }
             var set = new Dictionary<string, double>();
             foreach (var kv in vals) if (kv.Value is not null) set[kv.Key] = kv.Value.GetValue<double>();
             _session.ApplyValues(set);

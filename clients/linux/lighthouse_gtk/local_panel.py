@@ -5,6 +5,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from . import local  # noqa: E402
+from . import scalekeys  # noqa: E402
 
 
 def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
@@ -17,6 +18,7 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     adj = Gtk.Adjustment(value=value, lower=lo, upper=hi, step_increment=step, page_increment=step * 10)
     scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True)
     scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
+    scalekeys.attach(scale)
 
     def moved(s):
         v = s.get_value()
@@ -160,7 +162,7 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Hardness", 0, 100, 1, a.shape["hardness"] * 100, shape("hardness", None, 0.01), 0, "%"))
             inner.append(_row("Flow", 0, 100, 1, a.shape["density"] * 100, shape("density", None, 0.01), 0, "%"))
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
-            clear.connect("clicked", lambda _b: (a.shape["points"].clear(), self.refresh(), self.on_selected(), self.changed()))
+            clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)
         elif a.kind == "path":
             inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "
@@ -178,6 +180,8 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
             inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
+        inner.append(_row("Edge feather", 0, 100, 1, a.feather * 100, lambda v: (setattr(a, "feather", v / 100), self.changed()),
+                          0, "%"))
         inner.append(_row("Mask strength", 0, 100, 1, a.opacity, lambda v: (setattr(a, "opacity", v), self.changed()), 0, "%"))
         flip = Gtk.CheckButton(label="Invert the mask", active=a.invert)
         flip.connect("toggled", lambda b: (setattr(a, "invert", b.get_active()), self.changed()))

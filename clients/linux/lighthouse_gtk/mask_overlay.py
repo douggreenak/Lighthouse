@@ -6,6 +6,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
+from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
 
 
@@ -49,6 +50,7 @@ class MaskOverlay(Gtk.DrawingArea):
             # a press on the picture starts a stroke; the points keep coming from the drag
             self._grab = "paint"
             self._start = (x, y)
+            local.begin_stroke(a.shape)      # a press away from the last stroke is a new spot, not a continuation
             geo.paint(a.shape, x, y, self._rect())
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             self.queue_draw()
@@ -113,18 +115,18 @@ class MaskOverlay(Gtk.DrawingArea):
         cr.rectangle(*rect)
         cr.clip()
         if shape["type"] == "brush":
-            pts = [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in shape["points"]]
-            if pts:
-                cr.set_line_cap(1)
-                cr.set_line_join(1)
+            cr.set_line_cap(1)
+            cr.set_line_join(1)
+            for stroke_pts in local.strokes(shape):
+                pts = [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in stroke_pts]
                 cr.move_to(*pts[0])
                 for q in pts[1:]:
                     cr.line_to(*q)
                 if len(pts) == 1:
                     cr.line_to(pts[0][0] + 0.01, pts[0][1])
-                cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
-                cr.set_line_width(max(shape["size"] * rect[2] * 2, 2))
-                cr.stroke()
+            cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
+            cr.set_line_width(max(shape["size"] * rect[2] * 2, 2))
+            cr.stroke()
             return
         if shape["type"] == "path":
             nodes = shape["nodes"]

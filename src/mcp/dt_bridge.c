@@ -1265,6 +1265,13 @@ static gboolean _entry_has_mask(JsonObject *entry)
   return entry && (json_object_has_member(entry, "mask") || json_object_has_member(entry, "spots"));
 }
 
+#define _FEATHER_MAX 0.03f   // the strongest feather, as a fraction of the photo's long edge (the blur's sigma)
+static float _feather_px(const dt_develop_t *dev)
+{
+  const int w = dev->image_storage.width, h = dev->image_storage.height;
+  return _FEATHER_MAX * (float)MAX(MAX(w, h), 1000);
+}
+
 // give `mod` a drawn mask: {"shapes":[{"type":"gradient"|"ellipse",...}], "opacity":0-100, "invert":bool}
 // coordinates are fractions of the image (0..1)
 static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
@@ -1414,6 +1421,8 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
   dt_develop_blend_params_t *bp = mod->blend_params;
   bp->mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
   bp->opacity = (float)CLAMP(_num(mask, "opacity", 100.0), 0.0, 100.0);
+  // "feather" 0..1 softens the edge of the whole mask: a blur of up to _FEATHER_MAX of the photo's long edge
+  bp->blur_radius = (float)CLAMP(_num(mask, "feather", 0.0), 0.0, 1.0) * _feather_px(dev);
   if(json_object_has_member(mask, "invert") && json_object_get_boolean_member(mask, "invert"))
     bp->mask_combine |= DEVELOP_COMBINE_MASKS_POS;
   else
@@ -2935,8 +2944,16 @@ char *dt_bridge_auto_settings_json(const int imgid, char **err)
   const double spread = hi2 - lo2;
   if(spread < 0.78) contrast = fmin(30.0, (0.86 - spread) * 100.0);
 
+  // a picture that is already well exposed and spread is left alone (small nudges are not worth changing the photo):
+  // the middle is close to where Auto would put it, it spans most of black to white, and little of it is clipped
+  const gboolean good = fabs(ev) < 0.35 && (hi2 - lo2) >= 0.72 && lo2 <= 0.15 && hi2 >= 0.85 && bright < 0.03
+                        && dark < 0.45;
+  if(good) ev = whites = blacks = shadows = highlights = contrast = 0;
+
   JsonBuilder *jb = json_builder_new();
   json_builder_begin_object(jb);
+  json_builder_set_member_name(jb, "good");
+  json_builder_add_boolean_value(jb, good);
   json_builder_set_member_name(jb, "values");
   json_builder_begin_object(jb);
 #define PUT(k, v) do { json_builder_set_member_name(jb, k); json_builder_add_double_value(jb, round((v) * 100.0) / 100.0); } while(0)
@@ -3903,6 +3920,20 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
 }
 
 
+// the same scale from the library's record of the photo, for a history step that is not loaded
+static float _feather_px_for(sqlite3 *db, const int imgid)
+{
+  int w = 0, h = 0;
+  sqlite3_stmt *st = NULL;
+  if(sqlite3_prepare_v2(db, "SELECT width, height FROM main.images WHERE id = ?1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW) { w = sqlite3_column_int(st, 0); h = sqlite3_column_int(st, 1); }
+  }
+  sqlite3_finalize(st);
+  return _FEATHER_MAX * (float)MAX(MAX(w, h), 1000);
+}
+
 // the drawn mask of a history step, as the shapes a stack entry's "mask" takes: the module's group from
 // its blend parameters, then each member shape from the step's saved forms. Only gradient and ellipse
 // shapes are described, which are the ones this API writes
@@ -3964,6 +3995,8 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_add_double_value(b, bp->opacity);
         json_builder_set_member_name(b, "invert");
         json_builder_add_boolean_value(b, (bp->mask_combine & DEVELOP_COMBINE_MASKS_POS) != 0);
+        json_builder_set_member_name(b, "feather");
+        json_builder_add_double_value(b, CLAMP(bp->blur_radius / _feather_px_for(db, imgid), 0.0f, 1.0f));
         json_builder_set_member_name(b, "shapes");
         json_builder_begin_array(b);
         opened = TRUE;

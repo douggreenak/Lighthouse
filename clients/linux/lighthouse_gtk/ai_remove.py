@@ -1,0 +1,153 @@
+"""AI Remove: take out an object by healing over it from the best-matching nearby patches.
+
+The AI (the subject selection model) outlines the object you click. This module covers the outline with heal circles and,
+for each circle, looks around it for the patch whose surroundings look most like the circle's own, so the fill blends in.
+It is a patch-based heal, not a generative fill: it removes what can be rebuilt from the rest of the picture (a person
+on a beach, a sign on a wall, a bird in the sky) and cannot invent something that is not there.
+
+Free of GTK. Coordinates are fractions of the image; `aspect` is width / height, since a spot's radius is a fraction of
+the shorter side. `pixels` is a (width, height, rows) image with rows[y] a bytes-like of R, G, B per pixel.
+"""
+import math
+
+from .spots import Spot
+
+MAX_RADIUS = 0.09        # the biggest circle, as a fraction of the shorter side; a larger object is tiled with several
+MAX_SPOTS = 40
+GROW = 1.12              # circles reach a little past the outline so the edge is healed too
+
+
+def polygon(shape, steps=6):
+    """The outline of a `path` shape as [(x, y), ...] fractions, flattening its Bezier curves."""
+    nodes = shape["nodes"]
+    pts = []
+    for i, nd in enumerate(nodes):
+        nx = nodes[(i + 1) % len(nodes)]
+        p0, p1, p2, p3 = (nd[0], nd[1]), (nd[4], nd[5]), (nx[2], nx[3]), (nx[0], nx[1])
+        for k in range(steps):
+            t = k / steps
+            u = 1 - t
+            pts.append((u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0],
+                        u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]))
+    return pts
+
+
+def _inside(poly, x, y):
+    c = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi:
+            c = not c
+        j = i
+    return c
+
+
+def _edge_dist(poly, x, y):
+    best = 1e9
+    for i in range(len(poly)):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % len(poly)]
+        dx, dy = bx - ax, by - ay
+        t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
+    return best
+
+
+def cover(poly, aspect):
+    """Circles (cx, cy, r) in fractions (r of the shorter side) that together cover the outline."""
+    # work in units of the shorter side so a circle is round
+    sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
+    q = [(x * sx, y * sy) for x, y in poly]
+    xs, ys = [p[0] for p in q], [p[1] for p in q]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    need = max(math.hypot(px - cx, py - cy) for px, py in q) * GROW
+    if need <= MAX_RADIUS:
+        return [(cx / sx, cy / sy, max(need, 0.006))]
+    r = MAX_RADIUS * 0.9
+    step = r * 1.35
+    out = []
+    y = y0
+    row = 0
+    while y <= y1 + step * 0.5 and len(out) < MAX_SPOTS:
+        x = x0 + (step / 2 if row % 2 else 0)
+        while x <= x1 + step * 0.5 and len(out) < MAX_SPOTS:
+            if _inside(q, x, y) or _edge_dist(q, x, y) < r * 0.6:
+                out.append((x / sx, y / sy, r))
+            x += step
+        y += step * 0.87
+        row += 1
+    return out
+
+
+def _px(pixels, fx, fy):
+    w, h, rows = pixels
+    x = min(max(int(fx * w), 0), w - 1)
+    y = min(max(int(fy * h), 0), h - 1)
+    row = rows[y]
+    return row[3 * x], row[3 * x + 1], row[3 * x + 2]
+
+
+def _ring(cx, cy, r, aspect, n=24):
+    sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
+    return [(cx + 1.3 * r * math.cos(2 * math.pi * k / n) / sx, cy + 1.3 * r * math.sin(2 * math.pi * k / n) / sy)
+            for k in range(n)]
+
+
+def pick_source(pixels, poly, target, r, aspect):
+    """Where a circle at `target` (radius r) should copy from: the nearby patch, clear of the object, whose
+    surroundings differ least from the target's. Returns [x, y]."""
+    sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
+    ring = _ring(target[0], target[1], r, aspect)
+    known = [(k, p) for k, p in enumerate(ring)
+             if 0 <= p[0] <= 1 and 0 <= p[1] <= 1 and not _inside(poly, *p)]
+    best, best_score = None, 1e18
+    for dist in (2.3, 3.2, 4.6, 6.5, 9.0):
+        for a in range(20):
+            ang = 2 * math.pi * a / 20 + dist
+            cx = target[0] + dist * r * math.cos(ang) / sx
+            cy = target[1] + dist * r * math.sin(ang) / sy
+            sring = _ring(cx, cy, r, aspect)
+            if not all(0 <= p[0] <= 1 and 0 <= p[1] <= 1 for p in sring):
+                continue
+            # the patch must not take any of the object, and a margin around it
+            if any(_inside(poly, *p) or _edge_dist(poly, *p) < 0.2 * r / max(sx, sy) for p in sring + [(cx, cy)]):
+                continue
+            if known:
+                score = 0.0
+                for k, p in known:
+                    a1, b1 = _px(pixels, *p), _px(pixels, *sring[k])
+                    score += abs(a1[0] - b1[0]) + abs(a1[1] - b1[1]) + abs(a1[2] - b1[2])
+                score = score / len(known) + 6.0 * dist       # a nearer patch matches the light and texture better
+            else:
+                score = dist
+            if score < best_score:
+                best, best_score = [cx, cy], score
+    return best
+
+
+def area(poly):
+    """The outline's area as a fraction of the picture."""
+    return abs(sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+                   for i in range(len(poly)))) / 2
+
+
+MAX_AREA = 0.12          # an outline bigger than this is background, not an object, and healing it would only smear
+
+
+def plan(shape, aspect, pixels=None):
+    """The heal spots that remove the outlined object, as Spot objects (target, source, radius). Empty when the outline
+    is too big to heal (more than MAX_AREA of the picture)."""
+    poly = polygon(shape)
+    if len(poly) < 3 or area(poly) > MAX_AREA:
+        return []
+    out = []
+    for cx, cy, r in cover(poly, aspect):
+        src = pick_source(pixels, poly, [cx, cy], r, aspect) if pixels else None
+        if src is None:
+            sx = 2.6 * r / (aspect if aspect >= 1 else 1.0)
+            src = [min(max(cx + sx if cx + sx <= 1 else cx - sx, 0.0), 1.0), cy]
+        out.append(Spot([cx, cy], src, min(r, 0.5), "heal"))
+    return out

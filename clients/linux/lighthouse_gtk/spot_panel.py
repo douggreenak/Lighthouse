@@ -11,7 +11,7 @@ from .local_panel import _row  # noqa: E402
 class SpotPanel(Gtk.Box):
     """`changed()` follows every edit; the editor then previews and saves `spots`. `placing` says a click on the photo adds a spot."""
 
-    def __init__(self, changed, toggled=None):
+    def __init__(self, changed, toggled=None, ai_remove=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
         self.on_toggled = toggled or (lambda: None)
@@ -20,6 +20,14 @@ class SpotPanel(Gtk.Box):
                                       tooltip_text="Click a blemish to remove it; drag the dot of its source circle to choose what it copies")
         self.place.connect("toggled", lambda _b: self.on_toggled())
         self.append(self.place)
+        if ai_remove:
+            ai = Gtk.Button(label="AI Remove", css_classes=["suggested-action"],
+                            tooltip_text="Click an object and Lighthouse outlines it and heals it away from the "
+                                         "surrounding picture (runs on this computer)")
+            ai.update_property([Gtk.AccessibleProperty.DESCRIPTION],
+                               ["Click an object on the photo to remove it"])
+            ai.connect("clicked", lambda _b: (self.place.set_active(False), ai_remove("remove")))
+            self.append(ai)
         modes = Gtk.Box(spacing=8)
         first = None
         for algo, label in spots_mod.ALGOS:

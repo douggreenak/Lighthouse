@@ -326,6 +326,10 @@ final class EditorModel {
             status = "Auto could not read this photo"
             return
         }
+        if json["good"] as? Bool == true {
+            status = "This photo already looks good, so Auto left it alone"
+            return
+        }
         checkpoint()
         for (k, v) in vals {
             values[k] = v

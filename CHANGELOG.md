@@ -2,6 +2,16 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.36
+
+- **Edge feather:** every mask in Masking (gradient, radial, brush and subject) has an **Edge feather** slider that softens its edge so the change fades in. The engine takes `feather` (0-1) in a mask and reports it back in the history.
+- **Brush strokes stay apart:** painting a spot, then another elsewhere, no longer draws a line of mask between them; each press starts a new stroke.
+- **Scroll wheel zoom:** the wheel zooms the photo in the editor, about the pointer (Shift and the wheel, or dragging, pans). Linux.
+- **AI Remove:** in Spot removal, **AI Remove** outlines the object you click with the subject selection model and heals it away, choosing for each heal circle the nearby patch whose surroundings match best. It is a patch-based heal, not a generative fill: it removes what the rest of the picture can rebuild (a person on a beach, a bird in the sky) and refuses an outline that covers more than an eighth of the photo. The spots stay editable. Linux (needs the subject selection model).
+- **Auto leaves a good photo alone:** when the middle tones, the spread from black to white and the clipping are already good, Auto changes nothing and says so (`auto_settings` returns `good: true`). Linux, Mac and Windows.
+- **Arrow keys always change the picture:** in the editor Left, Right, Up and Down go to the previous or next photo wherever the keyboard focus is, a slider included (they used to move the slider). Linux.
+- **Faster to the next photo:** once a photo is on screen, the next and the previous are rendered in the background at full size, so moving to one shows it at once. Linux.
+
 ## 1.0.35
 
 - **No wheel over the photo while you edit:** the loading wheel on the picture now shows only while the first picture of a photo loads, not on every slider move.

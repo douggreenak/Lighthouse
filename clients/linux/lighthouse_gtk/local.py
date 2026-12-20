@@ -35,12 +35,33 @@ def default_shape(kind):
     return {"type": "gradient", "anchor": [0.5, 0.5], "rotation": 0.0, "compression": 0.3, "curvature": 0.0}
 
 
+def strokes(shape):
+    """A brush's points as separate strokes: `breaks` holds the index where each new stroke (after the first) starts, so
+    two spots painted apart are not joined by a line."""
+    pts = shape.get("points", [])
+    cuts = sorted({b for b in shape.get("breaks", []) if 0 < b < len(pts)})
+    out, last = [], 0
+    for c in cuts + [len(pts)]:
+        if c > last:
+            out.append(pts[last:c])
+        last = c
+    return out
+
+
+def begin_stroke(shape):
+    """The next painted point starts a new stroke."""
+    n = len(shape["points"])
+    if n and n not in shape.setdefault("breaks", []):
+        shape["breaks"].append(n)
+
+
 @dataclass
 class Adjustment:
     k: int                                   # the module instance (multi_priority) this adjustment lives in
     shape: dict = field(default_factory=lambda: default_shape("gradient"))
     opacity: float = 100.0
     invert: bool = False
+    feather: float = 0.0                     # 0..1: softens the edge of the whole mask (any kind)
     values: dict = field(default_factory=dict)    # slider key -> value, neutral when missing
     active_ops: set = field(default_factory=set)  # modules already switched on in the image's history
     removed: bool = False
@@ -57,7 +78,15 @@ class Adjustment:
         return self.shape["type"] == "brush" and not self.shape["points"]
 
     def mask(self):
-        return {"shapes": [dict(self.shape)], "opacity": self.opacity, "invert": self.invert}
+        if self.shape["type"] == "brush":
+            shapes = [{k: v for k, v in self.shape.items() if k != "breaks"} | {"points": pts}
+                      for pts in strokes(self.shape)]
+        else:
+            shapes = [dict(self.shape)]
+        out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
+        if self.feather > 0:
+            out["feather"] = self.feather
+        return out
 
     def entries(self):
         """The stack entries that make the image match this adjustment."""
@@ -112,7 +141,18 @@ def from_history(history):
         mask = item.get("mask")
         if mask and mask.get("shapes"):
             a.shape = dict(mask["shapes"][0])
+            if a.shape.get("type") == "brush" and len(mask["shapes"]) > 1:
+                # one brush shape per stroke in the engine; one shape with breaks here
+                pts, breaks = [], []
+                for sh in mask["shapes"]:
+                    if sh.get("type") != "brush":
+                        continue
+                    if pts:
+                        breaks.append(len(pts))
+                    pts += [list(p) for p in sh["points"]]
+                a.shape["points"], a.shape["breaks"] = pts, breaks
             a.opacity = float(mask.get("opacity", 100))
+            a.feather = float(mask.get("feather", 0) or 0)
             a.invert = bool(mask.get("invert", False))
         a.active_ops.add(op)
         fields = item.get("fields", {})
