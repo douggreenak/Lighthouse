@@ -30,6 +30,7 @@ from .histogram import compute as compute_histogram  # noqa: E402
 from .presets import parse_list, revert_call, sections as preset_sections  # noqa: E402
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
+DRAG_BUDGET_MS = 90        # what one draft preview may cost while dragging
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
 ZOOM_LIMIT = 16.0                 # the most you can zoom in: 1600%
@@ -679,8 +680,20 @@ class EditorPage(Gtk.Box):
         if self._drag_timer:
             self._drag_pending = True
             return
-        self._request_preview(DRAG_SIZE)
+        self._request_preview(self._draft_size())
         self._drag_timer = GLib.timeout_add(16, self._drag_tick)
+
+    _ms_per_px = None            # how long the engine takes per pixel of a preview, measured on this machine
+    _req_info = None
+
+    def _draft_size(self):
+        """The long edge to draw while something is being dragged: the sharpest picture the engine makes in about
+        DRAG_BUDGET_MS here, between the old fixed draft size and the size of the view, so the picture stays crisp."""
+        fit = self.fit_size()
+        if not self._ms_per_px:
+            return min(fit, DRAG_SIZE)
+        edge = int((DRAG_BUDGET_MS / self._ms_per_px / 0.67) ** 0.5)
+        return max(min(fit, DRAG_SIZE), min(fit, edge))
 
     def _drag_tick(self):
         self._drag_timer = 0
@@ -835,7 +848,12 @@ class EditorPage(Gtk.Box):
         seq = self._seq
         stack = (self._curve_stack() + stack_for(self._render_values(), self.active_ops) + local_adj.stack(self.local_panel.adjustments)
                  + self.spot_panel.spots.entries())
-        self.spinner.set_visible(True)
+        if self._last_png is None:
+            self.spinner.set_visible(True)     # only for the first picture; a wheel over the photo while you work is a distraction
+        self._req_info = getattr(self, "_req_info", None) or {}
+        self._req_info[seq] = (GLib.get_monotonic_time(), size)
+        for old in [k for k in self._req_info if k < seq - 20]:
+            del self._req_info[old]
         # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
         fmt = "png" if self.clip_btn.get_active() else "jpeg"
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack)
@@ -847,6 +865,11 @@ class EditorPage(Gtk.Box):
         except EngineError as e:
             self.status.set_text(str(e))
             return GLib.SOURCE_REMOVE
+        info = (self._req_info or {}).pop(seq, None)
+        if info and not res.cancelled and not res.is_error and info[1] <= self.fit_size():
+            ms = (GLib.get_monotonic_time() - info[0]) / 1000.0
+            per = ms / (info[1] * info[1] * 0.67)
+            self._ms_per_px = per if not self._ms_per_px else 0.7 * self._ms_per_px + 0.3 * per
         if res.cancelled or seq < self._shown:
             return GLib.SOURCE_REMOVE   # a newer request is on its way or already shown
         if res.is_error:
@@ -1216,7 +1239,7 @@ class EditorPage(Gtk.Box):
         return [e for e in entries if e]
 
     def _curve_changed(self):
-        self._request_preview(DRAG_SIZE)
+        self._request_preview(self._draft_size())
         self._schedule_settle()
         self._schedule_commit()
 
@@ -1226,7 +1249,7 @@ class EditorPage(Gtk.Box):
 
     def _spots_changed(self):
         self.spot_view.queue_draw()
-        self._request_preview(DRAG_SIZE)
+        self._request_preview(self._draft_size())
         self._schedule_settle()
         self._schedule_commit()
 
@@ -1255,7 +1278,7 @@ class EditorPage(Gtk.Box):
     def _local_changed(self, removed=False):
         """A local adjustment was added, moved or removed: preview it and save it shortly."""
         self.mask_view.queue_draw()
-        self._request_preview(DRAG_SIZE)
+        self._request_preview(self._draft_size())
         self._schedule_settle()
         self._schedule_commit()
 

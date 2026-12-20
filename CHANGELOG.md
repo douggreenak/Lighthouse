@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.35
+
+- **No wheel over the photo while you edit:** the loading wheel on the picture now shows only while the first picture of a photo loads, not on every slider move.
+- **Crisper while dragging:** the picture drawn while a slider moves is now as sharp as this computer renders in about 90 ms (it was a fixed 640 pixels stretched to fit), so it stays much closer to the final look; the full-size picture still settles in afterwards. Linux.
+
 ## 1.0.34
 
 - **Updates on Linux:** fixed the update check never finding anything in the AppImage and the installed copy. The bundled OpenSSL can be older than the one the system Python wants, so `import ssl` failed and the check gave up without a word. The check and the download now go through a child process (curl, or Python without the bundled library paths) when that happens. The check also repeats every four hours while the app is open, and a failure is logged. Copies older than 1.0.34 still have the broken check, so update those by hand once (download from the releases page).
