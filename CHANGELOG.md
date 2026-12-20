@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.41
+
+- **macOS: the grey bar above each thumbnail.** In the library grid a photo that is wider than its cell sat at the bottom of the cell with all the empty space above it. It is now centered, and the stars and labels stay over the bottom edge.
+
 ## 1.0.40
 
 - **macOS: readable pop-up messages.** The messages that appear at the bottom (and the Before label over the photo) were clear Liquid Glass, so a busy picture showed through the words. They now have a nearly solid background with an edge and a shadow.

@@ -454,7 +454,9 @@ struct PhotoCell: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        // the picture is centered in its cell (the bar of empty space is split above and below, not all above it); the
+        // stars and labels sit over the bottom edge
+        ZStack {
             Rectangle().fill(.quaternary)
             if let img = photo.thumbnail {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
@@ -462,6 +464,8 @@ struct PhotoCell: View {
             } else if !photo.thumbnailFailed {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity).accessibilityLabel("Loading \(photo.name)")
             }
+        }
+        .overlay(alignment: .bottom) {
             HStack(spacing: 6) {
                 if photo.rejected {
                     Text("rejected").font(.caption2)
