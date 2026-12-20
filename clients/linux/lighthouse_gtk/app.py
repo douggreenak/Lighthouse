@@ -842,6 +842,12 @@ class LibraryWindow(Adw.ApplicationWindow):
                 if keyval in (Gdk.KEY_F8, Gdk.KEY_Tab):
                     self.editor.panel_btn.set_active(not self.editor.panel_btn.get_active())
                     return True
+            # every other editor key (arrows, ratings, Esc, zoom ...) works from the filmstrip or with nothing focused too
+            if (focus is None or not (isinstance(focus, (Gtk.Editable, Gtk.Scale, Gtk.Button, Gtk.ToggleButton))
+                                      or focus.is_ancestor(self.editor))) \
+                    and keyval not in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+                if self.editor._on_key(None, keyval, _code, state):
+                    return True
         if keyval == Gdk.KEY_Tab and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK) \
                 and self.editor is None and self._focus_in_grid():
             self.split.set_collapsed(not self.split.get_collapsed())
@@ -1209,7 +1215,29 @@ class LibraryWindow(Adw.ApplicationWindow):
                           "min/nat", w.measure(Gtk.Orientation.VERTICAL, -1)[:2], flush=True)
                 return False
             GLib.timeout_add(3000, dump)
-        self.editor.grab_focus()
+        self._mark_in_strip(photo)
+        self._focus_editor()
+        GLib.idle_add(self._focus_editor)           # the first grab can come before the page is shown
+        GLib.timeout_add(250, self._focus_editor)
+
+    def _mark_in_strip(self, photo):
+        """The filmstrip highlights the open photo and scrolls it into view, wherever the photo was opened from."""
+        for i in range(self.store.get_n_items()):
+            if self.store.get_item(i) is photo:
+                self.selection.unselect_all()
+                self.selection.select_item(i, True)
+                GLib.idle_add(lambda: self.grid.scroll_to(i, Gtk.ListScrollFlags.NONE, None) or GLib.SOURCE_REMOVE)
+                break
+
+    def _focus_editor(self):
+        """Give the photo the keyboard focus unless the person is typing or has chosen a control."""
+        ed = self.editor
+        if ed is not None:
+            f = self.get_focus()
+            if f is None or not (isinstance(f, (Gtk.Editable, Gtk.Scale)) or f.is_ancestor(ed) and f is not ed):
+                ed.set_focusable(True)
+                ed.grab_focus()
+        return GLib.SOURCE_REMOVE
 
     def close_editor(self):
         if self.editor is not None:

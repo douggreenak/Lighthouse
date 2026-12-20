@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.33
+
+- **Arrow keys in the editor:** Left and Right (and the rating, zoom and Esc keys) now work the moment a photo opens, and from the filmstrip, wherever the keyboard focus happens to be. Before, the first photo you opened ignored the arrows until you had clicked another one. Linux.
+- **Filmstrip highlight:** the strip marks the photo that is open and scrolls it into view, however you opened it.
+
 ## 1.0.32
 
 - **Filmstrip:** one click on a picture in the strip below the editor now opens it (it used to need a double-click, so clicking through the strip seemed not to work). Linux.
