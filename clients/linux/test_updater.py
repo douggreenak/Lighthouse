@@ -125,9 +125,41 @@ def test_failed_download_leaves_nothing():
     print("failed download ok")
 
 
+def test_without_ssl_module():
+    """Inside the AppImage the system Python can fail to import ssl; the check then goes through a child process."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({"tag_name": "v9.0.0", "body": "n", "assets": [
+                {"name": "Lighthouse-9.0.0-x86_64.AppImage", "size": 5, "browser_download_url": "http://x/a"}]}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    real = updater.urllib.request.urlopen
+
+    def no_ssl(*a, **k):
+        raise ImportError("ssl unavailable")
+    updater.urllib.request.urlopen = no_ssl
+    try:
+        rel = updater.check("1.0.0", api="http://127.0.0.1:%d/" % srv.server_port)
+    finally:
+        updater.urllib.request.urlopen = real
+        srv.shutdown()
+    assert rel and rel["tag"] == "v9.0.0", rel
+    print("no-ssl fallback ok")
+
+
 if __name__ == "__main__":
     main()
     test_clean_env()
     test_installed_copy()
     test_plain_notes()
     test_failed_download_leaves_nothing()
+    test_without_ssl_module()

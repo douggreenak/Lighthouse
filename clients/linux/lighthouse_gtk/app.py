@@ -197,6 +197,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.refresh()
         if not os.environ.get("LIGHTHOUSE_NO_UPDATE_CHECK"):
             GLib.timeout_add_seconds(5, lambda: self.check_updates(silent=True) or GLib.SOURCE_REMOVE)
+            # a window left open for days still hears about a new release
+            GLib.timeout_add_seconds(4 * 3600, lambda: self.check_updates(silent=True) or GLib.SOURCE_CONTINUE)
 
     # -- layout ---------------------------------------------------------
     def _build_sidebar(self):
@@ -1636,6 +1638,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _update_found(self, rel, err, silent):
+        if err:
+            print("update check failed:", err, file=sys.stderr, flush=True)
         if err or rel is None:
             if not silent:
                 if err:
@@ -1643,6 +1647,9 @@ class LibraryWindow(Adw.ApplicationWindow):
                 else:
                     self.toast("Lighthouse %s is the newest version." % __version__)
             return
+        if silent and getattr(self, "_offered", None) == rel["tag"]:
+            return                                   # already shown for this release; the menu entry still works
+        self._offered = rel["tag"]
         installed = updater.installed_dir()
         target = installed or updater.target_appimage()
         dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))

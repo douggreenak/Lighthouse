@@ -10,6 +10,7 @@ import platform
 import re
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 
 from . import __version__
@@ -50,10 +51,84 @@ def parse_release(data, suffix=None):
     return None
 
 
+_HEADERS = {"User-Agent": "Lighthouse-updater", "Accept": "application/vnd.github+json"}
+_PY_FETCH = ("import sys,urllib.request as u;"
+             "r=u.urlopen(u.Request(sys.argv[1],headers={'User-Agent':'Lighthouse-updater','Accept':'application/vnd.github+json'}),timeout=60);"
+             "import shutil;shutil.copyfileobj(r,sys.stdout.buffer)")
+
+
+class _Pipe:
+    """A child process's output with the bits of a urllib response the updater uses (read, headers, close)."""
+
+    def __init__(self, proc):
+        self.proc, self.headers = proc, {}
+
+    def read(self, n=-1):
+        data = self.proc.stdout.read(n)
+        if not data and n != 0:
+            self.proc.wait()
+            if self.proc.returncode:
+                raise OSError("the download program stopped with status %d" % self.proc.returncode)
+        return data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        self.close()
+
+    def close(self):
+        try:
+            self.proc.stdout.close()
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait()
+        except OSError:
+            pass
+
+
+def _open_child(url):
+    """Fetch in a child process with the AppImage's library paths removed. Inside the AppImage the bundled libcrypto can
+    be older than the one the system Python's ssl module needs, so `import ssl` fails there and no update was ever found."""
+    import subprocess
+    env = clean_env(os.environ, os.environ.get("APPDIR", ""))
+    env.pop("LD_LIBRARY_PATH", None)
+    env.pop("LD_PRELOAD", None)
+    tries = []
+    if shutil.which("curl"):
+        tries.append(["curl", "-fsSL", "--max-time", "600", "-A", _HEADERS["User-Agent"], "-H", "Accept: " + _HEADERS["Accept"], url])
+    tries.append(["/usr/bin/env", "python3", "-I", "-c", _PY_FETCH, url])
+    err = "no way to reach GitHub"
+    for cmd in tries:
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, stdin=subprocess.DEVNULL)
+        except OSError as e:
+            err = str(e)
+            continue
+        head = proc.stdout.peek(1) if hasattr(proc.stdout, "peek") else b"x"
+        if head or proc.poll() is None:
+            return _Pipe(proc)
+        err = "%s stopped with status %s" % (cmd[0], proc.returncode)
+    raise OSError(err)
+
+
 def _open(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Lighthouse-updater",
-                                               "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=60)
+    try:
+        req = urllib.request.Request(url, headers=_HEADERS)
+        return urllib.request.urlopen(req, timeout=60)
+    except (ImportError, urllib.error.URLError, ssl_errors()) as e:
+        # a missing or unusable ssl module (not a plain HTTP error such as 404 or a rate limit) is worth a second way in
+        if isinstance(e, urllib.error.HTTPError):
+            raise
+        return _open_child(url)
+
+
+def ssl_errors():
+    try:
+        import ssl
+        return ssl.SSLError
+    except ImportError:
+        return ImportError
 
 
 def check(current=None, api=None):
