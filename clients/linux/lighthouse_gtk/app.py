@@ -30,6 +30,7 @@ from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_colle
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
 
+THUMB_BAR = 24         # the height of the stars bar over the bottom of a thumbnail
 LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
              "blue": "#3584e4", "purple": "#9141ac"}
 
@@ -296,6 +297,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.add_action(sync)
         self.count_label = Gtk.Label(css_classes=["dim-label"])
         header.pack_end(self.count_label)
+        header.set_title_widget(Gtk.Box())      # the page title ("Photos") only got squeezed to "Pho…" between the buttons
         self.busy_spinner = Adw.Spinner(visible=False, width_request=16, height_request=16)
         header.pack_end(self.busy_spinner)
         # icon names differ between themes (GNOME's newer one has funnel-symbolic); a
@@ -412,7 +414,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             if isinstance(overlay, Gtk.Overlay):
                 overlay.set_size_request(px, px)
                 if overlay.get_child() is not None:
-                    overlay.get_child().set_size_request(px, px)
+                    overlay.get_child().set_size_request(px, px - THUMB_BAR)
             cell = cell.get_next_sibling()
         self.grid.queue_resize()
 
@@ -420,8 +422,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         overlay = Gtk.Overlay(width_request=self.tile_px, height_request=self.tile_px,
                               margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         overlay.add_css_class("thumb")
-        pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True)
-        pic.set_size_request(self.tile_px, self.tile_px)
+        # the picture is centered in the room above the stars bar, so the empty space is even above and below it
+        pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, margin_bottom=THUMB_BAR)
+        pic.set_size_request(self.tile_px, self.tile_px - THUMB_BAR)
         overlay.set_child(pic)
         info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=6)
         info.add_css_class("thumb-info")

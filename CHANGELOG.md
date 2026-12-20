@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.41
 
+- **Linux: the mouse wheel never edits a photo.** Scrolling a long develop panel changed every slider the pointer passed over, and so edited the photo without the user meaning to. A plain wheel turn over a slider now scrolls the panel; Ctrl+wheel nudges the slider.
+- **Linux: library header and thumbnails.** The page title ("Photos") was squeezed to "Pho…" between the buttons and is gone; the picture in each thumbnail is centered above the stars bar instead of leaving a grey band over it.
 - **macOS: the grey bar above each thumbnail.** In the library grid a photo that is wider than its cell sat at the bottom of the cell with all the empty space above it. It is now centered, and the stars and labels stay over the bottom edge.
 
 ## 1.0.40
