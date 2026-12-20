@@ -44,13 +44,17 @@ install(PROGRAMS $<TARGET_FILE_DIR:darktable-mcp>/lighthouse-engine${CMAKE_EXECU
 # so the engine does not depend on OpenCV; without these OpenCV modules it is simply not built and merge_images answers
 # that this build has no merge support.
 set(LH_MERGE_MODULES core imgproc imgcodecs photo stitching features2d calib3d flann)
-find_package(OpenCV 4 COMPONENTS core imgproc imgcodecs photo stitching QUIET)
+# the config file only accepts its own major version, so 5 (Homebrew, MSYS2) and 4 (most distros) are tried in turn
+find_package(OpenCV 5 COMPONENTS core imgproc imgcodecs photo stitching QUIET)
+if(NOT OpenCV_FOUND)
+  find_package(OpenCV 4 COMPONENTS core imgproc imgcodecs photo stitching QUIET)
+endif()
 if(OpenCV_FOUND)
   set(LH_MERGE_INCLUDES ${OpenCV_INCLUDE_DIRS})
   set(LH_MERGE_LIBS ${OpenCV_LIBS})
 else()
   # Debian/Ubuntu split OpenCV into per-module packages and ship OpenCVConfig.cmake only in the big metapackage
-  find_path(LH_MERGE_INC NAMES opencv2/core.hpp PATH_SUFFIXES opencv4)
+  find_path(LH_MERGE_INC NAMES opencv2/core.hpp PATH_SUFFIXES opencv4 opencv5)
   set(LH_MERGE_LIBS "")
   set(_lh_ok ${LH_MERGE_INC})
   foreach(_m ${LH_MERGE_MODULES})
