@@ -26,6 +26,9 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <vector>
 
 static int fail(const int code, const std::string &msg)
@@ -42,14 +45,55 @@ static std::string lower_ext(const std::string &p)
   return e;
 }
 
+// paths arrive as UTF-8; on Windows OpenCV's own file functions take the ANSI code page, so the bytes are moved with the
+// wide C library and OpenCV only encodes and decodes in memory
+static FILE *open_file(const std::string &path, const char *mode)
+{
+#ifdef _WIN32
+  auto wide = [](const std::string &u) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, u.c_str(), -1, nullptr, 0);
+    std::wstring w(n > 0 ? n : 1, L'\0');
+    if(n > 0) MultiByteToWideChar(CP_UTF8, 0, u.c_str(), -1, &w[0], n);
+    return w;
+  };
+  return _wfopen(wide(path).c_str(), wide(mode).c_str());
+#else
+  return fopen(path.c_str(), mode);
+#endif
+}
+
+static cv::Mat read_image(const std::string &path)
+{
+  FILE *f = open_file(path, "rb");
+  if(!f) return cv::Mat();
+  std::vector<uchar> buf;
+  uchar chunk[1 << 16];
+  size_t n;
+  while((n = fread(chunk, 1, sizeof chunk, f)) > 0) buf.insert(buf.end(), chunk, chunk + n);
+  fclose(f);
+  return buf.empty() ? cv::Mat() : cv::imdecode(buf, cv::IMREAD_COLOR);
+}
+
+static bool write_image(const std::string &path, const cv::Mat &m, const std::vector<int> &params)
+{
+  const size_t dot = path.find_last_of('.');
+  const std::string ext = dot == std::string::npos ? ".jpg" : path.substr(dot);
+  std::vector<uchar> buf;
+  if(!cv::imencode(ext, m, buf, params)) return false;
+  FILE *f = open_file(path, "wb");
+  if(!f) return false;
+  const bool ok = fwrite(buf.data(), 1, buf.size(), f) == buf.size();
+  return fclose(f) == 0 && ok;
+}
+
 // write 8 bit data as is; 16 bit only to a format that keeps it
 static bool save(const std::string &out, const cv::Mat &bgr8, const cv::Mat &bgr16)
 {
   const std::string e = lower_ext(out);
-  if((e == "png" || e == "tif" || e == "tiff") && !bgr16.empty()) return cv::imwrite(out, bgr16);
+  if((e == "png" || e == "tif" || e == "tiff") && !bgr16.empty()) return write_image(out, bgr16, {});
   std::vector<int> p;
   if(e == "jpg" || e == "jpeg") p = { cv::IMWRITE_JPEG_QUALITY, 95 };
-  return cv::imwrite(out, bgr8, p);
+  return write_image(out, bgr8, p);
 }
 
 // exposure fusion (Mertens, Malik and Kautz): each pixel is taken from the exposure where it has the best contrast,
@@ -114,14 +158,14 @@ static int do_pano(const std::string &out, std::vector<cv::Mat> &imgs)
   return 0;
 }
 
-int main(int argc, char **argv)
+static int run(int argc, char **argv)
 {
   if(argc < 5) return fail(1, "usage: lighthouse-merge hdr|pano OUT IN1 IN2 [IN3 ...]");
   const std::string mode = argv[1], out = argv[2];
   std::vector<cv::Mat> imgs;
   for(int i = 3; i < argc; i++)
   {
-    cv::Mat m = cv::imread(argv[i], cv::IMREAD_COLOR);
+    cv::Mat m = read_image(argv[i]);
     if(m.empty()) return fail(1, std::string("could not read ") + argv[i]);
     imgs.push_back(m);
   }
@@ -136,3 +180,28 @@ int main(int argc, char **argv)
   }
   return fail(1, "mode must be hdr or pano");
 }
+
+#ifdef _WIN32
+// the build uses -municode, so Windows starts the program here with UTF-16 arguments
+int wmain(int argc, wchar_t **wargv)
+{
+  std::vector<std::string> args;
+  for(int i = 0; i < argc; i++)
+  {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string u(n > 0 ? n : 1, '\0');
+    if(n > 0) WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, &u[0], n, nullptr, nullptr);
+    u.resize(strlen(u.c_str()));
+    args.push_back(u);
+  }
+  std::vector<char *> argv;
+  for(auto &a : args) argv.push_back(&a[0]);
+  argv.push_back(nullptr);
+  return run(argc, argv.data());
+}
+#else
+int main(int argc, char **argv)
+{
+  return run(argc, argv);
+}
+#endif
