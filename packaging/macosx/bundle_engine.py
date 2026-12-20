@@ -39,6 +39,8 @@ system = ("/usr/lib/", "/System/")
 search = ["/usr/local/lib"] + [os.path.join("/usr/local/opt", d, "lib") for d in sorted(os.listdir("/usr/local/opt"))] \
     if os.path.isdir("/usr/local/opt") else []
 inst_lib = os.path.join(inst, "lib/darktable")
+# extra library folders (a local OpenCV build, for instance), separated by colons
+search += [d for d in os.environ.get("LIGHTHOUSE_EXTRA_LIBS", "").split(":") if d]
 
 def resolve(dep, owner, owner_rpaths):
     if dep.startswith(system): return None
