@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.38
+
+- **HDR merge and panorama stitching on every platform's build:** 1.0.37's Mac and Windows packages did not include the merge helper (their OpenCV is version 5, which the build did not look for) and Windows could not link it. Fixed: all three packages now ship `lighthouse-merge` with its OpenCV libraries. The Linux editor has the HDR and Pano buttons; the Mac and Windows editors do not have buttons yet (the engine tool is there).
+
 ## 1.0.37
 
 - **HDR merge and panorama stitching:** **HDR** and **Pano** buttons in the editor's top bar, next to Auto and the tool buttons, and *Merge selected to HDR* / *Stitch selected into a panorama* in the Photo menu. Select the photos in the filmstrip (Ctrl+click each one, or Shift+click a range; a plain click still opens a photo) and press the button. HDR fuses an exposure bracket (Mertens exposure fusion; handheld shifts are lined up first) into one picture with the detail of all of them, with no camera calibration needed. Pano stitches overlapping photos (about a third shared with the next one), blends the seams and crops the black edges. Each source is developed with its own edits first and is never changed; the result is a new photo beside the first one (`name-HDR.jpg`, `name-Pano.jpg`), opened for editing. If the photos cannot be joined it says why. New engine tool `merge_images` and a new program, `lighthouse-merge`, that ships beside the engine (built when OpenCV's photo and stitching modules are present; CI installs them). Linux has the buttons; Mac and Windows have the engine tool but no buttons yet.
