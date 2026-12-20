@@ -80,12 +80,14 @@ class Photo(GObject.Object):
 
 
 class ThumbLoader:
-    """Fetches thumbnails one at a time, most recently shown first.
+    """Fetches thumbnails a few at a time, most recently shown first.
 
-    The engine renders requests in order, so firing one per cell as a grid
-    scrolls would make it render pictures already scrolled past. Here a cell
-    that is no longer visible is simply skipped.
+    The engine makes up to four at once, so four requests are kept outstanding; asking for one per cell as a grid
+    scrolls would make it render pictures already scrolled past. Here a cell that is no longer visible is simply
+    skipped, and at most four pictures are in flight to be wasted.
     """
+
+    WORKERS = 4
 
     def __init__(self, engine):
         self.engine = engine
@@ -93,7 +95,8 @@ class ThumbLoader:
         self.in_order = False      # the filmstrip loads left to right, from the photo being edited; a grid, the newest first
         self._cv = threading.Condition()
         self._stop = False
-        threading.Thread(target=self._run, daemon=True).start()
+        for _ in range(self.WORKERS):
+            threading.Thread(target=self._run, daemon=True).start()
 
     def want(self, photo):
         photo.wanted = True
@@ -110,7 +113,7 @@ class ThumbLoader:
     def stop(self):
         with self._cv:
             self._stop = True
-            self._cv.notify()
+            self._cv.notify_all()
 
     def _run(self):
         while True:

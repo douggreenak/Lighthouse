@@ -958,28 +958,32 @@ final class LibraryModel {
     var lastExportFolder: URL?
 }
 
-/// Fetches thumbnails one at a time, most recently shown first.
+/// Fetches thumbnails a few at a time, most recently shown first.
 ///
-/// The engine renders requests in order, so firing one per cell as the grid
-/// scrolls would make it render pictures already scrolled past. A cell that is
-/// no longer visible is skipped. Same design as ThumbLoader in the Linux client.
+/// The engine makes up to four at once, so four requests are kept outstanding. Firing one per cell as the grid
+/// scrolls would make it render pictures already scrolled past, so a cell that is no longer visible is skipped.
+/// Same design as ThumbLoader in the Linux client.
 @MainActor
 final class ThumbnailLoader {
     private var stack: [Photo] = []
-    private var worker: Task<Void, Never>?
+    private var running = 0
+    private static let workers = 4
     private let engine: () -> Engine?
 
     init(engine: @escaping () -> Engine?) { self.engine = engine }
 
     /// Thumbnails are still being fetched.
-    var isBusy: Bool { worker != nil }
+    var isBusy: Bool { running > 0 }
 
     func want(_ photo: Photo) {
         photo.wanted = true
         guard photo.thumbnail == nil || photo.thumbnailStale, !photo.queued else { return }
         photo.queued = true
         stack.append(photo)
-        if worker == nil { worker = Task { await run() } }
+        while running < Self.workers && running < stack.count {
+            running += 1
+            Task { await run() }
+        }
     }
 
     func unwant(_ photo: Photo) { photo.wanted = false }
@@ -1002,6 +1006,6 @@ final class ThumbnailLoader {
                 photo.thumbnailFailed = true
             }
         }
-        worker = nil
+        running -= 1
     }
 }

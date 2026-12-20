@@ -27,7 +27,20 @@ const dt_noiseprofile_t dt_noiseprofile_generic = {N_("generic poissonian"), "",
 
 static gboolean _noiseprofile_verify(JsonParser *parser);
 
+// the profile file is large; it is parsed the first time a profile is looked up, not at start-up
+static char *_np_alternative = NULL;
+static gboolean _np_loaded = FALSE;
+static JsonParser *_noiseprofile_load(const char *alternative);
+
 JsonParser *dt_noiseprofile_init(const char *alternative)
+{
+  g_free(_np_alternative);
+  _np_alternative = g_strdup(alternative);
+  _np_loaded = FALSE;
+  return NULL;
+}
+
+static JsonParser *_noiseprofile_load(const char *alternative)
 {
   GError *error = NULL;
   char filename[PATH_MAX] = { 0 };
@@ -227,6 +240,11 @@ end:
 GList *dt_noiseprofile_get_matching(const dt_image_t *cimg)
 {
   dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
+  if(!_np_loaded)
+  {
+    _np_loaded = TRUE;
+    darktable.noiseprofile_parser = _noiseprofile_load(_np_alternative);
+  }
   JsonParser *parser = darktable.noiseprofile_parser;
   JsonReader *reader = NULL;
   GList *result = NULL;

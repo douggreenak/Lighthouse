@@ -103,19 +103,42 @@ int wb_presets_count = 0;
 
 dt_wb_data *wb_presets;
 
+// the preset file is large and only a raw file's white balance needs it, so it is parsed on first use rather than
+// at start-up (it was about a sixth of the engine's start time)
+static void _wb_presets_load(const char *alternative);
+static char *_wb_alternative = NULL;
+static gsize _wb_loaded = 0;
+
+static void _wb_presets_ensure(void)
+{
+  if(g_once_init_enter(&_wb_loaded))
+  {
+    _wb_presets_load(_wb_alternative);
+    g_once_init_leave(&_wb_loaded, 1);
+  }
+}
+
+void dt_wb_presets_init(const char *alternative)
+{
+  g_free(_wb_alternative);
+  _wb_alternative = g_strdup(alternative);
+}
+
 int dt_wb_presets_count(void)
 {
+  _wb_presets_ensure();
   return wb_presets_count;
 }
 
 dt_wb_data *dt_wb_preset(const int k)
 {
+  _wb_presets_ensure();
   return &wb_presets[k];
 }
 
 // extern void dt_wb_presets_w(void);
 
-void dt_wb_presets_init(const char *alternative)
+static void _wb_presets_load(const char *alternative)
 {
   wb_presets = calloc(sizeof(dt_wb_data), wb_presets_size);
   if(!wb_presets)

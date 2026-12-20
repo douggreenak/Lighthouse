@@ -50,16 +50,21 @@ static gboolean _notify = FALSE;
 // output
 // ---------------------------------------------------------------------------
 
+// replies are written by the request thread and by the thumbnail workers; one reply must not interleave with another
+static GMutex _out_lock;
+
 static void _send_node(FILE *out, JsonNode *root)
 {
   JsonGenerator *gen = json_generator_new();
   json_generator_set_root(gen, root);
   gsize len = 0;
   gchar *s = json_generator_to_data(gen, &len);
+  g_mutex_lock(&_out_lock);
   if(_use_framing) fprintf(out, "Content-Length: %zu\r\n\r\n", (size_t)len);
   fwrite(s, 1, len, out);
   if(!_use_framing) fputc('\n', out);
   fflush(out);
+  g_mutex_unlock(&_out_lock);
   g_free(s);
   g_object_unref(gen);
 }
@@ -323,6 +328,13 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
     if(g_cond_wait_until(&q->ready, &q->lock, g_get_monotonic_time() + CHANGE_POLL_USEC)) continue;
     g_mutex_unlock(&q->lock);
     const guint64 now = _notify ? dt_bridge_db_version() : 0;
+    // a thumbnail worker that rendered a photo may have written its history: that is not another process
+    if(dt_bridge_pool_busy() || dt_bridge_pool_take_dirty())
+    {
+      if(now) *seen = now;
+      g_mutex_lock(&q->lock);
+      continue;
+    }
     if(now && *seen && now != *seen)
     {
       JsonArray *what = json_array_new();
@@ -402,6 +414,53 @@ static gboolean _preview_superseded(mcp_input_t *q, const char *msg)
   return newer;
 }
 
+// ---------------------------------------------------------------------------
+// thumbnail workers
+//
+// a thumbnail is mostly a JPEG or raw decode and a downscale, and a library of thousands asks for them all at once
+// when it is first shown. the request thread hands each one to a small pool, so they run on several cores while it
+// stays free for the request a person is waiting on
+// ---------------------------------------------------------------------------
+
+static gboolean _is_thumbnail(const char *msg)
+{
+  // the tool name, not any text that mentions it: `"name"` then a colon (any spacing) then "thumbnail"
+  if(!strstr(msg, "\"tools/call\"")) return FALSE;
+  for(const char *k = strstr(msg, "\"name\""); k; k = strstr(k + 6, "\"name\""))
+  {
+    const char *c = k + 6;
+    while(*c == ' ' || *c == '\t') c++;
+    if(*c != ':') continue;
+    c++;
+    while(*c == ' ' || *c == '\t') c++;
+    if(!strncmp(c, "\"thumbnail\"", 11)) return TRUE;
+  }
+  return FALSE;
+}
+
+typedef struct { FILE *out; } pool_ctx_t;
+
+static void _thumbnail_worker(gpointer data, gpointer user)
+{
+  gchar *msg = data;
+  FILE *out = ((pool_ctx_t *)user)->out;
+  static __thread gboolean marked = FALSE;
+  if(!marked) { dt_bridge_mark_pool_thread(); marked = TRUE; }
+  JsonParser *parser = json_parser_new();
+  if(json_parser_load_from_data(parser, msg, -1, NULL))
+  {
+    JsonNode *root = json_parser_get_root(parser);
+    if(root && JSON_NODE_HOLDS_OBJECT(root))
+    {
+      JsonObject *req = json_node_get_object(root);
+      JsonNode *id = json_object_has_member(req, "id") ? json_object_get_member(req, "id") : NULL;
+      _handle_tools_call(out, id, req);
+    }
+  }
+  g_object_unref(parser);
+  g_free(msg);
+}
+
 void mcp_jsonrpc_loop(FILE *in, FILE *out)
 {
   mcp_input_t q = { .in = in };
@@ -409,12 +468,20 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
   g_cond_init(&q.ready);
   g_queue_init(&q.messages);
   GThread *reader = g_thread_new("mcp-reader", _reader_thread, &q);
+  pool_ctx_t pool_ctx = { out };
+  const int ncpu = (int)g_get_num_processors();
+  GThreadPool *pool = g_thread_pool_new(_thumbnail_worker, &pool_ctx, CLAMP(ncpu / 2, 2, 4), FALSE, NULL);
 
   gboolean done = FALSE;
   gchar *msg;
   guint64 seen = dt_bridge_db_version();
   while(!done && (msg = _next_message(&q, out, &seen)))
   {
+    if(pool && _is_thumbnail(msg))
+    {
+      g_thread_pool_push(pool, msg, NULL);
+      continue;
+    }
     JsonParser *parser = json_parser_new();
     GError *e = NULL;
     if(!json_parser_load_from_data(parser, msg, -1, &e))
@@ -467,7 +534,11 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       if(superseded)
         _send_result(out, id, _cancelled_result());
       else
+      {
+        dt_bridge_pipe_lock();
         _handle_tools_call(out, id, req);
+        dt_bridge_pipe_unlock();
+      }
       if(g_getenv("LIGHTHOUSE_TIMING_IPC") && strstr(msg, "\"preview\""))
       {
         const char *idat = strstr(msg, "\"id\":");
@@ -507,6 +578,9 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       if(f) { fprintf(f, "loop: db_version %.1f ms\n", (g_get_monotonic_time() - tv0) / 1000.0); fclose(f); }
     }
   }
+
+  // thumbnails already handed out are finished and answered before the engine goes
+  if(pool) g_thread_pool_free(pool, FALSE, TRUE);
 
   // the reader may still be blocked on stdin after a shutdown request; the
   // process is about to exit, so it is left to die with it rather than joined

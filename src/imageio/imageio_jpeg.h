@@ -44,6 +44,10 @@ typedef struct dt_imageio_jpeg_t
   FILE *f;
 } dt_imageio_jpeg_t;
 
+/** after dt_imageio_jpeg_read_header and before dt_imageio_jpeg_read: decode at 1/2, 1/4 or 1/8 size when the
+ *  picture, fitted into a box_w x box_h box, would be reduced at least that much anyway. width and height in the
+ *  struct become the decoded size, and never fall below what the fit needs. */
+void dt_imageio_jpeg_set_scale_for(dt_imageio_jpeg_t *jpg, int box_w, int box_h);
 /** reads the header and fills width/height in jpg struct. */
 int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_jpeg_t *jpg);
 /** reads the whole image to the out buffer, which has to be large enough. */

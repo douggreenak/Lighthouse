@@ -55,6 +55,18 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 
+/** thumbnails run on a few worker threads, so a cold library fills in parallel. a worker only reads and decodes
+    (the mipmap cache and the image cache are thread safe); a photo that has to be rendered through the pixelpipe
+    shares the pipeline with the request thread, so that path, and every other tool, runs under this lock */
+void dt_bridge_pipe_lock(void);
+void dt_bridge_pipe_unlock(void);
+/** call once from each worker thread before it makes a thumbnail */
+void dt_bridge_mark_pool_thread(void);
+/** a worker rendering a thumbnail may write the photo's auto-applied history: the request loop must not announce that
+    as an edit by another process. busy is true while one does; take_dirty is true once after one has finished */
+gboolean dt_bridge_pool_busy(void);
+gboolean dt_bridge_pool_take_dirty(void);
+
 /** called from the thread that reads requests: stop a running preview that is far bigger than the one just asked for */
 void dt_bridge_preview_interrupt(int newsize);
 /** true once if the last preview was stopped by dt_bridge_preview_interrupt (the caller then reports it as cancelled) */

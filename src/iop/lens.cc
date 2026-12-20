@@ -203,7 +203,10 @@ typedef struct dt_iop_lens_global_data_t
   int kernel_md_vignette;
   int kernel_md_correct;
   lfDatabase *db;
+  gsize db_loaded; // the lens database is read on first use (see _lens_db)
 } dt_iop_lens_global_data_t;
+
+static lfDatabase *_lens_db(dt_iop_lens_global_data_t *gd);
 
 // lensfun values on a grid of every step-th pixel: gwidth x gheight points,
 // stride floats to a point. A step of 0 means no grid.
@@ -1061,7 +1064,7 @@ static float _get_autoscale_lf(dt_iop_module_t *self,
                                const lfCamera *camera)
 {
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
   float scale = 1.0;
   if(p->lens[0] != '\0')
   {
@@ -2126,7 +2129,7 @@ static void _commit_params_lf(dt_iop_module_t *self,
   dt_iop_lens_gui_data_t *g = (dt_iop_lens_gui_data_t *)self->gui_data;
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
   const lfCamera *camera = NULL;
   const lfCamera **cam = NULL;
   if(d->lens)
@@ -3716,9 +3719,13 @@ void init_global(dt_iop_module_so_t *self)
   gd->kernel_md_correct =
     dt_opencl_create_kernel(program, "md_lens_correction");
 
-  lfDatabase *dt_iop_lensfun_db = new lfDatabase;
-  gd->db = (lfDatabase *)dt_iop_lensfun_db;
+  // reading the Lensfun database takes about a tenth of the start-up time and only a photo that uses lens
+  // correction needs it, so it is loaded the first time _lens_db() is asked for it
+  gd->db = new lfDatabase;
+}
 
+static void _lens_db_load(lfDatabase *dt_iop_lensfun_db)
+{
 #if defined(__MACH__) || defined(__APPLE__)
 #else
   if(dt_iop_lensfun_db->Load() != LF_NO_ERROR)
@@ -3777,6 +3784,16 @@ void init_global(dt_iop_module_so_t *self)
 #endif
     g_free(path);
   }
+}
+
+static lfDatabase *_lens_db(dt_iop_lens_global_data_t *gd)
+{
+  if(g_once_init_enter(&gd->db_loaded))
+  {
+    _lens_db_load(gd->db);
+    g_once_init_leave(&gd->db_loaded, 1);
+  }
+  return gd->db;
 }
 
 static char *_lens_sanitize(const char *orig_lens)
@@ -3855,13 +3872,13 @@ void reload_defaults(dt_iop_module_t *self)
     if(!gd || !gd->db) return;
 
     dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
-    const lfCamera **cam = gd->db->FindCamerasExt(img->exif_maker,
+    const lfCamera **cam = _lens_db(gd)->FindCamerasExt(img->exif_maker,
                                                   img->exif_model, 0);
     dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
     if(cam)
     {
       dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
-      const lfLens **lens = gd->db->FindLenses(cam[0], NULL, d->lens, 0);
+      const lfLens **lens = _lens_db(gd)->FindLenses(cam[0], NULL, d->lens, 0);
       dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
 
       if(!lens && islower(cam[0]->Mount[0]))
@@ -3876,7 +3893,7 @@ void reload_defaults(dt_iop_module_t *self)
         dt_strlcpy_to_fixed(d->lens, "", sizeof(d->lens));
 
         dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
-        lens = gd->db->FindLenses(cam[0], NULL, d->lens, 0);
+        lens = _lens_db(gd)->FindLenses(cam[0], NULL, d->lens, 0);
         dt_pthread_mutex_unlock(&darktable.plugin_threadsafe);
       }
 
@@ -3953,7 +3970,7 @@ void cleanup_global(dt_iop_module_so_t *self)
 {
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->data;
 
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = gd->db; // not _lens_db(): closing down must not load it
   delete dt_iop_lensfun_db;
 
   dt_opencl_free_kernel(gd->kernel_lens_distort_bilinear);
@@ -4273,7 +4290,7 @@ static void _camera_menusearch_clicked(GtkWidget *button,
   _set_camera_action_group(button, self);
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
 
   const lfCamera *const *camlist;
   dt_pthread_mutex_lock(&darktable.plugin_threadsafe);
@@ -4293,7 +4310,7 @@ static void _camera_autosearch_clicked(GtkWidget *button,
   _set_camera_action_group(button, self);
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
 
   char make[200], model[200];
   const gchar *txt = (const gchar *)((dt_iop_lens_params_t *)self->default_params)->camera;
@@ -4641,7 +4658,7 @@ static void _lens_menusearch_clicked(GtkWidget *button,
   _set_lens_action_group(button, self);
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
   dt_iop_lens_gui_data_t *g = (dt_iop_lens_gui_data_t *)self->gui_data;
   const lfLens **lenslist;
 
@@ -4664,7 +4681,7 @@ static void _lens_autosearch_clicked(GtkWidget *button, dt_iop_module_t *self)
   _set_lens_action_group(button, self);
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
   dt_iop_lens_gui_data_t *g = (dt_iop_lens_gui_data_t *)self->gui_data;
   const lfLens **lenslist;
   char model[200];
@@ -5146,7 +5163,7 @@ void gui_update(dt_iop_module_t *self)
   p->lens[sizeof(p->lens) - 1] = '\0';
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = (lfDatabase *)gd->db;
+  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
 
   // these are the wrong (untranslated) strings in general but that's
   // ok, they will be overwritten further down

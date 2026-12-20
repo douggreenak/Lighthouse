@@ -16,6 +16,8 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <png.h>
+#include <setjmp.h>
 #include "mcp/dt_bridge.h"
 
 #include "common/colorspaces.h"
@@ -2112,6 +2114,95 @@ static char *_thumbnail_cache_file(int imgid, int size)
   return file;
 }
 
+// an exact area-average downscale of an R,G,B,x picture to w x h R,G,B (the average of the source pixels each
+// destination pixel covers, with fractional weights at the edges), two separable passes. it is what a thumbnail
+// wants: no aliasing, and it replaced cairo's CAIRO_FILTER_BEST, which cost about 19 ms for a 256 px thumbnail
+static uint8_t *_area_downscale_rgbx(const uint8_t *src, const int sw, const int sh, const int dw, const int dh)
+{
+  float *tmp = g_try_malloc((size_t)dw * sh * 3 * sizeof(float));
+  uint8_t *dst = g_try_malloc((size_t)dw * dh * 3);
+  if(!tmp || !dst) { g_free(tmp); g_free(dst); return NULL; }
+  const double sx = (double)sw / dw, sy = (double)sh / dh;
+  // horizontal: sw -> dw for each source row
+  for(int y = 0; y < sh; y++)
+  {
+    const uint8_t *row = src + (size_t)y * sw * 4;
+    float *o = tmp + (size_t)y * dw * 3;
+    for(int x = 0; x < dw; x++)
+    {
+      const double a = x * sx, b = (x + 1) * sx;
+      const int i0 = (int)a, i1 = MIN(sw - 1, (int)ceil(b) - 1);
+      float r = 0, g = 0, bl = 0, wsum = 0;
+      for(int i = i0; i <= i1; i++)
+      {
+        const float wgt = (float)(MIN(b, i + 1.0) - MAX(a, (double)i));
+        r += wgt * row[4 * i];
+        g += wgt * row[4 * i + 1];
+        bl += wgt * row[4 * i + 2];
+        wsum += wgt;
+      }
+      const float inv = wsum > 0 ? 1.0f / wsum : 0.0f;
+      o[3 * x] = r * inv;
+      o[3 * x + 1] = g * inv;
+      o[3 * x + 2] = bl * inv;
+    }
+  }
+  // vertical: sh -> dh
+  for(int y = 0; y < dh; y++)
+  {
+    const double a = y * sy, b = (y + 1) * sy;
+    const int j0 = (int)a, j1 = MIN(sh - 1, (int)ceil(b) - 1);
+    float wsum = 0;
+    for(int j = j0; j <= j1; j++) wsum += (float)(MIN(b, j + 1.0) - MAX(a, (double)j));
+    const float inv = wsum > 0 ? 1.0f / wsum : 0.0f;
+    uint8_t *o = dst + (size_t)y * dw * 3;
+    for(int x = 0; x < dw * 3; x++)
+    {
+      float v = 0;
+      for(int j = j0; j <= j1; j++)
+        v += (float)(MIN(b, j + 1.0) - MAX(a, (double)j)) * tmp[(size_t)j * dw * 3 + x];
+      o[x] = (uint8_t)CLAMP((int)(v * inv + 0.5f), 0, 255);
+    }
+  }
+  g_free(tmp);
+  return dst;
+}
+
+static void _png_write_cb(png_structp png, png_bytep data, png_size_t length)
+{
+  g_byte_array_append((GByteArray *)png_get_io_ptr(png), data, length);
+}
+
+static void _png_flush_cb(png_structp png) {}
+
+// an 8-bit RGB PNG at a fast compression level: a thumbnail is written once and read many times, but the
+// default zlib level cost about 9 ms of a cold thumbnail for a few percent of file size
+static gboolean _write_png_rgb_fast(const uint8_t *rgb, const int w, const int h, uint8_t **png_out, size_t *png_len)
+{
+  png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+  png_infop info = png ? png_create_info_struct(png) : NULL;
+  if(!png || !info) { if(png) png_destroy_write_struct(&png, NULL); return FALSE; }
+  GByteArray *buf = g_byte_array_new();
+  if(setjmp(png_jmpbuf(png)))
+  {
+    png_destroy_write_struct(&png, &info);
+    g_byte_array_free(buf, TRUE);
+    return FALSE;
+  }
+  png_set_write_fn(png, buf, _png_write_cb, _png_flush_cb);
+  png_set_IHDR(png, info, w, h, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
+               PNG_FILTER_TYPE_DEFAULT);
+  png_set_compression_level(png, 1);
+  png_set_filter(png, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB);
+  png_write_info(png, info);
+  for(int y = 0; y < h; y++) png_write_row(png, (png_bytep)(rgb + (size_t)y * w * 3));
+  png_write_end(png, NULL);
+  png_destroy_write_struct(&png, &info);
+  *png_len = buf->len;
+  *png_out = g_byte_array_free(buf, FALSE);
+  return TRUE;
+}
+
 // a picture nobody has developed yet needs no pipeline for its thumbnail:
 // darktable's own mipmap cache holds one, and for a raw file it comes from the
 // embedded preview instead of a full demosaic. it is not used once the image
@@ -2131,43 +2222,27 @@ static gboolean _thumbnail_from_mipmap(int imgid, int size, uint8_t **png_out, s
   {
     const double scale = MIN(1.0, (double)size / MAX(mip.width, mip.height));
     const int w = MAX(1, (int)(mip.width * scale + 0.5)), h = MAX(1, (int)(mip.height * scale + 0.5));
-    cairo_surface_t *src = cairo_image_surface_create_for_data(mip.buf, CAIRO_FORMAT_RGB24, mip.width, mip.height,
-                                                               cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, mip.width));
-    cairo_surface_t *dst = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
-    cairo_t *cr = cairo_create(dst);
-    cairo_scale(cr, (double)w / mip.width, (double)h / mip.height);
-    cairo_set_source_surface(cr, src, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    // the mipmap holds its pixels as R,G,B,x bytes while a cairo RGB24 surface reads B,G,R,x, so the picture came out
-    // with red and blue swapped (blue skies orange). swap them back before the PNG is written
-    cairo_surface_flush(dst);
-    unsigned char *px = cairo_image_surface_get_data(dst);
-    const int stride = cairo_image_surface_get_stride(dst);
-    for(int y = 0; y < h; y++)
-      for(int x = 0; x < w; x++)
-      {
-        unsigned char *q = px + (size_t)y * stride + 4 * (size_t)x, t = q[0];
-        q[0] = q[2];
-        q[2] = t;
-      }
-    cairo_surface_mark_dirty(dst);
-    GByteArray *buf = g_byte_array_new();
-    if(cairo_surface_write_to_png_stream(dst, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
+    // the mipmap holds R,G,B,x bytes, the order a PNG wants, so there is no red/blue swap to do
+    uint8_t *rgb = _area_downscale_rgbx(mip.buf, mip.width, mip.height, w, h);
+    if(rgb)
     {
-      *png_len = buf->len;
-      *png_out = g_byte_array_free(buf, FALSE);
-      ok = TRUE;
+      ok = _write_png_rgb_fast(rgb, w, h, png_out, png_len);
+      g_free(rgb);
     }
-    else
-      g_byte_array_free(buf, TRUE);
-    cairo_surface_destroy(dst);
-    cairo_surface_destroy(src);
   }
   dt_mipmap_cache_release(&mip);
   return ok;
 }
+
+static GMutex _pipe_mutex;
+static __thread gboolean _pool_thread = FALSE;
+static volatile gint _pool_busy = 0, _pool_dirty = 0;
+
+void dt_bridge_pipe_lock(void) { g_mutex_lock(&_pipe_mutex); }
+void dt_bridge_pipe_unlock(void) { g_mutex_unlock(&_pipe_mutex); }
+void dt_bridge_mark_pool_thread(void) { _pool_thread = TRUE; }
+gboolean dt_bridge_pool_busy(void) { return g_atomic_int_get(&_pool_busy) > 0; }
+gboolean dt_bridge_pool_take_dirty(void) { return g_atomic_int_compare_and_exchange(&_pool_dirty, 1, 0); }
 
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err)
@@ -2191,10 +2266,24 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   g_free(file);
 
   *cached = FALSE;
-  if(!_thumbnail_from_mipmap(imgid, size, png_out, png_len)
-     && !dt_bridge_render_png(NULL, imgid, size, size, NULL, FALSE, -1,
-                              png_out, png_len, err))
-    return FALSE;
+  if(!_thumbnail_from_mipmap(imgid, size, png_out, png_len))
+  {
+    // a worker takes the pipeline lock the request thread holds for every other tool
+    const gboolean pooled = _pool_thread;
+    if(pooled)
+    {
+      g_atomic_int_inc(&_pool_busy);
+      dt_bridge_pipe_lock();
+    }
+    const gboolean ok = dt_bridge_render_png(NULL, imgid, size, size, NULL, FALSE, -1, png_out, png_len, err);
+    if(pooled)
+    {
+      dt_bridge_pipe_unlock();
+      g_atomic_int_set(&_pool_dirty, 1);
+      g_atomic_int_dec_and_test(&_pool_busy);
+    }
+    if(!ok) return FALSE;
+  }
   // the first render of an undeveloped image writes its auto-applied history,
   // so the key is derived again after rendering
   file = _thumbnail_cache_file(imgid, size);

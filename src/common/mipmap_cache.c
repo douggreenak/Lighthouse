@@ -1570,6 +1570,8 @@ static void _init_8(uint8_t *buf,
       dt_imageio_jpeg_t jpg;
       if(!dt_imageio_jpeg_read_header(filename, &jpg))
       {
+        // a mip is far smaller than a camera JPEG: let libjpeg decode at a reduced size (a fraction of the work)
+        dt_imageio_jpeg_set_scale_for(&jpg, wd, ht);
         uint8_t *tmp = dt_alloc_align_uint8((size_t)jpg.width * jpg.height * 4);
         *color_space = dt_imageio_jpeg_read_color_space(&jpg);
         if(!dt_imageio_jpeg_read(&jpg, tmp))
