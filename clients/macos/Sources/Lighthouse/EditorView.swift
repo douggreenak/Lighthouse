@@ -259,7 +259,7 @@ struct EditorCanvas: View {
             }
             if model.showBefore {
                 Text("Before").font(.callout.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                    .lighthouseGlass(cornerRadius: 14)
+                    .lighthouseToast(cornerRadius: 14)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(16)
             }

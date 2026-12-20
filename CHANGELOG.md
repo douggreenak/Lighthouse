@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.40
+
+- **macOS: readable pop-up messages.** The messages that appear at the bottom (and the Before label over the photo) were clear Liquid Glass, so a busy picture showed through the words. They now have a nearly solid background with an edge and a shadow.
+
 ## 1.0.39
 
 - **HDR and panorama in the Mac and Windows apps:** **HDR** and **Pano** buttons in the editor's top bar (beside Auto and Presets), and *Merge selected to HDR* / *Stitch selected into a panorama* in the library (a Merge menu on the Mac, the Photo menu on Windows). Select the photos first: Ctrl+click each one (⌘-click on the Mac) or Shift+click a range, in the library grid or in the strip below the photo you are editing; the photo you have open counts as one of them. The Mac's editor strip now takes ⌘-click and ⇧-click to pick several photos; a plain click still opens one. The result is a new photo next to the first one, and it opens for editing. Same behavior as Linux.

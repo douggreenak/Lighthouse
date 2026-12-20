@@ -356,7 +356,7 @@ struct ContentView: View {
                 Button("Not now") { library.card = nil }.buttonStyle(.borderless).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .lighthouseGlass(cornerRadius: 20)
+            .lighthouseToast()
             .padding(.bottom, 20)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let m = library.message {
@@ -367,7 +367,7 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .lighthouseGlass(cornerRadius: 20)
+            .lighthouseToast()
             .padding(.bottom, 20)
             .task(id: m) {
                 try? await Task.sleep(for: .seconds(5))
