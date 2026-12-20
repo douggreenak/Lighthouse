@@ -166,7 +166,7 @@ struct EditorView: View {
                 .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
         }
         ToolbarItemGroup {
-            Toggle(isOn: $model.showBefore) { Label("Before", systemImage: "rectangle.lefthalf.inset.filled") }
+            Toggle(isOn: $model.showBefore) { Label(model.showBefore ? "After" : "Before", systemImage: "rectangle.lefthalf.inset.filled") }
                 .help("Show the original (\\)")
             Toggle(isOn: $model.showClipping) { Label("Clipping", systemImage: "exclamationmark.triangle") }
                 .help("Show clipped shadows in blue and highlights in red (J)")

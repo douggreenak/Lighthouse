@@ -1064,7 +1064,7 @@ static float _get_autoscale_lf(dt_iop_module_t *self,
                                const lfCamera *camera)
 {
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
+  lfDatabase *dt_iop_lensfun_db = p->lens[0] != '\0' ? _lens_db(gd) : NULL;
   float scale = 1.0;
   if(p->lens[0] != '\0')
   {
@@ -2129,7 +2129,8 @@ static void _commit_params_lf(dt_iop_module_t *self,
   dt_iop_lens_gui_data_t *g = (dt_iop_lens_gui_data_t *)self->gui_data;
 
   dt_iop_lens_global_data_t *gd = (dt_iop_lens_global_data_t *)self->global_data;
-  lfDatabase *dt_iop_lensfun_db = _lens_db(gd);
+  // a photo with no camera or lens set (every JPEG, say) never looks anything up: do not read the database for it
+  lfDatabase *dt_iop_lensfun_db = (p->camera[0] || p->lens[0]) ? _lens_db(gd) : NULL;
   const lfCamera *camera = NULL;
   const lfCamera **cam = NULL;
   if(d->lens)

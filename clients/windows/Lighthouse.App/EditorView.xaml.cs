@@ -1189,6 +1189,7 @@ public sealed partial class EditorView : UserControl
 
     private async void OnBeforeClick(object sender, RoutedEventArgs e)
     {
+        BeforeButton.Content = BeforeButton.IsChecked == true ? "After" : "Before";     // names what a click shows next
         if (BeforeButton.IsChecked == true && _beforePng is null)
         {
             var r = await _engine.CallAsync("render", new JsonObject
@@ -1196,7 +1197,7 @@ public sealed partial class EditorView : UserControl
                 ["input"] = new JsonObject { ["imgid"] = Photo.ImgId }, ["width"] = 1600, ["height"] = 1600, ["history_end"] = 0,
             });
             _beforePng = r.IsError ? null : r.ImageBytes;
-            if (_beforePng is null) { BeforeButton.IsChecked = false; StatusText.Text = "could not render the unedited photo"; return; }
+            if (_beforePng is null) { BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; StatusText.Text = "could not render the unedited photo"; return; }
         }
         await ShowAsync();
     }

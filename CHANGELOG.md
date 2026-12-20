@@ -2,9 +2,14 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.32
 
-- Documentation brought up to date: the engine API (`segment` takes `target: sky`), the docs site (sky and background, card detection, spinners, limits and preview timings), the README and roadmap (installers, icon, what is done and what is open), and the three client READMEs and handoff notes.
+- **Filmstrip:** one click on a picture in the strip below the editor now opens it (it used to need a double-click, so clicking through the strip seemed not to work). Linux.
+- **Before / After:** the Before button now reads "After" while the unedited photo is showing, so it says what a click will show next. Linux, Mac and Windows.
+- **Faster thumbnails:** a first look at a folder makes thumbnails about seven times faster (300 thumbnails: 46 ms each before, 6 ms each now). The engine makes four at a time, shrinks them with an exact area average, writes the PNG at a fast compression level and decodes a camera JPEG at a reduced size when the thumbnail is small. Pictures are the same size and colour (mean difference about 2 in 255 from the new shrinking filter).
+- **Faster start:** the engine starts in about 0.46 s instead of 0.73 s, because the white balance presets, noise profiles and lens database are read when first needed. A first open of a JPEG is about 15 ms faster (tone curve and color zones no longer rebuild their curves while switched off).
+- **Linux grid:** fixed loading wheels that stayed up forever on a large library (900 or more photos), when the grid was rebuilt while thumbnails were still waiting. Thumbnails are also decoded off the main thread, so scrolling is smoother.
+- Documentation brought up to date: the engine API (`segment` takes `target: sky`), the docs site, README, roadmap, client READMEs and handoff notes.
 
 ## 1.0.31
 

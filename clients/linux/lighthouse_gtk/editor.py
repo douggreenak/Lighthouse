@@ -887,6 +887,10 @@ class EditorPage(Gtk.Box):
             self.status.set_text("could not show the preview")
 
     def _on_before(self, btn):
+        # the button names what a click shows next: "Before" while the edit is on screen, "After" while the original is
+        btn.set_label("After" if btn.get_active() else "Before")
+        btn.set_tooltip_text("Show the edited photo again (backslash key)" if btn.get_active()
+                             else "Show the photo without any edits (backslash key)")
         if btn.get_active() and self._before_png is None:
             fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=1600, height=1600, history_end=0)
 

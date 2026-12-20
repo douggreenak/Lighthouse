@@ -2811,6 +2811,9 @@ void commit_params(dt_iop_module_t *self,
                    dt_dev_pixelpipe_t *pipe,
                    dt_dev_pixelpipe_iop_t *piece)
 {
+  // the curves are rebuilt here, which is slow, and a disabled module never processes: switching it on commits again
+  if(!piece->enabled) return;
+
   // pull in new params to pipe
   dt_iop_colorzones_data_t *d = piece->data;
   dt_iop_colorzones_params_t *p = (dt_iop_colorzones_params_t *)p1;

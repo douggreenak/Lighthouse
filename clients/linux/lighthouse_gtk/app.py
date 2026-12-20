@@ -132,18 +132,22 @@ class ThumbLoader:
                 GLib.idle_add(self._set_failed, photo)
                 continue
             data = res.image_bytes
-            if data:
-                GLib.idle_add(self._set_texture, photo, data)
-            else:
+            if not data:
                 GLib.idle_add(self._set_failed, photo)
+                continue
+            # the picture is decoded here, on the worker: a texture can be made on any thread, and decoding a
+            # screenful of them on the main thread was what a scroll stuttered on
+            try:
+                texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+            except GLib.Error:
+                GLib.idle_add(self._set_failed, photo)
+                continue
+            GLib.idle_add(self._set_texture, photo, texture)
 
     @staticmethod
-    def _set_texture(photo, data):
-        try:
-            photo.texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
-            photo.stale = False
-        except GLib.Error:
-            photo.failed = True
+    def _set_texture(photo, texture):
+        photo.texture = texture
+        photo.stale = False
         return GLib.SOURCE_REMOVE
 
     @staticmethod
@@ -474,8 +478,10 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._visible_timer = 0
             if self.scroll.get_height() <= 0 and tries < 50:      # not laid out yet: look again shortly
                 self._schedule_visible(tries + 1)
-            else:
-                self._want_visible()
+            elif self._want_visible() == 0 and self._bound and tries < 40:
+                # cells exist but none is laid out and mapped yet (the grid was just rebuilt): looking now would drop
+                # every request still waiting, and nothing would ask again, leaving the loading wheels up for good
+                self._schedule_visible(tries + 1)
             return GLib.SOURCE_REMOVE
         self._visible_timer = GLib.timeout_add(60 if tries == 0 else 100, go)
 
@@ -498,6 +504,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 self.loader.unwant(photo)
         for _pos, photo in sorted(seen, reverse=True):       # the loader takes the newest request first: the top left goes first
             self.loader.want(photo)
+        return len(seen)
 
     def _cell_unbind(self, _f, item):
         self._bound.discard(item)
@@ -1159,6 +1166,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             if getattr(self, "_grid_tile_px", None) is None:
                 self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
             self.strip_grip.set_visible(True)
+            self.grid.set_single_click_activate(True)       # a click on the strip opens that photo; the grid wants a double-click
             self.grid.set_orientation(Gtk.Orientation.HORIZONTAL)   # fills a column first, so with one row per column a single row
             self.grid.set_min_columns(1)
             self.grid.set_max_columns(1)
@@ -1169,6 +1177,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._fit_strip()
         else:
             self.strip_grip.set_visible(False)
+            self.grid.set_single_click_activate(False)
             self.stack.set_vexpand(True)
             if getattr(self, "_grid_tile_px", None) is not None:
                 self.set_tile_size(self._grid_tile_px)
