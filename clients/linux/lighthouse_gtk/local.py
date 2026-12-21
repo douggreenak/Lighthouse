@@ -48,11 +48,26 @@ def strokes(shape):
     return out
 
 
+def stroke_cfg(shape, i):
+    """(size, hardness) of stroke `i`: each stroke keeps the brush it was painted with, so resizing the brush
+    afterward (the wheel, the slider) changes the next stroke and not the ones already there."""
+    cfg = shape.get("cfg") or []
+    if i < len(cfg):
+        return cfg[i]["size"], cfg[i]["hardness"]
+    return shape["size"], shape["hardness"]
+
+
 def begin_stroke(shape):
-    """The next painted point starts a new stroke."""
+    """The next painted point starts a new stroke, painted with the brush as it is now."""
     n = len(shape["points"])
     if n and n not in shape.setdefault("breaks", []):
         shape["breaks"].append(n)
+    done = len(strokes(shape)) if n else 0          # strokes before this one
+    cfg = shape.setdefault("cfg", [])
+    while len(cfg) < done:                          # an older shape without per-stroke brushes
+        cfg.append({"size": shape["size"], "hardness": shape["hardness"]})
+    del cfg[done:]
+    cfg.append({"size": shape["size"], "hardness": shape["hardness"]})
 
 
 @dataclass
@@ -79,8 +94,11 @@ class Adjustment:
 
     def mask(self):
         if self.shape["type"] == "brush":
-            shapes = [{k: v for k, v in self.shape.items() if k != "breaks"} | {"points": pts}
-                      for pts in strokes(self.shape)]
+            shapes = []
+            for i, pts in enumerate(strokes(self.shape)):
+                size, hardness = stroke_cfg(self.shape, i)
+                shapes.append({k: v for k, v in self.shape.items() if k not in ("breaks", "cfg")}
+                              | {"points": pts, "size": size, "hardness": hardness})
         else:
             shapes = [dict(self.shape)]
         out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
@@ -141,6 +159,10 @@ def from_history(history):
         mask = item.get("mask")
         if mask and mask.get("shapes"):
             a.shape = dict(mask["shapes"][0])
+            if a.shape.get("type") == "brush":
+                brushes = [sh for sh in mask["shapes"] if sh.get("type") == "brush"]
+                a.shape["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5)} for sh in brushes]
+                a.shape["size"], a.shape["hardness"] = a.shape["cfg"][-1]["size"], a.shape["cfg"][-1]["hardness"]
             if a.shape.get("type") == "brush" and len(mask["shapes"]) > 1:
                 # one brush shape per stroke in the engine; one shape with breaks here
                 pts, breaks = [], []

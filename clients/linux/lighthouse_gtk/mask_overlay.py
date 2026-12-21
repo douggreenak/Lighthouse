@@ -13,9 +13,10 @@ from . import local_overlay as geo  # noqa: E402
 class MaskOverlay(Gtk.DrawingArea):
     """`get_adjustment()` gives what to draw (or None); `moved()` follows each drag step, `released()` the end."""
 
-    def __init__(self, picture, get_adjustment, moved, released):
+    def __init__(self, picture, get_adjustment, moved, released, resized=lambda a: None):
         super().__init__(hexpand=True, vexpand=True, can_target=False)
         self.picture, self.get_adjustment, self.moved, self.released = picture, get_adjustment, moved, released
+        self.resized = resized
         self._grab = None
         self._start = (0.0, 0.0)
         self.pick = None          # while choosing a subject: called with the clicked point (fractions of the image)
@@ -25,11 +26,65 @@ class MaskOverlay(Gtk.DrawingArea):
         self.gesture.connect("drag-begin", self._begin)
         self.gesture.connect("drag-update", self._update)
         self.gesture.connect("drag-end", self._end)
+        # the brush's circles follow the pointer; this too sits on the container, as the overlay takes no input
+        self.pointer = None
+        self.motion = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        self.motion.connect("motion", self._moved)
+        self.motion.connect("leave", self._left)
 
     def _rect(self):
+        """Where the photo is in this overlay: the picture widget's own place (it is scrolled and larger than the
+        window while zoomed), with the photo fitted inside it."""
         p = self.picture.get_paintable()
         w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
-        return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+        ok, bounds = self.picture.compute_bounds(self)
+        if not ok:
+            return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+        fx, fy, fw, fh = geo.fit_rect(bounds.get_width(), bounds.get_height(), w, h)
+        return (bounds.get_x() + fx, bounds.get_y() + fy, fw, fh)
+
+    def _brush(self):
+        """The selected adjustment when it is a brush that can be painted now, else None."""
+        a = self.get_adjustment()
+        return a if a is not None and a.shape["type"] == "brush" and self.pick is None else None
+
+    def _moved(self, _c, x, y):
+        was = self.pointer is not None
+        self.pointer = (x, y)
+        if self._brush() is not None:
+            rect = self._rect()
+            inside = rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3]
+            if not inside:
+                self.pointer = None
+            self._cursor("none" if inside else None)
+            self.queue_draw()
+        elif was:
+            self._cursor(None)
+            self.queue_draw()
+
+    def _left(self, *_a):
+        self.pointer = None
+        self._cursor(None)
+        self.queue_draw()
+
+    def _cursor(self, name):
+        host = self.get_parent()
+        if host is not None:
+            host.set_cursor_from_name(name)
+
+    def resize_brush(self, steps, feather=False):
+        """The wheel over a brush: `steps` notches bigger (positive) or smaller; with `feather`, softer or harder.
+        Applies to the strokes painted next. True when a brush took it."""
+        a = self._brush()
+        if a is None:
+            return False
+        if feather:
+            a.shape["hardness"] = min(max(a.shape["hardness"] - 0.05 * steps, 0.0), 1.0)
+        else:
+            a.shape["size"] = min(max(a.shape["size"] * 1.1 ** steps, 0.005), 0.5)
+        self.queue_draw()
+        self.resized(a)
+        return True
 
     def _begin(self, gesture, x, y):
         if self.pick is not None:
@@ -117,16 +172,35 @@ class MaskOverlay(Gtk.DrawingArea):
         if shape["type"] == "brush":
             cr.set_line_cap(1)
             cr.set_line_join(1)
-            for stroke_pts in local.strokes(shape):
+            for i, stroke_pts in enumerate(local.strokes(shape)):
                 pts = [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in stroke_pts]
                 cr.move_to(*pts[0])
                 for q in pts[1:]:
                     cr.line_to(*q)
                 if len(pts) == 1:
                     cr.line_to(pts[0][0] + 0.01, pts[0][1])
-            cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
-            cr.set_line_width(max(shape["size"] * rect[2] * 2, 2))
-            cr.stroke()
+                cr.set_source_rgba(1.0, 0.25, 0.25, 0.35)
+                cr.set_line_width(max(local.stroke_cfg(shape, i)[0] * rect[2] * 2, 2))
+                cr.stroke()
+            if self.pointer is not None:
+                # Lightroom's brush: the circle is the size, the outer ring is where the feathering ends
+                px, py = self.pointer
+                size = shape["size"] * rect[2]
+                core = size * shape["hardness"]
+                cr.new_path()
+                for r, alpha in ((size, 0.95), (core, 0.7)):
+                    if r < 1.5 or (r == core and size - core < 2):
+                        continue
+                    cr.arc(px, py, r, 0, 2 * math.pi)
+                    cr.set_source_rgba(0, 0, 0, 0.55)
+                    cr.set_line_width(3.5)
+                    cr.stroke_preserve()
+                    cr.set_source_rgba(1, 1, 1, alpha)
+                    cr.set_line_width(1.2)
+                    cr.stroke()
+                cr.arc(px, py, 1.5, 0, 2 * math.pi)
+                cr.set_source_rgba(1, 1, 1, 0.95)
+                cr.fill()
             return
         if shape["type"] == "path":
             nodes = shape["nodes"]

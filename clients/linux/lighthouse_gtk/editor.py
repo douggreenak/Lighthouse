@@ -1,4 +1,5 @@
 """Single-image viewer with the develop panels."""
+import copy
 import os
 import threading
 
@@ -66,7 +67,8 @@ class EditorPage(Gtk.Box):
         self._shown = 0              # newest preview on screen
         self._commit_id = 0
         self._scales = {}
-        self._undo = []              # slider values before each step, oldest first
+        self._undo = []              # (slider values, preset tag, masks and spots) before each step, oldest first
+        self._extras_base = None     # the masks and spots as they were when the last undo step closed
         self._redo = []
         self._group_id = 0           # while set, further changes join the open undo step
         self._hist = None
@@ -184,9 +186,13 @@ class EditorPage(Gtk.Box):
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
         overlay.add_overlay(self._build_crop_bar())
-        self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released)
+        self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released,
+                                     self._brush_resized)
         overlay.add_overlay(self.mask_view)
         overlay.add_controller(self.mask_view.gesture)
+        overlay.add_controller(self.mask_view.motion)
+        for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
+            adj.connect("value-changed", lambda *_a: self.mask_view.queue_draw())   # the mask moves with a panned photo
         self.spot_view = SpotOverlay(self.picture, self._spot_panel, self._spots_changed)
         overlay.add_overlay(self.spot_view)
         overlay.add_controller(self.spot_view.gesture)
@@ -195,7 +201,11 @@ class EditorPage(Gtk.Box):
                                      max_sidebar_width=340, min_sidebar_width=280,
                                      sidebar_width_fraction=0.28)
         split.set_content(overlay)
-        split.set_sidebar(self._build_panel())
+        # the side panel is the edit sliders; with Masking open it is the masks instead, so the sliders do not distract
+        self.side = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.side.add_named(self._build_panel(), "edit")
+        self.side.add_named(self._build_mask_side(), "mask")
+        split.set_sidebar(self.side)
         self._tool_buttons(header)
         panel_btn.bind_property("active", split, "show-sidebar",
                                 GObject.BindingFlags.BIDIRECTIONAL)
@@ -236,14 +246,38 @@ class EditorPage(Gtk.Box):
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start)
-        self._tools = ([("Masking", "edit-select-symbolic", self.local_panel),
-                        ("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
+        self.local_panel.on_added = lambda: self.mask_btn.set_active(True)
+        self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
                         ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         done = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         done.connect("released", lambda *_a: GLib.idle_add(self._release_focus))
         panel.add_controller(done)
         return panel
+
+    def _build_mask_side(self):
+        """The Masking panel, in the place of the edit sliders while Masking is on."""
+        head = Gtk.Box(spacing=8, margin_top=10, margin_start=16, margin_end=12)
+        head.append(Gtk.Label(label="Masking", css_classes=["title-4"], xalign=0, hexpand=True))
+        done = Gtk.Button(label="Done", css_classes=["suggested-action"], tooltip_text="Back to the edit sliders")
+        done.connect("clicked", lambda _b: self.mask_btn.set_active(False))
+        head.append(done)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(head)
+        box.append(Gtk.ScrolledWindow(child=self.local_panel, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self.local_panel.set_margin_start(16)
+        self.local_panel.set_margin_end(16)
+        return box
+
+    def _masking_toggled(self, btn):
+        on = btn.get_active()
+        self.masking = on
+        self.side.set_visible_child_name("mask" if on else "edit")
+        if on:
+            self.panel_btn.set_active(True)
+            for q in self._tool_pops:
+                q.popdown()
+        self.mask_view.queue_draw()
 
     def _release_focus(self):
         """A slider keeps the focus after a drag, which would take the arrow keys from picture navigation."""
@@ -256,6 +290,11 @@ class EditorPage(Gtk.Box):
     def _tool_buttons(self, header):
         """One top-bar button per tool; its panel opens over the photo and stays open while you work on the photo."""
         self._tool_pops = []
+        self.masking = False
+        self.mask_btn = Gtk.ToggleButton(icon_name="edit-select-symbolic", tooltip_text="Masking: paint, radial and gradient masks")
+        self.mask_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Masking"])
+        self.mask_btn.connect("toggled", self._masking_toggled)
+        header.pack_start(self.mask_btn)
         for title, icon, widget in self._tools:
             pop = Gtk.Popover(autohide=False, has_arrow=True)
             body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=8, margin_bottom=8, margin_start=10, margin_end=10)
@@ -272,7 +311,7 @@ class EditorPage(Gtk.Box):
             btn = Gtk.MenuButton(icon_name=icon, popover=pop, tooltip_text=title)
             btn.update_property([Gtk.AccessibleProperty.LABEL], [title])
             # one tool at a time
-            pop.connect("show", lambda p: [q.popdown() for q in self._tool_pops if q is not p])
+            pop.connect("show", lambda p: [q.popdown() for q in self._tool_pops if q is not p] + [self.mask_btn.set_active(False)])
             self._tool_pops.append(pop)
             header.pack_start(btn)
 
@@ -393,6 +432,10 @@ class EditorPage(Gtk.Box):
         # the scroll wheel zooms about the pointer (as in Lightroom); Shift and the wheel pans the zoomed photo, and
         # dragging pans it too. A touchpad pinch also arrives as Ctrl and a scroll on some systems
         mods = ctl.get_current_event_state()
+        # painting a mask: the wheel is the brush (size; Shift feather) and Ctrl+wheel zooms, as in Lightroom
+        if self.masking and not mods & Gdk.ModifierType.CONTROL_MASK and self.mask_view.resize_brush(
+                -dy, feather=bool(mods & Gdk.ModifierType.SHIFT_MASK)):
+            return True
         if mods & Gdk.ModifierType.SHIFT_MASK:
             return False
         self.zoom_by(-dy, *(self._pointer or (self.scroller.get_width() / 2, self.scroller.get_height() / 2)))
@@ -638,7 +681,7 @@ class EditorPage(Gtk.Box):
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
-        self._undo.append((dict(self.values), tag))
+        self._undo.append((dict(self.values), tag, self._extras_base or self._extras()))
         del self._undo[:-UNDO_LIMIT]
         self._redo.clear()
         self._sync_undo()
@@ -673,6 +716,7 @@ class EditorPage(Gtk.Box):
         self.local_panel.set_adjustments(local_adj.from_history(history))
         self.spot_panel.set_spots(spots_mod.from_history(history))
         self.spot_view.queue_draw()
+        self._extras_base = self._extras()
         nodes, kind = curve_mod.from_history(history)
         self.curve_panel.set_linked(nodes, kind)
         self.curve_panel.active = not curve_mod.is_identity(nodes)
@@ -774,7 +818,7 @@ class EditorPage(Gtk.Box):
         if self._group_id:
             GLib.source_remove(self._group_id)
         else:
-            self._undo.append((dict(self.values), None))
+            self._undo.append((dict(self.values), None, self._extras_base or self._extras()))
             del self._undo[:-UNDO_LIMIT]
             self._redo.clear()
             self._sync_undo()
@@ -782,7 +826,35 @@ class EditorPage(Gtk.Box):
 
     def _close_group(self):
         self._group_id = 0
+        self._extras_base = self._extras()      # what the next undo step goes back to
         return GLib.SOURCE_REMOVE
+
+    def _extras(self):
+        """The edits that are not sliders (masks and spots), copied, so an undo step can put them back."""
+        panel = self.local_panel
+        return {"locals": copy.deepcopy([a for a in panel.adjustments if not a.removed]),
+                "sel": panel.selected.k if panel.selected is not None else None,
+                "spots": copy.deepcopy(self.spot_panel.spots.spots)}
+
+    def _restore_extras(self, extras):
+        panel = self.local_panel
+        now = {a.k: a for a in panel.adjustments}
+        back = copy.deepcopy(extras["locals"])
+        for a in back:
+            if a.k in now:
+                a.active_ops = set(now[a.k].active_ops)     # what the engine has switched on, so it can be switched off
+        kept = {a.k for a in back}
+        gone = []
+        for k, a in now.items():
+            if k not in kept:
+                c = copy.deepcopy(a)
+                c.removed = True            # saved as switched off, then dropped
+                gone.append(c)
+        panel.restore(back + gone, extras["sel"])
+        self.spot_panel.spots.spots = copy.deepcopy(extras["spots"])
+        self.spot_panel.refresh()
+        self.spot_view.queue_draw()
+        self.mask_view.queue_draw()
 
     def _sync_undo(self):
         self.undo_btn.set_sensitive(bool(self._undo))
@@ -790,17 +862,17 @@ class EditorPage(Gtk.Box):
 
     def undo(self):
         if self._undo:
-            values, tag = self._undo.pop()
-            self._redo.append((dict(self.values), tag))
-            self._restore(values, tag and ("revert", tag))
+            values, tag, extras = self._undo.pop()
+            self._redo.append((dict(self.values), tag, self._extras()))
+            self._restore(values, tag and ("revert", tag), extras)
 
     def redo(self):
         if self._redo:
-            values, tag = self._redo.pop()
-            self._undo.append((dict(self.values), tag))
-            self._restore(values, tag and ("again", tag))
+            values, tag, extras = self._redo.pop()
+            self._undo.append((dict(self.values), tag, self._extras()))
+            self._restore(values, tag and ("again", tag), extras)
 
-    def _restore(self, values, preset=None):
+    def _restore(self, values, preset=None, extras=None):
         """Put the sliders back. `preset` is ("revert"|"again", (name, history length before))."""
         if self._group_id:
             GLib.source_remove(self._group_id)
@@ -811,6 +883,9 @@ class EditorPage(Gtk.Box):
             scale.set_value(self.values[key])
             label.set_text(s.show(self.values[key]))
         self._loading = False
+        if extras is not None and not preset:
+            self._restore_extras(extras)
+        self._extras_base = self._extras()
         self._update_dots()
         self._sync_undo()
         if preset:
@@ -885,7 +960,8 @@ class EditorPage(Gtk.Box):
         try:
             res = fut.result()
         except EngineError as e:
-            self.status.set_text(str(e))
+            if not self.window._engine_gone:        # the window shows one error for a stopped engine
+                self.status.set_text(str(e))
             return GLib.SOURCE_REMOVE
         info = (self._req_info or {}).pop(seq, None)
         if info and not res.cancelled and not res.is_error and info[1] <= self.fit_size():
@@ -1307,6 +1383,8 @@ class EditorPage(Gtk.Box):
             len(found[:room]), "" if len(found[:room]) == 1 else "s"))
 
     def _spots_changed(self):
+        if not self._loading:
+            self._checkpoint()
         self.spot_view.queue_draw()
         self._request_preview(self._draft_size())
         self._schedule_settle()
@@ -1317,10 +1395,10 @@ class EditorPage(Gtk.Box):
         self.spot_view.queue_draw()
 
     def local_panel_adjustment(self):
-        """The mask to draw on the picture: the selected local adjustment, unless the picture is zoomed or panned."""
+        """The mask to draw on the picture while Masking is open: the selected local adjustment, zoomed or not."""
         if self.cropping:
             return None
-        if self.zoomed or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
+        if not self.masking or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
             return None
         a = self.local_panel.selected
         return a if a is not None and not a.removed else None
@@ -1334,8 +1412,13 @@ class EditorPage(Gtk.Box):
     def _mask_released(self):
         self.local_panel.refresh()
 
+    def _brush_resized(self, a):
+        self.local_panel.sync_brush(a)
+
     def _local_changed(self, removed=False):
         """A local adjustment was added, moved or removed: preview it and save it shortly."""
+        if not self._loading:
+            self._checkpoint()
         self.mask_view.queue_draw()
         self._request_preview(self._draft_size())
         self._schedule_settle()
@@ -1359,6 +1442,15 @@ class EditorPage(Gtk.Box):
             self._last_step = now
             self.window.open_neighbor(self.photo, -1 if keyval in (Gdk.KEY_Left, Gdk.KEY_Up) else 1)
         return True
+
+    def engine_gone(self):
+        """The engine stopped: nothing more is sent to it, and the window says so."""
+        for attr in ("_commit_id", "_settle_id"):
+            if getattr(self, attr):
+                GLib.source_remove(getattr(self, attr))
+                setattr(self, attr, 0)
+        self.spinner.set_visible(False)
+        self.status.set_visible(False)      # "the engine stopped" in the corner would only repeat the window's error
 
     def close(self):
         """Called when the editor leaves the window: drop handlers, save a pending edit."""

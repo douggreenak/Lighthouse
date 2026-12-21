@@ -189,7 +189,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.nav = Adw.NavigationView()
         self.nav.add(Adw.NavigationPage(title="Lighthouse", child=split))
         self.toasts = Adw.ToastOverlay(child=self.nav)
-        self.set_content(self.toasts)
+        self.crash_layer = Gtk.Overlay(child=self.toasts)       # the full-window error for a stopped engine goes here
+        self.set_content(self.crash_layer)
         self.connect("close-request", self._on_close)
         wkeys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         wkeys.connect("key-pressed", self._on_window_key)
@@ -1837,19 +1838,39 @@ class LibraryWindow(Adw.ApplicationWindow):
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
 
     def _engine_died(self):
-        """The engine stopped on its own (a crash): say so once and offer to start it again. Ratings and edits made
-        before are in the library, which the engine writes as it goes."""
+        """The engine stopped on its own (a crash): cover the whole window with one error, so nothing is edited against
+        an engine that is gone. Ratings and edits made before are in the library, which the engine writes as it goes."""
         if self._engine_gone:
             return GLib.SOURCE_REMOVE
         self._engine_gone = True
-        dlg = Adw.AlertDialog(heading="Lighthouse's engine stopped",
-                              body="Ratings and edits made before this are saved in your library (an edit from the last second may not be). Restart to carry on; this window closes.")
-        dlg.add_response("quit", "Close")
-        dlg.add_response("restart", "Restart")
-        dlg.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
-        dlg.set_default_response("restart")
-        dlg.connect("response", lambda _d, r: self._restart_project() if r == "restart" else None)
-        dlg.present(self)
+        if self.editor is not None:
+            self.editor.engine_gone()
+        page = Adw.StatusPage(icon_name="dialog-error-symbolic", title="Lighthouse's engine stopped",
+                              description="Ratings and edits made before this are saved in your library (an edit "
+                                          "from the last second may not be). Restart to carry on.")
+        detail = getattr(self.engine, "death_reason", "") or "The engine closed without saying why."
+        text = Gtk.Label(label=detail, selectable=True, wrap=True, xalign=0, css_classes=["monospace", "dim-label"],
+                         max_width_chars=70)
+        more = Gtk.Expander(label="Details", child=Gtk.ScrolledWindow(child=text, max_content_height=180,
+                                                                      propagate_natural_height=True,
+                                                                      hscrollbar_policy=Gtk.PolicyType.NEVER),
+                            halign=Gtk.Align.CENTER)
+        restart = Gtk.Button(label="Restart", css_classes=["suggested-action", "pill"], halign=Gtk.Align.CENTER)
+        quit_ = Gtk.Button(label="Close", css_classes=["pill"], halign=Gtk.Align.CENTER)
+        row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        row.append(quit_)
+        row.append(restart)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, valign=Gtk.Align.CENTER)
+        box.append(page)
+        box.append(more)
+        box.append(row)
+        # opaque and over everything, the header bars too; the window's own colors
+        cover = Adw.Bin(child=box, css_classes=["background", "engine-error"], hexpand=True, vexpand=True)
+        self.crash_layer.add_overlay(cover)
+        self.toasts.set_sensitive(False)        # nothing underneath takes a key or a click any more
+        restart.connect("clicked", lambda _b: self._restart_project())
+        quit_.connect("clicked", lambda _b: self.close())
+        restart.grab_focus()
         return GLib.SOURCE_REMOVE
 
     def _restart_project(self):

@@ -60,8 +60,12 @@ class App(Adw.Application):
         mv._grab = None
         ed.local_panel.select(ed.local_panel.adjustments[0])           # the gradient
         assert ed.local_panel_adjustment().kind == "gradient"
+        fit_rect = mv._rect()
         ed.set_zoom(True)
-        assert ed.local_panel_adjustment() is None, "no overlay while zoomed"
+        pump(800)
+        assert ed.local_panel_adjustment().kind == "gradient", "the mask stays while zoomed"
+        zr = mv._rect()
+        assert zr[2] > fit_rect[2] * 1.05 or zr[3] > fit_rect[3] * 1.05, (fit_rect, zr)    # follows the zoomed photo
         ed.set_zoom(False)
         pump(500)
         if shot:

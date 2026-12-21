@@ -9,8 +9,10 @@ import collections
 import json
 import os
 import shutil
+import signal
 import subprocess
 import threading
+import time
 from concurrent.futures import Future
 
 
@@ -72,6 +74,7 @@ class Engine:
         self._pending = {}
         self._lock = threading.Lock()
         self._closed = False
+        self.death_reason = ""     # what is known about why the engine stopped, once it has
         self._shutdown = False      # set when the owner closes the engine on purpose
         self.on_died = None         # called once, from the reader thread, when the engine stops without being asked
         # called from the reader thread with (what, imgids) when the library changes: what is a list of
@@ -145,37 +148,81 @@ class Engine:
         return outer
 
     def _read_loop(self):
-        for raw in self._proc.stdout:
-            try:
-                msg = json.loads(raw)
-            except ValueError:
-                continue
-            if msg.get("method") == "notifications/lighthouse/changed" and self.on_change:
-                params = msg.get("params") or {}
+        try:
+            for raw in self._proc.stdout:
                 try:
-                    self.on_change(list(params.get("what", [])), list(params.get("imgids", [])))
-                except Exception:   # a bad listener must not stop the replies
-                    pass
-                continue
+                    self._handle(raw)
+                except Exception:   # noqa: BLE001 - one bad line must not end the reader: every waiting request would hang
+                    continue
+        except (OSError, ValueError):
+            pass
+        finally:
+            # stdout closed: fail whatever is still waiting
             with self._lock:
-                fut = self._pending.pop(msg.get("id"), None)
-            if fut is None:
-                continue
-            if "error" in msg:
-                fut.set_exception(EngineError(msg["error"].get("message", "error")))
-            else:
-                fut.set_result(msg.get("result"))
-        # stdout closed: fail whatever is still waiting
-        with self._lock:
-            self._closed = True
-            waiting, self._pending = self._pending, {}
-        for fut in waiting.values():
-            fut.set_exception(EngineError("the engine stopped"))
-        if not self._shutdown and self.on_died:
+                self._closed = True
+                waiting, self._pending = self._pending, {}
+            for fut in waiting.values():
+                if not fut.done():
+                    fut.set_exception(EngineError("the engine stopped"))
+            if not self._shutdown:
+                self._record_death()
+                if self.on_died:
+                    try:
+                        self.on_died()
+                    except Exception:       # noqa: BLE001 - a bad listener must not hide the end of the reader
+                        pass
+
+    def _handle(self, raw):
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(msg, dict):
+            return
+        if msg.get("method") == "notifications/lighthouse/changed" and self.on_change:
+            params = msg.get("params") or {}
             try:
-                self.on_died()
-            except Exception:       # noqa: BLE001 - a bad listener must not hide the end of the reader
+                self.on_change(list(params.get("what", [])), list(params.get("imgids", [])))
+            except Exception:   # a bad listener must not stop the replies
                 pass
+            return
+        with self._lock:
+            fut = self._pending.pop(msg.get("id"), None)
+        if fut is None:
+            return
+        if "error" in msg:
+            err = msg["error"]
+            fut.set_exception(EngineError(err.get("message", "error") if isinstance(err, dict) else str(err)))
+        else:
+            fut.set_result(msg.get("result"))
+
+    @property
+    def alive(self):
+        return not self._closed and self._proc.poll() is None
+
+    def _record_death(self):
+        """Keep how the engine ended: the exit status and its last words, in `death_reason` and in a log beside the library."""
+        try:
+            code = self._proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            code = None
+        time.sleep(0.2)             # the last lines on stderr are still arriving
+        tail = "\n".join(l for l in self._errlines if l.strip())[-1500:]
+        if code is None:
+            how = "The engine stopped answering."
+        elif code < 0:
+            try:
+                how = "The engine was ended by signal %s (%s)." % (-code, signal.Signals(-code).name)
+            except ValueError:
+                how = "The engine was ended by signal %d." % -code
+        else:
+            how = "The engine exited with status %d." % code
+        self.death_reason = how + (("\n\n" + tail) if tail else "")
+        try:
+            with open(os.path.join(self.configdir, "engine-crash.log"), "a", encoding="utf-8") as f:
+                f.write("%s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.death_reason.replace("\n", "\n    ")))
+        except OSError:
+            pass
 
     def close(self):
         self._shutdown = True

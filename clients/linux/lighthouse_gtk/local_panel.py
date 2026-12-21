@@ -21,6 +21,8 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     scalekeys.attach(scale)
 
     def moved(s):
+        if getattr(box, "quiet", False):
+            return
         v = s.get_value()
         shown.set_text(("%+.*f" % (decimals, v) if lo < 0 < hi else "%.*f" % (decimals, v)) + unit)
         on_change(v)
@@ -28,6 +30,7 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     shown.set_text(("%+.*f" % (decimals, value) if lo < 0 < hi else "%.*f" % (decimals, value)) + unit)
     box.append(head)
     box.append(scale)
+    box.scale = scale
     return box
 
 
@@ -39,6 +42,8 @@ class LocalPanel(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
         self.on_selected = selected or (lambda: None)
+        self.on_added = lambda: None     # called when the user adds a mask, so the editor can open masking
+        self._brush_rows = {}            # id(adjustment) -> {"size": row, "hardness": row}
         self.on_subject = subject
         self.selected = None             # the adjustment whose mask is drawn on the picture
         self.adjustments = []
@@ -73,6 +78,25 @@ class LocalPanel(Gtk.Box):
         self._rebuild()
         self.on_selected()
 
+    def restore(self, adjustments, selected_k=None):
+        """Put back a state saved for undo (it may include removed adjustments, which the next save switches off)."""
+        self.adjustments = list(adjustments)
+        live = [a for a in self.adjustments if not a.removed]
+        self.selected = next((a for a in live if a.k == selected_k), live[0] if live else None)
+        self._rebuild()
+        self.on_selected()
+
+    def sync_brush(self, a):
+        """The wheel changed a brush's size or feather on the picture: show it in the sliders."""
+        rows = self._brush_rows.get(id(a))
+        if not rows:
+            return
+        for key, scale in (("size", 100), ("hardness", 100)):
+            row = rows[key]
+            row.quiet = True
+            row.scale.set_value(a.shape[key] * scale)
+            row.quiet = False
+
     def select(self, a):
         if self.selected is not a:
             self.selected = a
@@ -97,6 +121,7 @@ class LocalPanel(Gtk.Box):
         self.selected = a
         self._rebuild()
         self.on_selected()
+        self.on_added()
         self.changed()
         return True
 
@@ -114,6 +139,7 @@ class LocalPanel(Gtk.Box):
             self.cards.remove(child)
             child = self.cards.get_first_child()
         self._cards = {}
+        self._brush_rows = {}
         for a in self.adjustments:
             if not a.removed:
                 card = self._card(a)
@@ -155,14 +181,18 @@ class LocalPanel(Gtk.Box):
             return apply
 
         if a.kind == "brush":
-            hint = ("Paint on the photo with the mouse." if not a.shape["points"]
-                    else "Paint on the photo to extend the stroke.")
+            hint = ("Paint on the photo with the mouse. Scroll to change the brush size, Shift+scroll the feather, "
+                    "Ctrl+scroll to zoom." if not a.shape["points"]
+                    else "Paint to add to the mask. Scroll changes the size of the next stroke; Ctrl+scroll zooms.")
             inner.append(Gtk.Label(label=hint, xalign=0, wrap=True, css_classes=["dim-label"]))
-            inner.append(_row("Brush size", 1, 50, 1, a.shape["size"] * 100, shape("size", None, 0.01), 0, "%"))
-            inner.append(_row("Hardness", 0, 100, 1, a.shape["hardness"] * 100, shape("hardness", None, 0.01), 0, "%"))
+            size_row = _row("Brush size", 0.5, 50, 0.5, a.shape["size"] * 100, shape("size", None, 0.01), 1, "%")
+            hard_row = _row("Hardness", 0, 100, 1, a.shape["hardness"] * 100, shape("hardness", None, 0.01), 0, "%")
+            self._brush_rows[id(a)] = {"size": size_row, "hardness": hard_row}
+            inner.append(size_row)
+            inner.append(hard_row)
             inner.append(_row("Flow", 0, 100, 1, a.shape["density"] * 100, shape("density", None, 0.01), 0, "%"))
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
-            clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), self.refresh(), self.on_selected(), self.changed()))
+            clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), a.shape.pop("cfg", None), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)
         elif a.kind == "path":
             inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "

@@ -2,6 +2,15 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.42
+
+- **Linux: Masking works like Lightroom Classic's.** The brush shows two circles around the pointer: the size, and an outer ring where the feathering ends. The mouse wheel makes the brush bigger or smaller, Shift+wheel changes the feather, and Ctrl+wheel zooms. A stroke keeps the size it was painted with, so resizing the brush changes the next stroke and not the ones already there.
+- **Linux: the mask stays when you zoom.** The mask and its handles are drawn over the zoomed photo and follow it as it pans, and you can paint on the zoomed photo.
+- **Linux: Masking takes the side panel.** The Masking button in the top bar replaces the edit sliders on the right with the masks until you press Done, so the sliders are out of the way while you paint.
+- **Linux: Ctrl+Z covers masks.** Adding, moving, painting, removing and changing a mask or a spot is now an undo step (and redo); before, undo only knew about the sliders, so it undid something else.
+- **Linux: a stopped engine is one full-window error.** The whole window is covered by a message with the reason (the exit status or signal and the engine's last words, also kept in `engine-crash.log` in the library's folder) and Restart and Close buttons. The small "engine not running" text in the corner no longer appears.
+- **Linux: a steadier engine connection.** A reply the app cannot read no longer stops the reader thread and leaves requests waiting for ever.
+
 ## 1.0.41
 
 - **Linux: the mouse wheel never edits a photo.** Scrolling a long develop panel changed every slider the pointer passed over, and so edited the photo without the user meaning to. A plain wheel turn over a slider now scrolls the panel; Ctrl+wheel nudges the slider.
