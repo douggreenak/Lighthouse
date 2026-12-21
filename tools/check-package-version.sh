@@ -13,7 +13,7 @@ for f in "$@"; do
       meta=$(sed -n "s/^META='\s*\([0-9]*\)'.*/\1/p" "$f" | head -1)
       found=$(tail -c +$((head + meta + 1)) "$f" | xz -dc | tar -xO "./$inner" | sed -n 's/^__version__ = "\(.*\)"/\1/p') ;;
     *.AppImage)
-      tmp=$(mktemp -d); (cd "$tmp" && "$(readlink -f "$f")" --appimage-extract "$inner" >/dev/null)
+      img=$(readlink -f "$f"); tmp=$(mktemp -d); (cd "$tmp" && "$img" --appimage-extract "$inner" >/dev/null)
       found=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$tmp/squashfs-root/$inner"); rm -rf "$tmp" ;;
     *) echo "skipping $f"; continue ;;
   esac
