@@ -73,10 +73,10 @@ class SubjectFlow:
         dlg.add_response("hide", "Hide")
         engine = self.editor.engine
 
-        def progress(_what, mid, fraction):
+        def progress(mid, fraction):
             if mid == model["id"]:
                 GLib.idle_add(lambda: (bar.set_fraction(fraction), bar.set_text("%d%%" % round(fraction * 100)), False)[-1])
-        engine.on_progress = progress
+        engine.progress["download_ai_model"] = progress
         pulse = GLib.timeout_add(250, lambda: (bar.pulse() if bar.get_fraction() == 0 else None, True)[-1])
         self.bar = bar
         fut = engine.call("download_ai_model", model=model["id"])
@@ -84,7 +84,7 @@ class SubjectFlow:
         def done(f):
             def finish():
                 GLib.source_remove(pulse)
-                engine.on_progress = None
+                engine.progress.pop("download_ai_model", None)
                 dlg.force_close()
                 self._downloaded(f)
                 return False

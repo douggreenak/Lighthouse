@@ -4,8 +4,11 @@
 the catalog, is `Holiday.library/` next to it. Moving the two together moves the project. A list of recent projects
 is kept apart from any project, in the user's config directory. Free of GTK so it can be tested without a display.
 """
+import hashlib
 import json
 import os
+import re
+import shutil
 import time
 
 EXTENSION = ".lighthouse"
@@ -18,13 +21,59 @@ class ProjectError(Exception):
 
 
 class Project:
-    def __init__(self, path, name, library):
+    def __init__(self, path, name, library, remote=None):
         self.path = path            # the project file
         self.name = name
         self.configdir = library    # the engine's config directory (an absolute path)
+        # on a network share the catalog is a database, and a database does not work over SMB or NFS (file locks that
+        # do not lock, writes that arrive late). The engine uses a copy on this computer's disk, `configdir`, and the
+        # copy on the share, `remote`, is brought up to date when the project is closed; see prepare() and push()
+        self.remote = remote
 
     def __repr__(self):
         return "Project(%r)" % self.path
+
+
+NETWORK_FS = {"nfs", "nfs3", "nfs4", "cifs", "smb", "smb2", "smb3", "smbfs", "afs", "ceph", "9p", "ncpfs", "davfs",
+              "fuse.sshfs", "fuse.davfs", "fuse.rclone", "fuse.gvfsd-fuse", "fuse.smbnetfs", "fuse.s3fs", "fuse.curlftpfs",
+              "fuse.cifs", "lustre", "glusterfs", "fuse.glusterfs", "afpfs", "webdav", "fuse.afpfs"}
+
+
+def _mounts():
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                bits = line.split()
+                if len(bits) >= 3:
+                    yield bits[1].replace("\\040", " "), bits[2]
+    except OSError:
+        return
+
+
+def is_network_path(path):
+    """True when `path` is on a network share: a mounted SMB, NFS, SSHFS or gvfs location, or a Windows UNC path.
+    LIGHTHOUSE_FORCE_NETWORK=1 says yes to everything (for tests)."""
+    if os.environ.get("LIGHTHOUSE_FORCE_NETWORK") == "1":
+        return True
+    if path.startswith("\\\\") or path.startswith("//"):
+        return True                         # a Windows UNC path
+    path = os.path.realpath(path) if os.path.exists(os.path.dirname(os.path.abspath(path))) else os.path.abspath(path)
+    if path.startswith("\\\\") or re.match(r"^/run/user/\d+/gvfs/", path) or "/.gvfs/" in path:
+        return True
+    best, kind = "", ""
+    for mount, fstype in _mounts():
+        if (path == mount or path.startswith(mount.rstrip("/") + "/")) and len(mount) >= len(best):
+            best, kind = mount, fstype
+    return kind in NETWORK_FS
+
+
+def work_dir(path):
+    """Where the engine keeps the catalog of a project that is on a network share: on this computer's disk."""
+    base = os.environ.get("LIGHTHOUSE_DATA_DIR") or os.path.join(
+        os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "lighthouse")
+    stem = os.path.splitext(os.path.basename(path))[0]
+    key = hashlib.sha1(os.path.abspath(path).encode("utf-8", "replace")).hexdigest()[:10]
+    return os.path.join(base, "network-libraries", "%s-%s.library" % (stem, key))
 
 
 def _library_dir(path):
@@ -52,7 +101,14 @@ def create(path, name=None):
                        "library": library}, f, indent=2)
     except OSError as e:
         raise ProjectError("Could not create the project: %s" % (e.strerror or e)) from e
-    return Project(path, name, os.path.join(os.path.dirname(path), library))
+    remote = os.path.join(os.path.dirname(path), library)
+    if is_network_path(path):
+        try:
+            os.makedirs(work_dir(path), exist_ok=True)
+        except OSError as e:
+            raise ProjectError("Could not create the project: %s" % (e.strerror or e)) from e
+        return Project(path, name, work_dir(path), remote)
+    return Project(path, name, remote)
 
 
 def load(path):
@@ -75,8 +131,105 @@ def load(path):
     library = data.get("library") or _library_dir(path)
     if os.path.isabs(library) or ".." in library.replace("\\", "/").split("/"):
         raise ProjectError("%s names a library outside its folder" % os.path.basename(path))
-    return Project(path, data.get("name") or os.path.splitext(os.path.basename(path))[0],
-                   os.path.join(os.path.dirname(path), library))
+    name = data.get("name") or os.path.splitext(os.path.basename(path))[0]
+    remote = os.path.join(os.path.dirname(path), library)
+    if is_network_path(path):
+        return Project(path, name, work_dir(path), remote)
+    return Project(path, name, remote)
+
+
+# -- a project on a network share ---------------------------------------------------------------------------------
+STAMP = ".lighthouse-sync.json"
+_DB_FILES = ("data.db", "library.db")
+
+
+def _is_state_file(name):
+    """The files that make up a library's state: not caches, backups, locks or the engine's own scratch."""
+    return not (name.startswith(".") and name != STAMP) and "lock" not in name.lower() and not name.endswith(".tmp-lh")
+
+
+def _signature(folder):
+    """What the catalog databases in `folder` look like now: (name, size, mtime in whole seconds) of each."""
+    sig = []
+    for name in _DB_FILES:
+        try:
+            st = os.stat(os.path.join(folder, name))
+        except OSError:
+            continue
+        sig.append([name, st.st_size, int(st.st_mtime)])
+    return sig
+
+
+def _copy_files(src, dst):
+    """Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one."""
+    os.makedirs(dst, exist_ok=True)
+    for name in sorted(os.listdir(src)):
+        full = os.path.join(src, name)
+        if name == STAMP or not os.path.isfile(full) or not _is_state_file(name):
+            continue
+        tmp = os.path.join(dst, name + ".tmp-lh")
+        shutil.copy2(full, tmp)
+        os.replace(tmp, os.path.join(dst, name))
+
+
+def _read_stamp(folder):
+    try:
+        with open(os.path.join(folder, STAMP), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_stamp(project):
+    with open(os.path.join(project.configdir, STAMP), "w", encoding="utf-8") as f:
+        json.dump({"remote": _signature(project.remote), "local": _signature(project.configdir),
+                   "synced": int(time.time())}, f)
+
+
+def prepare(project):
+    """Before the engine opens a project that is on a network share: make sure the copy on this computer's disk is the
+    right one. Returns a sentence to tell the user when something needed their attention, else None. Projects on a local
+    disk need nothing. Raises ProjectError when the share cannot be read."""
+    if not project.remote:
+        return None
+    try:
+        os.makedirs(project.configdir, exist_ok=True)
+        remote_sig = _signature(project.remote)
+        stamp = _read_stamp(project.configdir)
+        local_sig = _signature(project.configdir)
+        if not remote_sig:
+            return None                                    # nothing on the share yet: the local copy is the project
+        if not stamp or not local_sig:
+            _copy_files(project.remote, project.configdir)       # first time on this computer
+        elif remote_sig == stamp.get("remote"):
+            return None                                    # the share is as it was: this computer's copy is current
+        elif local_sig == stamp.get("local"):
+            _copy_files(project.remote, project.configdir)       # changed on the share only: take it
+        else:
+            # edited on both sides since they last met: the share's wins, and what was here is kept beside it
+            aside = "%s.conflict-%s" % (project.configdir.rstrip("/\\"), time.strftime("%Y%m%d-%H%M%S"))
+            shutil.copytree(project.configdir, aside, ignore=shutil.ignore_patterns("cache", "backups"))
+            _copy_files(project.remote, project.configdir)
+            _write_stamp(project)
+            return ("This project was changed on the share by someone else while it was edited here. The share's version "
+                    "is open; the version from this computer is kept in %s" % aside)
+        _write_stamp(project)
+    except OSError as e:
+        raise ProjectError("Could not read the project on the network share: %s" % (e.strerror or e)) from e
+    return None
+
+
+def push(project):
+    """After the engine has closed: write this computer's copy of the library back to the share. True when written."""
+    if not project.remote:
+        return False
+    try:
+        _copy_files(project.configdir, project.remote)
+        _write_stamp(project)
+    except OSError:
+        return False        # the share is away: the copy here stays, and the next time the project is opened pushes it
+    return True
 
 
 class Recents:

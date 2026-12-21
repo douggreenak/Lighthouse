@@ -12,7 +12,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 from . import __version__  # noqa: E402
 from .app_text import describe_photo, rating_text  # noqa: E402
 from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
-from . import filters  # noqa: E402
+from . import cards, filters, render_cache  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
 from .engine import Engine, EngineError  # noqa: E402
@@ -1345,20 +1345,13 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     # -- the next photos, rendered ahead --------------------------------
     _edit_count = 0
-    _CACHE_MAX_PHOTOS = 40          # however much memory there is: past this the renders cost more than they save
+    _CACHE_MAX_PHOTOS = 60          # past this the renders cost more (network reads) than they save
 
-    @staticmethod
-    def _cache_budget():
-        """Bytes of rendered pictures worth keeping: a fifth of the memory that is free now (a floor of 192 MB, a
-        ceiling of 3 GB), so a computer with plenty of RAM keeps many photos and a small one keeps a few."""
-        try:
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    if line.startswith("MemAvailable:"):
-                        return int(min(max(int(line.split()[1]) * 1024 * 0.2, 192 << 20), 3 << 30))
-        except (OSError, ValueError):
-            pass
-        return 512 << 20
+    def _cache_budget(self):
+        """Bytes of rendered pictures worth keeping: they are files on the local disk (see render_cache), not memory,
+        so this is a tenth of the free disk space (256 MB to 4 GB)."""
+        cache = getattr(self, "_pre_cache", None)
+        return render_cache.disk_budget(os.path.dirname(cache.path) if cache is not None else render_cache.default_dir())
 
     def _position(self, photo):
         return next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
@@ -1366,15 +1359,11 @@ class LibraryWindow(Adw.ApplicationWindow):
     def cached_preview(self, photo):
         """The picture kept for `photo` (PNG bytes), or None."""
         c = getattr(self, "_pre_cache", None)
-        entry = c.get(photo.imgid) if c else None
-        if entry is None:
-            return None
-        c.move_to_end(photo.imgid)
-        return entry
+        return c.get(photo.imgid) if c is not None else None
 
     def drop_cached_preview(self, photo=None):
         c = getattr(self, "_pre_cache", None)
-        if c:
+        if c is not None:
             c.pop(photo.imgid, None) if photo is not None else c.clear()
 
     def _prefetch_order(self, pos, reach):
@@ -1392,17 +1381,15 @@ class LibraryWindow(Adw.ApplicationWindow):
         many as memory allows. The engine renders them in a pipeline of its own, so the open photo is not disturbed;
         a kept picture is dropped when its photo is edited. One at a time, and only once the open photo is on screen.
         The pictures are the same lossless renders the editor would ask for itself."""
-        import collections
         if not hasattr(self, "_pre_cache"):
-            self._pre_cache = collections.OrderedDict()
+            self._pre_cache = render_cache.RenderCache()
             self._pre_busy = False
         if self._pre_busy:
             return
         pos = self._position(photo)
         if pos is None:
             return
-        have = sum(len(v) for v in self._pre_cache.values())
-        avg = have / len(self._pre_cache) if self._pre_cache else size * size * 2.5
+        avg = self._pre_cache.average() or size * size * 2.5
         fits = int(self._cache_budget() // max(avg, 1))
         keep = max(6, min(fits, self._CACHE_MAX_PHOTOS))
         todo = [self.store.get_item(j) for j in self._prefetch_order(pos, keep // 2 + 1)]
@@ -1429,7 +1416,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._pre_cache[target.imgid] = png
             keep, budget = getattr(self, "_pre_keep", 6), self._cache_budget()
             over = len(self._pre_cache) > keep or (len(self._pre_cache) > 6 and
-                                                   sum(len(v) for v in self._pre_cache.values()) > budget)
+                                                   self._pre_cache.total() > budget)
             if over and self.editor is not None:
                 where = {self.store.get_item(i).imgid: i for i in range(self.store.get_n_items())}
                 here = where.get(self.editor.photo.imgid)
@@ -1437,7 +1424,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                     # let the one farthest from the open photo go
                     self._pre_cache.pop(max(self._pre_cache, key=lambda k: abs(where.get(k, 10 ** 9) - here)))
                     over = len(self._pre_cache) > keep or (len(self._pre_cache) > 6 and
-                                                           sum(len(v) for v in self._pre_cache.values()) > budget)
+                                                           self._pre_cache.total() > budget)
         if self.editor is not None and self.editor.photo is photo:
             self.prefetch_neighbors(photo, size)       # the next one in line
         return GLib.SOURCE_REMOVE
@@ -1715,8 +1702,54 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.reload()
 
     def _on_import(self, _btn):
-        dlg = Gtk.FileDialog(title="Import photos from a folder")
-        dlg.select_folder(self, None, self._import_chosen)
+        """Ask whether to import a folder of pictures or individual pictures, then show the matching chooser."""
+        mode = prefs.get("import_mode", "folder")
+        folder = Gtk.CheckButton(label="A folder of pictures (and the folders inside it)", active=mode != "files")
+        files = Gtk.CheckButton(label="Individual pictures", group=folder, active=mode == "files")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(folder)
+        box.append(files)
+        dlg = Adw.AlertDialog(heading="Import photos", body="What do you want to import?")
+        dlg.set_extra_child(box)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("choose", "Choose…")
+        dlg.set_response_appearance("choose", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("choose")
+
+        def answered(_d, response):
+            if response != "choose":
+                return
+            prefs.put("import_mode", "files" if files.get_active() else "folder")
+            if files.get_active():
+                self._choose_pictures()
+            else:
+                chooser = Gtk.FileDialog(title="Import photos from a folder")
+                chooser.select_folder(self, None, self._import_chosen)
+        dlg.connect("response", answered)
+        dlg.present(self)
+
+    def _choose_pictures(self):
+        chooser = Gtk.FileDialog(title="Import individual pictures")
+        flt = Gtk.FileFilter(name="Pictures")
+        for ext in sorted(cards.PICTURE_EXTENSIONS):
+            flt.add_suffix(ext[1:])
+        every = Gtk.FileFilter(name="All files")
+        every.add_pattern("*")
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        store.append(every)
+        chooser.set_filters(store)
+        chooser.set_default_filter(flt)
+        chooser.open_multiple(self, None, self._pictures_chosen)
+
+    def _pictures_chosen(self, dlg, result):
+        try:
+            chosen = dlg.open_multiple_finish(result)
+        except GLib.Error:
+            return
+        paths = [f.get_path() for f in chosen if f.get_path()]
+        if paths:
+            self.import_paths(paths)
 
     def _import_chosen(self, dlg, result):
         try:
@@ -1797,13 +1830,30 @@ class LibraryWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def import_folder(self, folder):
+        self._import(folder=folder, recursive=True)
+
+    def import_paths(self, paths):
+        """Import just these pictures."""
+        self._import(paths=list(paths))
+
+    def _import(self, **args):
         self.count_label.set_text("Importing...")
         self.busy_begin()
-        self.engine.call("import_images", folder=folder, recursive=True).add_done_callback(
-            lambda _f: GLib.idle_add(self._import_finished))
 
-    def _import_finished(self):
+        def note(_id, fraction):
+            GLib.idle_add(lambda: (self.count_label.set_text("Importing… %d%%" % round(fraction * 100)), False)[-1])
+        self.engine.progress["import_images"] = note
+        self.engine.call("import_images", **args).add_done_callback(lambda f: GLib.idle_add(self._import_finished, f))
+
+    def _import_finished(self, fut=None):
+        self.engine.progress.pop("import_images", None)
         self.busy_end()
+        try:
+            res = fut.result() if fut is not None else None
+            if res is not None and not res.is_error and res.json.get("failed"):
+                self.toast("%d of the pictures could not be imported" % res.json["failed"])
+        except Exception:   # noqa: BLE001 - the library is refreshed either way
+            pass
         self.refresh()
         return GLib.SOURCE_REMOVE
 
@@ -1966,9 +2016,13 @@ class LibraryWindow(Adw.ApplicationWindow):
         if self.editor is not None:
             self.editor.close()
         self.loader.stop()
+        if getattr(self, "_pre_cache", None) is not None:
+            self._pre_cache.close()     # a temporary cache: gone with the window
         if self._cards is not None:
             self._cards.stop()
-        self.engine.close_async()      # not waited for: the window goes at once
+        project = getattr(self, "project", None)
+        # a project on a network share is copied back there once the engine has let go of it; not waited for either
+        self.engine.close_async(after=(lambda: projects.push(project)) if project is not None and project.remote else None)
         return False
 
 
@@ -2023,8 +2077,17 @@ class LighthouseApp(Adw.Application):
         self.welcome.present()
 
     def open_project(self, project):
+        note = None
         try:
+            note = projects.prepare(project)           # a network project: this computer's copy of the library first
             engine = Engine(project.configdir)
+        except projects.ProjectError as e:
+            host = self.welcome or Adw.ApplicationWindow(application=self, default_width=560, default_height=360)
+            host.present()
+            dlg = Adw.AlertDialog(heading="Lighthouse could not open the project", body=str(e))
+            dlg.add_response("ok", "OK")
+            dlg.present(host)
+            return
         except EngineError as e:
             dlg = Adw.AlertDialog(heading="Lighthouse could not start its engine", body=str(e))
             dlg.add_response("ok", "OK")
@@ -2037,6 +2100,10 @@ class LighthouseApp(Adw.Application):
             self.recents.add(project)
         win = LibraryWindow(self, engine, project)
         win.present()
+        if note:
+            win.toast(note)
+        elif project.remote:
+            win.toast("This project is on a network share: Lighthouse works on a copy on this computer and updates the share when you close it")
         if self.welcome is not None:
             self.welcome.close()
         engine.call("backup_library", if_older_than_hours=24, keep=10)   # a daily copy of the library database

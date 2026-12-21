@@ -2,6 +2,30 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.46
+
+Masks (Linux client; the engine parts work for every client)
+- **Alt erases.** Hold Alt while painting a brush stroke to take away from the mask instead of adding to it. The brush circles turn blue and dashed while Alt is held. Erasing works on the engine side too: any shape in a mask may carry `"op": "subtract"`.
+- **One shade of red.** Strokes that overlap are shown as one flat red, not darker and darker.
+- **Strengthen mask by overlapping** is a new checkbox, off by default. Off, overlapping strokes count as the strongest of them (as before); on, each pass makes the mask stronger. The engine takes `"strengthen": true` in the mask.
+- **Feathering is visible.** The red indicator has a soft, fuzzy edge as wide as the feather (the space between the two brush circles).
+- **Smooth strokes.** Strokes follow a smooth curve through all the pointer positions of a frame, not straight lines between a few of them.
+- **Smaller brush.** The brush can be as small as 1 pixel (the engine accepts radii down to 0.02% of the picture width).
+- **The brush keeps its size on screen when you zoom.** Its size is set in pixels, so zooming in lets you paint finer detail with the same brush.
+- **Cancel** next to Done in Masking throws away everything done since Masking was opened.
+
+AI
+- **Select subject is much better with small objects.** When the first pass finds something small, the engine looks again at just that part of the picture at the photo's own resolution and outlines it from there. A 110 x 70 pixel object in a 4000 x 3000 photo is now outlined to within a pixel or two, not as a blob around it.
+- **A progress bar for the model download.** The engine reports its progress (`notifications/lighthouse/progress`) and the app shows it in a dialog.
+
+Network shares
+- **Projects can be saved on a network share.** The catalog is a database, which does not work over SMB or NFS, so on a share Lighthouse works on a copy on this computer's disk and copies it back to the share when you close the project. Opening on another computer takes the share's version; if both sides changed, the share's is opened and yours is kept beside it, and you are told.
+- **Import asks what to import:** a folder of pictures (with the folders inside it) or individual pictures, and shows its progress.
+- **Importing from a share is faster.** Readers fetch the next files while the import works on the current one, and the path of each file is no longer resolved twice (each lookup is a round trip on a share).
+- **Less memory, more speed over the network.** The pictures kept ready for the next photos are now files in a temporary cache on the local disk (a tenth of the free space, up to 4 GB, emptied when Lighthouse starts and quits), not memory, and the engine keeps thumbnails it pushes out of memory in its cache folder instead of making them again from the original.
+
+Not in this release: the Mac and Windows apps do not have the new masking controls, the import choice or the progress bar yet (the engine behind them has everything).
+
 ## 1.0.45
 
 - **Linux: an update button in the library header.** Click it to check for updates; when a newer release is known it turns orange and says "Update to X", and a click offers "Update and restart". The Help-style menu entry is still there.

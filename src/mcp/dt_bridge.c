@@ -19,6 +19,7 @@
 #include <png.h>
 #include <setjmp.h>
 #include "mcp/dt_bridge.h"
+#include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
 #include "common/darktable.h"
@@ -813,9 +814,8 @@ static gboolean _plausible_image(const char *path, char **why)
   return ok;
 }
 
-static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film,
-                               gboolean *created_image, GList **created_ids,
-                               char **err)
+static dt_imgid_t _import_file_impl(const char *path, const gboolean canonical, dt_filmid_t *created_film,
+                                    gboolean *created_image, GList **created_ids, char **err)
 {
   if(created_film) *created_film = NO_FILMID;
   if(created_image) *created_image = FALSE;
@@ -823,8 +823,9 @@ static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film,
   if(!path) { _seterr(err, "no input path or imgid provided"); return NO_IMGID; }
 
   // dt_image_import() normalizes but does not canonicalize, so the film roll
-  // and the image row must both be keyed off the canonical string
-  gchar *norm = _canonical_path(path);
+  // and the image row must both be keyed off the canonical string. A caller that
+  // has done it already says so: on a network share every realpath() is a round trip for each folder in the path
+  gchar *norm = canonical ? g_strdup(path) : _canonical_path(path);
   if(!norm)
   {
     _seterr(err, "could not resolve '%s'", path);
@@ -894,6 +895,12 @@ static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film,
   }
   g_free(norm);
   return id;
+}
+
+static dt_imgid_t _import_file(const char *path, dt_filmid_t *created_film, gboolean *created_image,
+                               GList **created_ids, char **err)
+{
+  return _import_file_impl(path, FALSE, created_film, created_image, created_ids, err);
 }
 
 // importing syncs a sidecar (image.c:_image_import_internal), so without muting
@@ -3184,6 +3191,41 @@ static void _collect_folder(const char *folder, gboolean recursive, GPtrArray *o
   g_dir_close(d);
 }
 
+// reading files ahead of the import, to hide the network's delay
+#define IMPORT_READERS 4
+#define IMPORT_AHEAD 24          // files the readers may be in front of the import
+#define IMPORT_READ_BYTES (1 << 20)   // the start of a file is what the import reads: the metadata and embedded preview
+
+typedef struct _Prefetch
+{
+  GPtrArray *files;
+  gint next;               // the next file for a reader to take
+  gint done;               // the file the import is at
+} _Prefetch;
+
+static gpointer _prefetch_worker(gpointer data)
+{
+  _Prefetch *pf = data;
+  char *buf = g_malloc(IMPORT_READ_BYTES);
+  for(;;)
+  {
+    const gint i = g_atomic_int_add(&pf->next, 1);
+    if(i >= (gint)pf->files->len) break;
+    while(i > g_atomic_int_get(&pf->done) + IMPORT_AHEAD && g_atomic_int_get(&pf->next) < (gint)pf->files->len)
+      g_usleep(2000);
+    FILE *f = g_fopen(g_ptr_array_index(pf->files, i), "rb");
+    if(f)
+    {
+      // the cache keeps what is read, and nothing here uses it
+      const size_t got = fread(buf, 1, IMPORT_READ_BYTES, f);
+      (void)got;
+      fclose(f);
+    }
+  }
+  g_free(buf);
+  return NULL;
+}
+
 char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
                                    gboolean recursive, char **err)
 {
@@ -3218,15 +3260,31 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
     _collect_folder(folder, recursive, files);
   }
 
+  // The files are read one after another, each waiting for the network. Other threads read them a little ahead, so by
+  // the time the import wants a file's first part it is already in the system's cache.
+  _Prefetch pf = { .files = files, .next = 0, .done = 0 };
+  GThread *workers[IMPORT_READERS] = { 0 };
+  const gboolean remote = files->len > 8;
+  if(remote)
+    for(int i = 0; i < IMPORT_READERS; i++) workers[i] = g_thread_new("import-read", _prefetch_worker, &pf);
+
   JsonBuilder *b = json_builder_new();
   json_builder_begin_object(b);
   int n_new = 0, n_have = 0, n_fail = 0;
+  gint64 last_note = 0;
 
   json_builder_set_member_name(b, "images");
   json_builder_begin_array(b);
   for(guint i = 0; i < files->len; i++)
   {
     const char *path = g_ptr_array_index(files, i);
+    g_atomic_int_set(&pf.done, (int)i);              // the readers stay this far ahead of it, no further
+    const gint64 now = g_get_monotonic_time();
+    if(files->len > 1 && (now - last_note > 200000 || i + 1 == files->len))
+    {
+      last_note = now;
+      mcp_jsonrpc_notify_progress("import_images", "", (double)i / files->len);
+    }
     gchar *pnorm = _canonical_path(path);
     const char *filed = pnorm ? pnorm : path;
     const dt_imgid_t have = dt_image_get_id_full_path(filed);
@@ -3239,7 +3297,7 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
       // the import is authoritative: a path that only matches once normalized
       // would otherwise be reported as newly imported
       gboolean created = FALSE;
-      id = _import_file(filed, NULL, &created, NULL, &ierr);
+      id = _import_file_impl(filed, pnorm != NULL, NULL, &created, NULL, &ierr);
       status = !dt_is_valid_imgid(id) ? "failed" : created ? "imported" : "already";
     }
 
@@ -3274,6 +3332,9 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
     g_free(pnorm);
   }
   json_builder_end_array(b);
+  g_atomic_int_set(&pf.next, (int)files->len);       // the readers have nothing more to do
+  for(int i = 0; i < IMPORT_READERS; i++)
+    if(workers[i]) g_thread_join(workers[i]);
 
   json_builder_set_member_name(b, "imported");
   json_builder_add_int_value(b, n_new);

@@ -81,7 +81,7 @@ class Engine:
         # "images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for an edit
         # made by another process
         self.on_change = None
-        self.on_progress = None       # (what, id, fraction) of a long job, from the engine's progress notifications
+        self.progress = {}            # what -> fn(id, fraction): listeners for a long job's progress notifications
         # OpenCL compiles every GPU program on the first start of a library: 94 s measured on a
         # Windows PC. The previews are not GPU bound, so it stays off unless asked for.
         gpu = [] if os.environ.get("LIGHTHOUSE_OPENCL") == "1" else ["--disable-opencl"]
@@ -91,7 +91,10 @@ class Engine:
         env.setdefault("OMP_WAIT_POLICY", "passive")
         self._proc = subprocess.Popen(
             [self.binary, "--core", "--configdir", configdir,
-             "--cachedir", os.path.join(configdir, "cache"), *gpu, *extra_core_args],
+             "--cachedir", os.path.join(configdir, "cache"), *gpu,
+             # thumbnails pushed out of memory are kept in the cache folder, on this computer's disk: seen again, they
+             # are read from there and not made again from the original (which is slow when that is on a network share)
+             "--conf", "cache_disk_backend=TRUE", *extra_core_args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         # the engine explains why it cannot start (a locked library, say) on stderr
         self._errlines = collections.deque(maxlen=20)
@@ -189,10 +192,11 @@ class Engine:
             return
         if msg.get("method") == "notifications/lighthouse/progress":
             params = msg.get("params") or {}
-            if self.on_progress:
+            fn = self.progress.get(params.get("what", ""))
+            if fn:
                 try:
-                    self.on_progress(params.get("what", ""), params.get("id", ""), float(params.get("progress", 0)))
-                except Exception:   # noqa: BLE001
+                    fn(params.get("id", ""), float(params.get("progress", 0)))
+                except Exception:   # noqa: BLE001 - a bad listener must not stop the replies
                     pass
             return
         with self._lock:
@@ -241,10 +245,17 @@ class Engine:
         except (OSError, subprocess.TimeoutExpired):
             self._proc.kill()
 
-    def close_async(self):
+    def close_async(self, after=None):
         """Let the engine go without making the caller wait: it saves and exits in a thread of its own (it takes
         seconds on a big library), and opening the same library again waits for it."""
-        t = threading.Thread(target=self.close)
+        def work():
+            self.close()
+            if after is not None:           # what has to wait until the library is let go of (a copy to a network share)
+                try:
+                    after()
+                except Exception:   # noqa: BLE001 - nothing here may stop the process from ending
+                    pass
+        t = threading.Thread(target=work)
         with Engine._closing_lock:
             Engine._closing[self.configdir] = t
         t.start()
