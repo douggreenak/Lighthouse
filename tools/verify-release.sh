@@ -18,6 +18,7 @@ for n in "${want[@]}"; do
   if [ "$size" -gt 1000000 ]; then echo "ok       $n ($((size / 1048576)) MB)"; else echo "MISSING  $n" >&2; bad=1; fi
 done
 [ "$bad" = 0 ] || exit 1
+mkdir -p "${TMPDIR:=$HOME/.cache/lighthouse-release}"; export TMPDIR
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 gh release download "$tag" -R "$repo" -D "$dir" -p '*.run' -p '*.AppImage'
 chmod +x "$dir"/*.AppImage 2>/dev/null || true

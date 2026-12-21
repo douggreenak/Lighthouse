@@ -11,6 +11,7 @@ tag=$1; run=$2; v=${tag#v}
 host=${MAC_HOST:-mac-vm}
 repo=${GITHUB_REPOSITORY:-douggreenak/Lighthouse}
 here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "${TMPDIR:=$HOME/.cache/lighthouse-release}"; export TMPDIR   # /tmp can be a small tmpfs
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 ssh_() { ssh "$host" "export PATH=/usr/local/bin:\$PATH; $*"; }
 
