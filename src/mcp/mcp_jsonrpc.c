@@ -162,11 +162,12 @@ static void _send_changed(FILE *out, JsonArray *what, JsonArray *imgids)
 }
 
 static FILE *_loop_out = NULL;
+static gboolean _progress = FALSE;   // the client asked for progress notifications
 
 // { method: "notifications/lighthouse/progress", params: { what, id, progress } }: how far a long job has got (0..1)
 void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress)
 {
-  if(!_loop_out) return;
+  if(!_loop_out || !_progress) return;
   JsonObject *params = json_object_new();
   json_object_set_string_member(params, "what", what);
   json_object_set_string_member(params, "id", id ? id : "");
@@ -543,6 +544,7 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
       JsonNode *ln = co && json_object_has_member(co, "lighthouse") ? json_object_get_member(co, "lighthouse") : NULL;
       JsonObject *lo = ln && JSON_NODE_HOLDS_OBJECT(ln) ? json_node_get_object(ln) : NULL;
       _notify = lo && json_object_has_member(lo, "changes") && json_object_get_boolean_member(lo, "changes");
+      _progress = lo && json_object_has_member(lo, "progress") && json_object_get_boolean_member(lo, "progress");
       _send_result(out, id, _initialize_result());
     }
     else if(!strcmp(method, "tools/list"))

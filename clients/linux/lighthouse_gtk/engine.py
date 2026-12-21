@@ -102,7 +102,7 @@ class Engine:
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
         try:
-            self.request("initialize", {"capabilities": {"lighthouse": {"changes": True}}}).result(timeout=60)
+            self.request("initialize", {"capabilities": {"lighthouse": {"changes": True, "progress": True}}}).result(timeout=60)
         except EngineError as e:
             raise EngineError(self._explain(str(e))) from None
 

@@ -22,13 +22,35 @@ from lighthouse_gtk import app as A  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 binary, image = sys.argv[1:3]
-px, py = float(sys.argv[3]), float(sys.argv[4])
 shots = sys.argv[5:7]
 tmp = tempfile.mkdtemp()
 os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
-shutil.copy(image, tmp + "/p0.jpg")
+if len(sys.argv) > 4:
+    px, py = float(sys.argv[3]), float(sys.argv[4])
+    shutil.copy(image, tmp + "/p0.jpg")
+else:
+    # no point given: a photo of a small red object on a plain ground, which is what AI Remove is for
+    import cairo
+    surf = cairo.ImageSurface(cairo.FORMAT_RGB24, 3000, 2000)
+    cr = cairo.Context(surf)
+    cr.set_source_rgb(0.4, 0.5, 0.35)
+    cr.paint()
+    cr.set_source_rgb(0.86, 0.16, 0.12)
+    cr.save()
+    cr.translate(1800, 900)
+    cr.scale(70, 45)
+    cr.arc(0, 0, 1, 0, 6.2832)
+    cr.restore()
+    cr.fill()
+    surf.write_to_png(tmp + "/p0.png")
+    px, py = 0.6, 0.45
 eng = Engine(tmp + "/cfg", binary)
 eng.call("import_images", folder=tmp).result(120)
+_models = eng.call("list_ai_models").result(30)
+if _models.is_error or not any(m.get("task") == "mask" and m.get("status") == "downloaded" for m in _models.json):
+    print("skipped: this engine has no AI, or the mask model is not downloaded")   # not a failure of the app
+    sys.stdout.flush()
+    os._exit(0)
 
 
 def pump(ms):

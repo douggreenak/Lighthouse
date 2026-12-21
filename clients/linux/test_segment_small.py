@@ -43,6 +43,11 @@ surf.write_to_png(tmp + "/p0.png")
 eng = Engine(tmp + "/cfg", sys.argv[1], extra_core_args=["-d", "ai"] if os.environ.get("DEBUG_AI") else ())
 eng.call("import_images", folder=tmp).result(120)
 imgid = 1
+models = eng.call("list_ai_models").result(30)
+if models.is_error or not any(m.get("task") == "mask" and m.get("status") == "downloaded" for m in models.json):
+    print("skipped: this engine has no AI, or the mask model is not downloaded")
+    sys.stdout.flush()
+    os._exit(0)
 res = eng.call("segment", imgid=imgid, points=[{"x": cx / W, "y": cy / H}]).result(180)
 assert not res.is_error, res.text
 shape = res.json["shape"]

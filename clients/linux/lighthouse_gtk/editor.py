@@ -493,8 +493,11 @@ class EditorPage(Gtk.Box):
             self._anchor_at(px, py)
         target = min(max(self.zoom_target * 1.25 ** steps, fit * 0.5), ZOOM_LIMIT)
         self.zoom_target = target
-        if steps < 0 and target <= fit * 1.001:
-            self.zoom_target = fit               # reaching the fit size ends the zoom
+        # reaching the fit size ends the zoom. Remembered as a goal, not a number: the fit size itself moves a little
+        # while zoomed (scroll bars take room from the view), and a number taken before that would never be reached
+        self._to_fit = steps < 0 and target <= fit * 1.001
+        if self._to_fit:
+            self.zoom_target = fit
         self._start_zoom_animation()
 
     def _pointer_moved(self, px, py):
@@ -521,6 +524,8 @@ class EditorPage(Gtk.Box):
         now = clock.get_frame_time()
         dt = 1 / 60 if self._zoom_last is None else min((now - self._zoom_last) / 1e6, 0.1)
         self._zoom_last = now
+        if getattr(self, "_to_fit", False):
+            self.zoom_target = self.fit_zoom()
         gap = self.zoom_target - self.zoom
         # ease out: cover most of the distance quickly, settle softly, whatever the frame rate
         k = 1 - 0.5 ** (dt / 0.045)
@@ -528,7 +533,7 @@ class EditorPage(Gtk.Box):
         self._apply_zoom()
         if self.zoom == self.zoom_target:
             self._zoom_tick = 0
-            if self.zoom_target <= self.fit_zoom() * 1.001 and self.zoomed:
+            if (getattr(self, "_to_fit", False) or self.zoom_target <= self.fit_zoom() * 1.001) and self.zoomed:
                 self.set_zoom(False)
             return GLib.SOURCE_REMOVE
         return GLib.SOURCE_CONTINUE
@@ -565,6 +570,7 @@ class EditorPage(Gtk.Box):
         self.picture.set_halign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
         self.picture.set_valign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
         self.scroller.set_cursor_from_name("grab" if on else None)
+        self._to_fit = False
         if on:
             if animate:                          # the 1:1 button or Z: from the fit size up to 100%
                 fit = self.fit_zoom()

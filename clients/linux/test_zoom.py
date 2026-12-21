@@ -35,6 +35,14 @@ def pump(ms):
 
 class App(Adw.Application):
     def do_activate(self):
+        try:
+            self._run()
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            os._exit(1)
+
+    def _run(self):
         w = A.LibraryWindow(self, eng)
         w.present()
         pump(2000)

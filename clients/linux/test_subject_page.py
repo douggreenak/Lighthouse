@@ -28,6 +28,11 @@ os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
 shutil.copy(image, tmp + "/p0.jpg")
 eng = Engine(tmp + "/cfg", binary)
 eng.call("import_images", folder=tmp).result(120)
+_models = eng.call("list_ai_models").result(30)
+if _models.is_error or not any(m.get("task") == "mask" and m.get("status") == "downloaded" for m in _models.json):
+    print("skipped: this engine has no AI, or the mask model is not downloaded")   # not a failure of the app
+    sys.stdout.flush()
+    os._exit(0)
 
 
 def pump(ms):

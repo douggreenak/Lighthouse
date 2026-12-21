@@ -38,6 +38,12 @@ Results are a `content` array. Text results hold JSON in `text`. Image results
 hold `{type:"image", mimeType:"image/png", data:<base64>}`. On failure
 `isError` is true and the text says why.
 
+## Progress notifications
+
+`"progress":true` beside `"changes"` in the same `initialize` asks for progress of long calls (`download_ai_model`,
+`import_images`) while they run: `{"method":"notifications/lighthouse/progress","params":{"what":"import_images",
+"id":"","progress":0.4}}`, `progress` from 0 to 1, sent before the call's reply.
+
 ## Change notifications
 
 A client that wants them asks in `initialize` (a plain client that reads one line per request never gets one):

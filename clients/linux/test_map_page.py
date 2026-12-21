@@ -26,8 +26,8 @@ shot = sys.argv[3] if len(sys.argv) > 3 else None
 tmp = tempfile.mkdtemp()
 os.environ["XDG_CACHE_HOME"] = tmp + "/cache"
 os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
-for i, f in enumerate(sorted(glob.glob(os.path.join(os.path.dirname(image), "*.jpg")))[:4]):
-    shutil.copy(f, tmp + "/p%d.jpg" % i)
+for i in range(4):                      # four photos, whatever else is beside the sample
+    shutil.copy(image, tmp + "/p%d.jpg" % i)
 eng = Engine(tmp + "/cfg", binary)
 eng.call("import_images", folder=tmp).result(120)
 
