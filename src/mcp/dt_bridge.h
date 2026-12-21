@@ -55,6 +55,9 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 
+/** the camera's own stored preview of a photo, unedited, up to 2048 px: a quick, sharper stand-in until a render arrives */
+gboolean dt_bridge_quick_look_png(int imgid, int size, uint8_t **png_out, size_t *png_len, char **err);
+
 /** thumbnails run on a few worker threads, so a cold library fills in parallel. a worker only reads and decodes
     (the mipmap cache and the image cache are thread safe); a photo that has to be rendered through the pixelpipe
     shares the pipeline with the request thread, so that path, and every other tool, runs under this lock */

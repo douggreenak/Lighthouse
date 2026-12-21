@@ -29,8 +29,19 @@ from .spot_overlay import SpotOverlay  # noqa: E402
 from .spot_panel import SpotPanel  # noqa: E402
 from . import spots as spots_mod  # noqa: E402
 from .engine import EngineError  # noqa: E402
+from .preview_store import PreviewStore  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
 from .presets import parse_list, revert_call, sections as preset_sections  # noqa: E402
+
+_STORE = []
+
+
+def preview_store():
+    """The pictures kept on this computer's disk between sessions (made on first use)."""
+    if not _STORE:
+        _STORE.append(PreviewStore())
+    return _STORE[0]
+
 
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_BUDGET_MS = 90        # what one draft preview may cost while dragging
@@ -164,6 +175,9 @@ class EditorPage(Gtk.Box):
                 self._last_png = kept
             except GLib.Error:
                 pass
+        self._interim = 2 if kept is not None else 0     # 0: the grid's small thumbnail; 1: the camera's stored preview; 2: a sharp picture
+        if kept is None:
+            self._quick_look()
         self.picture.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
         self.picture.add_css_class("viewer-surface")
         # a small badge in the corner, not a wheel over the middle of the photo: the picture stays readable while it
@@ -445,12 +459,19 @@ class EditorPage(Gtk.Box):
 
     # -- smooth zoom ----------------------------------------------------
     def _photo_size(self):
-        """The photo's own size in pixels (falls back on the picture shown, scaled to the long edge)."""
-        if self.img_w and self.img_h:
-            return self.img_w, self.img_h
+        """The photo as shown, in pixels. The shape comes from the picture on screen: it is turned upright and cropped,
+        which the sensor's own width and height are not (a portrait shot is a landscape frame with an orientation
+        flag, and sizing from the frame stretched it). The size comes from the photo's own pixels."""
         pt = self.picture.get_paintable()
-        w, h = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
-        return (w or 1, h or 1)
+        pw, ph = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
+        if not (pw and ph):
+            return (self.img_w or 1, self.img_h or 1)
+        if not (self.img_w and self.img_h):
+            return pw, ph
+        long_edge = max(self.img_w, self.img_h)
+        if pw >= ph:
+            return long_edge, max(1, round(long_edge * ph / pw))
+        return max(1, round(long_edge * pw / ph)), long_edge
 
     def fit_zoom(self):
         w, h = self._photo_size()
@@ -566,7 +587,7 @@ class EditorPage(Gtk.Box):
         policy = Gtk.PolicyType.AUTOMATIC if on else Gtk.PolicyType.NEVER
         self.scroller.set_policy(policy, policy)
         self.picture.set_can_shrink(True)
-        self.picture.set_content_fit(Gtk.ContentFit.FILL if on else Gtk.ContentFit.CONTAIN)
+        self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)    # never FILL: a box a pixel off the photo's shape would stretch it
         self.picture.set_halign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
         self.picture.set_valign(Gtk.Align.CENTER if on else Gtk.Align.FILL)
         self.scroller.set_cursor_from_name("grab" if on else None)
@@ -971,6 +992,63 @@ class EditorPage(Gtk.Box):
         shown = max(self.scroller.get_width(), self.scroller.get_height()) * self.get_scale_factor()
         return max(PREVIEW_SIZE, min(int(shown), self.long_edge or PREVIEW_SIZE, ZOOM_MAX))
 
+    def _show_interim(self, data, rank):
+        """A stand-in picture while the real render is made; never over a better one or over the render itself."""
+        if self._shown or self._last_png is not None or rank <= self._interim or not data:
+            return
+        try:
+            self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
+        except GLib.Error:
+            return
+        self._interim = rank
+
+    def _quick_look(self):
+        """The camera's own stored preview, sharper than the grid's thumbnail and there at once even for a big raw."""
+        imgid, pending = self.photo.imgid, self.photo
+
+        def done(f):
+            try:
+                res = f.result()
+                data = None if res.is_error or res.cancelled else res.image_bytes
+            except Exception:
+                data = None
+            if data:
+                GLib.idle_add(lambda: self.photo is pending and self._show_interim(data, 1) and False)
+        try:
+            self.engine.call("thumbnail", imgid=imgid, size=PREVIEW_SIZE, quick=True).add_done_callback(done)
+        except Exception:
+            pass
+
+    def _look_key(self, stack):
+        """What a kept picture was made from besides the file: the history the engine holds (the stack goes on top of it)
+        and the edits being previewed. Asked on a worker, so the window is not held up."""
+        try:
+            hist = self.engine.call("get_history", imgid=self.photo.imgid).result(10).json
+        except Exception:
+            return None
+        return [hist, stack]
+
+    def _stored_look(self, stack, size):
+        """The finished picture kept from an earlier session for this photo and these edits, when there is one."""
+        photo = self.photo
+        path = photo.path
+
+        def work():
+            key = self._look_key(stack)
+            data = preview_store().get(path, key, size) if key is not None else None
+            if data:
+                GLib.idle_add(lambda: self.photo is photo and self._show_interim(data, 2) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _keep_look(self, stack, size, data):
+        path = self.photo.path
+
+        def work():
+            key = self._look_key(stack)
+            if key is not None:
+                preview_store().put(path, key, size, data)
+        threading.Thread(target=work, daemon=True).start()
+
     def _request_preview(self, size=None):
         if size is None:
             size = self.fit_size()
@@ -982,8 +1060,10 @@ class EditorPage(Gtk.Box):
                  + self.spot_panel.spots.entries())
         if self._last_png is None:
             self.spinner.set_visible(True)     # only for the first picture; a wheel over the photo while you work is a distraction
+            if not self.zoomed and not self._shown and self._interim < 2:
+                self._stored_look(stack, size)
         self._req_info = getattr(self, "_req_info", None) or {}
-        self._req_info[seq] = (GLib.get_monotonic_time(), size)
+        self._req_info[seq] = (GLib.get_monotonic_time(), size, stack)
         for old in [k for k in self._req_info if k < seq - 20]:
             del self._req_info[old]
         # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
@@ -1012,6 +1092,8 @@ class EditorPage(Gtk.Box):
             self._update_histogram(res.image_bytes)
             self._last_png = res.image_bytes
             self._show_preview()
+            if info and seq == self._seq and not self.zoomed and not self.clip_btn.get_active() and info[1] == self.fit_size():
+                self._keep_look(info[2], info[1], res.image_bytes)      # the next session opens this photo at once
         if seq == self._seq:
             self.spinner.set_visible(False)
             if not res.is_error and info and info[1] == self.fit_size() and not self.zoomed:

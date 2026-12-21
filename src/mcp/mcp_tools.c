@@ -258,6 +258,19 @@ static JsonNode *_tool_thumbnail(JsonObject *args)
   size_t len = 0;
   gboolean cached = FALSE;
   char *err = NULL;
+  if(_arg_bool(args, "quick", FALSE))
+  {
+    if(!dt_bridge_quick_look_png(imgid, _arg_int(args, "size", 1600), &png, &len, &err))
+    {
+      JsonNode *r = _text_result(err ? err : "thumbnail failed", TRUE);
+      g_free(err);
+      return r;
+    }
+    JsonNode *r = _image_result(png, len, "image/png");
+    g_free(png);
+    json_object_set_boolean_member(json_node_get_object(r), "cached", FALSE);
+    return r;
+  }
   if(!dt_bridge_thumbnail_png(imgid, CLAMP(_arg_int(args, "size", 256), 16, 4096), &png, &len,
                               &cached, &err))
   {

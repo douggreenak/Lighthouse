@@ -92,7 +92,8 @@
       "type": "object",
       "properties": {
         "imgid": { "type": "integer", "description": "library image id" },
-        "size": { "type": "integer", "description": "longest side in pixels, 16 to 1024, default 256" }
+        "size": { "type": "integer", "description": "longest side in pixels, 16 to 1024, default 256 (with quick: 64 to 2048, default 1600)" },
+        "quick": { "type": "boolean", "description": "answer with the preview the camera stored in the file, unedited and up to 2048 px, whatever the photo's edits: a quick stand-in to show while a render is made. Not cached by the tool; darktable keeps it" }
       },
       "required": ["imgid"],
       "additionalProperties": false

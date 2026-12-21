@@ -2296,13 +2296,13 @@ static gboolean _write_png_rgb_fast(const uint8_t *rgb, const int w, const int h
 // darktable's own mipmap cache holds one, and for a raw file it comes from the
 // embedded preview instead of a full demosaic. it is not used once the image
 // has a history, so a thumbnail always matches what the editor shows
-static gboolean _thumbnail_from_mipmap(int imgid, int size, uint8_t **png_out, size_t *png_len)
+static gboolean _thumbnail_from_mipmap(int imgid, int size, gboolean even_if_developed, uint8_t **png_out, size_t *png_len)
 {
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return FALSE;
   const gboolean developed = (img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED) != 0;
   dt_image_cache_read_release(img);
-  if(developed) return FALSE;
+  if(developed && !even_if_developed) return FALSE;
 
   dt_mipmap_buffer_t mip;
   dt_mipmap_cache_get(&mip, imgid, dt_mipmap_cache_get_matching_size(size, size), DT_MIPMAP_BLOCKING, 'r');
@@ -2321,6 +2321,20 @@ static gboolean _thumbnail_from_mipmap(int imgid, int size, uint8_t **png_out, s
   }
   dt_mipmap_cache_release(&mip);
   return ok;
+}
+
+// the picture a photo opens with while its real render is made: the preview the camera stored in the file, at up to 2048
+// pixels, as saved by the camera (no edits). it reads a few hundred KB instead of decoding the whole raw, so it is there at
+// once even for a big raw on a network share. darktable's mipmap cache keeps it, on disk too
+gboolean dt_bridge_quick_look_png(int imgid, int size, uint8_t **png_out, size_t *png_len, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "thumbnail: imgid is required"); return FALSE; }
+  if(!_thumbnail_from_mipmap(imgid, CLAMP(size, 64, 2048), TRUE, png_out, png_len))
+  {
+    _seterr(err, "no stored preview for this photo");
+    return FALSE;
+  }
+  return TRUE;
 }
 
 static GMutex _pipe_mutex;
@@ -2355,7 +2369,7 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   g_free(file);
 
   *cached = FALSE;
-  if(!_thumbnail_from_mipmap(imgid, size, png_out, png_len))
+  if(!_thumbnail_from_mipmap(imgid, size, FALSE, png_out, png_len))
   {
     // a worker takes the pipeline lock the request thread holds for every other tool
     const gboolean pooled = _pool_thread;

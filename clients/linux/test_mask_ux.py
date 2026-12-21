@@ -95,6 +95,11 @@ class App(Adw.Application):
         assert not ed.zoomed, "the wheel over a brush does not zoom"
 
         # a stroke keeps the size it was painted with
+        for _ in range(60):                           # the picture the photo is drawn in has settled
+            if ed._shown:
+                break
+            pump(100)
+        pump(500)
         rect = mv._rect()
         a.shape["px"] = 0.04 * rect[2]
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.4)
@@ -102,6 +107,7 @@ class App(Adw.Application):
             mv._update(None, i * rect[2] * 0.02, 0)
         mv._end()
         pump(300)
+        rect = mv._rect()                             # a later render can differ by a pixel in size: measure again
         a.shape["px"] = 0.12 * rect[2]
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.7)
         for i in range(1, 20):

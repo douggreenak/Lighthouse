@@ -109,7 +109,8 @@ A small PNG of a library image for grids and lists. Cached on disk by image, siz
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `imgid` | integer | yes | library image id |
-| `size` | integer | no | longest side in pixels, 16 to 1024, default 256 |
+| `size` | integer | no | longest side in pixels, 16 to 1024, default 256 (with quick: 64 to 2048, default 1600) |
+| `quick` | boolean | no | answer with the preview the camera stored in the file, unedited and up to 2048 px, whatever the photo's edits: a quick stand-in to show while a render is made. Not cached by the tool; darktable keeps it |
 
 ### `preview`
 
