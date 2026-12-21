@@ -2187,7 +2187,21 @@ static char *_thumbnail_cache_file(int imgid, int size)
   char *err = NULL;
   char *history = dt_bridge_get_history_json(imgid, &err);
   g_free(err);
-  char *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA1, history ? history : "", -1);
+  // a merged picture redone under the same id has the same history and a new file: its revision is part of the key
+  int rev = 0;
+  {
+    sqlite3 *db = dt_database_get(darktable.db);
+    sqlite3_stmt *rs = NULL;
+    if(db && sqlite3_prepare_v2(db, "SELECT rev FROM main.lighthouse_merges WHERE result_id = ?1", -1, &rs, NULL) == SQLITE_OK)
+    {
+      sqlite3_bind_int(rs, 1, imgid);
+      if(sqlite3_step(rs) == SQLITE_ROW) rev = sqlite3_column_int(rs, 0);
+      sqlite3_finalize(rs);
+    }
+  }
+  char *keyed = g_strdup_printf("%s#%d", history ? history : "", rev);
+  char *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA1, keyed, -1);
+  g_free(keyed);
   g_free(history);
 
   char cachedir[PATH_MAX] = { 0 };
@@ -3840,6 +3854,112 @@ char *dt_bridge_check_library_json(gboolean deep)
 
 // point a film roll at the folder its photos moved to; refuses unless that folder
 // holds at least one of the roll's files, so a typo cannot orphan the whole roll
+
+// -- what Lighthouse keeps in the project's library besides darktable's own tables ------------------------------------
+// created when first needed, so a library made by an older version is only added to, never changed
+void dt_bridge_lh_tables(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(!db) return;
+  sqlite3_exec(db,
+    "CREATE TABLE IF NOT EXISTS main.lighthouse_roll_info ("
+    "  film_id INTEGER PRIMARY KEY, name TEXT, internal INTEGER NOT NULL DEFAULT 0);"
+    "CREATE TABLE IF NOT EXISTS main.lighthouse_merges ("
+    "  result_id INTEGER PRIMARY KEY, mode TEXT NOT NULL, settings TEXT NOT NULL DEFAULT '{}',"
+    "  hide_sources INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0);"
+    "CREATE TABLE IF NOT EXISTS main.lighthouse_merge_sources ("
+    "  result_id INTEGER NOT NULL, pos INTEGER NOT NULL, source_id INTEGER NOT NULL,"
+    "  PRIMARY KEY (result_id, pos));",
+    NULL, NULL, NULL);
+}
+
+// the folder merged pictures are kept in: inside the project, so they travel with it and nothing is written beside the
+// photos
+char *dt_bridge_merged_dir(void)
+{
+  char cfg[PATH_MAX] = { 0 };
+  dt_loc_get_user_config_dir(cfg, sizeof(cfg));
+  char *dir = g_build_filename(cfg, "merged", NULL);
+  g_mkdir_with_parents(dir, 0755);
+  return dir;
+}
+
+// a library opened on another computer: the folder of the pictures kept inside the project moves with the project
+void dt_bridge_project_fixup(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(!db || _read_only) return;
+  dt_bridge_lh_tables();
+  sqlite3_stmt *st = NULL;
+  char *dir = NULL;
+  if(sqlite3_prepare_v2(db, "SELECT film_id FROM main.lighthouse_roll_info WHERE internal = 1", -1, &st, NULL) == SQLITE_OK)
+  {
+    GList *ids = NULL;
+    while(sqlite3_step(st) == SQLITE_ROW) ids = g_list_prepend(ids, GINT_TO_POINTER(sqlite3_column_int(st, 0)));
+    sqlite3_finalize(st);
+    for(GList *i = ids; i; i = g_list_next(i))
+    {
+      if(!dir) dir = dt_bridge_merged_dir();
+      sqlite3_stmt *u = NULL;
+      if(sqlite3_prepare_v2(db, "UPDATE main.film_rolls SET folder = ?1 WHERE id = ?2 AND folder != ?1", -1, &u, NULL) == SQLITE_OK)
+      {
+        sqlite3_bind_text(u, 1, dir, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(u, 2, GPOINTER_TO_INT(i->data));
+        sqlite3_step(u);
+        sqlite3_finalize(u);
+      }
+    }
+    g_list_free(ids);
+  }
+  g_free(dir);
+}
+
+// the last `levels` parts of a folder path, split at either kind of separator so a project made on Windows reads as well on
+// Linux as one made here
+static char *_roll_default_name(const char *folder)
+{
+  if(!folder || !*folder) return g_strdup("");
+  gchar **parts = g_strsplit_set(folder, "/\\", -1);
+  GPtrArray *keep = g_ptr_array_new();
+  for(int i = 0; parts[i]; i++)
+    if(*parts[i]) g_ptr_array_add(keep, parts[i]);
+  int levels = dt_conf_get_int("show_folder_levels");
+  if(levels < 1) levels = 1;
+  GString *o = g_string_new(NULL);
+  for(guint i = keep->len > (guint)levels ? keep->len - levels : 0; i < keep->len; i++)
+  {
+    if(o->len) g_string_append_c(o, '/');
+    g_string_append(o, (const char *)g_ptr_array_index(keep, i));
+  }
+  g_ptr_array_free(keep, TRUE);
+  g_strfreev(parts);
+  return g_string_free(o, FALSE);
+}
+
+char *dt_bridge_rename_film_roll_json(int film_roll, const char *name, char **err)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(!db || film_roll <= 0) { _seterr(err, "rename_film_roll: film_roll is required"); return NULL; }
+  if(_read_only) { _seterr(err, "server is --read-only: cannot rename a film roll"); return NULL; }
+  dt_bridge_lh_tables();
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(db, "SELECT 1 FROM main.film_rolls WHERE id = ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  const gboolean there = sqlite3_step(st) == SQLITE_ROW;
+  sqlite3_finalize(st);
+  if(!there) { _seterr(err, "rename_film_roll: no film roll %d", film_roll); return NULL; }
+  gchar *clean = name ? g_strstrip(g_strdup(name)) : g_strdup("");
+  sqlite3_prepare_v2(db,
+    "INSERT INTO main.lighthouse_roll_info (film_id, name) VALUES (?1, ?2)"
+    " ON CONFLICT(film_id) DO UPDATE SET name = excluded.name", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  if(*clean) sqlite3_bind_text(st, 2, clean, -1, SQLITE_TRANSIENT); else sqlite3_bind_null(st, 2);
+  sqlite3_step(st);
+  sqlite3_finalize(st);
+  g_free(clean);
+  return g_strdup("{\"ok\":true}");
+}
+
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err)
 {
   sqlite3 *db = dt_database_get(darktable.db);
@@ -3885,8 +4005,19 @@ char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **
     g_free(dir);
     return NULL;
   }
-  char *out = g_strdup_printf("{\"film_roll\":%d,\"folder\":\"%s\",\"found\":%d,\"images\":%d}",
-                              film_roll, dir, found, files);
+  JsonBuilder *rb = json_builder_new();
+  json_builder_begin_object(rb);
+  json_builder_set_member_name(rb, "film_roll");
+  json_builder_add_int_value(rb, film_roll);
+  json_builder_set_member_name(rb, "folder");
+  json_builder_add_string_value(rb, dir);
+  json_builder_set_member_name(rb, "found");
+  json_builder_add_int_value(rb, found);
+  json_builder_set_member_name(rb, "images");
+  json_builder_add_int_value(rb, files);
+  json_builder_end_object(rb);
+  char *out = _builder_to_string(rb);
+  g_object_unref(rb);
   g_free(dir);
   return out;
 }
@@ -3895,13 +4026,15 @@ char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **
 char *dt_bridge_list_film_rolls_json(void)
 {
   sqlite3 *db = dt_database_get(darktable.db);
+  if(db) dt_bridge_lh_tables();
   JsonBuilder *b = json_builder_new();
   json_builder_begin_array(b);
 
   sqlite3_stmt *st = NULL;
   const char *q =
-    "SELECT f.id, f.folder, COUNT(i.id)"
+    "SELECT f.id, f.folder, COUNT(i.id), r.name, COALESCE(r.internal, 0)"
     "  FROM main.film_rolls f LEFT JOIN main.images i ON i.film_id = f.id"
+    "  LEFT JOIN main.lighthouse_roll_info r ON r.film_id = f.id"
     " GROUP BY f.id, f.folder ORDER BY f.folder";
   if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
   {
@@ -3911,10 +4044,22 @@ char *dt_bridge_list_film_rolls_json(void)
       json_builder_set_member_name(b, "film_roll");
       json_builder_add_int_value(b, sqlite3_column_int(st, 0));
       const char *fold = (const char *)sqlite3_column_text(st, 1);
-      // the name darktable itself shows: the last show_folder_levels components
-      // of the path, not the whole thing
+      const char *custom = (const char *)sqlite3_column_text(st, 3);
+      // the name the user gave it, else the last show_folder_levels parts of the folder
+      char *shown = custom && *custom ? g_strdup(custom) : _roll_default_name(fold);
       json_builder_set_member_name(b, "name");
-      json_builder_add_string_value(b, fold ? dt_image_film_roll_name(fold) : "");
+      json_builder_add_string_value(b, shown);
+      g_free(shown);
+      if(custom && *custom)
+      {
+        json_builder_set_member_name(b, "renamed");
+        json_builder_add_boolean_value(b, TRUE);
+      }
+      if(sqlite3_column_int(st, 4))
+      {
+        json_builder_set_member_name(b, "in_project");      // kept inside the project, not beside any photos
+        json_builder_add_boolean_value(b, TRUE);
+      }
       json_builder_set_member_name(b, "folder");
       json_builder_add_string_value(b, fold);
       json_builder_set_member_name(b, "images");
@@ -3944,9 +4089,10 @@ static gchar *_sql_like_escape(const char *in)
 
 char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
                                  const char *color, gboolean rejected_only,
-                                 int film_roll, const char *tag, char **err)
+                                 int film_roll, const char *tag, gboolean include_hidden, char **err)
 {
   sqlite3 *db = dt_database_get(darktable.db);
+  dt_bridge_lh_tables();
   JsonBuilder *b = json_builder_new();
   json_builder_begin_array(b);
 
@@ -3973,6 +4119,10 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
   if(tag && *tag)
     g_string_append(q, " AND EXISTS (SELECT 1 FROM main.tagged_images ti JOIN data.tags t ON t.id = ti.tagid"
                        "              WHERE ti.imgid = i.id AND (t.name = ?5 OR substr(t.name, 1, length(?5) + 1) = ?5 || '|'))");
+  // the sources of a merge made with "hide the sources" stay in the project but are left out of the list
+  if(!include_hidden)
+    g_string_append(q, " AND i.id NOT IN (SELECT s.source_id FROM main.lighthouse_merge_sources s"
+                       "   JOIN main.lighthouse_merges m ON m.result_id = s.result_id WHERE m.hide_sources = 1)");
   g_string_append(q, " ORDER BY i.id");
 
   int color_idx = -1;
@@ -4767,6 +4917,40 @@ static GList *_imgids_from_json(JsonArray *arr, char **err)
     l = g_list_prepend(l, GINT_TO_POINTER(id));
   }
   return g_list_reverse(l);
+}
+
+// write the .xmp sidecar of each photo beside its original, which the engine otherwise never does. the setting that
+// switches sidecars off is lifted for the writes and put back
+char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err)
+{
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return NULL;
+  gchar *saved = g_strdup(dt_conf_get_string_const("write_sidecar_files"));
+  dt_conf_set_string("write_sidecar_files", "on import");   // always write, edited or not
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "written");
+  json_builder_begin_array(b);
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(i->data);
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(id, path, sizeof(path), &from_cache);
+    if(!g_file_test(path, G_FILE_TEST_EXISTS)) continue;      // the original is not there: nothing to put a sidecar beside
+    dt_image_write_sidecar_file(id);
+    gchar *xmp = g_strconcat(path, ".xmp", NULL);
+    if(g_file_test(xmp, G_FILE_TEST_EXISTS)) json_builder_add_string_value(b, xmp);
+    g_free(xmp);
+  }
+  json_builder_end_array(b);
+  json_builder_end_object(b);
+  dt_conf_set_string("write_sidecar_files", saved ? saved : "never");
+  g_free(saved);
+  g_list_free(l);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
 }
 
 gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,

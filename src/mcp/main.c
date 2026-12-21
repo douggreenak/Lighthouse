@@ -17,6 +17,7 @@
 */
 
 #include "common/darktable.h"
+#include "control/conf.h"
 #include "common/file_location.h"
 #include "mcp/dt_bridge.h"
 #include "mcp/mcp_jsonrpc.h"
@@ -141,6 +142,15 @@ int main(int argc, char **argv)
     g_ptr_array_free(m, TRUE);
     return 1;
   }
+
+  // a photo's edits, ratings and labels live in the project's library; a sidecar file beside the original is written only
+  // when the caller asks for one (the write_sidecars tool), so by default the folder the photos are in is left alone.
+  // set here, not with --conf: darktable will not change a setting that was given on the command line, and the tool
+  // has to lift it for a moment
+  if(!_has_conf(core, n_core, "write_sidecar_files="))
+    dt_conf_set_string("write_sidecar_files", "never");
+
+  dt_bridge_project_fixup();
 
   // tool descriptions and schemas live in the data folder, editable without a rebuild
   char datadir[PATH_MAX] = { 0 };

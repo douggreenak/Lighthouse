@@ -9,8 +9,10 @@
 
 // lighthouse-merge: combine several pictures into one, for the engine's merge_images tool.
 //
-//   lighthouse-merge hdr  OUT IN1 IN2 ...   an exposure bracket becomes one picture with the detail of all of them
-//   lighthouse-merge pano OUT IN1 IN2 ...   overlapping pictures are stitched into a panorama
+//   lighthouse-merge hdr  OUT [--key=value ...] IN1 IN2 ...   an exposure bracket becomes one picture with the detail of all of them
+//   lighthouse-merge pano OUT [--key=value ...] IN1 IN2 ...   overlapping pictures are stitched into a panorama
+//
+// options, all numbers (1/0 for on/off): hdr: align, contrast, saturation, exposure, quality; pano: confidence, crop, scans, quality
 //
 // OUT is a .jpg, .png or .tif. On success it prints {"width":W,"height":H,"inputs":N} and exits 0. On failure it
 // prints a sentence a person can read to stderr and exits non-zero (2: the pictures cannot be combined, 1: other).
@@ -25,6 +27,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <map>
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
@@ -35,6 +39,14 @@ static int fail(const int code, const std::string &msg)
 {
   fprintf(stderr, "%s\n", msg.c_str());
   return code;
+}
+
+// --key=value options from the command line
+static std::map<std::string, double> g_opt;
+static double opt(const char *key, const double fallback)
+{
+  const auto it = g_opt.find(key);
+  return it == g_opt.end() ? fallback : it->second;
 }
 
 static std::string lower_ext(const std::string &p)
@@ -92,7 +104,7 @@ static bool save(const std::string &out, const cv::Mat &bgr8, const cv::Mat &bgr
   const std::string e = lower_ext(out);
   if((e == "png" || e == "tif" || e == "tiff") && !bgr16.empty()) return write_image(out, bgr16, {});
   std::vector<int> p;
-  if(e == "jpg" || e == "jpeg") p = { cv::IMWRITE_JPEG_QUALITY, 95 };
+  if(e == "jpg" || e == "jpeg") p = { cv::IMWRITE_JPEG_QUALITY, (int)opt("quality", 95) };
   return write_image(out, bgr8, p);
 }
 
@@ -104,10 +116,13 @@ static int do_hdr(const std::string &out, std::vector<cv::Mat> &imgs)
   for(size_t i = 1; i < imgs.size(); i++)
     if(imgs[i].size() != imgs[0].size()) cv::resize(imgs[i], imgs[i], imgs[0].size(), 0, 0, cv::INTER_AREA);
   // a handheld bracket moves a little between shots: shift each picture onto the first (median threshold bitmaps)
-  cv::Ptr<cv::AlignMTB> align = cv::createAlignMTB();
-  align->process(imgs, imgs);
+  if(opt("align", 1) >= 0.5)
+  {
+    cv::Ptr<cv::AlignMTB> align = cv::createAlignMTB();
+    align->process(imgs, imgs);
+  }
   cv::Mat fused;
-  cv::createMergeMertens()->process(imgs, fused);          // float, 0..1 (may overshoot a little)
+  cv::createMergeMertens((float)opt("contrast", 1.0), (float)opt("saturation", 1.0), (float)opt("exposure", 0.0))->process(imgs, fused);          // float, 0..1 (may overshoot a little)
   cv::Mat out8, out16;
   fused.convertTo(out8, CV_8UC3, 255.0);
   fused.convertTo(out16, CV_16UC3, 65535.0);
@@ -140,8 +155,8 @@ static cv::Rect auto_crop(const cv::Mat &pano)
 
 static int do_pano(const std::string &out, std::vector<cv::Mat> &imgs)
 {
-  cv::Ptr<cv::Stitcher> st = cv::Stitcher::create(cv::Stitcher::PANORAMA);
-  st->setPanoConfidenceThresh(0.6);
+  cv::Ptr<cv::Stitcher> st = cv::Stitcher::create(opt("scans", 0) >= 0.5 ? cv::Stitcher::SCANS : cv::Stitcher::PANORAMA);
+  st->setPanoConfidenceThresh(opt("confidence", 0.6));
   cv::Mat pano;
   const cv::Stitcher::Status s = st->stitch(imgs, pano);
   if(s == cv::Stitcher::ERR_NEED_MORE_IMGS)
@@ -151,8 +166,11 @@ static int do_pano(const std::string &out, std::vector<cv::Mat> &imgs)
   if(s == cv::Stitcher::ERR_CAMERA_PARAMS_ADJUST_FAIL)
     return fail(2, "could not work out the camera positions for these pictures");
   if(s != cv::Stitcher::OK || pano.empty()) return fail(1, "stitching failed");
-  const cv::Rect box = auto_crop(pano);
-  pano = pano(box).clone();
+  if(opt("crop", 1) >= 0.5)
+  {
+    const cv::Rect box = auto_crop(pano);
+    pano = pano(box).clone();
+  }
   if(!save(out, pano, cv::Mat())) return fail(1, "could not write the panorama");
   printf("{\"width\":%d,\"height\":%d,\"inputs\":%zu}\n", pano.cols, pano.rows, imgs.size());
   return 0;
@@ -160,11 +178,17 @@ static int do_pano(const std::string &out, std::vector<cv::Mat> &imgs)
 
 static int run(int argc, char **argv)
 {
-  if(argc < 5) return fail(1, "usage: lighthouse-merge hdr|pano OUT IN1 IN2 [IN3 ...]");
+  if(argc < 5) return fail(1, "usage: lighthouse-merge hdr|pano OUT [--key=value ...] IN1 IN2 [IN3 ...]");
   const std::string mode = argv[1], out = argv[2];
   std::vector<cv::Mat> imgs;
   for(int i = 3; i < argc; i++)
   {
+    if(!strncmp(argv[i], "--", 2) && strchr(argv[i], '='))
+    {
+      std::string kv = argv[i] + 2;
+      g_opt[kv.substr(0, kv.find('='))] = atof(kv.c_str() + kv.find('=') + 1);
+      continue;
+    }
     cv::Mat m = read_image(argv[i]);
     if(m.empty()) return fail(1, std::string("could not read ") + argv[i]);
     imgs.push_back(m);

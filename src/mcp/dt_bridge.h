@@ -115,7 +115,7 @@ char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int 
 /** JSON array of { imgid, path } for images in the current library */
 char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
                                  const char *color, gboolean rejected_only,
-                                 int film_roll, const char *tag, char **err);
+                                 int film_roll, const char *tag, gboolean include_hidden, char **err);
 
 /** import files into the library: an explicit list, a folder, or both */
 char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
@@ -123,7 +123,15 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
 
 /** merge several library images into one new library image: mode "hdr" (exposure fusion of a bracket) or "panorama"
     (stitching). out_path is optional. {imgid, path, mode, inputs, width, height}, or NULL with *err set */
-char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, const char *out_path, char **err);
+char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, void *settings_jsonobject, gboolean hide_sources,
+                                  const char *out_path, char **err);
+/** the sources and settings a merged picture was made with: {mode, settings, hide_sources, sources:[{imgid, present}]} */
+char *dt_bridge_get_merge_json(int imgid, char **err);
+/** redo a merge keeping the same library picture; settings NULL keeps the stored ones, hide_sources -1 keeps the stored choice */
+char *dt_bridge_remerge_json(int imgid, void *settings_jsonobject, int hide_sources, char **err);
+/** the project's own tables (made when first needed) and its folder for merged pictures */
+void dt_bridge_lh_tables(void);
+char *dt_bridge_merged_dir(void);
 
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
@@ -176,6 +184,14 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err);
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err);
 gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
                                 gboolean clear, char **err);
+/** open-time housekeeping: pictures kept inside the project follow the project to a new location */
+void dt_bridge_project_fixup(void);
+/** give a film roll the name the sidebar shows; an empty name goes back to the folder's name */
+char *dt_bridge_rename_film_roll_json(int film_roll, const char *name, char **err);
+
+/** write .xmp sidecars beside the originals of these photos (never done otherwise); JSON {"written":[paths]} */
+char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err);
+
 gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
                               gboolean reject, char **err);
 

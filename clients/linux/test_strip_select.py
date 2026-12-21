@@ -96,8 +96,17 @@ class App(Adw.Application):
         w.selection.select_range(0, 3, True)
         assert picked() == [0, 1, 2], picked()
         w.merge_selected("hdr")          # needs the engine's lighthouse-merge; three identical photos still merge
+        pump(500)
+        dialog = w.get_visible_dialog()
+        assert dialog is not None and type(dialog).__name__ == "MergeDialog", dialog
+        dialog._go(None)                 # the settings window: Merge
         pump(15000)
         assert any(p.path.endswith("-HDR.jpg") for p in (w.store.get_item(i) for i in range(w.store.get_n_items()))), "no merged photo"
+        merged = [w.store.get_item(i) for i in range(w.store.get_n_items()) if w.store.get_item(i).path.endswith("-HDR.jpg")][0]
+        assert os.sep + "merged" + os.sep in merged.path, merged.path
+        w.open_editor(merged)
+        pump(3000)
+        assert w.editor.merge_btn.get_visible(), "a merged photo has its settings behind a button"
         print("strip select ok")
         self.quit()
 

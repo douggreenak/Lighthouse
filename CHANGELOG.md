@@ -2,6 +2,17 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.50
+
+Projects keep everything in the project (Linux client for the windows; the engine parts work for every client)
+- **Edits are saved in the project, and no `.xmp` files are made.** Edits, ratings, labels and tags live in the project's library; the folder the photos are in is left exactly as it was (the originals were never written to). A new engine tool, `write_sidecars`, writes the `.xmp` file of chosen photos when you want one, and the Photo menu has "Write XMP files for selected photos". Existing `.xmp` files are still read when photos are imported.
+- **Merges are one window, kept in the project.** HDR merges and panoramas ask for their settings in a window (HDR: line-up, detail, colour and exposure weights, quality; panorama: how eager to join, crop the edge, flat subject, quality) and what to do with the source photos: keep them in the filmstrip, or hide them (they stay in the project). The merged picture is kept inside the project (its `merged` folder, listed as "Merged photos"), never beside the photos, and moves with the project. A merged photo has a "Merge settings…" button in the editor and in the Photo menu that opens the same window again; making the merge again replaces the picture. New engine tools `get_merge` and `remerge`; `merge_images` takes `settings` and `hide_sources`; `list_images` takes `include_hidden`.
+- **Photos not found.** When a project is opened where its photos are not (another computer, a moved folder) a window lists every folder that cannot be found, with "Locate…" for each and "They are all in one folder…" for the common case; the sidebar marks such folders with a warning, and the Photo menu has "Photos not found…" to open the window again. The edits are untouched while the photos are away.
+- **Rename the folders in the sidebar.** Right-click a folder in the sidebar and choose Rename; the name is kept in the project (engine tool `rename_film_roll`), so it follows the project to other computers. A folder from a Windows project is now shown by its last folder name on Linux and macOS, not the whole path.
+- Fixed: `relink_film_roll` answered with text that was not valid JSON for a Windows path.
+- A merged picture that is made again gets fresh thumbnails (they were keyed only by the edit history).
+- Not yet in the macOS and Windows clients: the merge window, the "photos not found" window and renaming folders (their engine parts are all there); they still merge with the default settings, and the result now goes into the project.
+
 ## 1.0.49
 
 - **Linux: zoomed photos no longer stretch.** Portrait photos (stored sideways with an orientation flag), cropped photos, and raw photos whose sensor size differs a little from the final picture were sized from the sensor's width and height; they are now sized from the picture itself, and the picture is never stretched to fill its box. Landscape photos were affected too, only less visibly.

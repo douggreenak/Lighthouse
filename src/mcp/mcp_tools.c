@@ -388,7 +388,7 @@ static JsonNode *_tool_list_images(JsonObject *args)
                                           _arg_string(args, "color"),
                                           _arg_bool(args, "rejected", FALSE),
                                           _arg_int(args, "film_roll", 0),
-                                          _arg_string(args, "tag"), &err);
+                                          _arg_string(args, "tag"), _arg_bool(args, "include_hidden", FALSE), &err);
   return _json_text_or_err(json, err);
 }
 
@@ -426,6 +426,20 @@ static JsonNode *_tool_save_style(JsonObject *args)
                            _arg_int(args, "imgid", 0), &err))
   { JsonNode *r = _text_result(err ? err : "error", TRUE); g_free(err); return r; }
   return _text_result("{\"ok\":true}", FALSE);
+}
+
+static JsonNode *_tool_rename_film_roll(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_rename_film_roll_json(_arg_int(args, "film_roll", 0), _arg_string(args, "name"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_write_sidecars(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_write_sidecars_json(_arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
 }
 
 static JsonNode *_tool_set_rating(JsonObject *args)
@@ -611,11 +625,34 @@ static JsonNode *_tool_import_style(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonObject *_arg_object(JsonObject *args, const char *key)
+{
+  if(!args || !json_object_has_member(args, key)) return NULL;
+  JsonNode *n = json_object_get_member(args, key);
+  return n && JSON_NODE_HOLDS_OBJECT(n) ? json_node_get_object(n) : NULL;
+}
+
 static JsonNode *_tool_merge_images(JsonObject *args)
 {
   char *err = NULL;
   char *json = dt_bridge_merge_images_json(_arg_array(args, "imgids"), _arg_string(args, "mode"),
+                                           _arg_object(args, "settings"), _arg_bool(args, "hide_sources", FALSE),
                                            _arg_string(args, "out_path"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_get_merge(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_get_merge_json(_arg_int(args, "imgid", 0), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_remerge(JsonObject *args)
+{
+  char *err = NULL;
+  const int hide = json_object_has_member(args, "hide_sources") ? (_arg_bool(args, "hide_sources", FALSE) ? 1 : 0) : -1;
+  char *json = dt_bridge_remerge_json(_arg_int(args, "imgid", 0), _arg_object(args, "settings"), hide, &err);
   return _json_text_or_err(json, err);
 }
 
@@ -772,6 +809,8 @@ static const mcp_handler_t _handlers[] = {
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },
+  { "write_sidecars",   _tool_write_sidecars },
+  { "rename_film_roll", _tool_rename_film_roll },
   { "set_color_label",  _tool_set_color_label },
   { "list_locations",   _tool_list_locations },
   { "list_ai_models",   _tool_list_ai_models },
@@ -783,6 +822,8 @@ static const mcp_handler_t _handlers[] = {
   { "list_conf",        _tool_list_conf },
   { "export_images",    _tool_export_images },
   { "merge_images",     _tool_merge_images },
+  { "get_merge",        _tool_get_merge },
+  { "remerge",          _tool_remerge },
 };
 static const size_t _n_handlers = sizeof(_handlers) / sizeof(_handlers[0]);
 

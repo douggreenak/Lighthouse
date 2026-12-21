@@ -280,6 +280,7 @@ List images in the library with their rating, color labels and `flagged` (a phot
 | `rating` | integer | no | minimum star rating, 0-5. omit for any |
 | `color` | string | no | only images carrying this color label: red, yellow, green, blue or purple |
 | `rejected` | boolean | no | only images flagged as rejected |
+| `include_hidden` | boolean | no | also list the sources of merges made with hide_sources, which are otherwise left out (they stay in the project) |
 
 ### `get_history`
 
@@ -312,6 +313,23 @@ one configuration setting with its current value, type, default and allowed rang
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `key` | string | yes | configuration key, e.g. "plugins/darkroom/workflow" |
+
+### `rename_film_roll`
+
+Give a film roll (what the sidebar lists as a folder) the name it is shown by. The name is kept in the project's library, so it follows the project to other computers; the folder itself is not touched. An empty name goes back to the folder's name.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `film_roll` | integer | yes | film roll id from list_film_rolls |
+| `name` | string | yes | the name to show; empty to go back to the folder's name |
+
+### `write_sidecars`
+
+Write the .xmp sidecar of each photo next to its original file. The engine never does this by itself: edits, ratings, labels and tags are kept in the project's library, and the folder the photos are in is left alone. Photos whose original cannot be found are skipped. Returns the paths written.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | the photos |
 
 ### `set_rating`
 
@@ -381,13 +399,33 @@ Import a .dtstyle file into the styles database.
 
 ### `merge_images`
 
-Combine several library pictures into one new library picture: mode `hdr` fuses an exposure bracket (the same scene shot darker and lighter, handheld shifts are lined up) into one picture with the detail of all of them, mode `panorama` stitches overlapping pictures taken as the camera turned (each should share about a third of its view with the next; the black edges are cropped). Each source is developed with its own edits first, the sources are never changed, and the result is written as a JPEG beside the first source (or to out_path) and imported. Takes a second or two per picture. Fails with a sentence saying why when the pictures cannot be combined, or when this build has no merge support (it needs the lighthouse-merge program that ships beside the engine).
+Combine several library pictures into one new library picture: mode `hdr` fuses an exposure bracket (the same scene shot darker and lighter, handheld shifts are lined up) into one picture with the detail of all of them, mode `panorama` stitches overlapping pictures taken as the camera turned (each should share about a third of its view with the next; the black edges are cropped). Each source is developed with its own edits first and the sources are never changed. The result is a JPEG kept inside the project (its merged/ folder, shown as the film roll "Merged photos"), never beside the photos; the recipe (sources and settings) is stored so get_merge can read it and remerge can redo the merge with other settings. With hide_sources the source pictures stay in the project but are left out of list_images. Takes a second or two per picture. Fails with a sentence saying why when the pictures cannot be combined, or when this build has no merge support (it needs the lighthouse-merge program that ships beside the engine).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `imgids` | array of integer | yes | the pictures: 2 to 12 for hdr, 2 to 30 for panorama, in order for a panorama |
 | `mode` | string | yes |  |
-| `out_path` | string | no | where to write the merged JPEG; by default <first source's folder>/<its name>-HDR.jpg or -Pano.jpg, numbered when that exists |
+| `out_path` | string | no | where to write the merged JPEG instead of the project's merged folder (it is then not kept inside the project) |
+| `settings` | object | no | hdr: align (0/1, default 1), contrast, saturation, exposure (weights 0 to 2; defaults 1, 1, 0), quality (JPEG, 50 to 100, default 95). panorama: confidence (0.1 to 1, default 0.6, lower joins more), crop (0/1, default 1), scans (0/1: a flat subject rather than a turning camera), quality. Numbers or true/false. |
+| `hide_sources` | boolean | no | leave the source pictures out of list_images (they stay in the project), default false |
+
+### `get_merge`
+
+The recipe of a picture made by merge_images: its mode, the settings it was made with, whether its sources are hidden, and the sources (each with whether it is still in the library). Fails if the picture was not made by a merge.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes | the merged picture |
+
+### `remerge`
+
+Redo a merged picture with other settings (or another choice about hiding its sources), keeping the same picture in the library: the file is replaced, its size and thumbnails refreshed, and the new settings stored. Without settings the stored ones are used again. Fails if a source is no longer in the library.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes | the merged picture |
+| `settings` | object | no | the settings, as for merge_images; they replace the stored ones |
+| `hide_sources` | boolean | no | change whether the sources are left out of list_images |
 
 ### `export_images`
 

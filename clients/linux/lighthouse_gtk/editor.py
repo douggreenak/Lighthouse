@@ -237,6 +237,19 @@ class EditorPage(Gtk.Box):
         keys.connect("key-pressed", self._on_key)
         self.add_controller(keys)
 
+        # a photo made by a merge has its settings behind a button, to change and make the merge again
+        self.merge_btn = Gtk.Button(label="Merge settings\u2026", visible=False,
+                                    tooltip_text="Change the settings this photo was merged with and make the merge again")
+        self.merge_btn.connect("clicked", lambda _b: self.window.edit_merge(self.photo))
+        header.pack_end(self.merge_btn)
+
+        def merge_known(f):
+            try:
+                if not f.result().is_error:
+                    GLib.idle_add(self.merge_btn.set_visible, True)
+            except Exception:
+                pass
+        self.engine.call("get_merge", imgid=photo.imgid).add_done_callback(merge_known)
         self.engine.call("get_history", imgid=photo.imgid).add_done_callback(
             lambda f: GLib.idle_add(self._history_loaded, f))
         self.engine.call("get_metadata", imgid=photo.imgid).add_done_callback(
@@ -610,6 +623,19 @@ class EditorPage(Gtk.Box):
                 self._zoom_tick = 0
         self.mask_view.queue_draw()
         self._request_preview()
+
+    def reload_picture(self):
+        """The file behind this photo was replaced (a merge made again): read its size again and render it afresh."""
+        self._last_png = None
+        self._shown = 0
+        self._before_png = None
+        self.engine.call("get_metadata", imgid=self.photo.imgid).add_done_callback(
+            lambda f: GLib.idle_add(self._info_reloaded, f))
+
+    def _info_reloaded(self, fut):
+        self._info_loaded(fut)
+        self._request_preview()
+        return GLib.SOURCE_REMOVE
 
     def _info_loaded(self, fut):
         try:

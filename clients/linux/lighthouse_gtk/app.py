@@ -15,6 +15,8 @@ from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import cards, filters, render_cache  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
+from . import relink
+from .merge_dialog import MergeDialog
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
 from .survey import SurveyPage  # noqa: E402
@@ -247,6 +249,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Survey selected photos", "win.survey")
         photo_menu.append("Merge selected to HDR", "win.merge-hdr")
         photo_menu.append("Stitch selected into a panorama", "win.merge-pano")
+        photo_menu.append("Merge settings\u2026", "win.merge-settings")
+        photo_menu.append("Photos not found\u2026", "win.relink")
+        photo_menu.append("Write XMP files for selected photos", "win.write-xmp")
         photo_menu.append("Close project…", "win.close-project")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
@@ -281,6 +286,9 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("survey", lambda *_a: self.survey()),
                               ("merge-hdr", lambda *_a: self.merge_selected("hdr")),
                               ("merge-pano", lambda *_a: self.merge_selected("panorama")),
+                              ("merge-settings", lambda *_a: self.merge_settings_action()),
+                              ("relink", lambda *_a: self.show_relink()),
+                              ("write-xmp", lambda *_a: self.write_xmp_selected()),
                               ("print", lambda *_a: self.print_selected()),
                               ("map", lambda *_a: self.show_map()),
                               ("slideshow", lambda *_a: self.slideshow()),
@@ -550,8 +558,8 @@ class LibraryWindow(Adw.ApplicationWindow):
     _merging = False
 
     def merge_selected(self, mode):
-        """HDR merge or panorama stitch of the selected photos (in the order they are shown); the result is a new photo
-        beside them, opened for editing. The sources are not changed."""
+        """HDR merge or panorama stitch of the selected photos (in the order they are shown): a window asks for the settings,
+        and the result is a new photo kept in the project, opened for editing. The sources are not changed."""
         what = "an HDR merge" if mode == "hdr" else "a panorama"
         photos = self.picked_photos()
         if len(photos) < 2:
@@ -560,10 +568,110 @@ class LibraryWindow(Adw.ApplicationWindow):
         if self._merging:
             self.toast("A merge is already running")
             return
+        ids = [p.imgid for p in photos]
+        MergeDialog(mode, len(ids), on_done=lambda settings, hide: self._start_merge(mode, ids, settings, hide)).present(self)
+
+    def _start_merge(self, mode, ids, settings, hide):
         self._merging = True
-        self.toast("Merging %d photos…" % len(photos) if mode == "hdr" else "Stitching %d photos…" % len(photos))
-        fut = self.busy_for(self.engine.call("merge_images", imgids=[p.imgid for p in photos], mode=mode))
+        self.toast("Merging %d photos…" % len(ids) if mode == "hdr" else "Stitching %d photos…" % len(ids))
+        fut = self.busy_for(self.engine.call("merge_images", imgids=ids, mode=mode, settings=settings, hide_sources=hide))
         fut.add_done_callback(lambda f: GLib.idle_add(self._merged, f, mode))
+
+    def merge_settings_action(self):
+        """The photo in the editor, else the one photo selected."""
+        if self.editor is not None:
+            photo = self.editor.photo
+        else:
+            picked = self.picked_photos()
+            if len(picked) != 1:
+                self.toast("Select the merged photo whose settings you want to change")
+                return
+            photo = picked[0]
+        self.edit_merge(photo)
+
+    def write_xmp_selected(self):
+        """Edits live in the project and no .xmp file is made beside the photos unless asked: this asks."""
+        photos = self.selected_photos() if self.picked_photos() else []
+        if not photos:
+            self.toast("Select the photos to write XMP files for")
+            return
+        dlg = Adw.AlertDialog(heading="Write XMP files?", body="This puts a small .xmp file beside each of the %d selected photos, "
+                              "holding its edits, rating and labels, for other programs to read. The photos themselves are not changed, "
+                              "and your edits stay in the project either way." % len(photos))
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("write", "Write XMP files")
+        dlg.set_response_appearance("write", Adw.ResponseAppearance.SUGGESTED)
+
+        def answered(_d, r):
+            if r != "write":
+                return
+            fut = self.engine.call("write_sidecars", imgids=[p.imgid for p in photos])
+
+            def done(f):
+                try:
+                    res = f.result()
+                    n = len(res.json["written"]) if not res.is_error else 0
+                    GLib.idle_add(self.toast, "%d XMP file%s written" % (n, "" if n == 1 else "s") if not res.is_error else res.text)
+                except EngineError as e:
+                    GLib.idle_add(self.toast, str(e))
+            fut.add_done_callback(done)
+        dlg.connect("response", answered)
+        dlg.present(self)
+
+    def edit_merge(self, photo):
+        """Open the settings of a merged photo again; making the merge again replaces the picture."""
+        def got(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
+            if res.is_error:
+                GLib.idle_add(self.toast, "This photo was not made by a merge")
+                return
+            GLib.idle_add(self._show_merge_settings, photo, res.json)
+        self.engine.call("get_merge", imgid=photo.imgid).add_done_callback(got)
+
+    def _show_merge_settings(self, photo, rec):
+        present = sum(1 for s in rec["sources"] if s["present"])
+        if present < len(rec["sources"]):
+            Adw.AlertDialog(heading="Cannot make this merge again", body="Some of the photos it was made from are no longer in the project.").present(self)
+            return GLib.SOURCE_REMOVE
+        MergeDialog(rec["mode"], len(rec["sources"]), rec["settings"], rec["hide_sources"], redo=True,
+                    on_done=lambda settings, hide: self._remerge(photo, settings, hide)).present(self)
+        return GLib.SOURCE_REMOVE
+
+    def _remerge(self, photo, settings, hide):
+        if self._merging:
+            self.toast("A merge is already running")
+            return
+        self._merging = True
+        self.toast("Making the merge again…")
+        fut = self.busy_for(self.engine.call("remerge", imgid=photo.imgid, settings=settings, hide_sources=hide))
+
+        def done(f):
+            GLib.idle_add(self._remerged, f, photo)
+        fut.add_done_callback(done)
+
+    def _remerged(self, fut, photo):
+        self._merging = False
+        try:
+            res = fut.result()
+            if res.is_error:
+                raise EngineError(res.text)
+        except EngineError as e:
+            Adw.AlertDialog(heading="Could not make the merge again", body=str(e)).present(self)
+            return GLib.SOURCE_REMOVE
+        self.toast("Merge made again")
+        self.drop_cached_preview(photo)
+        photo.stale = True
+        photo.queued = False
+        self.refresh()
+        if self.editor is not None and self.editor.photo.imgid == photo.imgid:
+            self.editor.reload_picture()
+        elif photo.wanted:
+            self.loader.want(photo)
+        return GLib.SOURCE_REMOVE
 
     def _merged(self, fut, mode):
         self._merging = False
@@ -1547,9 +1655,15 @@ class LibraryWindow(Adw.ApplicationWindow):
         total = sum(r["images"] for r in self.rolls)
         for label, count, roll in [("All Photos", total, None)] + [
                 (r["name"], r["images"], r["film_roll"]) for r in self.rolls]:
-            row = Adw.ActionRow(title=label)
+            row = Adw.ActionRow(title=GLib.markup_escape_text(label))
             row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
             row.roll, row.tag, row.view = roll, None, None
+            row.rolldata = next((r for r in self.rolls if r["film_roll"] == roll), None)
+            if roll is not None:
+                row.set_tooltip_text(row.rolldata["folder"] if row.rolldata else None)
+                click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+                click.connect("pressed", lambda g, _n, x, y, row=row: self._roll_menu(row, x, y))
+                row.add_controller(click)
             self.roll_list.append(row)
         if counts:
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
@@ -1579,7 +1693,71 @@ class LibraryWindow(Adw.ApplicationWindow):
                 row.roll, row.tag, row.view = None, t["name"], None
                 self.roll_list.append(row)
         self.roll_list.select_row(self.roll_list.get_row_at_index(0))
+        relink.check_and_ask(self, self.rolls)
         return GLib.SOURCE_REMOVE
+
+    # -- folders that cannot be found, and the names of the sidebar's folders -----------------------------------------
+    _relink_asked = False
+
+    def _missing_found(self, gone):
+        """The rolls whose folder is not on this computer: marked in the sidebar, and the user is asked once about them."""
+        self._missing = {r["film_roll"] for r in gone}
+        row = self.roll_list.get_first_child()
+        while row is not None:
+            rd = getattr(row, "rolldata", None)
+            if rd is not None and rd["film_roll"] in self._missing and not getattr(row, "warned", False):
+                icon = Gtk.Image(icon_name="dialog-warning-symbolic", tooltip_text="The photos in this folder cannot be found")
+                row.add_prefix(icon)
+                row.warned = True
+            row = row.get_next_sibling()
+        if gone and not self._relink_asked:
+            self._relink_asked = True
+            self.show_relink(gone)
+        return GLib.SOURCE_REMOVE
+
+    def show_relink(self, gone=None):
+        gone = gone if gone is not None else [r for r in self.rolls if r["film_roll"] in getattr(self, "_missing", set())]
+        if not gone:
+            self.toast("All the photos are where the project expects them")
+            return
+        relink.RelinkDialog(self, gone).present(self)
+
+    def _roll_menu(self, row, x, y):
+        rd = row.rolldata
+        if rd is None:
+            return
+        pop = Gtk.Popover(has_arrow=False)
+        pop.set_parent(row)
+        pop.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4, margin_start=4, margin_end=4)
+        items = [("Rename…", lambda: self.rename_roll(rd))]
+        if rd["film_roll"] in getattr(self, "_missing", set()):
+            items.append(("Locate the folder…", lambda: self.show_relink([rd])))
+        for label, fn in items:
+            b = Gtk.Button(label=label, css_classes=["flat"])
+            b.connect("clicked", lambda _b, fn=fn: (pop.popdown(), fn()))
+            box.append(b)
+        pop.set_child(box)
+        pop.popup()
+
+    def rename_roll(self, rd):
+        """Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched)."""
+        entry = Gtk.Entry(text=rd["name"], activates_default=True, width_chars=32)
+        dlg = Adw.AlertDialog(heading="Rename", body="This is the name the sidebar shows. The folder on the disk keeps its own name. "
+                                                     "Leave it empty to go back to the folder's name (%s)." % os.path.basename(rd["folder"].rstrip("/\\")))
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("rename", "Rename")
+        dlg.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("rename")
+
+        def answered(_d, r):
+            if r != "rename":
+                return
+            fut = self.engine.call("rename_film_roll", film_roll=rd["film_roll"], name=entry.get_text())
+            fut.add_done_callback(lambda f: GLib.idle_add(self.refresh))
+        dlg.connect("response", answered)
+        dlg.present(self)
 
     def _on_roll_selected(self, _lb, row):
         if row is None:
