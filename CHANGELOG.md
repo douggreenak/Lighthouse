@@ -2,6 +2,12 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.47
+
+- **Linux: zooming out reliably returns to Fit.** Scrolling out from a zoomed photo could stop a little above the fit size (the scroll bars take room from the view, so the fit size moves while zoomed) and stay zoomed; the zoom now aims at the fit size as it is when it gets there.
+- Progress notifications are sent only to clients that ask for them.
+- The test suite passes: the map and slideshow tests make their own four photos, and the AI tests skip on an engine without AI or the model.
+
 ## 1.0.46
 
 Masks (Linux client; the engine parts work for every client)
