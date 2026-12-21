@@ -161,6 +161,26 @@ static void _send_changed(FILE *out, JsonArray *what, JsonArray *imgids)
   json_node_unref(n);
 }
 
+static FILE *_loop_out = NULL;
+
+// { method: "notifications/lighthouse/progress", params: { what, id, progress } }: how far a long job has got (0..1)
+void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress)
+{
+  if(!_loop_out) return;
+  JsonObject *params = json_object_new();
+  json_object_set_string_member(params, "what", what);
+  json_object_set_string_member(params, "id", id ? id : "");
+  json_object_set_double_member(params, "progress", progress);
+  JsonObject *o = json_object_new();
+  json_object_set_string_member(o, "jsonrpc", "2.0");
+  json_object_set_string_member(o, "method", "notifications/lighthouse/progress");
+  json_object_set_object_member(o, "params", params);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  _send_node(_loop_out, n);
+  json_node_unref(n);
+}
+
 static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
 {
   JsonObject *params = NULL;
@@ -463,6 +483,7 @@ static void _thumbnail_worker(gpointer data, gpointer user)
 
 void mcp_jsonrpc_loop(FILE *in, FILE *out)
 {
+  _loop_out = out;
   mcp_input_t q = { .in = in };
   g_mutex_init(&q.lock);
   g_cond_init(&q.ready);

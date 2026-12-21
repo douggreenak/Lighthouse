@@ -1274,6 +1274,18 @@ static float _feather_px(const dt_develop_t *dev)
 
 // give `mod` a drawn mask: {"shapes":[{"type":"gradient"|"ellipse",...}], "opacity":0-100, "invert":bool}
 // coordinates are fractions of the image (0..1)
+// `member` (a shape, or a group when `is_group`) joins `owner`'s list; the owner's marker folds it in with the others
+static void _group_add(dt_masks_form_t *owner, dt_masks_form_t *member, const gboolean is_group)
+{
+  dt_masks_point_group_t *pt = calloc(1, sizeof(dt_masks_point_group_t));
+  pt->formid = member->formid;
+  pt->parentid = owner->formid;
+  pt->state = DT_MASKS_STATE_SHOW | DT_MASKS_STATE_USE | (is_group ? DT_MASKS_STATE_UNION : 0);
+  pt->opacity = 1.0f;
+  pt->group_opacity = 1.0f;
+  owner->points = g_list_append(owner->points, pt);
+}
+
 static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
 {
   JsonArray *shapes = json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
@@ -1283,6 +1295,8 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
   _clear_module_mask(dev, mod);
   const gboolean conv = _frame_for(dev);   // shapes arrive in the picture's frame, see _frame_t
   dt_masks_form_t *grp = dt_masks_module_group_create(dev, mod);
+  GList *built = NULL, *subtract = NULL;
+  gboolean any_sub = FALSE;
   for(guint i = 0; i < json_array_get_length(shapes); i++)
   {
     JsonObject *s = json_array_get_object_element(shapes, i);
@@ -1319,14 +1333,14 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
       JsonArray *pts = json_object_has_member(s, "points") ? json_object_get_array_member(s, "points") : NULL;
       const guint n = pts ? json_array_get_length(pts) : 0;
       if(n < 1 || n > 1000) { _seterr(err, "a brush shape needs 1 to 1000 'points'"); return FALSE; }
-      float size = CLAMP((float)_num(s, "size", 0.05), 0.001f, 0.5f);
+      float size = CLAMP((float)_num(s, "size", 0.05), 0.0002f, 0.5f);
       if(conv && n > 0)
       {
         JsonArray *p0 = json_array_get_array_element(pts, 0);
         if(p0 && json_array_get_length(p0) == 2)
         {
           const float at[2] = { (float)json_array_get_double_element(p0, 0), (float)json_array_get_double_element(p0, 1) };
-          size = CLAMP(size * _frame_len_scale(TRUE, at), 0.001f, 0.5f);
+          size = CLAMP(size * _frame_len_scale(TRUE, at), 0.0002f, 0.5f);
         }
       }
       const float hardness = CLAMP((float)_num(s, "hardness", 0.5), 0.0f, 1.0f);
@@ -1415,8 +1429,67 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
     }
     dt_masks_assign_unique_name(dev, form);
     dev->forms = g_list_append(dev->forms, form);
-    dt_masks_group_insert_point(dev, mod, form);
+    // "op": "subtract" takes this shape away from what was drawn before it (erasing with a brush)
+    const char *op = json_object_has_member(s, "op") ? json_object_get_string_member(s, "op") : NULL;
+    built = g_list_append(built, form);
+    subtract = g_list_append(subtract, GINT_TO_POINTER(op && !strcmp(op, "subtract") ? 1 : 0));
+    any_sub |= op && !strcmp(op, "subtract");
   }
+  // "strengthen": strokes that overlap add up (each pass makes the mask stronger); otherwise the strongest one counts
+  const gboolean strengthen = json_object_has_member(mask, "strengthen") && json_object_get_boolean_member(mask, "strengthen");
+  const dt_masks_state_t add_op = strengthen ? DT_MASKS_STATE_FLEXI_SUM : 0;
+  if(!any_sub)
+  {
+    for(GList *l = built; l; l = g_list_next(l)) dt_masks_group_insert_point(dev, mod, l->data);
+    dt_masks_point_group_t *mk = dt_masks_group_marker(grp);
+    if(mk) mk->state = (mk->state & ~DT_MASKS_STATE_FLEXI_OP) | add_op;
+  }
+  else
+  {
+    // drawn in order: a run of added shapes, then a run of subtracted ones, and so on. Each run is a group that folds
+    // everything before it (a group holding the earlier result) with its own shapes: "difference" keeps the first member
+    // less the others. The mask's own group holds the last of them
+    dt_masks_form_t *acc = NULL;
+    GList *sl = subtract;
+    int runs = 0, changes = 0;
+    for(GList *q = subtract; q && g_list_next(q); q = g_list_next(q))
+      changes += GPOINTER_TO_INT(q->data) != GPOINTER_TO_INT(g_list_next(q)->data);
+    if(changes + 2 > DT_MASKS_NESTING_MAX)
+    {
+      _seterr(err, "the mask switches between painting and erasing too many times (at most %d)", DT_MASKS_NESTING_MAX - 2);
+      g_list_free(built);
+      g_list_free(subtract);
+      return FALSE;
+    }
+    for(GList *l = built; l;)
+    {
+      const gboolean sub = GPOINTER_TO_INT(sl->data);
+      if(!acc && sub) { l = g_list_next(l); sl = g_list_next(sl); continue; }   // nothing to take away from yet
+      dt_masks_form_t *g = dt_masks_create(DT_MASKS_GROUP);
+      if(!g) break;
+      g_snprintf(g->name, sizeof(g->name), "group #%d", ++runs);
+      g->points = g_list_append(NULL, dt_masks_marker_new(dev->forms, g, sub ? DT_MASKS_STATE_FLEXI_DIFFERENCE : add_op));
+      dev->forms = g_list_append(dev->forms, g);
+      if(acc) _group_add(g, acc, TRUE);
+      while(l && GPOINTER_TO_INT(sl->data) == sub)
+      {
+        _group_add(g, l->data, FALSE);
+        l = g_list_next(l);
+        sl = g_list_next(sl);
+      }
+      acc = g;
+    }
+    if(!acc)
+    {
+      _seterr(err, "the mask only subtracts: paint something to take away from first");
+      g_list_free(built);
+      g_list_free(subtract);
+      return FALSE;
+    }
+    _group_add(grp, acc, TRUE);
+  }
+  g_list_free(built);
+  g_list_free(subtract);
   (void)grp;
   dt_develop_blend_params_t *bp = mod->blend_params;
   bp->mask_mode = DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI;
@@ -3934,6 +4007,53 @@ static float _feather_px_for(sqlite3 *db, const int imgid)
   return _FEATHER_MAX * (float)MAX(MAX(w, h), 1000);
 }
 
+typedef struct { int id, type, count; GBytes *pts; } _hrow_t;
+
+// the shapes under group `gid` in the order they were drawn, nested groups followed down. `sub` is set for a shape the
+// mask subtracts: a member after the first of a "difference" group. `*sum` is set when a group adds its members up
+// (the mask is strengthened where strokes overlap)
+static void _collect_shapes(const GArray *rows, const int gid, const gboolean sub, GArray *members, GArray *subs,
+                            gboolean *sum, const int depth)
+{
+  if(depth > DT_MASKS_NESTING_MAX + 1) return;
+  for(guint i = 0; i < rows->len; i++)
+  {
+    const _hrow_t *r = &g_array_index(rows, _hrow_t, i);
+    if(r->id != gid || !(r->type & DT_MASKS_GROUP)) continue;
+    gsize len = 0;
+    const char *p = g_bytes_get_data(r->pts, &len);
+    const int n = (int)MIN((gsize)r->count, len / sizeof(dt_masks_point_group_t));
+    gboolean diff = FALSE;
+    for(int k = 0; k < n; k++)
+    {
+      const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
+      if(!dt_masks_point_is_marker(pt)) continue;
+      if(pt->state & DT_MASKS_STATE_FLEXI_SUM) *sum = TRUE;
+      if(pt->state & DT_MASKS_STATE_FLEXI_DIFFERENCE) diff = TRUE;
+    }
+    int nth = 0;
+    for(int k = 0; k < n; k++)
+    {
+      const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
+      if(dt_masks_point_is_marker(pt)) continue;
+      const gboolean s = sub || (diff && nth > 0);
+      nth++;
+      const _hrow_t *child = NULL;
+      for(guint j = 0; j < rows->len && !child; j++)
+        if(g_array_index(rows, _hrow_t, j).id == (int)pt->formid) child = &g_array_index(rows, _hrow_t, j);
+      if(child && (child->type & DT_MASKS_GROUP))
+        _collect_shapes(rows, child->id, s, members, subs, sum, depth + 1);
+      else
+      {
+        const int id = (int)pt->formid, sv = s;
+        g_array_append_val(members, id);
+        g_array_append_val(subs, sv);
+      }
+    }
+    return;
+  }
+}
+
 // the drawn mask of a history step, as the shapes a stack entry's "mask" takes: the module's group from
 // its blend parameters, then each member shape from the step's saved forms. Only gradient and ellipse
 // shapes are described, which are the ones this API writes
@@ -3952,33 +4072,23 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
   sqlite3_bind_int(st, 1, imgid);
   sqlite3_bind_int(st, 2, num);
   GArray *members = g_array_new(FALSE, FALSE, sizeof(int));
-  typedef struct { int id, type, count; GBytes *pts; } _row_t;
-  GArray *rows = g_array_new(FALSE, FALSE, sizeof(_row_t));
+  GArray *subs = g_array_new(FALSE, FALSE, sizeof(int));
+  gboolean strengthen = FALSE;
+  GArray *rows = g_array_new(FALSE, FALSE, sizeof(_hrow_t));
   while(sqlite3_step(st) == SQLITE_ROW)
   {
-    _row_t r = { sqlite3_column_int(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 3),
+    _hrow_t r = { sqlite3_column_int(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 3),
                  g_bytes_new(sqlite3_column_blob(st, 2), sqlite3_column_bytes(st, 2)) };
     g_array_append_val(rows, r);
   }
   sqlite3_finalize(st);
-  for(guint i = 0; i < rows->len; i++)
-  {
-    _row_t *r = &g_array_index(rows, _row_t, i);
-    if(r->id != gid || !(r->type & DT_MASKS_GROUP)) continue;
-    gsize len = 0;
-    const char *p = g_bytes_get_data(r->pts, &len);
-    for(int k = 0; k < r->count && (gsize)(k + 1) * sizeof(dt_masks_point_group_t) <= len; k++)
-    {
-      const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
-      if(!dt_masks_point_is_marker(pt)) g_array_append_val(members, pt->formid);
-    }
-  }
+  _collect_shapes(rows, (int)gid, FALSE, members, subs, &strengthen, 0);
   gboolean opened = FALSE;
   const gboolean conv = members->len && _frame_for_image(imgid);   // shapes leave in the picture's frame, see _frame_t
   for(guint m = 0; m < members->len; m++)
     for(guint i = 0; i < rows->len; i++)
     {
-      _row_t *r = &g_array_index(rows, _row_t, i);
+      _hrow_t *r = &g_array_index(rows, _hrow_t, i);
       if(r->id != g_array_index(members, int, m)) continue;
       gsize len = 0;
       const void *p = g_bytes_get_data(r->pts, &len);
@@ -3997,6 +4107,11 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_add_boolean_value(b, (bp->mask_combine & DEVELOP_COMBINE_MASKS_POS) != 0);
         json_builder_set_member_name(b, "feather");
         json_builder_add_double_value(b, CLAMP(bp->blur_radius / _feather_px_for(db, imgid), 0.0f, 1.0f));
+        if(strengthen)
+        {
+          json_builder_set_member_name(b, "strengthen");
+          json_builder_add_boolean_value(b, TRUE);
+        }
         json_builder_set_member_name(b, "shapes");
         json_builder_begin_array(b);
         opened = TRUE;
@@ -4086,6 +4201,11 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
         json_builder_set_member_name(b, "border");
         json_builder_add_double_value(b, e->border);
       }
+      if(g_array_index(subs, int, m))
+      {
+        json_builder_set_member_name(b, "op");
+        json_builder_add_string_value(b, "subtract");
+      }
       json_builder_end_object(b);
     }
   if(opened)
@@ -4093,9 +4213,10 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
     json_builder_end_array(b);
     json_builder_end_object(b);
   }
-  for(guint i = 0; i < rows->len; i++) g_bytes_unref(g_array_index(rows, _row_t, i).pts);
+  for(guint i = 0; i < rows->len; i++) g_bytes_unref(g_array_index(rows, _hrow_t, i).pts);
   g_array_free(rows, TRUE);
   g_array_free(members, TRUE);
+  g_array_free(subs, TRUE);
 }
 
 

@@ -91,10 +91,10 @@ class LocalPanel(Gtk.Box):
         rows = self._brush_rows.get(id(a))
         if not rows:
             return
-        for key, scale in (("size", 100), ("hardness", 100)):
+        for key, value in (("size", min(a.shape.get("px", 30.0), 300)), ("hardness", a.shape["hardness"] * 100)):
             row = rows[key]
             row.quiet = True
-            row.scale.set_value(a.shape[key] * scale)
+            row.scale.set_value(value)
             row.quiet = False
 
     def select(self, a):
@@ -113,6 +113,7 @@ class LocalPanel(Gtk.Box):
         return self._add("path", shape, invert)
 
     def _add(self, kind, shape=None, invert=False):
+        self.on_added()          # before anything changes: Cancel in the masking panel goes back to this
         a = local.new_adjustment(self.adjustments, kind, shape)
         if a is None:
             return False
@@ -121,7 +122,6 @@ class LocalPanel(Gtk.Box):
         self.selected = a
         self._rebuild()
         self.on_selected()
-        self.on_added()
         self.changed()
         return True
 
@@ -181,16 +181,25 @@ class LocalPanel(Gtk.Box):
             return apply
 
         if a.kind == "brush":
-            hint = ("Paint on the photo with the mouse. Scroll to change the brush size, Shift+scroll the feather, "
-                    "Ctrl+scroll to zoom." if not a.shape["points"]
-                    else "Paint to add to the mask. Scroll changes the size of the next stroke; Ctrl+scroll zooms.")
+            hint = ("Paint on the photo with the mouse. Hold Alt to erase. Scroll changes the brush size, Shift+scroll "
+                    "the feather, Ctrl+scroll zooms." if not a.shape["points"]
+                    else "Paint to add to the mask; hold Alt to erase. Scroll changes the size of the next stroke; "
+                         "Ctrl+scroll zooms.")
             inner.append(Gtk.Label(label=hint, xalign=0, wrap=True, css_classes=["dim-label"]))
-            size_row = _row("Brush size", 0.5, 50, 0.5, a.shape["size"] * 100, shape("size", None, 0.01), 1, "%")
+            px = a.shape.get("px") or max(1.0, a.shape["size"] * 800)
+
+            def set_px(v, a=a):
+                a.shape["px"] = v
+                self.on_selected()
+            size_row = _row("Brush size", 1, 300, 1, min(px, 300), set_px, 0, " px")
             hard_row = _row("Hardness", 0, 100, 1, a.shape["hardness"] * 100, shape("hardness", None, 0.01), 0, "%")
             self._brush_rows[id(a)] = {"size": size_row, "hardness": hard_row}
             inner.append(size_row)
             inner.append(hard_row)
-            inner.append(_row("Flow", 0, 100, 1, a.shape["density"] * 100, shape("density", None, 0.01), 0, "%"))
+            more = Gtk.CheckButton(label="Strengthen mask by overlapping", active=a.strengthen,
+                                   tooltip_text="Painting over the same spot again makes the mask stronger there")
+            more.connect("toggled", lambda b, a=a: (setattr(a, "strengthen", b.get_active()), self.changed()))
+            inner.append(more)
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
             clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), a.shape.pop("cfg", None), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)

@@ -23,3 +23,6 @@
 /** blocking MCP (JSON-RPC 2.0 over stdio) event loop: reads requests from `in`,
     writes responses to `out`, returns on EOF or a `shutdown` request */
 void mcp_jsonrpc_loop(FILE *in, FILE *out);
+
+/** tell the client how far a long job has got: a notification, `progress` 0..1 */
+void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress);

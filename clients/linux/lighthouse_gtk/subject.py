@@ -4,7 +4,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .engine import EngineError  # noqa: E402
 from .local import mask_model  # noqa: E402
@@ -61,13 +61,35 @@ class SubjectFlow:
             if response != "download":
                 self.busy = False
                 return
-            self.toast("Downloading the model… this takes a minute")
-            win = self.editor.get_root()
-            fut = self.editor.engine.call("download_ai_model", model=model["id"])
-            if hasattr(win, "busy_for"):
-                win.busy_for(fut)
-            fut.add_done_callback(lambda f: GLib.idle_add(self._downloaded, f))
+            self._download(model)
         dlg.connect("response", answered)
+        dlg.present(self.editor.get_root())
+
+    def _download(self, model):
+        """Download with a progress bar in a dialog (the engine reports how far it has got)."""
+        bar = Gtk.ProgressBar(show_text=True, text="Starting…")
+        dlg = Adw.AlertDialog(heading="Downloading the model", body="%s\nIt is downloaded once, then kept." % model.get("name", model["id"]))
+        dlg.set_extra_child(bar)
+        dlg.add_response("hide", "Hide")
+        engine = self.editor.engine
+
+        def progress(_what, mid, fraction):
+            if mid == model["id"]:
+                GLib.idle_add(lambda: (bar.set_fraction(fraction), bar.set_text("%d%%" % round(fraction * 100)), False)[-1])
+        engine.on_progress = progress
+        pulse = GLib.timeout_add(250, lambda: (bar.pulse() if bar.get_fraction() == 0 else None, True)[-1])
+        self.bar = bar
+        fut = engine.call("download_ai_model", model=model["id"])
+
+        def done(f):
+            def finish():
+                GLib.source_remove(pulse)
+                engine.on_progress = None
+                dlg.force_close()
+                self._downloaded(f)
+                return False
+            GLib.idle_add(finish)
+        fut.add_done_callback(done)
         dlg.present(self.editor.get_root())
 
     def _downloaded(self, fut):

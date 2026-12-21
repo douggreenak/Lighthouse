@@ -2,6 +2,7 @@
     Local AI for the engine: the model list and download, and segmentation (a click on a subject becomes a mask).
     Models run on this machine; the only network use is downloading a model, and only when asked.
 */
+#include "mcp/mcp_jsonrpc.h"
 #include "dt_bridge.h"
 
 #include <json-glib/json-glib.h>
@@ -92,6 +93,16 @@ char *dt_bridge_ai_models_json(char **err)
   return out;
 }
 
+// the download's progress goes to the client as notifications, at most one for each percent
+static void _download_progress(const char *model_id, const double progress, gpointer user_data)
+{
+  static int last = -1;
+  const int pct = (int)(CLAMP(progress, 0.0, 1.0) * 100.0);
+  if(pct == last) return;
+  last = pct == 100 ? -1 : pct;
+  mcp_jsonrpc_notify_progress("download_ai_model", model_id, pct / 100.0);
+}
+
 char *dt_bridge_ai_download_json(const char *model_id, char **err)
 {
   if(!_ensure_ai() || !model_id || !model_id[0])
@@ -106,7 +117,7 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err)
   dt_ai_model_free(m);
   if(!have)
   {
-    char *e = dt_ai_models_download_sync(model_id, NULL, NULL, NULL);
+    char *e = dt_ai_models_download_sync(model_id, _download_progress, NULL, NULL);
     if(e)
     {
       _err(err, "could not download %s: %s", model_id, e);
@@ -210,6 +221,90 @@ static int _sky_points(const uint8_t *rgb, const int w, const int h, dt_seg_poin
   return n;
 }
 
+// outline the mask (high inside the subject) as a `path` shape in fractions of the whole picture. The mask covers the
+// part of the picture that starts at (ox, oy) and is fw x fh of it. NULL when there is no outline; `mask` is freed
+static char *_trace(float *mask, const int mw, const int mh, const double ox, const double oy, const double fw,
+                    const double fh, const int turd, const double alpha, const double border, double *area_frac)
+{
+  // potrace traces dark ink on white and the mask is high inside the subject: invert both
+  const size_t n = (size_t)mw * mh;
+  float *inv = g_try_malloc(n * sizeof(float));
+  if(!inv) { g_free(mask); return NULL; }
+  for(size_t i = 0; i < n; i++) inv[i] = 1.0f - mask[i];
+  g_free(mask);
+  GList *signs = NULL;
+  GList *forms = ras2forms(inv, mw, mh, NULL, 0.5f, turd, alpha, &signs);
+  g_free(inv);
+  dt_print(DT_DEBUG_AI, "[segment] %dx%d mask, %d outlines", mw, mh, g_list_length(forms));
+
+  // the biggest outer outline (holes and specks are left out)
+  dt_masks_form_t *best = NULL;
+  double best_area = 0;
+  GList *s = signs;
+  for(GList *l = forms; l; l = g_list_next(l), s = s ? g_list_next(s) : NULL)
+  {
+    dt_masks_form_t *f = l->data;
+    if(s && GPOINTER_TO_INT(s->data) == '-') continue;
+    const double a = _area(f->points);
+    if(a > best_area) { best_area = a; best = f; }
+  }
+  char *shape = NULL;
+  if(best && g_list_length(best->points) >= 3)
+  {
+    JsonBuilder *b = json_builder_new();
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "path");
+    json_builder_set_member_name(b, "border");
+    json_builder_add_double_value(b, border);
+    json_builder_set_member_name(b, "nodes");
+    json_builder_begin_array(b);
+    for(GList *l = best->points; l; l = g_list_next(l))
+    {
+      const dt_masks_point_path_t *p = l->data;
+      json_builder_begin_array(b);
+      const float xs[6] = { p->corner[0], p->corner[1], p->ctrl1[0], p->ctrl1[1], p->ctrl2[0], p->ctrl2[1] };
+      for(int k = 0; k < 6; k++)
+      {
+        const double f = xs[k] / (k % 2 ? mh : mw);
+        json_builder_add_double_value(b, CLAMP((k % 2 ? oy : ox) + f * (k % 2 ? fh : fw), -0.05, 1.05));
+      }
+      json_builder_end_array(b);
+    }
+    json_builder_end_array(b);
+    json_builder_end_object(b);
+    JsonGenerator *g = json_generator_new();
+    JsonNode *root = json_builder_get_root(b);
+    json_generator_set_root(g, root);
+    shape = json_generator_to_data(g, NULL);
+    json_node_free(root);
+    g_object_unref(g);
+    g_object_unref(b);
+    *area_frac = best_area / ((double)mw * mh) * fw * fh;
+  }
+  g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
+  g_list_free(signs);
+  return shape;
+}
+
+// where the mask is above one half: its box in pixels, false when nowhere
+static gboolean _mask_box(const float *mask, const int mw, const int mh, int *x0, int *y0, int *x1, int *y1)
+{
+  *x0 = mw;
+  *y0 = mh;
+  *x1 = *y1 = -1;
+  for(int y = 0; y < mh; y++)
+    for(int x = 0; x < mw; x++)
+      if(mask[(size_t)y * mw + x] > 0.5f)
+      {
+        if(x < *x0) *x0 = x;
+        if(x > *x1) *x1 = x;
+        if(y < *y0) *y0 = y;
+        *y1 = y;
+      }
+  return *x1 >= 0;
+}
+
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err)
 {
   const gboolean sky = target && !g_strcmp0(target, "sky");
@@ -265,6 +360,8 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   }
   dt_seg_point_t *prompts = g_new0(dt_seg_point_t, sky ? 12 : np);
   int nprompt = (int)np;
+  double prompts_frac[64] = { 0 };       // the points as fractions of the picture, for the closer look
+  int prompts_label[32] = { 0 };
   if(sky)
   {
     nprompt = _sky_points(rgb, rw, rh, prompts);
@@ -282,6 +379,9 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     prompts[i].x = (float)(CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0) * rw);
     prompts[i].y = (float)(CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0) * rh);
     prompts[i].label = json_object_has_member(o, "label") && json_object_get_int_member(o, "label") == 0 ? 0 : 1;
+    prompts_frac[2 * i] = CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0);
+    prompts_frac[2 * i + 1] = CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0);
+    prompts_label[i] = prompts[i].label;
   }
   int mw = 0, mh = 0;
   float *mask = dt_seg_compute_mask(seg, prompts, nprompt, &mw, &mh);
@@ -293,76 +393,95 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     goto done;
   }
 
-  // potrace traces dark ink on white and the mask is high inside the subject: invert both
-  const size_t n = (size_t)mw * mh;
-  float *inv = g_try_malloc(n * sizeof(float));
-  if(!inv) { g_free(mask); _err(err, "out of memory"); goto done; }
-  float mx = 0, mn = 1;
-  size_t above = 0;
-  for(size_t i = 0; i < n; i++)
+  int bx0, by0, bx1, by1;
+  const gboolean found = _mask_box(mask, mw, mh, &bx0, &by0, &bx1, &by1);
+  if(!found)
   {
-    mx = fmaxf(mx, mask[i]);
-    mn = fminf(mn, mask[i]);
-    if(mask[i] > 0.5f) above++;
-    inv[i] = 1.0f - mask[i];
-  }
-  dt_print(DT_DEBUG_AI, "[segment] mask range %.3f..%.3f, %.1f%% above 0.5", mn, mx, 100.0 * above / n);
-  g_free(mask);
-  GList *signs = NULL;
-  GList *forms = ras2forms(inv, mw, mh, NULL, 0.5f, 50, 1.0, &signs);
-  g_free(inv);
-  dt_print(DT_DEBUG_AI, "[segment] %dx%d mask, %d outlines", mw, mh, g_list_length(forms));
-
-  // the biggest outer outline (holes and specks are left out)
-  dt_masks_form_t *best = NULL;
-  double best_area = 0;
-  GList *s = signs;
-  for(GList *l = forms; l; l = g_list_next(l), s = s ? g_list_next(s) : NULL)
-  {
-    dt_masks_form_t *f = l->data;
-    if(s && GPOINTER_TO_INT(s->data) == '-') continue;
-    const double a = _area(f->points);
-    if(a > best_area) { best_area = a; best = f; }
-  }
-  if(!best || g_list_length(best->points) < 3)
-  {
+    g_free(mask);
     _err(err, "the model found nothing at that point");
-    g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
-    g_list_free(signs);
     goto done;
   }
+  dt_print(DT_DEBUG_AI, "[segment] mask box %d,%d..%d,%d of %dx%d", bx0, by0, bx1, by1, mw, mh);
 
-  // the mask covers the render edge to edge: a point is its pixel over the mask size
-  JsonBuilder *b = json_builder_new();
-  json_builder_begin_object(b);
-  json_builder_set_member_name(b, "type");
-  json_builder_add_string_value(b, "path");
-  json_builder_set_member_name(b, "border");
-  json_builder_add_double_value(b, 0.003);
-  json_builder_set_member_name(b, "nodes");
-  json_builder_begin_array(b);
-  for(GList *l = best->points; l; l = g_list_next(l))
+  // A small object is a few dozen pixels of a render that is at most RENDER_TARGET across: the model sees a blob.
+  // Look again at just that part of the picture, at a size it can use, and outline it from there.
+  double area = 0;
+  char *shape = NULL;
+  const double bw = (bx1 - bx0 + 1.0) / mw, bh = (by1 - by0 + 1.0) / mh;     // fractions of the picture
+  if(!sky && fmax(bw, bh) < 0.3 && scale < 0.999)
   {
-    const dt_masks_point_path_t *p = l->data;
-    json_builder_begin_array(b);
-    const float xs[6] = { p->corner[0], p->corner[1], p->ctrl1[0], p->ctrl1[1], p->ctrl2[0], p->ctrl2[1] };
-    for(int k = 0; k < 6; k++)
-      json_builder_add_double_value(b, CLAMP(xs[k] / (k % 2 ? mh : mw), -0.05, 1.05));
-    json_builder_end_array(b);
+    const double side = CLAMP(fmax(bw, bh) * 2.2 + 0.01, 0.06, 0.6);          // fraction of the long edge
+    const double longe = MAX(width, height);
+    const double cw_frac = MIN(1.0, side * longe / width), ch_frac = MIN(1.0, side * longe / height);
+    const double cx = (bx0 + bx1 + 1.0) / 2 / mw, cy = (by0 + by1 + 1.0) / 2 / mh;
+    const double ox = CLAMP(cx - cw_frac / 2, 0.0, 1.0 - cw_frac), oy = CLAMP(cy - ch_frac / 2, 0.0, 1.0 - ch_frac);
+    // render at the scale that makes the crop RENDER_TARGET across, never more than the photo's own pixels
+    double s2 = fmin(1.0, RENDER_TARGET / (side * longe));
+    while(s2 > scale && (double)width * s2 * height * s2 > 40e6) s2 *= 0.9;
+    if(s2 > scale * 1.25)
+    {
+      dt_masks_pixel_render_t *r2 = dt_masks_pixel_render_init(imgid, 0, &width, &height);
+      const int fw2 = (int)(width * s2), fh2 = (int)(height * s2);
+      uint8_t *big = r2 ? dt_masks_pixel_render(r2, fw2, fh2, (float)s2) : NULL;
+      if(r2) dt_masks_pixel_render_cleanup(r2);
+      if(big)
+      {
+        const int cx0 = (int)(ox * fw2), cy0 = (int)(oy * fh2);
+        const int ccw = MIN(fw2 - cx0, (int)(cw_frac * fw2)), cch = MIN(fh2 - cy0, (int)(ch_frac * fh2));
+        uint8_t *crop = g_try_malloc((size_t)ccw * cch * 3);
+        if(crop && ccw > 32 && cch > 32)
+        {
+          for(int y = 0; y < cch; y++)
+            memcpy(crop + (size_t)y * ccw * 3, big + ((size_t)(cy0 + y) * fw2 + cx0) * 3, (size_t)ccw * 3);
+          dt_seg_point_t *p2 = g_new0(dt_seg_point_t, np);
+          int n2 = 0;
+          for(guint i = 0; i < np; i++)
+          {
+            const double px = prompts_frac[2 * i], py = prompts_frac[2 * i + 1];
+            if(px < ox || px > ox + cw_frac || py < oy || py > oy + ch_frac) continue;
+            p2[n2].x = (float)((px - ox) / cw_frac * ccw);
+            p2[n2].y = (float)((py - oy) / ch_frac * cch);
+            p2[n2].label = prompts_label[i];
+            n2++;
+          }
+          dt_seg_reset_encoding(seg);
+          if(n2 > 0 && dt_seg_encode_image(seg, crop, ccw, cch))
+          {
+            dt_seg_reset_prev_mask(seg);        // the first look's mask is of another picture
+            int m2w = 0, m2h = 0;
+            float *mask2 = dt_seg_compute_mask(seg, p2, n2, &m2w, &m2h);
+            if(mask2 && m2w > 0 && m2h > 0)
+            {
+              int ax0, ay0, ax1, ay1;
+              // the closer look must still find the thing: about as big as the first, not the whole crop
+              const gboolean ok = _mask_box(mask2, m2w, m2h, &ax0, &ay0, &ax1, &ay1)
+                                  && (ax1 - ax0 + 1.0) / m2w < 0.9 && (ay1 - ay0 + 1.0) / m2h < 0.9
+                                  && (ax1 - ax0 + 1.0) * cw_frac / m2w > bw * 0.3;
+              dt_print(DT_DEBUG_AI, "[segment] closer look: crop %dx%d at %d,%d of %dx%d, mask box %d,%d..%d,%d of %dx%d, %d points", ccw, cch, cx0, cy0, fw2, fh2, ax0, ay0, ax1, ay1, m2w, m2h, n2);
+              if(ok)
+                shape = _trace(mask2, m2w, m2h, ox, oy, cw_frac, ch_frac, 3, 0.7, 0.0015, &area);
+              else
+                g_free(mask2);
+            }
+            else
+              g_free(mask2);
+          }
+          g_free(p2);
+        }
+        g_free(crop);
+        g_free(big);
+      }
+    }
   }
-  json_builder_end_array(b);
-  json_builder_end_object(b);
-  JsonGenerator *g = json_generator_new();
-  JsonNode *root = json_builder_get_root(b);
-  json_generator_set_root(g, root);
-  char *shape = json_generator_to_data(g, NULL);
-  json_node_free(root);
-  g_object_unref(g);
-  g_object_unref(b);
-  out = g_strdup_printf("{\"shape\":%s,\"area\":%.4f}", shape, best_area / ((double)mw * mh));
+  if(!shape) shape = _trace(mask, mw, mh, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.003, &area);
+  else g_free(mask);
+  if(!shape)
+  {
+    _err(err, "the model found nothing at that point");
+    goto done;
+  }
+  out = g_strdup_printf("{\"shape\":%s,\"area\":%.4f}", shape, area);
   g_free(shape);
-  g_list_free_full(forms, (GDestroyNotify)dt_masks_free_form);
-  g_list_free(signs);
 
 done:
   dt_seg_free(seg);

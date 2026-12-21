@@ -83,36 +83,67 @@ class App(Adw.Application):
         assert ed.local_panel_adjustment() is a
 
         # the wheel is the brush size, Shift the feather
-        size0, hard0 = a.shape["size"], a.shape["hardness"]
+        size0, hard0 = mv.brush_px(a.shape), a.shape["hardness"]
         ed._wheel(Wheel(), 0, -2)                      # up two notches: bigger
-        assert a.shape["size"] > size0 * 1.15, a.shape
+        assert a.shape["px"] > size0 * 1.15, a.shape
         ed._wheel(Wheel(), 0, 4)
-        assert a.shape["size"] < size0, a.shape
+        assert a.shape["px"] < size0, a.shape
         ed._wheel(Wheel(Gdk.ModifierType.SHIFT_MASK), 0, -2)
         assert a.shape["hardness"] < hard0, a.shape
         row = ed.local_panel._brush_rows[id(a)]["size"]
-        assert abs(row.scale.get_value() - a.shape["size"] * 100) < 0.01, "the slider follows the wheel"
+        assert abs(row.scale.get_value() - a.shape["px"]) < 0.01, "the slider follows the wheel"
         assert not ed.zoomed, "the wheel over a brush does not zoom"
 
         # a stroke keeps the size it was painted with
         rect = mv._rect()
-        a.shape["size"] = 0.04
+        a.shape["px"] = 0.04 * rect[2]
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.4)
         for i in range(1, 20):
             mv._update(None, i * rect[2] * 0.02, 0)
         mv._end()
         pump(300)
-        a.shape["size"] = 0.12
+        a.shape["px"] = 0.12 * rect[2]
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.7)
         for i in range(1, 20):
             mv._update(None, i * rect[2] * 0.02, 0)
         mv._end()
         shapes = a.mask()["shapes"]
-        assert len(shapes) == 2 and shapes[0]["size"] == 0.04 and shapes[1]["size"] == 0.12, [s["size"] for s in shapes]
+        assert len(shapes) == 2 and abs(shapes[0]["size"] - 0.04) < 1e-6 and abs(shapes[1]["size"] - 0.12) < 1e-6, [s["size"] for s in shapes]
+        assert all("px" not in s and "cfg" not in s for s in shapes), "only the engine's fields are sent"
+        assert not a.strengthen and "strengthen" not in a.mask(), "strengthening is off unless asked for"
         a.values["exposure.exposure"] = 1.0
         ed._local_changed()
         pump(2500)
         snap(w, "brush")
+
+        # a stroke is smooth: sparse pointer samples around a circle come out as a circle, not as a polygon
+        import math
+        b = ed.local_panel.selected
+        n0 = len(b.shape["points"])
+        cx, cy, rr = rect[0] + rect[2] * 0.6, rect[1] + rect[3] * 0.5, rect[3] * 0.15
+        mv._begin(mv.gesture, cx + rr, cy)
+        for k in range(1, 15):                         # 14 samples a lap: 24 degrees apart, 40 px or so
+            t = 2 * math.pi * k / 14
+            mv._update(None, cx + rr * math.cos(t) - (cx + rr), cy + rr * math.sin(t) - cy)
+        mv._end()
+        pts = b.shape["points"][n0:]
+        assert len(pts) > 20, len(pts)
+        dev = max(abs(math.hypot(p[0] * rect[2] + rect[0] - cx, p[1] * rect[3] + rect[1] - cy) - rr) for p in pts[2:-2])
+        gap = max(math.hypot((q[0] - p[0]) * rect[2], (q[1] - p[1]) * rect[3]) for p, q in zip(pts, pts[1:]))
+        assert dev < 0.03 * rr, ("not round", dev, rr)
+        gaps = [math.hypot((q[0] - p[0]) * rect[2], (q[1] - p[1]) * rect[3]) for p, q in zip(pts, pts[1:])]
+        assert gap < 12, ("points too far apart", [round(g) for g in gaps], mv.brush_px(b.shape))
+
+        # Alt erases: the stroke is stored as a subtraction, and a lone erase sends no mask
+        mv._erase = True
+        mv._begin(mv.gesture, cx, cy)
+        mv._end()
+        mv._erase = False
+        assert b.mask()["shapes"][-1].get("op") == "subtract", b.mask()["shapes"][-1]
+        solo = ed.local_panel_adjustment()
+
+        # the brush keeps its size on screen at any zoom: the stored size is the pixel radius over the photo's width
+        zoom_cfg = len(b.shape["cfg"])
 
         # Ctrl+wheel zooms and the mask stays, drawn over the zoomed photo
         pump(1000)
@@ -134,6 +165,14 @@ class App(Adw.Application):
         assert len(a.shape["points"]) == n + 1
         fx = (pt.x - after[0]) / after[2]
         assert abs(a.shape["points"][-1][0] - fx) < 0.001
+        # painting zoomed: the same radius on screen is a smaller part of the photo
+        assert b.shape["px"] > 0
+        before_n = len(a.shape["cfg"])
+        mv._begin(mv.gesture, pt.x, pt.y)
+        mv._end()
+        small = a.shape["cfg"][-1]["size"]
+        assert abs(small - mv.brush_px(a.shape) / after[2]) < 1e-6, (small, mv.brush_px(a.shape), after[2])
+        assert small < a.shape["cfg"][0]["size"] or mv.brush_px(a.shape) != 0.04 * rect[2]
         snap(w, "zoomed")
         ed.set_zoom(False)
         pump(800)
@@ -169,6 +208,20 @@ class App(Adw.Application):
         br = next(x for x in ed.local_panel.adjustments if x.k == a.k and not x.removed) if any(
             x.k == a.k and not x.removed for x in ed.local_panel.adjustments) else None
         print("undo and redo ok", flush=True)
+
+        # Cancel throws away what was done in this Masking session
+        ed.mask_btn.set_active(False)
+        pump(300)
+        have = [x.k for x in ed.local_panel.adjustments if not x.removed]
+        ed.mask_btn.set_active(True)
+        ed.local_panel._add("gradient")
+        pump(300)
+        assert len([x for x in ed.local_panel.adjustments if not x.removed]) == len(have) + 1
+        ed._cancel_masking()
+        pump(300)
+        assert [x.k for x in ed.local_panel.adjustments if not x.removed] == have, "Cancel removes the mask added since"
+        assert not ed.masking and ed.side.get_visible_child_name() == "edit"
+        ed.mask_btn.set_active(True)
 
         # Done goes back to the sliders
         ed.mask_btn.set_active(False)

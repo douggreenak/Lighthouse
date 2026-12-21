@@ -81,6 +81,7 @@ class Engine:
         # "images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for an edit
         # made by another process
         self.on_change = None
+        self.on_progress = None       # (what, id, fraction) of a long job, from the engine's progress notifications
         # OpenCL compiles every GPU program on the first start of a library: 94 s measured on a
         # Windows PC. The previews are not GPU bound, so it stays off unless asked for.
         gpu = [] if os.environ.get("LIGHTHOUSE_OPENCL") == "1" else ["--disable-opencl"]
@@ -185,6 +186,14 @@ class Engine:
                 self.on_change(list(params.get("what", [])), list(params.get("imgids", [])))
             except Exception:   # a bad listener must not stop the replies
                 pass
+            return
+        if msg.get("method") == "notifications/lighthouse/progress":
+            params = msg.get("params") or {}
+            if self.on_progress:
+                try:
+                    self.on_progress(params.get("what", ""), params.get("id", ""), float(params.get("progress", 0)))
+                except Exception:   # noqa: BLE001
+                    pass
             return
         with self._lock:
             fut = self._pending.pop(msg.get("id"), None)

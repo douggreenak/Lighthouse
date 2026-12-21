@@ -116,19 +116,39 @@ def nudge(shape, dx, dy, resize=False, fine=False):
     return out
 
 
-BRUSH_STEP = 0.006       # a painted point is kept when it is this far (fraction of the image's shorter side) from the last
-BRUSH_MAX = 1000         # what the engine accepts in one stroke
+BRUSH_MIN_PX = 1.5       # a painted point is kept when it is this many screen pixels from the last one
+BRUSH_MAX = 900          # points in one stroke before the next one takes over (the engine accepts 1000)
 
 
-def paint(shape, px, py, rect):
-    """Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added."""
-    if rect[2] <= 0 or rect[3] <= 0 or shape["type"] != "brush" or len(shape["points"]) >= BRUSH_MAX:
+def stroke_len(shape):
+    """How many points the stroke being painted (the last one) holds."""
+    pts = shape["points"]
+    cut = max([b for b in shape.get("breaks", ()) if b < len(pts)] or [0])
+    return len(pts) - cut
+
+
+def paint(shape, px, py, rect, min_px=BRUSH_MIN_PX):
+    """Add the point under (px, py) to a brush's last stroke unless it is within `min_px` pixels of the stroke's last
+    point. True when added. The caller starts a new stroke when `stroke_len` reaches BRUSH_MAX."""
+    if rect[2] <= 0 or rect[3] <= 0 or shape["type"] != "brush" or stroke_len(shape) >= BRUSH_MAX:
         return False
     fx, fy = _clamp01((px - rect[0]) / rect[2]), _clamp01((py - rect[1]) / rect[3])
     pts = shape["points"]
     if pts and len(pts) not in shape.get("breaks", ()):      # a new stroke may start anywhere, however close
         lx, ly = pts[-1]
-        if math.hypot((fx - lx) * rect[2], (fy - ly) * rect[3]) < BRUSH_STEP * _unit(rect):
+        if math.hypot((fx - lx) * rect[2], (fy - ly) * rect[3]) < min_px:
             return False
     pts.append([fx, fy])
     return True
+
+
+def curve(p0, ctl, p1, step):
+    """Points along the quadratic curve p0 -> p1 bent toward ctl, about `step` apart (p0 itself left out)."""
+    length = math.hypot(ctl[0] - p0[0], ctl[1] - p0[1]) + math.hypot(p1[0] - ctl[0], p1[1] - ctl[1])
+    n = max(1, math.ceil(length / max(step, 0.5)))
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        out.append((u * u * p0[0] + 2 * u * t * ctl[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * ctl[1] + t * t * p1[1]))
+    return out

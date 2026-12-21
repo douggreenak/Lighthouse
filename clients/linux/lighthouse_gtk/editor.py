@@ -265,7 +265,10 @@ class EditorPage(Gtk.Box):
         """The Masking panel, in the place of the edit sliders while Masking is on."""
         head = Gtk.Box(spacing=8, margin_top=10, margin_start=16, margin_end=12)
         head.append(Gtk.Label(label="Masking", css_classes=["title-4"], xalign=0, hexpand=True))
-        done = Gtk.Button(label="Done", css_classes=["suggested-action"], tooltip_text="Back to the edit sliders")
+        cancel = Gtk.Button(label="Cancel", tooltip_text="Throw away the mask changes made since Masking was opened")
+        cancel.connect("clicked", lambda _b: self._cancel_masking())
+        head.append(cancel)
+        done = Gtk.Button(label="Done", css_classes=["suggested-action"], tooltip_text="Keep the masks and go back to the edit sliders")
         done.connect("clicked", lambda _b: self.mask_btn.set_active(False))
         head.append(done)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -275,8 +278,28 @@ class EditorPage(Gtk.Box):
         self.local_panel.set_margin_end(16)
         return box
 
+    def _cancel_masking(self):
+        """Back to the masks as they were when Masking was opened, undo steps taken since included."""
+        start = getattr(self, "_mask_start", None)
+        if start is not None:
+            extras, n_undo = start
+            if self._group_id:
+                GLib.source_remove(self._group_id)
+                self._group_id = 0
+            del self._undo[n_undo:]
+            self._redo.clear()
+            self._restore_extras(extras)
+            self._extras_base = self._extras()
+            self._sync_undo()
+            self._request_preview(self._draft_size())
+            self._schedule_settle()
+            self._schedule_commit()
+        self.mask_btn.set_active(False)
+
     def _masking_toggled(self, btn):
         on = btn.get_active()
+        if on and not self.masking:
+            self._mask_start = (self._extras(), len(self._undo))      # what Cancel goes back to
         self.masking = on
         self.side.set_visible_child_name("mask" if on else "edit")
         if on:

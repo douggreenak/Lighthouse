@@ -29,7 +29,9 @@ def mask_model(models):
 def default_shape(kind):
     if kind == "brush":
         # points are what the user painted, as fractions of the image; size is the brush radius as a fraction of the width
-        return {"type": "brush", "points": [], "size": 0.05, "hardness": 0.5, "density": 1.0}
+        # "px" is the brush radius on screen: what the user sets, whatever the zoom. A stroke is stored with the
+        # fraction of the image's width that radius was when it was painted (its own `size`, in `cfg`)
+        return {"type": "brush", "points": [], "size": 0.05, "hardness": 0.5, "density": 1.0, "px": 30.0}
     if kind == "ellipse":
         return {"type": "ellipse", "center": [0.5, 0.5], "radius": [0.25, 0.2], "rotation": 90.0, "border": 0.1}
     return {"type": "gradient", "anchor": [0.5, 0.5], "rotation": 0.0, "compression": 0.3, "curvature": 0.0}
@@ -57,8 +59,14 @@ def stroke_cfg(shape, i):
     return shape["size"], shape["hardness"]
 
 
-def begin_stroke(shape):
-    """The next painted point starts a new stroke, painted with the brush as it is now."""
+def stroke_op(shape, i):
+    """"add" or "subtract" (erasing) for stroke `i`."""
+    cfg = shape.get("cfg") or []
+    return cfg[i].get("op", "add") if i < len(cfg) else "add"
+
+
+def begin_stroke(shape, op="add"):
+    """The next painted point starts a new stroke, painted with the brush as it is now (`op` "subtract" erases)."""
     n = len(shape["points"])
     if n and n not in shape.setdefault("breaks", []):
         shape["breaks"].append(n)
@@ -67,7 +75,7 @@ def begin_stroke(shape):
     while len(cfg) < done:                          # an older shape without per-stroke brushes
         cfg.append({"size": shape["size"], "hardness": shape["hardness"]})
     del cfg[done:]
-    cfg.append({"size": shape["size"], "hardness": shape["hardness"]})
+    cfg.append({"size": shape["size"], "hardness": shape["hardness"], "op": op})
 
 
 @dataclass
@@ -77,6 +85,7 @@ class Adjustment:
     opacity: float = 100.0
     invert: bool = False
     feather: float = 0.0                     # 0..1: softens the edge of the whole mask (any kind)
+    strengthen: bool = False                 # brush: strokes that overlap add up; off, the strongest one counts
     values: dict = field(default_factory=dict)    # slider key -> value, neutral when missing
     active_ops: set = field(default_factory=set)  # modules already switched on in the image's history
     removed: bool = False
@@ -89,21 +98,28 @@ class Adjustment:
         return self.values.get(key, _BY_KEY[key].neutral)
 
     def empty(self):
-        """A brush with nothing painted yet has no mask to send."""
-        return self.shape["type"] == "brush" and not self.shape["points"]
+        """A brush with nothing painted yet (or only erased) has no mask to send."""
+        if self.shape["type"] != "brush":
+            return False
+        return not any(stroke_op(self.shape, i) == "add" for i, _p in enumerate(strokes(self.shape)))
 
     def mask(self):
         if self.shape["type"] == "brush":
             shapes = []
             for i, pts in enumerate(strokes(self.shape)):
                 size, hardness = stroke_cfg(self.shape, i)
-                shapes.append({k: v for k, v in self.shape.items() if k not in ("breaks", "cfg")}
-                              | {"points": pts, "size": size, "hardness": hardness})
+                one = {k: v for k, v in self.shape.items() if k not in ("breaks", "cfg", "px", "op")}
+                one |= {"points": pts, "size": size, "hardness": hardness}
+                if stroke_op(self.shape, i) == "subtract":
+                    one["op"] = "subtract"
+                shapes.append(one)
         else:
             shapes = [dict(self.shape)]
         out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
         if self.feather > 0:
             out["feather"] = self.feather
+        if self.strengthen and self.shape["type"] == "brush":
+            out["strengthen"] = True
         return out
 
     def entries(self):
@@ -159,9 +175,11 @@ def from_history(history):
         mask = item.get("mask")
         if mask and mask.get("shapes"):
             a.shape = dict(mask["shapes"][0])
+            a.shape.pop("op", None)             # per stroke, in cfg
             if a.shape.get("type") == "brush":
                 brushes = [sh for sh in mask["shapes"] if sh.get("type") == "brush"]
-                a.shape["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5)} for sh in brushes]
+                a.shape["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5),
+                                   "op": sh.get("op", "add")} for sh in brushes]
                 a.shape["size"], a.shape["hardness"] = a.shape["cfg"][-1]["size"], a.shape["cfg"][-1]["hardness"]
             if a.shape.get("type") == "brush" and len(mask["shapes"]) > 1:
                 # one brush shape per stroke in the engine; one shape with breaks here
@@ -175,6 +193,7 @@ def from_history(history):
                 a.shape["points"], a.shape["breaks"] = pts, breaks
             a.opacity = float(mask.get("opacity", 100))
             a.feather = float(mask.get("feather", 0) or 0)
+            a.strengthen = bool(mask.get("strengthen", False))
             a.invert = bool(mask.get("invert", False))
         a.active_ops.add(op)
         fields = item.get("fields", {})
