@@ -15,6 +15,30 @@ BRUSH_PX_MIN, BRUSH_PX_MAX = 1.0, 400.0     # the brush radius on screen, in pix
 BRUSH_STEP_PX = 1.5                        # points of a stroke are at least this far apart on screen
 
 
+HISTORY_JUMP_PX = 400     # a history sample further than this from the pointer is a bad reading, not motion within one frame
+
+
+def history_points(hist, x, y):
+    """The points of an event's motion history (see `_samples`), ending at (x, y). A history entry whose position is missing,
+    not a number, exactly zero (what an unfilled axis reads as) or far from where the pointer is now is left out: it would be
+    clamped to the photo's edge and draw a line from the stroke into the corner."""
+    out = []
+    try:
+        if hist and len(hist) > 1:
+            lx, ly = hist[-1].axes[Gdk.AxisUse.X], hist[-1].axes[Gdk.AxisUse.Y]
+            for h in hist[:-1]:
+                hx, hy = h.axes[Gdk.AxisUse.X], h.axes[Gdk.AxisUse.Y]
+                if not (math.isfinite(hx) and math.isfinite(hy)) or (hx == 0.0 and hy == 0.0):
+                    continue
+                px, py = x + hx - lx, y + hy - ly
+                if math.hypot(px - x, py - y) > HISTORY_JUMP_PX:
+                    continue
+                out.append((px, py))
+    except (AttributeError, TypeError, IndexError, KeyError):
+        out = []
+    return out + [(x, y)]
+
+
 class MaskOverlay(Gtk.DrawingArea):
     """`get_adjustment()` gives what to draw (or None); `moved()` follows each drag step, `released()` the end."""
 
@@ -108,16 +132,12 @@ class MaskOverlay(Gtk.DrawingArea):
     def _samples(self, gesture, x, y):
         """The pointer's positions since the last event, oldest first, ending at (x, y). GTK folds the motion of a whole
         frame into one event; its history keeps the rest, which is what makes a fast stroke smooth."""
-        out = []
         try:
             ev = gesture.get_last_event(None)
             hist = ev.get_history() if ev is not None else None
-            if hist and len(hist) > 1:
-                lx, ly = hist[-1].axes[Gdk.AxisUse.X], hist[-1].axes[Gdk.AxisUse.Y]
-                out = [(x + h.axes[Gdk.AxisUse.X] - lx, y + h.axes[Gdk.AxisUse.Y] - ly) for h in hist[:-1]]
-        except (AttributeError, TypeError, IndexError):
-            out = []
-        return out + [(x, y)]
+        except (AttributeError, TypeError):
+            hist = None
+        return history_points(hist, x, y)
 
     def _emit(self, a, points):
         """Store points along the stroke, a new stroke taking over when this one is full."""

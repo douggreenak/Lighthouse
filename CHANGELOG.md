@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.52
+
+- **Brush masks: no more stray line into the corner while painting.** While a stroke is drawn, the window's record of the pointer's path within a frame can contain a reading that is wrong (zero, missing, not a number or far from the pointer). Brush points are kept inside the photo, so such a reading was clamped to a corner and drawn as a line from the stroke to it. Readings like that are now left out; the real positions are used as before. I could not make the fault happen on demand here, so this is the cause the code points to rather than one I watched; if a line still shows up, tell me what you were doing (pen, mouse, how fast, near an edge?).
+
 ## 1.0.51
 
 - **Much faster imports from network shares.** Importing a folder asked the share about the whole folder once per photo (to look for sidecar files), and about several files that are not there (`.wav`, `.txt`, `.xmp`, `.XMP`), each a round trip, so a folder of n photos cost n times n. The folder is now listed once and every lookup is answered from the list. On a gigabit share: 1,000 photos import in 2.4 s instead of 47 s (as fast as a local disk); a folder of 3,000 photos that also holds 3,000 `.xmp` files (each of which has to be read) takes 53 s instead of more than 500 s. Sidecars and numbered versions (`name_01.jpg.xmp`) are read exactly as before.
