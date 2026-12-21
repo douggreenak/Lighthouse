@@ -567,6 +567,10 @@ int dt_image_get_xmp_rating(const dt_image_t *img);
 int dt_image_get_xmp_rating_from_flags(const int flags);
 /** finds all xmp duplicates for the given image in the database. */
 GList* dt_image_find_duplicates(const char* filename);
+/** list the sidecars of one folder once so a bulk import need not scan it for every photo; NULL ends it */
+void dt_image_duplicates_scan(const char *dir);
+/** TRUE when the folder was listed by dt_image_duplicates_scan() and has no file of this name (any case): no need to ask the disk */
+gboolean dt_image_known_absent(const char *path);
 /** get image id by filename */
 dt_imgid_t dt_image_get_id_full_path(const gchar *filename);
 /** get image id by film_id and filename */

@@ -3300,6 +3300,7 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
   json_builder_begin_object(b);
   int n_new = 0, n_have = 0, n_fail = 0;
   gint64 last_note = 0;
+  gchar *scan_dir = NULL;
 
   json_builder_set_member_name(b, "images");
   json_builder_begin_array(b);
@@ -3315,6 +3316,13 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
     }
     gchar *pnorm = _canonical_path(path);
     const char *filed = pnorm ? pnorm : path;
+    if(files->len > 8)
+    {
+      // one listing of the folder serves the sidecar lookup of every photo in it (see dt_image_duplicates_scan())
+      gchar *dir = g_path_get_dirname(filed);
+      if(g_strcmp0(dir, scan_dir)) { dt_image_duplicates_scan(dir); g_free(scan_dir); scan_dir = dir; }
+      else g_free(dir);
+    }
     const dt_imgid_t have = dt_image_get_id_full_path(filed);
     dt_imgid_t id = have;
     const char *status = "already";
@@ -3360,6 +3368,8 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
     g_free(pnorm);
   }
   json_builder_end_array(b);
+  dt_image_duplicates_scan(NULL);
+  g_free(scan_dir);
   g_atomic_int_set(&pf.next, (int)files->len);       // the readers have nothing more to do
   for(int i = 0; i < IMPORT_READERS; i++)
     if(workers[i]) g_thread_join(workers[i]);

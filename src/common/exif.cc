@@ -4933,6 +4933,8 @@ gboolean dt_exif_xmp_read(dt_image_t *img,
   // Exclude pfm to avoid stupid errors on the console
   const char *c = filename + strlen(filename) - 4;
   if(c >= filename && !strcmp(c, ".pfm")) return TRUE;
+  // a bulk import has listed the folder: no sidecar there means nothing to read, and no network round trip to find out
+  if(dt_image_known_absent(filename)) return TRUE;
   try
   {
     // Read XMP sidecar

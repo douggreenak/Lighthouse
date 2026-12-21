@@ -59,6 +59,9 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     eng.call("rename_film_roll", film_roll=roll["film_roll"], name="").result(30)
     assert [r["name"] for r in eng.call("list_film_rolls").result(30).json if r["film_roll"] == roll["film_roll"]] == ["photos"]
     eng.call("rename_film_roll", film_roll=roll["film_roll"], name="Iceland trip").result(30)
+    # only Lighthouse's name changed: the folder on the disk, its name and its files are as they were
+    assert os.path.isdir(photos) and snapshot(photos) == before and os.listdir(tmp).count("photos") == 1
+    assert [r["folder"] for r in eng.call("list_film_rolls").result(30).json if r["film_roll"] == roll["film_roll"]] == [photos]
     eng.close()
     # the project moved to another place: the merged picture comes along, the name is kept, the photos' folder is asked for
     moved = os.path.join(tmp, "elsewhere", "project")

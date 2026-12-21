@@ -56,6 +56,7 @@
 #include <strings.h>
 
 #ifndef _WIN32
+#include <fnmatch.h>
 #include <glob.h>
 #endif
 #include <glib/gstdio.h>
@@ -2025,6 +2026,95 @@ static gboolean _valid_glob_match(const char *const name, size_t offset)
 }
 #endif /* !_WIN32 */
 
+#ifndef _WIN32
+// during a bulk import every photo of a folder asks for its sidecars, and glob() reads the whole folder each time:
+// on a network share that is a round trip per entry per photo, so a folder of n photos costs n squared. The importer
+// lists the folder's .xmp names once with dt_image_duplicates_scan() and the lookups below then use that list.
+static GMutex _dup_scan_lock;
+static gchar *_dup_scan_dir = NULL;
+static GPtrArray *_dup_scan_names = NULL;
+static GHashTable *_dup_scan_all = NULL;      // every name in the folder, lower case: a name that is not here is not there
+
+void dt_image_duplicates_scan(const char *dir)
+{
+  g_mutex_lock(&_dup_scan_lock);
+  g_free(_dup_scan_dir);
+  _dup_scan_dir = NULL;
+  if(_dup_scan_names) g_ptr_array_free(_dup_scan_names, TRUE);
+  _dup_scan_names = NULL;
+  if(_dup_scan_all) g_hash_table_destroy(_dup_scan_all);
+  _dup_scan_all = NULL;
+  if(dir && *dir)
+  {
+    GDir *d = g_dir_open(dir, 0, NULL);
+    if(d)
+    {
+      _dup_scan_names = g_ptr_array_new_with_free_func(g_free);
+      _dup_scan_all = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+      const gchar *n;
+      while((n = g_dir_read_name(d)))
+      {
+        if(g_str_has_suffix(n, ".xmp")) g_ptr_array_add(_dup_scan_names, g_strdup(n));
+        g_hash_table_add(_dup_scan_all, g_utf8_strdown(n, -1));
+      }
+      g_dir_close(d);
+      _dup_scan_dir = g_strdup(dir);
+    }
+  }
+  g_mutex_unlock(&_dup_scan_lock);
+}
+
+gboolean dt_image_known_absent(const char *path)
+{
+  gboolean absent = FALSE;
+  g_mutex_lock(&_dup_scan_lock);
+  if(_dup_scan_all)
+  {
+    gchar *dir = g_path_get_dirname(path);
+    if(!g_strcmp0(dir, _dup_scan_dir))
+    {
+      gchar *base = g_path_get_basename(path);
+      gchar *low = g_utf8_strdown(base, -1);
+      absent = !g_hash_table_contains(_dup_scan_all, low);
+      g_free(low);
+      g_free(base);
+    }
+    g_free(dir);
+  }
+  g_mutex_unlock(&_dup_scan_lock);
+  return absent;
+}
+
+// the xmp names of `dir` that match the glob `base_pattern`, or FALSE when `dir` is not the listed folder
+static gboolean _dup_scan_lookup(const char *dir, const char *name, const char *base_pattern,
+                                 gboolean *has_default, GList **matches)
+{
+  gboolean used = FALSE;
+  g_mutex_lock(&_dup_scan_lock);
+  if(_dup_scan_names && !g_strcmp0(dir, _dup_scan_dir))
+  {
+    used = TRUE;
+    for(guint i = 0; i < _dup_scan_names->len; i++)
+    {
+      const gchar *n = g_ptr_array_index(_dup_scan_names, i);
+      if(!strcmp(n, name)) *has_default = TRUE;
+      if(!fnmatch(base_pattern, n, 0)) *matches = g_list_prepend(*matches, g_build_filename(dir, n, NULL));
+    }
+  }
+  g_mutex_unlock(&_dup_scan_lock);
+  return used;
+}
+#else
+void dt_image_duplicates_scan(const char *dir)
+{
+}
+
+gboolean dt_image_known_absent(const char *path)
+{
+  return FALSE;
+}
+#endif
+
 GList* dt_image_find_duplicates(const char* filename)
 {
   // find all duplicates of an image by looking for all possible
@@ -2050,6 +2140,38 @@ GList* dt_image_find_duplicates(const char* filename)
   // concatenate filename and sidecar extension
   g_strlcpy(pattern,  filename, sizeof(pattern));
   g_strlcpy(pattern + fn_len, xmp, sizeof(pattern) - fn_len);
+
+  // a folder listed by dt_image_duplicates_scan() answers from the list, without touching the disk for names that are not there
+  gchar *scan_dir = g_path_get_dirname(filename);
+  gchar *scan_base = g_path_get_basename(filename);
+  gchar *scan_default = g_strconcat(scan_base, xmp, NULL);
+  gchar *scan_glob = NULL;
+  {
+    const char *bext = strrchr(scan_base, '.');
+    if(!bext) bext = scan_base;
+    gchar *stem = g_strndup(scan_base, bext - scan_base);
+    scan_glob = g_strconcat(stem, "_[0-9]*[0-9]", bext, xmp, NULL);
+    g_free(stem);
+  }
+  gboolean has_default = FALSE;
+  GList *scan_matches = NULL;
+  const gboolean listed = _dup_scan_lookup(scan_dir, scan_default, scan_glob, &has_default, &scan_matches);
+  g_free(scan_dir);
+  g_free(scan_base);
+  g_free(scan_default);
+  g_free(scan_glob);
+  if(listed)
+  {
+    if(has_default && dt_util_test_image_file(pattern)) files = g_list_prepend(files, g_strdup(pattern));
+    scan_matches = g_list_sort(scan_matches, (GCompareFunc)strcmp);     // glob() answers in this order
+    for(GList *m = scan_matches; m; m = g_list_next(m))
+    {
+      if(_valid_glob_match(m->data, ext_offset)) files = g_list_prepend(files, g_strdup(m->data));
+    }
+    g_list_free_full(scan_matches, g_free);
+    return g_list_reverse(files);
+  }
+
   if(dt_util_test_image_file(pattern))
   {
     // the default sidecar exists, is readable and is a regular file
@@ -3697,12 +3819,12 @@ char *dt_image_get_audio_path_from_path(const char *image_path)
   result[len] = 'w';
   result[len + 1] = 'a';
   result[len + 2] = 'v';
-  if(g_file_test(result, G_FILE_TEST_EXISTS)) return result;
+  if(!dt_image_known_absent(result) && g_file_test(result, G_FILE_TEST_EXISTS)) return result;
 
   result[len] = 'W';
   result[len + 1] = 'A';
   result[len + 2] = 'V';
-  if(g_file_test(result, G_FILE_TEST_EXISTS)) return result;
+  if(!dt_image_known_absent(result) && g_file_test(result, G_FILE_TEST_EXISTS)) return result;
 
   g_free(result);
   return NULL;
@@ -3728,12 +3850,12 @@ char *dt_image_get_text_path_from_path(const char *image_path)
   result[len] = 't';
   result[len + 1] = 'x';
   result[len + 2] = 't';
-  if(g_file_test(result, G_FILE_TEST_EXISTS)) return result;
+  if(!dt_image_known_absent(result) && g_file_test(result, G_FILE_TEST_EXISTS)) return result;
 
   result[len] = 'T';
   result[len + 1] = 'X';
   result[len + 2] = 'T';
-  if(g_file_test(result, G_FILE_TEST_EXISTS)) return result;
+  if(!dt_image_known_absent(result) && g_file_test(result, G_FILE_TEST_EXISTS)) return result;
 
   g_free(result);
   return NULL;

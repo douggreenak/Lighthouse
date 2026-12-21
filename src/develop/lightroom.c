@@ -345,11 +345,11 @@ char *dt_get_lightroom_xmp(const dt_imgid_t imgid)
 
   // If found, replace extension with xmp
   strncpy(pos + 1, "xmp", 4);
-  if(g_file_test(pathname, G_FILE_TEST_EXISTS))
+  if(!dt_image_known_absent(pathname) && g_file_test(pathname, G_FILE_TEST_EXISTS))
     return g_strdup(pathname);
 
   strncpy(pos + 1, "XMP", 4);
-  if(g_file_test(pathname, G_FILE_TEST_EXISTS))
+  if(!dt_image_known_absent(pathname) && g_file_test(pathname, G_FILE_TEST_EXISTS))
     return g_strdup(pathname);
 
   return NULL;
