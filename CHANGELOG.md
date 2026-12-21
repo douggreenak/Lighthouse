@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.48
+
+- **Linux: opening a project from a network share no longer freezes the window.** The catalog is prepared in the background with a window that says what it is doing ("Copying the catalog: 12 of 40 MB"), the project file is read in the background, the copy uses big reads (each one is a round trip on a share), and the list of recent projects no longer asks a share whether each project still exists (a share that is away could hold the welcome screen for half a minute). Thumbnails of photos on the share are still made by reading each original once; they are then kept on this computer's disk.
+
 ## 1.0.47
 
 - **Linux: zooming out reliably returns to Fit.** Scrolling out from a zoomed photo could stop a little above the fit size (the scroll bars take room from the view, so the fit size moves while zoomed) and stay zoomed; the zoom now aims at the fit size as it is when it gets there.

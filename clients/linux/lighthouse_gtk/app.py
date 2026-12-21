@@ -2077,17 +2077,47 @@ class LighthouseApp(Adw.Application):
         self.welcome.present()
 
     def open_project(self, project):
-        note = None
-        try:
-            note = projects.prepare(project)           # a network project: this computer's copy of the library first
-            engine = Engine(project.configdir)
-        except projects.ProjectError as e:
-            host = self.welcome or Adw.ApplicationWindow(application=self, default_width=560, default_height=360)
-            host.present()
-            dlg = Adw.AlertDialog(heading="Lighthouse could not open the project", body=str(e))
-            dlg.add_response("ok", "OK")
-            dlg.present(host)
+        """Open a project. One on a network share is prepared first (its catalog copied to this computer's disk), which
+        takes a while, so that happens in a thread with a window saying so, not with the screen frozen."""
+        if not project.remote:
+            self._open_ready(project, None)
             return
+        host = self.welcome or Adw.ApplicationWindow(application=self, default_width=560, default_height=200)
+        spinner = Gtk.Spinner(spinning=True, width_request=32, height_request=32)
+        label = Gtk.Label(label="Opening %s from the network share…" % project.name, wrap=True)
+        detail = Gtk.Label(label="", css_classes=["dim-label"])
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=24, margin_bottom=24,
+                      margin_start=24, margin_end=24, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        for w in (spinner, label, detail):
+            box.append(w)
+        dlg = Adw.Dialog(child=box, title="Opening project", can_close=False, content_width=420)
+        dlg.present(host)
+        result = {}
+
+        def work():
+            try:
+                result["note"] = projects.prepare(
+                    project, lambda t: GLib.idle_add(lambda: (detail.set_text(t), False)[-1]))
+            except projects.ProjectError as e:
+                result["error"] = str(e)
+            GLib.idle_add(finished)
+
+        def finished():
+            dlg.set_can_close(True)
+            dlg.force_close()
+            if "error" in result:
+                host.present()
+                err = Adw.AlertDialog(heading="Lighthouse could not open the project", body=result["error"])
+                err.add_response("ok", "OK")
+                err.present(host)
+            else:
+                self._open_ready(project, result.get("note"))
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _open_ready(self, project, note):
+        try:
+            engine = Engine(project.configdir)
         except EngineError as e:
             dlg = Adw.AlertDialog(heading="Lighthouse could not start its engine", body=str(e))
             dlg.add_response("ok", "OK")

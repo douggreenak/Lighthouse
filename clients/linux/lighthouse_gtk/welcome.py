@@ -1,5 +1,6 @@
 """The welcome screen: recent projects, a new project, or an existing one."""
 import os
+import threading
 
 import gi
 
@@ -119,12 +120,28 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.open_path(path)
 
     def open_path(self, path):
+        if projects.is_network_path(path, resolve=False):
+            # reading the project file from a share can take a while (or never end, if the share is away)
+            def work():
+                try:
+                    project, err = projects.load(path), None
+                except projects.ProjectError as e:
+                    project, err = None, e
+                GLib.idle_add(self._loaded, path, project, err)
+            self.toast.add_toast(Adw.Toast(title="Reading the project from the network share…", timeout=3))
+            threading.Thread(target=work, daemon=True).start()
+            return
         try:
-            project = projects.load(path)
+            self._loaded(path, projects.load(path), None)
         except projects.ProjectError as e:
-            self.toast.add_toast(Adw.Toast(title=str(e)))
-            if not os.path.exists(path):
+            self._loaded(path, None, e)
+
+    def _loaded(self, path, project, err):
+        if err is not None:
+            self.toast.add_toast(Adw.Toast(title=str(err)))
+            if not projects.is_network_path(path, resolve=False) and not os.path.exists(path):
                 self.recents.remove(path)
                 self.refresh()
-            return
+            return False
         self.opened(project)
+        return False

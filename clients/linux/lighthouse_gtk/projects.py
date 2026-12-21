@@ -50,14 +50,15 @@ def _mounts():
         return
 
 
-def is_network_path(path):
+def is_network_path(path, resolve=True):
     """True when `path` is on a network share: a mounted SMB, NFS, SSHFS or gvfs location, or a Windows UNC path.
     LIGHTHOUSE_FORCE_NETWORK=1 says yes to everything (for tests)."""
     if os.environ.get("LIGHTHOUSE_FORCE_NETWORK") == "1":
         return True
     if path.startswith("\\\\") or path.startswith("//"):
         return True                         # a Windows UNC path
-    path = os.path.realpath(path) if os.path.exists(os.path.dirname(os.path.abspath(path))) else os.path.abspath(path)
+    # `resolve` follows links to find the real place, which asks the disk (a share that is away makes that slow)
+    path = os.path.realpath(path) if resolve and os.path.exists(os.path.dirname(os.path.abspath(path))) else os.path.abspath(path)
     if path.startswith("\\\\") or re.match(r"^/run/user/\d+/gvfs/", path) or "/.gvfs/" in path:
         return True
     best, kind = "", ""
@@ -160,15 +161,27 @@ def _signature(folder):
     return sig
 
 
-def _copy_files(src, dst):
-    """Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one."""
+def _copy_files(src, dst, progress=None):
+    """Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one.
+    `progress(text)` hears what is being copied and how much of it is done."""
     os.makedirs(dst, exist_ok=True)
-    for name in sorted(os.listdir(src)):
+    names = [n for n in sorted(os.listdir(src))
+             if n != STAMP and os.path.isfile(os.path.join(src, n)) and _is_state_file(n)]
+    total = sum(os.path.getsize(os.path.join(src, n)) for n in names) or 1
+    done = 0
+    for name in names:
         full = os.path.join(src, name)
-        if name == STAMP or not os.path.isfile(full) or not _is_state_file(name):
-            continue
         tmp = os.path.join(dst, name + ".tmp-lh")
-        shutil.copy2(full, tmp)
+        with open(full, "rb") as fin, open(tmp, "wb") as fout:
+            while True:
+                chunk = fin.read(8 << 20)          # big reads: each one is a round trip on a share
+                if not chunk:
+                    break
+                fout.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress("Copying the catalog: %d of %d MB" % (done >> 20, total >> 20))
+        shutil.copystat(full, tmp)
         os.replace(tmp, os.path.join(dst, name))
 
 
@@ -187,7 +200,7 @@ def _write_stamp(project):
                    "synced": int(time.time())}, f)
 
 
-def prepare(project):
+def prepare(project, progress=None):
     """Before the engine opens a project that is on a network share: make sure the copy on this computer's disk is the
     right one. Returns a sentence to tell the user when something needed their attention, else None. Projects on a local
     disk need nothing. Raises ProjectError when the share cannot be read."""
@@ -201,16 +214,16 @@ def prepare(project):
         if not remote_sig:
             return None                                    # nothing on the share yet: the local copy is the project
         if not stamp or not local_sig:
-            _copy_files(project.remote, project.configdir)       # first time on this computer
+            _copy_files(project.remote, project.configdir, progress)       # first time on this computer
         elif remote_sig == stamp.get("remote"):
             return None                                    # the share is as it was: this computer's copy is current
         elif local_sig == stamp.get("local"):
-            _copy_files(project.remote, project.configdir)       # changed on the share only: take it
+            _copy_files(project.remote, project.configdir, progress)       # changed on the share only: take it
         else:
             # edited on both sides since they last met: the share's wins, and what was here is kept beside it
             aside = "%s.conflict-%s" % (project.configdir.rstrip("/\\"), time.strftime("%Y%m%d-%H%M%S"))
             shutil.copytree(project.configdir, aside, ignore=shutil.ignore_patterns("cache", "backups"))
-            _copy_files(project.remote, project.configdir)
+            _copy_files(project.remote, project.configdir, progress)
             _write_stamp(project)
             return ("This project was changed on the share by someone else while it was edited here. The share's version "
                     "is open; the version from this computer is kept in %s" % aside)
@@ -267,7 +280,9 @@ class Recents:
 
     def items(self):
         """Recent projects whose file still exists, newest first, as dicts with path, name and opened."""
-        return [i for i in self._read() if os.path.isfile(i["path"])]
+        # a project on a share is not looked up: a stat on a share that is away can hold the window for half a minute,
+        # and opening it says so plainly if it is gone
+        return [i for i in self._read() if is_network_path(i["path"], resolve=False) or os.path.isfile(i["path"])]
 
 
 def ago(then, now=None):
