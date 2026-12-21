@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.45
+
+- **Linux: an update button in the library header.** Click it to check for updates; when a newer release is known it turns orange and says "Update to X", and a click offers "Update and restart". The Help-style menu entry is still there.
+
 ## 1.0.44
 
 - **Updates are checked at every step.** The app now offers the newest release *that has a package for your computer* (it used to look only at the single latest release, which could be one still missing its package), saves and closes the library before handing over, and the installer waits for the old app and its engine to exit, refuses a package whose app reports a different version than the installer, and puts the old copy back if the swap fails. What the installer prints is kept in `update.log` in the install folder.

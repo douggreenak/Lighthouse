@@ -316,6 +316,17 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.filter_btn.set_label("Filter")
         self.filter_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Filter and sort"])
         header.pack_end(self.filter_btn)
+        # always there: a click checks GitHub and offers the update; once one is known the button says so
+        uicon = next((n for n in ("software-update-available-symbolic", "emblem-synchronizing-symbolic", "view-refresh-symbolic")
+                      if theme.has_icon(n)), None)
+        self.update_btn = Gtk.Button(tooltip_text="Check for updates")
+        if uicon:
+            self.update_btn.set_icon_name(uicon)
+        else:
+            self.update_btn.set_label("Updates")
+        self.update_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Check for updates"])
+        self.update_btn.connect("clicked", lambda _b: self.check_updates())
+        header.pack_end(self.update_btn)
         self.tile_px = THUMB // 2 + 24
         self.size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 90, 320, 10)
         self.size_scale.set_value(self.tile_px)
@@ -1837,6 +1848,9 @@ class LibraryWindow(Adw.ApplicationWindow):
             return                                   # already shown for this release; the menu entry still works
         self._offered = rel["tag"]
         self._offered_rel = rel
+        self.update_btn.add_css_class("suggested-action")
+        self.update_btn.set_label("Update to %s" % ".".join(map(str, rel["version"])))
+        self.update_btn.set_tooltip_text("A newer version is available: click to update")
         installed = updater.installed_dir()
         target = installed or updater.target_appimage()
         dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))
