@@ -39,6 +39,9 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+// the JSON-RPC loop is not linked into this test; nothing listens for progress here
+void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress) {}
+
 #include "mcp/dt_bridge.c"
 
 #ifdef _WIN32
