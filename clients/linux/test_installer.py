@@ -67,6 +67,23 @@ def main():
         assert r.returncode != 0 and os.path.isdir(os.path.join(share, "app")), r.stderr
         assert not os.path.exists(os.path.join(share, "app.new")), "a failed install cleans up after itself"
 
+        # an installer whose app reports another version than the installer says is refused, the installed copy kept
+        mism = os.path.join(tmp, "mism")
+        os.makedirs(os.path.join(app, "usr/share/lighthouse/gtk/lighthouse_gtk"))
+        open(os.path.join(app, "usr/share/lighthouse/gtk/lighthouse_gtk/__init__.py"), "w").write('__version__ = "9.9.9"\n')
+        sh("bash", os.path.join(ROOT, "tools/make-installer.sh"), app, "7.7.8", mism)
+        r = subprocess.run([os.path.join(mism, "Lighthouse-7.7.8-linux-%s.run" % os.uname().machine), "--silent"],
+                           capture_output=True, text=True, env=env)
+        assert r.returncode != 0 and "inconsistent" in r.stderr, (r.stdout, r.stderr)
+        assert open(os.path.join(share, "version")).read().strip() == "7.7.7" and os.path.isdir(os.path.join(share, "app"))
+        # --wait-pid holds the install until that process is gone
+        import time
+        sleeper = subprocess.Popen(["sleep", "2"])
+        t0 = time.monotonic()
+        sh(run, "--silent", "--wait-pid", str(sleeper.pid), env=env)
+        sleeper.wait()
+        assert time.monotonic() - t0 >= 1.5, "the installer did not wait for the process"
+
         sh("python3", os.path.join(share, "uninstall.py"), "--uninstall", "--silent", env=env)
         assert not os.path.exists(share) and not os.path.lexists(cmd)
         assert not os.path.exists(os.path.join(home, ".local/share/applications/io.github.douggreenak.Lighthouse.desktop"))

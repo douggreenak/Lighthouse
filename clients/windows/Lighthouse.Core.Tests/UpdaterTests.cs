@@ -24,6 +24,20 @@ public class UpdaterTests
     }
 
     [Fact]
+    public void TheNewestReleaseWithAWindowsPackageWinsWhateverTheOrder()
+    {
+        const string list = """
+            [{"tag_name":"v1.0.44","assets":[{"name":"Lighthouse-1.0.44-macos.dmg","size":9,"browser_download_url":"u/m"}]},
+             {"tag_name":"v1.0.43","assets":[{"name":"Lighthouse-1.0.43-win64-setup.exe","size":9,"browser_download_url":"u/w43"}]},
+             {"tag_name":"v1.0.45","draft":true,"assets":[{"name":"Lighthouse-1.0.45-win64-setup.exe","size":9,"browser_download_url":"u/w45"}]},
+             {"tag_name":"v1.0.9","assets":[{"name":"Lighthouse-1.0.9-win64-setup.exe","size":9,"browser_download_url":"u/w9"}]}]
+            """;
+        Assert.Equal("v1.0.43", Updater.Newest(list)!.Tag);
+        Assert.Equal("v1.0.43", Updater.Newest("""{"tag_name":"v1.0.43","assets":[{"name":"Lighthouse-1.0.43-win64-setup.exe","size":9,"browser_download_url":"u"}]}""")!.Tag);
+        Assert.Null(Updater.Newest("""[{"tag_name":"v1.0.44","assets":[]}]"""));
+    }
+
+    [Fact]
     public void TheInstallerScriptWaitsRunsSetupSilentlyOverTheInstallAndStartsTheApp()
     {
         var s = Updater.InstallerScriptText(@"C:\w\Lighthouse-1-win64-setup.exe", @"C:\Apps\Light'house", "Lighthouse.exe", 42);

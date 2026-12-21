@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.44
+
+- **Updates are checked at every step.** The app now offers the newest release *that has a package for your computer* (it used to look only at the single latest release, which could be one still missing its package), saves and closes the library before handing over, and the installer waits for the old app and its engine to exit, refuses a package whose app reports a different version than the installer, and puts the old copy back if the swap fails. What the installer prints is kept in `update.log` in the install folder.
+- **An update that did not take is reported.** The next start says "Updated to X", or, if it is still the old version, shows what the installer said, instead of offering the same update again without a word.
+- **Releases are verified.** The release build checks that the Linux packages carry the tag's version and that all packages reached the release (`tools/verify-release.sh`), and the macOS disk image is built, checked and uploaded by one script (`tools/release-mac-dmg.sh`). The steps are in `doc/RELEASING.md`.
+- **Windows:** the updater chooses the release the same way.
+
 ## 1.0.43
 
 - **Linux: flipping through photos is faster.** The editor now keeps the neighbouring photos rendered ahead of you, as many as the computer's free memory allows (a fifth of what is free, up to 3 GB and 40 photos; the old limit was 6), nearest first and a little further in the direction you are going. Memory runs out gracefully: the photos farthest from the one you are on are let go first. The kept pictures are the same lossless renders the editor would make itself, and any edit drops that photo's kept picture.

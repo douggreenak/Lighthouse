@@ -105,10 +105,24 @@ def install(p, source, offset, meta, menu=True, progress=lambda frac, text: None
     if not os.path.isfile(os.path.join(stage, "usr", "bin", "lighthouse")):
         _rm(stage)
         raise RuntimeError("This installer is damaged: the app is missing from it. Download it again.")
+    wanted = ""
+    if meta and os.path.isfile(os.path.join(meta, "VERSION")):
+        wanted = open(os.path.join(meta, "VERSION")).read().strip()
+    found = staged_version(stage)
+    if wanted and found and found != wanted:
+        _rm(stage)
+        raise RuntimeError("This installer is inconsistent: it is for %s but the app inside says %s. The old copy was "
+                           "left as it was." % (wanted, found))
     progress(0.94, "Putting it in place")
-    if p.installed:
-        os.rename(p.app, old)
-    os.rename(stage, p.app)
+    had = p.installed
+    try:
+        if had:
+            os.rename(p.app, old)
+        os.rename(stage, p.app)
+    except OSError as e:
+        if had and os.path.isdir(old) and not os.path.isdir(p.app):
+            os.rename(old, p.app)               # put the old copy back: never leave the user with none
+        raise RuntimeError("Could not put the new copy in place (%s). The old copy was kept." % e) from e
     _rm(old)
     os.makedirs(os.path.dirname(p.bin), exist_ok=True)
     _rm(p.bin)
@@ -132,6 +146,40 @@ def install(p, source, offset, meta, menu=True, progress=lambda frac, text: None
         shutil.copyfile(version, p.version)
     refresh_caches(p)
     progress(1.0, "Done")
+
+
+def staged_version(stage):
+    """The version the unpacked app reports (its __version__), or "" when it cannot be read."""
+    path = os.path.join(stage, "usr", "share", "lighthouse", "gtk", "lighthouse_gtk", "__init__.py")
+    try:
+        for line in open(path, encoding="utf-8"):
+            if line.startswith("__version__"):
+                return line.split("=", 1)[1].strip().strip("\"'")
+    except OSError:
+        pass
+    return ""
+
+
+def wait_for_exit(pids, timeout=90.0):
+    """Wait until each process is gone (the app that is updating itself, and its engine, which is still saving the
+    library): replacing the app and starting the new one under them would leave the new engine facing a locked library."""
+    import time
+    end = time.monotonic() + timeout
+    for pid in pids:
+        while time.monotonic() < end:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            except PermissionError:
+                break
+            try:                                # a process that has ended but not been collected yet is gone too
+                with open("/proc/%d/stat" % pid) as f:
+                    if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                        break
+            except (OSError, IndexError):
+                pass
+            time.sleep(0.2)
 
 
 def uninstall(p, progress=lambda frac, text: None):
@@ -175,6 +223,8 @@ def run_text(args, p, version):
                 start(p)
     except Exception as e:
         print("Could not finish: %s" % e, file=sys.stderr)
+        if args.relaunch and p.installed and not args.uninstall:
+            start(p)            # the old copy is still there: start it, and it reports that the update did not take
         return 1
     return 0
 
@@ -357,7 +407,9 @@ def main(argv=None):
     ap.add_argument("--text", action="store_true", help="use the terminal, not a window")
     ap.add_argument("--relaunch", action="store_true", help="start Lighthouse when done (used by in-app updates)")
     ap.add_argument("--uninstall", action="store_true", help="remove Lighthouse")
+    ap.add_argument("--wait-pid", type=int, action="append", default=[], help="wait for this process to exit first")
     args = ap.parse_args(argv)
+    wait_for_exit(args.wait_pid)
     p = Paths()
     version = ""
     if args.meta and os.path.isfile(os.path.join(args.meta, "VERSION")):

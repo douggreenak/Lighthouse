@@ -199,6 +199,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.split = split
         self.refresh()
         if not os.environ.get("LIGHTHOUSE_NO_UPDATE_CHECK"):
+            GLib.timeout_add_seconds(2, lambda: self._update_result() or GLib.SOURCE_REMOVE)
             GLib.timeout_add_seconds(5, lambda: self.check_updates(silent=True) or GLib.SOURCE_REMOVE)
             # a window left open for days still hears about a new release
             GLib.timeout_add_seconds(4 * 3600, lambda: self.check_updates(silent=True) or GLib.SOURCE_CONTINUE)
@@ -1811,6 +1812,17 @@ class LibraryWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._update_found, rel, err, silent)
         threading.Thread(target=work, daemon=True).start()
 
+    def _update_result(self):
+        """After an update: say it worked, or say plainly that it did not and what the installer reported."""
+        done = updater.finish_pending()
+        if done is None:
+            return
+        kind, text = done
+        if kind == "ok":
+            self.toast(text)
+        else:
+            Adw.AlertDialog(heading="The update did not install", body=text).present(self)
+
     def _update_found(self, rel, err, silent):
         if err:
             print("update check failed:", err, file=sys.stderr, flush=True)
@@ -1824,6 +1836,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         if silent and getattr(self, "_offered", None) == rel["tag"]:
             return                                   # already shown for this release; the menu entry still works
         self._offered = rel["tag"]
+        self._offered_rel = rel
         installed = updater.installed_dir()
         target = installed or updater.target_appimage()
         dlg = Adw.AlertDialog(heading="Lighthouse %s is available" % ".".join(map(str, rel["version"])))
@@ -1869,8 +1882,14 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._error("Could not update: " + err)
             return
         self._on_close()
+        updater.mark_pending(self._offered_rel)      # the next start says whether it worked
+        engine_pid = self.engine._proc.pid
+        try:
+            self.engine.close()                      # saves and lets go of the library before the new copy opens it
+        except Exception:                            # noqa: BLE001 - the update goes on
+            pass
         if updater.installed_dir():
-            updater.run_installer(target)       # here target is the downloaded installer
+            updater.run_installer(target, [engine_pid])       # here target is the downloaded installer
         updater.restart(target)
 
     def _error(self, message):

@@ -12,7 +12,7 @@ public sealed record ReleaseInfo(string Tag, Version Version, string Notes, stri
 /// digest GitHub reports) and swap the files in after the app has quit. Nothing opens a browser.</summary>
 public static class Updater
 {
-    public const string DefaultApi = "https://api.github.com/repos/douggreenak/Lighthouse/releases/latest";
+    public const string DefaultApi = "https://api.github.com/repos/douggreenak/Lighthouse/releases?per_page=20";
     /// <summary>The release's Windows package is the installer, Lighthouse-VERSION-win64-setup.exe.</summary>
     public const string AssetName = "-win64-setup.exe";
 
@@ -73,8 +73,28 @@ public static class Updater
         api ??= Environment.GetEnvironmentVariable("LIGHTHOUSE_UPDATE_URL") ?? DefaultApi;
         using var http = Client();
         var json = await http.GetStringAsync(api, ct);
-        var rel = Parse(json);
+        var rel = Newest(json);
         return rel is not null && rel.Version > current ? rel : null;
+    }
+
+    /// <summary>The newest published release that has a package for this platform, from GitHub's list of releases (or one
+    /// release). Newest by version, not by date; a release still missing this platform's package (the others are
+    /// uploaded a little later), a draft or a pre-release is passed over, so none of them hides a good one.</summary>
+    public static ReleaseInfo? Newest(string json, string assetSuffix = AssetName)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var items = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.EnumerateArray().ToArray()
+                                                                      : new[] { doc.RootElement };
+        ReleaseInfo? best = null;
+        foreach (var item in items)
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            if (item.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) continue;
+            if (item.TryGetProperty("prerelease", out var pr) && pr.ValueKind == JsonValueKind.True) continue;
+            var rel = Parse(item.GetRawText(), assetSuffix);
+            if (rel is not null && rel.Size > 0 && (best is null || rel.Version > best.Version)) best = rel;
+        }
+        return best;
     }
 
     /// <summary>Download the package into <paramref name="dir"/> and check it. Returns the file path.</summary>

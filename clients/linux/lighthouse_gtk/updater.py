@@ -15,7 +15,7 @@ import urllib.request
 
 from . import __version__
 
-API = "https://api.github.com/repos/douggreenak/Lighthouse/releases/latest"
+API = "https://api.github.com/repos/douggreenak/Lighthouse/releases?per_page=20"
 
 
 def parse_tag(tag):
@@ -131,13 +131,78 @@ def ssl_errors():
         return ImportError
 
 
+def newest_release(data, suffix=None):
+    """The newest published release that has a package for this computer, from GitHub's list of releases (or one release).
+    The newest by version, not by date, and one still missing this platform's package (the others are uploaded a little
+    later) is passed over, so a half-finished release can neither hide a good one nor offer an update that cannot be had."""
+    items = data if isinstance(data, list) else [data]
+    best = None
+    for item in items:
+        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+            continue
+        rel = parse_release(item, suffix)
+        if rel and rel["size"] > 0 and (best is None or rel["version"] > best["version"]):
+            best = rel
+    return best
+
+
 def check(current=None, api=None):
     """The newer release, or None when this build is current. Raises OSError when GitHub cannot be reached."""
     api = api or os.environ.get("LIGHTHOUSE_UPDATE_URL") or API
     current = parse_tag(current or __version__)
     with _open(api) as r:
-        rel = parse_release(json.load(r))
+        rel = newest_release(json.load(r))
     return rel if rel and rel["version"] > current else None
+
+
+# -- did the last update take? ---------------------------------------------------------------------------------------
+def state_dir():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "lighthouse")
+
+
+def _pending_path():
+    return os.path.join(state_dir(), "update-pending.json")
+
+
+def update_log():
+    """The installer's log (an installed copy only): what it printed while replacing the app."""
+    d = installed_dir()
+    return os.path.join(d, "update.log") if d else None
+
+
+def mark_pending(rel, current=None):
+    """Written just before the app hands over to the installer; read by the next start to see whether it worked."""
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(_pending_path(), "w") as f:
+        json.dump({"to": rel["tag"], "from": current or __version__}, f)
+
+
+def finish_pending(current=None):
+    """On start: None when no update was in progress, ("ok", text) when this is the version that was being installed (or a
+    newer one), ("failed", text) when the update did not take effect (still the old version). Clears the record."""
+    path = _pending_path()
+    try:
+        with open(path) as f:
+            rec = json.load(f)
+        os.remove(path)
+    except (OSError, ValueError):
+        return None
+    want, have = parse_tag(rec.get("to")), parse_tag(current or __version__)
+    if want is None or have is None:
+        return None
+    if have >= want:
+        return ("ok", "Updated to Lighthouse %s." % ".".join(map(str, have)))
+    tail = ""
+    log = update_log()
+    if log and os.path.isfile(log):
+        try:
+            with open(log, errors="replace") as f:
+                tail = "".join(f.readlines()[-12:]).strip()
+        except OSError:
+            pass
+    text = "The update to %s did not take effect: this is still %s." % (rec["to"], ".".join(map(str, have)))
+    return ("failed", text + ("\n\nWhat the installer said:\n" + tail if tail else "\n\nThe installer left no message."))
 
 
 def verify(path, rel):
@@ -223,12 +288,15 @@ def restart(target):
     os._exit(0)
 
 
-def run_installer(path):
-    """Start the downloaded installer without a window (it replaces the installed copy once this process has gone and
-    starts the new one), then exit."""
+def run_installer(path, wait_pids=()):
+    """Start the downloaded installer without a window (it waits for this process and the engine to exit, replaces the
+    installed copy and starts the new one), then exit. Its output goes to update.log in the install folder."""
     import subprocess
     env = {k: v for k, v in os.environ.items() if k != "LIGHTHOUSE_INSTALLED"}
-    subprocess.Popen(["sh", "-c", 'sleep 1; exec sh "$0" --silent --relaunch', path], env=env, start_new_session=True,
+    log = update_log() or os.devnull
+    waits = " ".join("--wait-pid %d" % int(p) for p in (os.getpid(), *wait_pids))
+    subprocess.Popen(["sh", "-c", 'sleep 1; echo "--- $(date)" >> "$1"; exec sh "$0" --silent --relaunch %s >> "$1" 2>&1' % waits,
+                      path, log], env=env, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os._exit(0)
 

@@ -50,7 +50,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPLLTHS' > "$app/Contents/PkgInfo"
 codesign --deep --force -i "io.github.douggreenak.Lighthouse" -s - "$app"
-"$app/Contents/MacOS/Lighthouse" --version
+# a machine with no window session (a headless VM) cannot start the app even for --version: it blocks in AppKit
+if [ -z "${LIGHTHOUSE_SKIP_VERSION_CHECK:-}" ]; then
+  "$app/Contents/MacOS/Lighthouse" --version
+fi
 
 dmg="$out/Lighthouse-${version}-${arch}.dmg"
 rm -f "$dmg"

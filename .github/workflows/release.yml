@@ -238,6 +238,12 @@ jobs:
           echo "$out" | head -c 600
           echo "$out" | grep -q '"result"' || { echo "the installed engine did not answer"; exit 1; }
           python3 "$LIGHTHOUSE_INSTALL_HOME/.local/share/lighthouse/uninstall.py" --uninstall --silent
+      - name: Check the packages carry this version
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          case "$V" in [0-9]*) ;; *) V="0.0.0+${GITHUB_SHA::7}" ;; esac
+          chmod +x src/build/Lighthouse-*.AppImage
+          bash src/tools/check-package-version.sh "$V" src/build/Lighthouse-*.run src/build/Lighthouse-*.AppImage
       - name: Package upload
         uses: actions/upload-artifact@v7
         with:
@@ -629,6 +635,8 @@ jobs:
           sparse-checkout: |
             doc/release-notes
             CHANGELOG.md
+            tools/verify-release.sh
+            tools/check-package-version.sh
       - name: Write the release body
         run: |
           v="${GITHUB_REF_NAME#v}"
@@ -668,6 +676,10 @@ jobs:
           artifacts: |
             artifact-appimage-*/*
             artifact-winclient/*-setup.exe
+      - name: Check what was published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/verify-release.sh "$GITHUB_REF_NAME" --ci
 
   upload_intel_mac:
     # the Intel disk image arrives hours after the rest, so it is attached to the release by itself

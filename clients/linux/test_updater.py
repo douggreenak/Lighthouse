@@ -156,8 +156,39 @@ def test_without_ssl_module():
     print("no-ssl fallback ok")
 
 
+def test_newest_release_and_pending():
+    """The newest release with a package for this computer wins, whatever order GitHub lists them in and even when
+    the very newest is still missing its package; and the next start can tell whether an update took."""
+    def rel(tag, *names, **extra):
+        d = {"tag_name": tag, "body": "", "assets": [{"name": n, "size": 5, "browser_download_url": "u/" + n} for n in names]}
+        d.update(extra)
+        return d
+    lst = [rel("v1.0.44", "Lighthouse-1.0.44-macos.dmg"),                       # no Linux package yet
+           rel("v1.0.43", "Lighthouse-1.0.43-x86_64.AppImage"),
+           rel("v1.0.45", "Lighthouse-1.0.45-x86_64.AppImage", draft=True),
+           rel("v1.0.46", "Lighthouse-1.0.46-x86_64.AppImage", prerelease=True),
+           rel("v1.0.9", "Lighthouse-1.0.9-x86_64.AppImage")]
+    best = updater.newest_release(lst, "-x86_64.AppImage")
+    assert best["tag"] == "v1.0.43", best
+    assert updater.newest_release([lst[0]], "-x86_64.AppImage") is None
+    assert updater.newest_release(lst[1], "-x86_64.AppImage")["tag"] == "v1.0.43", "a single release object works too"
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["XDG_CONFIG_HOME"] = tmp
+        assert updater.finish_pending("1.0.1") is None
+        updater.mark_pending(best, "1.0.40")
+        kind, text = updater.finish_pending("1.0.43")
+        assert kind == "ok" and "1.0.43" in text, (kind, text)
+        assert updater.finish_pending("1.0.43") is None, "the record is cleared once read"
+        updater.mark_pending(best, "1.0.40")
+        kind, text = updater.finish_pending("1.0.40")
+        assert kind == "failed" and "still 1.0.40" in text, (kind, text)
+        del os.environ["XDG_CONFIG_HOME"]
+    print("newest release and pending ok")
+
+
 if __name__ == "__main__":
     main()
+    test_newest_release_and_pending()
     test_clean_env()
     test_installed_copy()
     test_plain_notes()
