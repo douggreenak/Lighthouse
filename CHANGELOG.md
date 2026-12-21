@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.43
+
+- **Linux: flipping through photos is faster.** The editor now keeps the neighbouring photos rendered ahead of you, as many as the computer's free memory allows (a fifth of what is free, up to 3 GB and 40 photos; the old limit was 6), nearest first and a little further in the direction you are going. Memory runs out gracefully: the photos farthest from the one you are on are let go first. The kept pictures are the same lossless renders the editor would make itself, and any edit drops that photo's kept picture.
+- **Linux: the loading indicator is out of the way.** It was a wheel in the middle of the photo; it is now a small "Loading full quality..." badge in the top corner, so you can see the picture while it loads and still know it is not the final quality.
+
 ## 1.0.42
 
 - **Linux: Masking works like Lightroom Classic's.** The brush shows two circles around the pointer: the size, and an outer ring where the feathering ends. The mouse wheel makes the brush bigger or smaller, Shift+wheel changes the feather, and Ctrl+wheel zooms. A stroke keeps the size it was painted with, so resizing the brush changes the next stroke and not the ones already there.

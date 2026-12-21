@@ -166,7 +166,13 @@ class EditorPage(Gtk.Box):
                 pass
         self.picture.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
         self.picture.add_css_class("viewer-surface")
-        self.spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        # a small badge in the corner, not a wheel over the middle of the photo: the picture stays readable while it
+        # loads, and the words say the photo is still coming, so a soft picture is not taken for the real quality
+        self.spinner = Gtk.Box(spacing=8, halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=12, margin_end=12,
+                               css_classes=["loading-badge"], can_target=False)
+        self.spinner.append(Adw.Spinner(width_request=18, height_request=18))
+        self.spinner.append(Gtk.Label(label="Loading full quality\u2026"))
+        self.spinner.update_property([Gtk.AccessibleProperty.LABEL], ["Loading the photo"])
         self.scroller = Gtk.ScrolledWindow(child=self.picture, hexpand=True, vexpand=True,
                                            hscrollbar_policy=Gtk.PolicyType.NEVER,
                                            vscrollbar_policy=Gtk.PolicyType.NEVER)

@@ -41,6 +41,7 @@ CSS = b"""
 .stars { letter-spacing: 1px; font-size: 0.85em; }
 .viewer-surface { background: @view_bg_color; }
 .slideshow { background: black; }
+.loading-badge { color: white; background: rgba(0,0,0,0.6); border-radius: 999px; padding: 5px 14px 5px 10px; }
 .slideshow-caption { color: rgba(255,255,255,0.8); background: rgba(0,0,0,0.45); border-radius: 6px; padding: 4px 10px; }
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
@@ -1331,8 +1332,24 @@ class LibraryWindow(Adw.ApplicationWindow):
                 return
 
     # -- the next photos, rendered ahead --------------------------------
-    _PREFETCH_KEEP = 6
     _edit_count = 0
+    _CACHE_MAX_PHOTOS = 40          # however much memory there is: past this the renders cost more than they save
+
+    @staticmethod
+    def _cache_budget():
+        """Bytes of rendered pictures worth keeping: a fifth of the memory that is free now (a floor of 192 MB, a
+        ceiling of 3 GB), so a computer with plenty of RAM keeps many photos and a small one keeps a few."""
+        try:
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    if line.startswith("MemAvailable:"):
+                        return int(min(max(int(line.split()[1]) * 1024 * 0.2, 192 << 20), 3 << 30))
+        except (OSError, ValueError):
+            pass
+        return 512 << 20
+
+    def _position(self, photo):
+        return next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
 
     def cached_preview(self, photo):
         """The picture kept for `photo` (PNG bytes), or None."""
@@ -1348,27 +1365,42 @@ class LibraryWindow(Adw.ApplicationWindow):
         if c:
             c.pop(photo.imgid, None) if photo is not None else c.clear()
 
+    def _prefetch_order(self, pos, reach):
+        """Positions to keep ready, nearest first, the direction of travel (forward) a little ahead of the other."""
+        n = self.store.get_n_items()
+        order = []
+        for d in range(1, reach + 1):
+            order.append(pos + d)
+            if d <= max(2, reach // 2):
+                order.append(pos - d)
+        return [j for j in order if 0 <= j < n]
+
     def prefetch_neighbors(self, photo, size):
-        """Render the photos either side of `photo` at `size` in the background so that moving to one shows it
-        at once. The engine renders them in a pipeline of their own, so the open photo is not disturbed; a kept
-        picture is dropped when its photo is edited. One at a time, and only once the open photo is on screen."""
+        """Render the photos around `photo` at `size` in the background so that moving to one shows it at once, as
+        many as memory allows. The engine renders them in a pipeline of its own, so the open photo is not disturbed;
+        a kept picture is dropped when its photo is edited. One at a time, and only once the open photo is on screen.
+        The pictures are the same lossless renders the editor would ask for itself."""
         import collections
         if not hasattr(self, "_pre_cache"):
             self._pre_cache = collections.OrderedDict()
             self._pre_busy = False
         if self._pre_busy:
             return
-        pos = next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
+        pos = self._position(photo)
         if pos is None:
             return
-        order = [pos + 1, pos - 1, pos + 2]
-        todo = [self.store.get_item(j) for j in order if 0 <= j < self.store.get_n_items()]
-        todo = [p for p in todo if p.imgid not in self._pre_cache]
+        have = sum(len(v) for v in self._pre_cache.values())
+        avg = have / len(self._pre_cache) if self._pre_cache else size * size * 2.5
+        fits = int(self._cache_budget() // max(avg, 1))
+        keep = max(6, min(fits, self._CACHE_MAX_PHOTOS))
+        todo = [self.store.get_item(j) for j in self._prefetch_order(pos, keep // 2 + 1)]
+        todo = [p for p in todo if p.imgid not in self._pre_cache]       # the window is smaller than `keep`, so this ends
         if not todo:
             return
         target = todo[0]
         edits = self._edit_count
         self._pre_busy = True
+        self._pre_keep = keep
 
         def done(f):
             try:
@@ -1383,8 +1415,17 @@ class LibraryWindow(Adw.ApplicationWindow):
         self._pre_busy = False
         if png and edits == self._edit_count:           # nothing was edited while it rendered
             self._pre_cache[target.imgid] = png
-            while len(self._pre_cache) > self._PREFETCH_KEEP:
-                self._pre_cache.popitem(last=False)
+            keep, budget = getattr(self, "_pre_keep", 6), self._cache_budget()
+            over = len(self._pre_cache) > keep or (len(self._pre_cache) > 6 and
+                                                   sum(len(v) for v in self._pre_cache.values()) > budget)
+            if over and self.editor is not None:
+                where = {self.store.get_item(i).imgid: i for i in range(self.store.get_n_items())}
+                here = where.get(self.editor.photo.imgid)
+                while over and here is not None:
+                    # let the one farthest from the open photo go
+                    self._pre_cache.pop(max(self._pre_cache, key=lambda k: abs(where.get(k, 10 ** 9) - here)))
+                    over = len(self._pre_cache) > keep or (len(self._pre_cache) > 6 and
+                                                           sum(len(v) for v in self._pre_cache.values()) > budget)
         if self.editor is not None and self.editor.photo is photo:
             self.prefetch_neighbors(photo, size)       # the next one in line
         return GLib.SOURCE_REMOVE
