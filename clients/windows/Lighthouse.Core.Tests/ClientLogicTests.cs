@@ -799,7 +799,9 @@ public class ProjectSyncTests
         var root = Temp();
         try
         {
-            var p = Make(root) with { Remote = Path.Combine(root, "nul:", "x") };
+            var notAFolder = Path.Combine(root, "afile");
+            File.WriteAllText(notAFolder, "x");
+            var p = Make(root) with { Remote = Path.Combine(notAFolder, "x") };      // a folder cannot be made inside a file, on any system
             Directory.CreateDirectory(p.ConfigDir);
             Write("x", Path.Combine(p.ConfigDir, "library.db"));
             Assert.False(ProjectSync.Push(p));
@@ -810,8 +812,10 @@ public class ProjectSyncTests
     [Fact]
     public void WorkDirIsPerProjectFile()
     {
-        var a = ProjectSync.WorkDir(@"C:\s\A.lighthouse", @"C:\w");
-        Assert.NotEqual(a, ProjectSync.WorkDir(@"C:\t\A.lighthouse", @"C:\w"));
+        var s1 = Path.Combine(Path.GetTempPath(), "s", "A.lighthouse");
+        var w = Path.Combine(Path.GetTempPath(), "w");
+        var a = ProjectSync.WorkDir(s1, w);
+        Assert.NotEqual(a, ProjectSync.WorkDir(Path.Combine(Path.GetTempPath(), "t", "A.lighthouse"), w));
         Assert.StartsWith("A-", Path.GetFileName(a));
         Assert.EndsWith(".library", a);
         Assert.True(ProjectSync.IsNetworkPath(@"\\server\share\A.lighthouse"));

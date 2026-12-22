@@ -77,24 +77,7 @@ struct ContentView: View {
             return !urls.isEmpty
         }, isTargeted: { dropping = $0 })
         .overlay { if dropping { dropHint } }
-        .sheet(isPresented: Binding(get: { library.survey != nil }, set: { if !$0 { library.survey = nil } })) {
-            SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
-        }
-        .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
-        .sheet(isPresented: Binding(get: { library.relinkRolls != nil }, set: { if !$0 { library.relinkRolls = nil; Task { await library.checkMissingRolls() } } })) {
-            RelinkSheet(rolls: library.relinkRolls ?? [], onClose: { library.relinkRolls = nil; Task { await library.checkMissingRolls() } }).environment(library)
-        }
-        .sheet(isPresented: $library.showShortcuts) { ShortcutsSheet { library.showShortcuts = false } }
-        .sheet(item: $library.mergeRequest) { req in
-            MergeSheet(request: req, onGo: { settings, hide in
-                Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
-            }, onCancel: { library.mergeRequest = nil })
-        }
-        .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
-        .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
-        .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }
-        .onReceive(NotificationCenter.default.publisher(for: .ingestPhotos)) { _ in ingesting = true }
-        .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
+        .modifier(LibrarySheets(ingesting: $ingesting, ingestSource: $ingestSource, exportRequest: $exportRequest))
         .sheet(item: $presetRequest) { req in
             VStack(spacing: 0) {
                 PresetsView(onApply: { await library.apply($0, to: req.photos) }, onSave: nil)
@@ -522,5 +505,37 @@ struct PhotoCell: View {
         .opacity(photo.rejected ? 0.5 : 1)
         .onAppear { library.loader.want(photo) }
         .onDisappear { library.loader.unwant(photo) }
+    }
+}
+
+
+/// The sheets that open over the library; kept apart from `ContentView.body`, which has too many modifiers for the compiler to check at once.
+struct LibrarySheets: ViewModifier {
+    @Environment(LibraryModel.self) private var libraryEnv
+    @Binding var ingesting: Bool
+    @Binding var ingestSource: String?
+    @Binding var exportRequest: ExportRequest?
+
+    func body(content: Content) -> some View {
+        @Bindable var library = libraryEnv
+        content
+        .sheet(isPresented: Binding(get: { library.survey != nil }, set: { if !$0 { library.survey = nil } })) {
+            SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
+        }
+        .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
+        .sheet(isPresented: Binding(get: { library.relinkRolls != nil }, set: { if !$0 { library.relinkRolls = nil; Task { await library.checkMissingRolls() } } })) {
+            RelinkSheet(rolls: library.relinkRolls ?? [], onClose: { library.relinkRolls = nil; Task { await library.checkMissingRolls() } }).environment(library)
+        }
+        .sheet(isPresented: $library.showShortcuts) { ShortcutsSheet { library.showShortcuts = false } }
+        .sheet(item: $library.mergeRequest) { req in
+            MergeSheet(request: req, onGo: { settings, hide in
+                Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
+            }, onCancel: { library.mergeRequest = nil })
+        }
+        .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
+        .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
+        .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }
+        .onReceive(NotificationCenter.default.publisher(for: .ingestPhotos)) { _ in ingesting = true }
+        .sheet(item: $exportRequest) { ExportSheet(photos: $0.photos) }
     }
 }
