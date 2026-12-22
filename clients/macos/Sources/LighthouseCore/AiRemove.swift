@@ -1,0 +1,147 @@
+import Foundation
+
+/// AI Remove: take out an object by healing over it from the best-matching nearby patches. The AI (the subject selection
+/// model) outlines the object you click; this covers the outline with heal circles and, for each circle, looks around it
+/// for the patch whose surroundings look most like the circle's own, so the fill blends in. A patch-based heal, not a
+/// generative fill: it removes what can be rebuilt from the rest of the picture and cannot invent what is not there.
+/// The same method as `clients/linux/lighthouse_gtk/ai_remove.py`. Coordinates are fractions of the image; `aspect` is
+/// width / height, since a spot's radius is a fraction of the shorter side.
+public enum AiRemove {
+    public static let maxRadius = 0.09        // the biggest circle, as a fraction of the shorter side; a larger object is tiled
+    public static let maxSpots = 40
+    public static let grow = 1.12             // circles reach a little past the outline so the edge is healed too
+    public static let maxArea = 0.12          // an outline bigger than this is background, not an object
+
+    public typealias Point = (x: Double, y: Double)
+
+    /// A small copy of the picture: `rgb` holds R, G, B per pixel, row after row.
+    public struct Pixels {
+        public var width: Int, height: Int, rgb: [UInt8]
+        public init(width: Int, height: Int, rgb: [UInt8]) { self.width = width; self.height = height; self.rgb = rgb }
+        func at(_ fx: Double, _ fy: Double) -> (Int, Int, Int) {
+            let x = min(max(Int(fx * Double(width)), 0), width - 1), y = min(max(Int(fy * Double(height)), 0), height - 1)
+            let i = 3 * (y * width + x)
+            return (Int(rgb[i]), Int(rgb[i + 1]), Int(rgb[i + 2]))
+        }
+    }
+
+    /// The outline of a `path` shape as fractions, flattening its Bezier curves. Nodes are [x, y, c1x, c1y, c2x, c2y].
+    public static func polygon(_ nodes: [[Double]], steps: Int = 6) -> [Point] {
+        var pts: [Point] = []
+        for (i, nd) in nodes.enumerated() {
+            let nx = nodes[(i + 1) % nodes.count]
+            let p0 = (nd[0], nd[1]), p1 = (nd[4], nd[5]), p2 = (nx[2], nx[3]), p3 = (nx[0], nx[1])
+            for k in 0..<steps {
+                let t = Double(k) / Double(steps), u = 1 - t
+                pts.append((u * u * u * p0.0 + 3 * u * u * t * p1.0 + 3 * u * t * t * p2.0 + t * t * t * p3.0,
+                            u * u * u * p0.1 + 3 * u * u * t * p1.1 + 3 * u * t * t * p2.1 + t * t * t * p3.1))
+            }
+        }
+        return pts
+    }
+
+    static func inside(_ poly: [Point], _ x: Double, _ y: Double) -> Bool {
+        var c = false
+        var j = poly.count - 1
+        for i in poly.indices {
+            let (xi, yi) = poly[i], (xj, yj) = poly[j]
+            if (yi > y) != (yj > y), x < (xj - xi) * (y - yi) / ((yj - yi) == 0 ? 1e-12 : (yj - yi)) + xi { c.toggle() }
+            j = i
+        }
+        return c
+    }
+
+    static func edgeDist(_ poly: [Point], _ x: Double, _ y: Double) -> Double {
+        var best = 1e9
+        for i in poly.indices {
+            let (ax, ay) = poly[i], (bx, by) = poly[(i + 1) % poly.count]
+            let dx = bx - ax, dy = by - ay
+            let t = (dx == 0 && dy == 0) ? 0 : max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+            best = min(best, hypot(x - ax - t * dx, y - ay - t * dy))
+        }
+        return best
+    }
+
+    static func scale(_ aspect: Double) -> (Double, Double) { aspect >= 1 ? (aspect, 1) : (1, 1 / aspect) }
+
+    /// Circles (cx, cy, r) in fractions (r of the shorter side) that together cover the outline.
+    public static func cover(_ poly: [Point], aspect: Double) -> [(Double, Double, Double)] {
+        let (sx, sy) = scale(aspect)       // work in units of the shorter side so a circle is round
+        let q = poly.map { (x: $0.x * sx, y: $0.y * sy) }
+        let xs = q.map(\.x), ys = q.map(\.y)
+        let x0 = xs.min()!, x1 = xs.max()!, y0 = ys.min()!, y1 = ys.max()!
+        let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+        let need = q.map { hypot($0.x - cx, $0.y - cy) }.max()! * grow
+        if need <= maxRadius { return [(cx / sx, cy / sy, max(need, 0.006))] }
+        let r = maxRadius * 0.9, step = r * 1.35
+        var out: [(Double, Double, Double)] = []
+        var y = y0, row = 0
+        while y <= y1 + step * 0.5 && out.count < maxSpots {
+            var x = x0 + (row % 2 == 1 ? step / 2 : 0)
+            while x <= x1 + step * 0.5 && out.count < maxSpots {
+                if inside(q, x, y) || edgeDist(q, x, y) < r * 0.6 { out.append((x / sx, y / sy, r)) }
+                x += step
+            }
+            y += step * 0.87
+            row += 1
+        }
+        return out
+    }
+
+    static func ring(_ cx: Double, _ cy: Double, _ r: Double, _ aspect: Double, n: Int = 24) -> [Point] {
+        let (sx, sy) = scale(aspect)
+        return (0..<n).map { k in
+            let a = 2 * Double.pi * Double(k) / Double(n)
+            return (cx + 1.3 * r * cos(a) / sx, cy + 1.3 * r * sin(a) / sy)
+        }
+    }
+
+    /// Where a circle at `target` (radius r) should copy from: the nearby patch, clear of the object, whose surroundings
+    /// differ least from the target's.
+    public static func pickSource(_ px: Pixels, _ poly: [Point], target: Point, r: Double, aspect: Double) -> Point? {
+        let (sx, sy) = scale(aspect)
+        let rg = ring(target.x, target.y, r, aspect)
+        let known = rg.enumerated().filter { (0...1).contains($0.element.x) && (0...1).contains($0.element.y) && !inside(poly, $0.element.x, $0.element.y) }
+        var best: Point?, bestScore = 1e18
+        for dist in [2.3, 3.2, 4.6, 6.5, 9.0] {
+            for a in 0..<20 {
+                let ang = 2 * Double.pi * Double(a) / 20 + dist
+                let cx = target.x + dist * r * cos(ang) / sx, cy = target.y + dist * r * sin(ang) / sy
+                let sring = ring(cx, cy, r, aspect)
+                if !sring.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }) { continue }
+                // the patch must not take any of the object, and a margin around it
+                if (sring + [(cx, cy)]).contains(where: { inside(poly, $0.x, $0.y) || edgeDist(poly, $0.x, $0.y) < 0.2 * r / max(sx, sy) }) { continue }
+                var score: Double
+                if !known.isEmpty {
+                    score = 0
+                    for (k, p) in known {
+                        let a1 = px.at(p.x, p.y), b1 = px.at(sring[k].x, sring[k].y)
+                        score += Double(abs(a1.0 - b1.0) + abs(a1.1 - b1.1) + abs(a1.2 - b1.2))
+                    }
+                    score = score / Double(known.count) + 6.0 * dist       // a nearer patch matches the light and texture better
+                } else { score = dist }
+                if score < bestScore { best = (cx, cy); bestScore = score }
+            }
+        }
+        return best
+    }
+
+    /// The outline's area as a fraction of the picture.
+    public static func area(_ poly: [Point]) -> Double {
+        abs(poly.indices.reduce(0.0) { $0 + poly[$1].x * poly[($1 + 1) % poly.count].y - poly[($1 + 1) % poly.count].x * poly[$1].y }) / 2
+    }
+
+    /// The heal spots that remove the outlined object. Empty when the outline is too big to heal.
+    public static func plan(nodes: [[Double]], aspect: Double, pixels: Pixels?) -> [Spot] {
+        let poly = polygon(nodes)
+        guard poly.count >= 3, area(poly) <= maxArea else { return [] }
+        return cover(poly, aspect: aspect).map { cx, cy, r in
+            var src = pixels.flatMap { pickSource($0, poly, target: (cx, cy), r: r, aspect: aspect) }
+            if src == nil {
+                let dx = 2.6 * r / (aspect >= 1 ? aspect : 1)
+                src = (min(max(cx + dx <= 1 ? cx + dx : cx - dx, 0), 1), cy)
+            }
+            return Spot(tx: cx, ty: cy, sx: src!.x, sy: src!.y, radius: min(r, 0.5), algo: "heal")
+        }
+    }
+}

@@ -465,14 +465,14 @@ final class EditorModel {
     private func armSubject() {
         if subjectMode == "sky" { pickSubject(0.5, 0); return }       // the engine finds the sky itself
         pickingSubject = true
-        status = subjectMode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection"
+        status = subjectMode == "subject" ? "Click the subject" : subjectMode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection"
     }
 
     /// The user clicked at (`fx`, `fy`), fractions of the image: outline what is there.
     func pickSubject(_ fx: Double, _ fy: Double) {
         pickingSubject = false
         let mode = subjectMode
-        status = mode == "sky" ? "Finding the sky\u{2026}" : "Finding the subject\u{2026}"
+        status = mode == "sky" ? "Finding the sky\u{2026}" : mode == "remove" ? "Finding the object\u{2026}" : "Finding the subject\u{2026}"
         working += 1
         Task {
             defer { working -= 1 }
@@ -482,6 +482,7 @@ final class EditorModel {
             guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any], let shape = obj["shape"] as? [String: Any] else {
                 status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
             }
+            if mode == "remove" { removeObject(shape); status = ""; return }
             guard var a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
             a.invert = mode == "background"
             locals.removeAll { $0.removed && $0.k == a.k }
@@ -490,6 +491,39 @@ final class EditorModel {
             status = ""
             changed()
         }
+    }
+
+    /// The picture on screen as a small RGB copy, for choosing where AI Remove copies from; nil when it is not shown yet.
+    private func photoPixels(longEdge: Int = 320) -> AiRemove.Pixels? {
+        guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let k = min(1, Double(longEdge) / Double(max(cg.width, cg.height)))
+        let w = max(Int(Double(cg.width) * k), 1), h = max(Int(Double(cg.height) * k), 1)
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        let ok = rgba.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else { return nil }
+        var rgb = [UInt8](repeating: 0, count: w * h * 3)
+        for i in 0..<(w * h) { rgb[3 * i] = rgba[4 * i]; rgb[3 * i + 1] = rgba[4 * i + 1]; rgb[3 * i + 2] = rgba[4 * i + 2] }
+        return AiRemove.Pixels(width: w, height: h, rgb: rgb)
+    }
+
+    /// AI Remove: heal over the outlined object. The spots stay editable in Spot Removal.
+    private func removeObject(_ shape: [String: Any]) {
+        guard let raw = shape["nodes"] as? [[NSNumber]] else { status = "Could not find the object"; return }
+        let nodes = raw.map { $0.map(\.doubleValue) }
+        let found = AiRemove.plan(nodes: nodes, aspect: max(pictureRatio, 0.01), pixels: photoPixels())
+        let room = SpotSet.maxSpots - spotSet.spots.count
+        if found.isEmpty || room <= 0 {
+            status = found.isEmpty ? "That is too big to remove; click a smaller object" : "Spot removal is full; remove some spots first"
+            return
+        }
+        editSpots { $0.spots += found.prefix(room) }
+        status = "Removed it with \(min(found.count, room)) heal spot\(found.count == 1 ? "" : "s"). Open Spot Removal to adjust them."
     }
 
     func removeLocal(_ k: Int) {

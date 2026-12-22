@@ -468,7 +468,7 @@ public sealed partial class EditorView : UserControl
             }
             if (mode == "sky") { _subjectBusy = false; await PickSubject(0.5, 0); return; }     // the engine finds the sky itself
             _pickingSubject = true;
-            StatusText.Text = mode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection";
+            StatusText.Text = mode == "subject" ? "Click the subject" : mode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection";
         }
         finally { _subjectBusy = false; }
     }
@@ -477,12 +477,13 @@ public sealed partial class EditorView : UserControl
     {
         _pickingSubject = false;
         var mode = _subjectMode;
-        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : "Finding the subject\u2026";
+        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : mode == "remove" ? "Finding the object\u2026" : "Finding the subject\u2026";
         var args = new JsonObject { ["imgid"] = Photo.ImgId };
         if (mode == "sky") args["target"] = "sky";
         else args["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy });
         var r = await Working(() => _engine.CallAsync("segment", args));
         if (r.IsError) { StatusText.Text = $"Could not select the {mode}: " + r.Text; return; }
+        if (mode == "remove") { await RemoveObjectAsync(JsonNode.Parse(r.Text)?["shape"]); return; }
         if (LocalAdjustment.Subject(JsonNode.Parse(r.Text)?["shape"], _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
         a.Invert = mode == "background";
@@ -491,6 +492,49 @@ public sealed partial class EditorView : UserControl
         _maskLocal = a;
         StatusText.Text = "";
         RebuildLocals();
+        _session.LocalsChanged();
+    }
+
+    /// <summary>The picture on screen as a small RGB copy, for choosing where AI Remove copies from; null when it is not shown yet.</summary>
+    private async Task<AiRemove.Pixels?> PhotoPixelsAsync(int longEdge = 320)
+    {
+        if (_lastPng is null) return null;
+        try
+        {
+            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await stream.WriteAsync(_lastPng.AsBuffer());
+            stream.Seek(0);
+            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+            var k = Math.Min(1.0, (double)longEdge / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
+            var w = Math.Max((int)(decoder.PixelWidth * k), 1);
+            var h = Math.Max((int)(decoder.PixelHeight * k), 1);
+            var data = await decoder.GetPixelDataAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Ignore,
+                new Windows.Graphics.Imaging.BitmapTransform { ScaledWidth = (uint)w, ScaledHeight = (uint)h, InterpolationMode = Windows.Graphics.Imaging.BitmapInterpolationMode.Linear },
+                Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation, Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+            var bgra = data.DetachPixelData();
+            var rgb = new byte[w * h * 3];
+            for (var i = 0; i < w * h; i++) { rgb[3 * i] = bgra[4 * i + 2]; rgb[3 * i + 1] = bgra[4 * i + 1]; rgb[3 * i + 2] = bgra[4 * i]; }
+            return new AiRemove.Pixels(w, h, rgb);
+        }
+        catch (Exception) { return null; }       // without the picture the source is simply beside the object
+    }
+
+    /// <summary>AI Remove: heal over the outlined object. The spots stay editable in Spot removal.</summary>
+    private async Task RemoveObjectAsync(JsonNode? shape)
+    {
+        if (shape?["nodes"] is not JsonArray raw) { StatusText.Text = "Could not find the object"; return; }
+        var nodes = raw.Select(n => ((JsonArray)n!).Select(v => v!.GetValue<double>()).ToArray()).ToList();
+        var found = AiRemove.Plan(nodes, _pixelHeight > 0 ? (double)_pixelWidth / _pixelHeight : 1.5, await PhotoPixelsAsync());
+        var room = SpotSet.MaxSpots - _session.Spots.Spots.Count;
+        if (found.Count == 0 || room <= 0)
+        {
+            StatusText.Text = found.Count == 0 ? "That is too big to remove; click a smaller object" : "Spot removal is full; remove some spots first";
+            return;
+        }
+        _session.Spots.Spots.AddRange(found.Take(room));
+        var n = Math.Min(found.Count, room);
+        StatusText.Text = $"Removed it with {n} heal spot{(n == 1 ? "" : "s")}. Open Spot removal to adjust them.";
+        DrawMask();
         _session.LocalsChanged();
     }
 
@@ -526,6 +570,10 @@ public sealed partial class EditorView : UserControl
             modes.Children.Add(rb);
         }
         inner.Children.Add(modes);
+        var aiRemove = new Button { Content = "AI Remove…" };
+        ToolTipService.SetToolTip(aiRemove, "Click an object and Lighthouse heals over it (runs on this computer)");
+        aiRemove.Click += async (_, _) => { _spotTool.IsChecked = false; await StartSubject("remove"); };
+        inner.Children.Add(aiRemove);
         inner.Children.Add(LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Radius = v / 100, 0, "%"));
         _spotCount = new TextBlock { Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
         inner.Children.Add(_spotCount);

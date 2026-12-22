@@ -862,3 +862,36 @@ public class CullUndoTests
     [Fact]
     public void NothingChangedIsNoCalls() => Assert.Empty(Culling.UndoCalls([(S(1, 1, false, []), S(1, 1, false, []))]));
 }
+
+public class AiRemoveTests
+{
+    private static List<double[]> Square(double cx, double cy, double h) =>
+        new[] { (cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h), (cx - h, cy + h) }.Select(p => new[] { p.Item1, p.Item2, p.Item1, p.Item2, p.Item1, p.Item2 }).ToList();
+
+    [Fact]
+    public void ASmallObjectGetsOneCircleOverIt()
+    {
+        var spots = AiRemove.Plan(Square(0.5, 0.5, 0.03), 1.5, null);
+        var s = Assert.Single(spots);
+        Assert.Equal(0.5, s.TX, 2);
+        Assert.Equal("heal", s.Algo);
+        Assert.True(Math.Abs(s.SX - s.TX) > 0.01);
+    }
+
+    [Fact]
+    public void ABigObjectIsTiledAndAHugeOneRefused()
+    {
+        Assert.True(AiRemove.Plan(Square(0.5, 0.5, 0.15), 1, null).Count > 1);
+        Assert.Empty(AiRemove.Plan(Square(0.5, 0.5, 0.4), 1, null));
+    }
+
+    [Fact]
+    public void TheSourceComesFromLikePixelsOutsideTheObject()
+    {
+        int w = 60, h = 40;
+        var rgb = new byte[w * h * 3];
+        for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) for (var c = 0; c < 3; c++) rgb[3 * (y * w + x) + c] = (byte)(x < w / 2 ? 20 : 220);
+        var spots = AiRemove.Plan(Square(0.75, 0.5, 0.04), 1.5, new AiRemove.Pixels(w, h, rgb));
+        Assert.True(Assert.Single(spots).SX > 0.5);
+    }
+}

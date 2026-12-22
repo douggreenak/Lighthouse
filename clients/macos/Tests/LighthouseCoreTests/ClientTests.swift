@@ -1100,3 +1100,33 @@ final class CullUndoTests: XCTestCase {
         XCTAssertTrue(CullUndo.calls([(1, s, s)]).isEmpty)
     }
 }
+
+final class AiRemoveTests: XCTestCase {
+    /// A square outline around (cx, cy), half-width h, as straight-edged Bezier nodes.
+    private func square(_ cx: Double, _ cy: Double, _ h: Double) -> [[Double]] {
+        [(cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h), (cx - h, cy + h)].map { [$0.0, $0.1, $0.0, $0.1, $0.0, $0.1] }
+    }
+
+    func testASmallObjectGetsOneCircleOverIt() {
+        let spots = AiRemove.plan(nodes: square(0.5, 0.5, 0.03), aspect: 1.5, pixels: nil)
+        XCTAssertEqual(spots.count, 1)
+        XCTAssertEqual(spots[0].tx, 0.5, accuracy: 0.01)
+        XCTAssertEqual(spots[0].algo, "heal")
+        XCTAssertGreaterThan(abs(spots[0].sx - spots[0].tx), 0.01)      // it copies from somewhere else
+    }
+
+    func testABigObjectIsTiledAndAHugeOneRefused() {
+        XCTAssertGreaterThan(AiRemove.plan(nodes: square(0.5, 0.5, 0.15), aspect: 1, pixels: nil).count, 1)
+        XCTAssertTrue(AiRemove.plan(nodes: square(0.5, 0.5, 0.4), aspect: 1, pixels: nil).isEmpty)
+    }
+
+    func testTheSourceIsFoundOutsideTheObjectAndPrefersLikePixels() {
+        // left half dark, right half bright; the object sits in the right half, so the source must come from the right
+        let w = 60, h = 40
+        var rgb = [UInt8](repeating: 0, count: w * h * 3)
+        for y in 0..<h { for x in 0..<w { let v: UInt8 = x < w / 2 ? 20 : 220; for c in 0..<3 { rgb[3 * (y * w + x) + c] = v } } }
+        let spots = AiRemove.plan(nodes: square(0.75, 0.5, 0.04), aspect: 1.5, pixels: AiRemove.Pixels(width: w, height: h, rgb: rgb))
+        XCTAssertEqual(spots.count, 1)
+        XCTAssertGreaterThan(spots[0].sx, 0.5)
+    }
+}
