@@ -42,6 +42,7 @@
 #include "common/iop_order.h"
 #include "common/illuminants.h"
 #include "common/history.h"
+#include "common/history_snapshot.h"
 #include "common/styles.h"
 #include "common/tags.h"
 #include "common/usermanual_url.h"
@@ -1780,6 +1781,15 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
     return FALSE;
   }
 
+  // a duplicated instance has no parameters yet (all zeros), and a local adjustment states every setting it owns,
+  // so it starts from the module's defaults. This also repairs instances saved before with the rest zeroed
+  if(multi_priority > 0 && json_object_has_member(entry, "create") && json_object_get_boolean_member(entry, "create")
+     && json_object_has_member(entry, "mask"))
+  {
+    dt_iop_reload_defaults(mod);
+    memcpy(mod->params, mod->default_params, mod->params_size);
+  }
+
   // relative placement: a raw iop_order is an opaque number a caller has no
   // way to choose sensibly
   if(json_object_has_member(entry, "before") && json_object_has_member(entry, "after"))
@@ -2604,7 +2614,17 @@ typedef struct _live_t
   gboolean synched;         // every module has been committed since the pipe was made: later previews commit only
                             // the ones their stack touches
   GList *touched;           // the modules the last preview's stack touched
+  char instances[256];      // the extra module instances (local adjustments) the stack asked for, see _instances_of
+  GList *placed;            // _live_place_t: where each of those sits in the pipe
 } _live_t;
+
+// an extra instance that is not in the saved history loses its place in the pipe whenever the history is rewound, so
+// the kept pipe remembers it
+typedef struct _live_place_t
+{
+  dt_iop_module_t *module;
+  int iop_order;
+} _live_place_t;
 static _live_t _live;
 
 // a render of the kept pipe that is running, by the size it renders at (0 when none), so the thread that reads
@@ -2646,6 +2666,7 @@ static void _live_drop(void)
   dt_dev_cleanup(&_live.dev);
   dt_mipmap_cache_release(&_live.buf);
   g_list_free(_live.touched);
+  g_list_free_full(_live.placed, g_free);
   memset(&_live, 0, sizeof(_live));
 }
 
@@ -2666,7 +2687,86 @@ static void _history_key(const dt_imgid_t imgid, char *out, const size_t n)
   sqlite3_finalize(stmt);
 }
 
-// a stack that adds module instances or moves modules changes the pipe's shape, so it takes the slow way
+// the extra instances a stack needs, as one string in a fixed order: a pipe is only reused for the same set
+static gint _by_name(gconstpointer a, gconstpointer b) { return strcmp(a, b); }
+
+static void _instances_of(JsonArray *stack, char *out, const size_t len)
+{
+  GList *names = NULL;
+  const guint n = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n; i++)
+  {
+    JsonNode *en = json_array_get_element(stack, i);
+    if(!JSON_NODE_HOLDS_OBJECT(en)) continue;
+    JsonObject *o = json_node_get_object(en);
+    const int mp = json_object_has_member(o, "multi_priority") ? (int)json_object_get_int_member(o, "multi_priority") : 0;
+    if(mp == 0 || !json_object_has_member(o, "operation")) continue;
+    char *name = g_strdup_printf("%s:%d;", json_object_get_string_member(o, "operation"), mp);
+    if(g_list_find_custom(names, name, _by_name)) g_free(name);
+    else names = g_list_insert_sorted(names, name, _by_name);
+  }
+  out[0] = '\0';
+  for(GList *l = names; l; l = g_list_next(l)) g_strlcat(out, l->data, len);
+  g_list_free_full(names, g_free);
+}
+
+// make the instances a stack asks for before the pipe gets its nodes, and note where they sit
+static void _live_add_instances(JsonArray *stack)
+{
+  dt_develop_t *dev = &_live.dev;
+  g_list_free_full(_live.placed, g_free);
+  _live.placed = NULL;
+  _instances_of(stack, _live.instances, sizeof(_live.instances));
+  const guint n = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n; i++)
+  {
+    JsonNode *en = json_array_get_element(stack, i);
+    if(!JSON_NODE_HOLDS_OBJECT(en)) continue;
+    JsonObject *o = json_node_get_object(en);
+    const int mp = json_object_has_member(o, "multi_priority") ? (int)json_object_get_int_member(o, "multi_priority") : 0;
+    if(mp <= 0 || !json_object_has_member(o, "operation")) continue;
+    const char *op = json_object_get_string_member(o, "operation");
+    dt_iop_module_t *mod = dt_iop_get_module_by_op_priority(dev->iop, op, mp);
+    if(!mod && json_object_has_member(o, "create") && json_object_get_boolean_member(o, "create"))
+    {
+      dt_iop_module_t *base = dt_iop_get_module_by_op_priority(dev->iop, op, 0);
+      for(int guard = 0; base && !mod && guard < 16; guard++)
+      {
+        dt_iop_module_t *added = dt_dev_module_duplicate(dev, base);
+        if(!added) break;
+        if(added->multi_priority == mp) mod = added;
+      }
+    }
+  }
+  for(GList *l = dev->iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *mod = l->data;
+    if(mod->multi_priority == 0 || mod->iop_order == INT_MAX) continue;
+    _live_place_t *at = g_new(_live_place_t, 1);
+    at->module = mod;
+    at->iop_order = mod->iop_order;
+    _live.placed = g_list_prepend(_live.placed, at);
+  }
+}
+
+// rewind the kept pipe's history to the saved edits, leaving every module where the pipe has its node
+static void _live_rewind(void)
+{
+  dt_develop_t *dev = &_live.dev;
+  dt_dev_pop_history_items_ext(dev, _live.base_end);
+  gboolean moved = FALSE;
+  for(GList *l = _live.placed; l; l = g_list_next(l))
+  {
+    const _live_place_t *at = l->data;
+    if(at->module->iop_order != INT_MAX) continue;
+    at->module->iop_order = at->iop_order;
+    at->module->enabled = FALSE;
+    moved = TRUE;
+  }
+  if(moved) dt_ioppr_resync_modules_order(dev);
+}
+
+// a stack that moves modules changes the pipe's shape, so it takes the slow way
 static gboolean _stack_is_simple(JsonArray *stack)
 {
   const guint n = stack ? json_array_get_length(stack) : 0;
@@ -2675,21 +2775,19 @@ static gboolean _stack_is_simple(JsonArray *stack)
     JsonNode *en = json_array_get_element(stack, i);
     if(!JSON_NODE_HOLDS_OBJECT(en)) return FALSE;
     JsonObject *o = json_node_get_object(en);
-    if(json_object_has_member(o, "before") || json_object_has_member(o, "after")
-       
-       || (json_object_has_member(o, "multi_priority") && json_object_get_int_member(o, "multi_priority") != 0))
-      return FALSE;
+    if(json_object_has_member(o, "before") || json_object_has_member(o, "after")) return FALSE;
   }
   return TRUE;
 }
 
-static gboolean _live_build(const dt_imgid_t src, const dt_imgid_t dup, const char *key)
+static gboolean _live_build(const dt_imgid_t src, const dt_imgid_t dup, const char *key, JsonArray *stack)
 {
   _live_drop();
   dt_dev_init(&_live.dev, FALSE);
   dt_dev_load_image(&_live.dev, dup);
   dt_dev_pop_history_items_ext(&_live.dev, _live.dev.history_end);
   _live.base_end = _live.dev.history_end;
+  _live_add_instances(stack);
   dt_mipmap_cache_get(&_live.buf, dup, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   if(!_live.buf.buf || !_live.buf.width || !_live.buf.height)
   {
@@ -2728,7 +2826,7 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   dt_dev_pixelpipe_t *pipe = &_live.pipe;
 
   // back to the edits the image started with, then the stack on top of them, in memory only
-  dt_dev_pop_history_items_ext(dev, _live.base_end);
+  _live_rewind();
   const guint n_stack = stack ? json_array_get_length(stack) : 0;
   for(guint pass = 0; pass < 2; pass++)   // masks last: they are converted with the geometry in place
   {
@@ -2835,7 +2933,7 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
 
 // the picture's saved edits changed (a slider move was saved, a preset applied): read them again but keep the pipe,
 // whose cache still holds what was computed from the decoded image, so the next preview is not a start from nothing
-static gboolean _live_rebase(const char *key)
+static gboolean _live_rebase(const char *key, JsonArray *stack)
 {
   dt_dev_pixelpipe_cleanup_nodes(&_live.pipe);
   dt_dev_cleanup(&_live.dev);
@@ -2843,6 +2941,7 @@ static gboolean _live_rebase(const char *key)
   dt_dev_load_image(&_live.dev, _live.dup);
   dt_dev_pop_history_items_ext(&_live.dev, _live.dev.history_end);
   _live.base_end = _live.dev.history_end;
+  _live_add_instances(stack);
   dt_dev_pixelpipe_set_input(&_live.pipe, &_live.dev, (float *)_live.buf.buf,
                              _live.buf.width, _live.buf.height, _live.buf.iscale);
   dt_dev_pixelpipe_create_nodes(&_live.pipe, &_live.dev);
@@ -2872,8 +2971,11 @@ static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *st
   }
   if(history_end != -1 || strcmp(pre_key, _live.key) != 0 || !_stack_is_simple(stack)) return;   // read again at the next preview
 
+  char instances[sizeof(_live.instances)];
+  _instances_of(stack, instances, sizeof(instances));
+  if(strcmp(instances, _live.instances)) return;
   dt_develop_t *dev = &_live.dev;
-  dt_dev_pop_history_items_ext(dev, _live.base_end);
+  _live_rewind();
   char *err = NULL;
   gboolean ok = TRUE;
   const guint n = stack ? json_array_get_length(stack) : 0;
@@ -2979,13 +3081,16 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   // sizes a slider is moved at, and stacks that only change values, use the pipe kept from the last preview
   const char *how = "kept";
   const gboolean quick = size <= 3600 && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
-  if(!quick || !_live.ready || _live.dup != _scratch.dup || strcmp(key, _live.key) != 0)
+  char instances[sizeof(_live.instances)];
+  _instances_of((JsonArray *)stack_jsonarray, instances, sizeof(instances));
+  const gboolean same_shape = _live.ready && !strcmp(instances, _live.instances);
+  if(!quick || !same_shape || _live.dup != _scratch.dup || strcmp(key, _live.key) != 0)
   {
     const gboolean keep_pipe = quick && _live.ready && _live.dup == _scratch.dup;
     if(!keep_pipe) _live_drop();
     dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
-    if(keep_pipe) { _live_rebase(key); how = "rebase"; }
-    else if(quick) { _live_build(imgid, _scratch.dup, key); how = "build"; }
+    if(keep_pipe) { _live_rebase(key, (JsonArray *)stack_jsonarray); how = "rebase"; }
+    else if(quick) { _live_build(imgid, _scratch.dup, key, (JsonArray *)stack_jsonarray); how = "build"; }
   }
   const gint64 t1 = g_get_monotonic_time();
 
@@ -5230,7 +5335,7 @@ gboolean dt_bridge_set_color_label(void *imgids_jsonarray, const char *color,
   return TRUE;
 }
 
-gboolean dt_bridge_reset_history(int imgid, char **err)
+gboolean dt_bridge_reset_history(int imgid, int *snapshot, int *history_end, char **err)
 {
   if(_read_only)
   {
@@ -5242,7 +5347,50 @@ gboolean dt_bridge_reset_history(int imgid, char **err)
 
   // an empty stack takes the no-edits path and renders unchanged, so
   // clearing needs its own verb
+  dt_history_snapshot_undo_create((dt_imgid_t)imgid, snapshot, history_end);
   dt_history_delete_on_image((dt_imgid_t)imgid);
+  dt_image_write_sidecar_file((dt_imgid_t)imgid);
+  return TRUE;
+}
+
+gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot restore history");
+    return FALSE;
+  }
+  if(!_require_image(imgid, "reset_history", err)) return FALSE;
+  // snapshots live as long as this engine does: without the rows the restore would only delete
+  sqlite3_stmt *stmt = NULL;
+  gboolean found = FALSE;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT 1 FROM memory.snapshot_history WHERE imgid = ?1 AND id = ?2 LIMIT 1",
+                        -1, &stmt, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(stmt, 1, imgid);
+    sqlite3_bind_int(stmt, 2, snapshot);
+    found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+  }
+  // a picture that had no edits has no rows either: there is nothing to put back
+  if(!found && history_end > 0)
+  {
+    _seterr(err, "the edits from before the reset are gone (the engine was restarted)");
+    return FALSE;
+  }
+  if(history_end <= 0) dt_history_delete_on_image((dt_imgid_t)imgid);
+  else
+  {
+    dt_history_snapshot_restore((dt_imgid_t)imgid, (dt_imgid_t)imgid, snapshot, history_end);
+    // the reset dropped this mark: without it the next look would apply the automatic modules on top again
+    dt_image_t *img = dt_image_cache_get((dt_imgid_t)imgid, 'w');
+    if(img)
+    {
+      img->flags |= DT_IMAGE_AUTO_PRESETS_APPLIED;
+      dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+    }
+  }
   dt_image_write_sidecar_file((dt_imgid_t)imgid);
   return TRUE;
 }

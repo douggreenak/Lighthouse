@@ -17,7 +17,7 @@ from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E4
 from .crop_overlay import CropOverlay  # noqa: E402
 from .develop import (SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
-from . import local as local_adj  # noqa: E402
+from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
@@ -116,6 +116,11 @@ class EditorPage(Gtk.Box):
         header.pack_start(back)
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
+        self.reset_btn = Gtk.Button(label="Reset", tooltip_text="Put every setting of this photo back to its default (can be undone)")
+        self.reset_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Reset photo"])
+        self.reset_btn.connect("clicked", lambda _b: self.reset_photo())
+        header.pack_start(self.reset_btn)
+        header.pack_start(companion.qr_button(window))
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
         scalekeys.handler = self.step_photo
@@ -263,7 +268,7 @@ class EditorPage(Gtk.Box):
         self.hist_area.set_draw_func(self._draw_histogram)
         self.hist_area.update_property([Gtk.AccessibleProperty.LABEL], ["Histogram of the photo"])
         box.append(self.hist_area)
-        reset = Gtk.Button(label="Reset all", tooltip_text="Put every slider back to no edit",
+        reset = Gtk.Button(label="Reset all", tooltip_text="Put every setting of this photo back to its default",
                            halign=Gtk.Align.END)
         reset.add_css_class("flat")
         reset.connect("clicked", self._on_reset)
@@ -891,8 +896,48 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     def _on_reset(self, _btn):
-        for scale, _l, s in self._scales.values():
-            scale.set_value(s.neutral)
+        self.reset_photo()
+
+    def reset_photo(self):
+        """Every edit of this photo back to its default: sliders, masks, spots, curve and presets. One undo step."""
+        if self._loading:
+            return
+        self.mask_view.finish()
+        self._flush_commit()
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._group_id = 0
+        self._loading = True
+        before = (dict(self.values), self._extras())
+        snapshot = {}
+
+        def done():
+            if snapshot:
+                self._undo.append((before[0], (None, snapshot), before[1]))
+                del self._undo[:-UNDO_LIMIT]
+                self._redo.clear()
+                self._sync_undo()
+        self._engine_reset(snapshot, done)
+
+    def _engine_reset(self, snapshot, then=lambda: None):
+        """Clear the photo's history, noting in `snapshot` what brings it back, and reload the editor from it."""
+        def got(f):
+            try:
+                res = f.result()
+                data = None if res.is_error else res.json
+            except Exception:       # noqa: BLE001 - a stopped engine: the window reports it
+                data = None
+
+            def finish():
+                if data is None:
+                    self._loading = False
+                    self.status.set_text("Could not reset this photo")
+                    return GLib.SOURCE_REMOVE
+                snapshot.update(snapshot=data["snapshot"], history_end=data["history_end"])
+                then()
+                return self._after_revert()
+            GLib.idle_add(finish)
+        self.engine.call("reset_history", imgid=self.photo.imgid).add_done_callback(got)
 
     # -- undo -----------------------------------------------------------
     def _checkpoint(self):
@@ -979,6 +1024,15 @@ class EditorPage(Gtk.Box):
     def _redo_preset(self, how, tag):
         """Undo a preset by cutting the history back, or redo it by applying it again."""
         name, n_before = tag
+        if name is None:            # a reset: `n_before` is the engine's snapshot of the edits it took away
+            self._flush_commit()
+            self._loading = True
+            if how == "again":
+                self._engine_reset(n_before)
+            else:
+                self.engine.call("reset_history", imgid=self.photo.imgid, **n_before).add_done_callback(
+                    lambda _f: GLib.idle_add(self._after_revert))
+            return
         if how == "again":
             self._loading = True
             self._send_preset(name, None)
@@ -1554,6 +1608,8 @@ class EditorPage(Gtk.Box):
 
     def _mask_released(self):
         self.local_panel.refresh()
+        self._schedule_settle()         # the full-size picture and the save wait for the button to come up
+        self._schedule_commit()
 
     def _brush_resized(self, a):
         self.local_panel.sync_brush(a)
@@ -1563,7 +1619,14 @@ class EditorPage(Gtk.Box):
         if not self._loading:
             self._checkpoint()
         self.mask_view.queue_draw()
-        self._request_preview(self._draft_size())
+        self._drag_preview()            # a mouse reports far more often than pictures can be made
+        if self.mask_view.dragging():
+            # a full render or a save in the middle of a stroke would hold up the pictures that follow it
+            for attr in ("_settle_id", "_commit_id"):
+                if getattr(self, attr):
+                    GLib.source_remove(getattr(self, attr))
+                    setattr(self, attr, 0)
+            return
         self._schedule_settle()
         self._schedule_commit()
 
@@ -1602,7 +1665,8 @@ class EditorPage(Gtk.Box):
         for h in self._photo_handlers:
             self.photo.disconnect(h)
         self._photo_handlers = []
-        # leaving the page must not lose an edit still waiting for its delay
+        # leaving the page must not lose an edit still waiting for its delay, or a stroke not yet let go
+        self.mask_view.finish()
         if self._commit_id:
             GLib.source_remove(self._commit_id)
             self._commit()

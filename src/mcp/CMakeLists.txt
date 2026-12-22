@@ -9,6 +9,7 @@ add_executable(darktable-mcp
   mcp_jsonrpc.c
   mcp_tools.c
   mcp_remote.c
+  mcp_qr.c
   dt_bridge.c
   dt_bridge_ai.c
   dt_bridge_merge.c)

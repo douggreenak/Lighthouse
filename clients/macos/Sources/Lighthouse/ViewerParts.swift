@@ -262,12 +262,15 @@ struct MaskOverlay: View {
                                     var moved = cur
                                     if !painting {          // a press starts a new stroke; Option held takes away from the mask
                                         painting = true
+                                        model.maskDragging = true
+                                        moved.gap = false
                                         moved.beginStroke(subtract: NSEvent.modifierFlags.contains(.option))
                                     }
-                                    if MaskGeometry.paint(&moved, at: v.location, in: rect) { model.editLocal(cur.k) { $0 = moved } }
+                                    MaskGeometry.paint(&moved, at: v.location, in: rect)
+                                    if moved != cur { model.editLocal(cur.k) { $0 = moved } }
                                 }
-                                .onEnded { _ in painting = false })
-                            .onChange(of: held) { _, down in if !down { painting = false } }     // a cancelled drag: the next press is a new stroke
+                                .onEnded { _ in painting = false; model.endMaskDrag() })
+                            .onChange(of: held) { _, down in if !down { painting = false; model.endMaskDrag() } }     // a cancelled drag: the next press is a new stroke
                             .accessibilityLabel("Paint the brush stroke on the photo")
                     }
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture
@@ -279,8 +282,12 @@ struct MaskOverlay: View {
                                 .onChanged { v in
                                     guard let cur = model.shownMask else { return }
                                     let moved = MaskGeometry.drag(cur, handle: name, to: v.location, in: rect)
+                                    model.maskDragging = true
                                     model.editLocal(cur.k) { $0 = moved }
-                                })
+                                }
+                                .updating($held) { _, state, _ in state = true }
+                                .onEnded { _ in model.endMaskDrag() })
+                            .onChange(of: held) { _, down in if !down { model.endMaskDrag() } }
                             .accessibilityLabel(a.kind == .gradient ? (name == "rotate" ? "Gradient angle handle" : "Gradient position handle")
                                                                     : (name == "center" ? "Radial center handle" : "Radial size handle"))
                     }
@@ -324,7 +331,7 @@ struct MaskOverlay: View {
                     var l = layer
                     l.blendMode = b.subtract ? .destinationOut : .normal
                     l.stroke(one, with: .color(Color(red: 1, green: 0.25, blue: 0.25)),
-                             style: StrokeStyle(lineWidth: max(b.size * Double(r.width) * 2, 2), lineCap: .round, lineJoin: .round))
+                             style: StrokeStyle(lineWidth: max(b.size * Double(min(r.width, r.height)) * 2, 2), lineCap: .round, lineJoin: .round))
                 }
             }
             return

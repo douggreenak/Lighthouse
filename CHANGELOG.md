@@ -2,6 +2,20 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.56
+
+**Masks are fast now (all platforms).** Every preview of a photo with a mask rendered it from scratch: about 1 second on a 32 megapixel raw file, against 0.05 s for a slider. The engine now keeps its prepared pipeline for local adjustments too, so a brush drag updates in about 0.1 s. On Linux the red paint overlay also took up to 0.7 s to redraw after a few large strokes and now takes about 10 ms. While you paint or drag a mask, only small quick pictures are made; the full one and the save follow when you let go.
+
+**Stray lines and wrong results in masks, fixed:**
+- **Contrast, Saturation, Highlights, Shadows, Clarity and Texture inside a mask were saved and exported wrong** (every hidden setting of the tool was zero), for example as a flat gray band where Shadows was painted. Such photos are repaired the next time you edit them.
+- The brush painted a narrower area than the red overlay and cursor showed on landscape photos.
+- Dragging off the photo painted a line along its edge.
+- On Linux a fast stroke could zigzag: points from the pointer's motion history were placed wrongly.
+
+**Reset (all platforms).** A Reset button next to Undo and Redo puts every setting of the photo back to its default: sliders, crop, masks, spot removal, tone curve and presets. Undo brings it all back.
+
+**QR code for the web sliders (all platforms).** A QR button in the library's and the editor's top bar switches the tablet companion on and shows a QR code and a link. Scanning it opens the sliders and signs in, with no address or PIN to type. The link contains the PIN, so treat it like the PIN.
+
 ## 1.0.55
 
 **Masking no longer gets stuck (all platforms).** If a brush stroke lost its mouse release (the window manager took an Alt+drag, a touch or gesture was cancelled), the brush kept following the cursor with a line from the last point and no new stroke could start until the mask was cancelled. A stroke now ends when the button is no longer down, when the gesture is cancelled, and when a new press arrives. The same fix is in the Mac and Windows editors; on the Mac a cancelled slider drag also no longer leaves the slider "active" (which skipped the next undo step).

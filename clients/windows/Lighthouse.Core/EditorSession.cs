@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 namespace Lighthouse.Core;
 
 /// <summary>One undo step: the slider values before it, and for a preset the history length before it.</summary>
-public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset);
+public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset,
+                              (int Id, int HistoryEnd)? Reset = null);
 
 /// <summary>
 /// The state of one open photo in the viewer: slider values, undo, live preview, saving. No UI in
@@ -109,8 +110,33 @@ public sealed class EditorSession
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
     public void LocalsChanged()
     {
+        if (_maskDragging)
+        {
+            // small quick pictures while the button is down; a full render or a save would hold up the ones that follow
+            _settle?.Cancel();
+            _commit?.Cancel();
+            _commit = null;
+            DragPreview();
+            return;
+        }
         RequestPreview();
         ScheduleCommit();
+    }
+
+    private bool _maskDragging;
+
+    /// <summary>A mask is being painted or dragged. Ending it shows the full picture and saves.</summary>
+    public bool MaskDragging
+    {
+        get => _maskDragging;
+        set
+        {
+            if (_maskDragging == value) return;
+            _maskDragging = value;
+            if (value) return;
+            ScheduleSettle();
+            ScheduleCommit();
+        }
     }
     public bool Zoomed { get; private set; }
     public int LongEdge { get; private set; }
@@ -270,14 +296,42 @@ public sealed class EditorSession
         ScheduleCommit();
     }
 
-    public void ResetAll()
+    /// <summary>Every edit of this photo back to its default: sliders, masks, spots, curve and presets. One undo step.</summary>
+    public Task ResetAllAsync() => ResetAsync(redoing: false);
+
+    private async Task ResetAsync(bool redoing)
     {
-        foreach (var p in DevelopTable.All)
-            if (!p.IsNeutral(Values.GetValueOrDefault(p.Key, p.Neutral))) { Checkpoint(); break; }
-        Values = DevelopTable.NeutralValues();
-        ValuesReset?.Invoke();
-        RequestPreview();
-        ScheduleCommit();
+        if (_loading) return;
+        await FlushCommitAsync();
+        _group?.Cancel();
+        _group = null;
+        var before = new Dictionary<string, double>(Values);
+        _loading = true;
+        try
+        {
+            var r = await _engine.CallAsync("reset_history", new() { ["imgid"] = ImgId });
+            if (r.IsError || r.Json is not JsonObject d) { Status?.Invoke("Could not reset this photo"); return; }
+            _undo.Add(new UndoStep(before, null, ((int?)d["snapshot"] ?? 0, (int?)d["history_end"] ?? 0)));
+            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            if (!redoing) _redo.Clear();
+            UndoChanged?.Invoke();
+            await ReloadHistoryAsync();
+            Edited?.Invoke();
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task RestoreResetAsync((int Id, int HistoryEnd) snapshot)
+    {
+        try
+        {
+            await _engine.CallAsync("reset_history",
+                new() { ["imgid"] = ImgId, ["snapshot"] = snapshot.Id, ["history_end"] = snapshot.HistoryEnd });
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); }
+        await ReloadHistoryAsync();
+        Edited?.Invoke();
     }
 
     // -- undo -----------------------------------------------------------
@@ -317,7 +371,7 @@ public sealed class EditorSession
     {
         if (_undo.Count == 0) return Task.CompletedTask;
         var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        _redo.Add(new UndoStep(new(Values), step.Preset));
+        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset));
         return RestoreAsync(step, again: false);
     }
 
@@ -325,6 +379,7 @@ public sealed class EditorSession
     {
         if (_redo.Count == 0) return Task.CompletedTask;
         var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        if (step.Reset is not null) return ResetAsync(redoing: true);
         _undo.Add(new UndoStep(new(Values), step.Preset));
         return RestoreAsync(step, again: true);
     }
@@ -338,6 +393,7 @@ public sealed class EditorSession
         _loading = false;
         ValuesReset?.Invoke();
         UndoChanged?.Invoke();
+        if (step.Reset is { } snapshot) { await RestoreResetAsync(snapshot); return; }
         if (step.Preset is { } preset)
         {
             if (again) { _loading = true; await SendPresetAsync(preset.Name, null); }
@@ -476,6 +532,7 @@ public sealed class EditorSession
     /// <summary>Save now what is still waiting for its delay; call before export, preset save or leaving.</summary>
     public async Task FlushCommitAsync()
     {
+        MaskDragging = false;       // a stroke not yet let go is saved too
         if (_commit is null) return;
         _commit.Cancel();
         _commit = null;

@@ -25,6 +25,7 @@ sealed class StubEngine : IEngine
             "get_metadata" => Text("""{"dimensions":{"width":6000,"height":4000}}"""),
             "get_history" => Text(History.ToJsonString()),
             "preview" => Png(),
+            "reset_history" => Text("""{"ok":true,"snapshot":3,"history_end":2}"""),
             "apply_style" => FailStyle ? Text("nope", true) : Text("""{"ok":true}"""),
             _ => Text("""{"ok":true}"""),
         });
@@ -177,13 +178,19 @@ public class EditorSessionTests
     [Fact]
     public async Task ResetAllPutsEverythingBackAndCanBeUndone()
     {
-        var s = Make(new StubEngine());
+        var e = new StubEngine();
+        var s = Make(e);
         await s.LoadAsync();
         s.SetValue("exposure.exposure", 1.0);
         await Task.Delay(100);        // close the group
-        s.ResetAll();
+        await s.ResetAllAsync();
         Assert.Equal(0, s.Values["exposure.exposure"]);
+        Assert.Equal(1, e.Count("reset_history"));
         await s.UndoAsync();
-        Assert.Equal(1.0, s.Values["exposure.exposure"]);
+        Assert.Equal(3, e.Last("reset_history").Args["snapshot"]!.GetValue<int>());   // the engine brings the edits back
+        Assert.True(s.CanRedo);
+        await s.RedoAsync();
+        Assert.Equal(3, e.Count("reset_history"));
+        Assert.True(s.CanUndo);
     }
 }

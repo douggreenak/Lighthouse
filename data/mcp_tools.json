@@ -929,12 +929,20 @@
   },
   {
     "name": "reset_history",
-    "description": "clear an image's edit history, returning it to the state it had on import. refused when the server runs with --read-only",
+    "description": "clear an image's edit history, returning it to the state it had on import. The answer carries `snapshot` and `history_end`: pass both back to put the edits back (for as long as this engine runs). refused when the server runs with --read-only",
     "inputSchema": {
       "type": "object",
       "properties": {
         "imgid": {
           "description": "image to clear",
+          "type": "integer"
+        },
+        "snapshot": {
+          "description": "from an earlier reset: restore those edits instead of clearing",
+          "type": "integer"
+        },
+        "history_end": {
+          "description": "from the same earlier reset",
           "type": "integer"
         }
       },

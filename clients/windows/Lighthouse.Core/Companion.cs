@@ -54,6 +54,13 @@ public sealed record CompanionSettings(bool On, string Pin, int Port)
 /// <summary>The engine's answer to remote_start, remote_stop and remote_status.</summary>
 public sealed record CompanionStatus(bool Running, int Port, string Pin, IReadOnlyList<string> Urls, int Clients)
 {
+    /// <summary>The address with the PIN, and its QR code: a string of '0' and '1' for each row of modules.</summary>
+    public string Link { get; init; } = "";
+    public IReadOnlyList<string> Qr { get; init; } = [];
+
+    private static List<string> Strings(JsonNode? n) =>
+        (n as JsonArray)?.Select(u => u?.GetValue<string>() ?? "").Where(u => u.Length > 0).ToList() ?? [];
+
     public static CompanionStatus Parse(string text)
     {
         try
@@ -61,8 +68,8 @@ public sealed record CompanionStatus(bool Running, int Port, string Pin, IReadOn
             if (JsonNode.Parse(text) is JsonObject o)
                 return new CompanionStatus(o["running"]?.GetValue<bool>() ?? false, o["port"]?.GetValue<int>() ?? 0,
                     o["pin"]?.GetValue<string>() ?? "",
-                    (o["urls"] as JsonArray)?.Select(u => u?.GetValue<string>() ?? "").Where(u => u.Length > 0).ToList() ?? [],
-                    o["clients"]?.GetValue<int>() ?? 0);
+                    Strings(o["urls"]), o["clients"]?.GetValue<int>() ?? 0)
+                    { Link = o["link"]?.GetValue<string>() ?? "", Qr = Strings(o["qr"]) };
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { /* not the engine's text */ }
         return new CompanionStatus(false, 0, "", [], 0);

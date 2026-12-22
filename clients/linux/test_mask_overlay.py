@@ -35,7 +35,16 @@ def pump(ms):
 
 
 class App(Adw.Application):
+    failed = None
+
     def do_activate(self):
+        try:
+            self.check()
+        except BaseException as e:      # end the app, or a failed assertion would leave it running
+            self.failed = e
+            self.quit()
+
+    def check(self):
         w = A.LibraryWindow(self, eng)
         w.present()
         pump(2500)
@@ -98,7 +107,42 @@ class App(Adw.Application):
         assert mv._grab == "paint" and len(mv._raw) == 1, mv._raw     # the old stroke was closed, a fresh one began
         mv._end()
         assert mv._grab is None
+        # the size sent is a fraction of the shorter side, which is how the engine reads it
+        from lighthouse_gtk import local
+        size, _h = local.stroke_cfg(b.shape, len(local.strokes(b.shape)) - 1)
+        assert abs(size - mv.brush_px(b.shape) / min(rect[2], rect[3])) < 1e-6, (size, mv.brush_px(b.shape), rect)
+        # a press well off the photo paints nothing
+        before = len(b.shape["points"])
+        mv._begin(mv.gesture, rect[0] - 200, cy)
+        assert mv._grab is None and len(b.shape["points"]) == before
+        # a stroke that leaves the photo stops there and starts afresh where it comes back: no line along the edge
+        strokes = len(local.strokes(b.shape))
+        mv._begin(mv.gesture, rect[0] + 60, cy)
+        assert ed._commit_id == 0 and ed._settle_id == 0, "nothing is saved or fully rendered in mid stroke"
+        for dx, dy in ((-60, 0), (-260, 0), (-260, rect[3] * 0.15), (-260, rect[3] * 0.3), (-60, rect[3] * 0.3), (0, rect[3] * 0.3), (40, rect[3] * 0.3)):
+            mv._update(mv.gesture, dx, dy)
+        mv._end()
+        added = local.strokes(b.shape)[strokes:]
+        assert len(added) == 2, len(added)
+        assert ed._commit_id != 0, "the stroke is saved after the release"
         print("mask overlay ok")
+        # Reset: every slider and mask back to the default, and one undo brings them back
+        ed._scales["exposure.exposure"][0].set_value(1.0)
+        pump(2500)
+        ed.local_panel.selected.values["exposure.exposure"] = 0.7      # a mask is only saved once it does something
+        ed._local_changed()
+        pump(2500)
+        ed.reset_btn.emit("clicked")
+        pump(3000)
+        assert ed.values["exposure.exposure"] == 0 and not ed.local_panel.adjustments, (ed.values["exposure.exposure"], ed.local_panel.adjustments)
+        ed.undo()
+        pump(3000)
+        assert abs(ed.values["exposure.exposure"] - 1.0) < 1e-6, ed.values["exposure.exposure"]
+        assert ed.local_panel.adjustments, "the masks are back"
+        ed.redo()
+        pump(3000)
+        assert ed.values["exposure.exposure"] == 0 and not ed.local_panel.adjustments
+        print("reset button ok")
         w.close_editor()
         self.quit()
 
@@ -111,4 +155,7 @@ def Gtk_snapshot(win):
     return win.get_native().get_renderer().render_texture(node, Graphene.Rect().init(0, 0, win.get_width(), win.get_height()))
 
 
-App().run([])
+app = App()
+app.run([])
+if app.failed:
+    raise app.failed

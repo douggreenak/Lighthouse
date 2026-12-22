@@ -19,6 +19,17 @@ struct CompanionSheet: View {
             Toggle("Allow a tablet to connect", isOn: Binding(get: { on }, set: { set($0) }))
                 .toggleStyle(.switch)
             if on {
+                if !status.qr.isEmpty {
+                    VStack(spacing: 6) {
+                        QRCodeView(rows: status.qr).frame(width: 200, height: 200)
+                        Text("Scan it with the camera: it opens the sliders and signs in.").font(.caption).foregroundStyle(.secondary)
+                        if let url = URL(string: status.link) { Link(status.link, destination: url).font(.body.monospaced()) }
+                        Button("Copy Link") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(status.link, forType: .string)
+                        }
+                    }.frame(maxWidth: .infinity)
+                }
                 GroupBox("On the tablet") {
                     VStack(alignment: .leading, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -58,6 +69,10 @@ struct CompanionSheet: View {
         .task {
             await refresh()
             ready = true
+            if library.companionTurnOn {        // opened by the QR button
+                library.companionTurnOn = false
+                if !on { set(true) }
+            }
             while !Task.isCancelled {       // tablets come and go while the sheet is open
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if on { await refresh() }
@@ -106,5 +121,36 @@ extension LibraryModel {
         guard s.on, let engine else { return }
         if let r = try? await engine.call("remote_start", s.startArguments), !r.isError { return }
         _ = try? await engine.call("remote_start", ["port": 0, "pin": s.pin])
+    }
+}
+
+/// A QR code from the engine's rows of "0" and "1", with the white margin cameras need.
+struct QRCodeView: View {
+    let rows: [String]
+
+    var body: some View {
+        Canvas { ctx, size in
+            let n = rows.count + 8
+            let cell = max(1, (min(size.width, size.height) / CGFloat(n)).rounded(.down))
+            ctx.fill(Path(CGRect(x: 0, y: 0, width: cell * CGFloat(n), height: cell * CGFloat(n))), with: .color(.white))
+            var dark = Path()
+            for (y, row) in rows.enumerated() {
+                for (x, c) in row.enumerated() where c == "1" {
+                    dark.addRect(CGRect(x: CGFloat(x + 4) * cell, y: CGFloat(y + 4) * cell, width: cell, height: cell))
+                }
+            }
+            ctx.fill(dark, with: .color(.black))
+        }
+        .accessibilityLabel("QR code of the web sliders link")
+    }
+}
+
+/// The top bars' button.
+struct QRButton: View {
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        Button { library.companionTurnOn = true; library.showCompanion = true } label: { Label("QR Code", systemImage: "qrcode") }
+            .help("Show a QR code and link for the sliders on a tablet or phone")
     }
 }

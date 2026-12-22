@@ -241,6 +241,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
         export_btn.connect("clicked", self._on_export)
         header.pack_start(export_btn)
+        header.pack_start(companion.qr_button(self))
         menu = Gio.Menu()
         menu.append("Import with copy, rename and preset…", "win.ingest")
         menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")

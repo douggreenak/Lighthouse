@@ -76,6 +76,9 @@ public sealed class LocalAdjustment
         Cfg.Add(new BrushStroke(BrushSize, Hardness, subtract));
     }
 
+    /// <summary>The pointer left the photo while painting: the next point on it starts a new stroke.</summary>
+    public bool Gap { get; set; }
+
     /// <summary>Take everything painted away.</summary>
     public void ClearStrokes() { Points.Clear(); Breaks.Clear(); Cfg.Clear(); }
 

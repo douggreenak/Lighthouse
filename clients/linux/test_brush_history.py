@@ -19,16 +19,16 @@ class H:
         self.axes = {Gdk.AxisUse.X: x, Gdk.AxisUse.Y: y}
 
 
-good = [H(500, 400), H(510, 404), H(522, 410)]
-assert history_points(good, 622, 510) == [(600, 500), (610, 504), (622, 510)] or \
-    [tuple(round(v, 6) for v in p) for p in history_points(good, 622, 510)] == [(600.0, 500.0), (610.0, 504.0), (622.0, 510.0)]
+# GTK's history holds only the positions before the event's own, here (522, 410); the pointer is at (622, 510) in the widget
+HERE = (522, 410)
+good = [H(500, 400), H(510, 404)]
+assert history_points(good, 622, 510, HERE) == [(600, 500), (610, 504), (622, 510)]
 # a sample that reads as zero (an unfilled axis), one that is not a number, one far off: left out, the real ones kept
 for bad in (H(0.0, 0.0), H(float("nan"), 10.0), H(float("inf"), 3.0), H(5000, 4000)):
-    got = history_points([good[0], bad, good[1], good[2]], 622, 510)
-    assert all(0 < px < 700 and 0 < py < 600 for px, py in got), (bad.axes, got)
-    assert got[-1] == (622, 510) and len(got) == 3, got
+    got = history_points([good[0], bad, good[1]], 622, 510, HERE)
+    assert got == [(600, 500), (610, 504), (622, 510)], (bad.axes, got)
 # no history, or a history that cannot be read: just the pointer
-assert history_points(None, 5, 6) == [(5, 6)]
-assert history_points([H(1, 2)], 5, 6) == [(5, 6)]
-assert history_points([object(), object()], 5, 6) == [(5, 6)]
+assert history_points(None, 5, 6, HERE) == [(5, 6)]
+assert history_points([], 5, 6, HERE) == [(5, 6)]
+assert history_points([object(), object()], 5, 6, HERE) == [(5, 6)]
 print("brush history ok")

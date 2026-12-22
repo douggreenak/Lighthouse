@@ -28,8 +28,33 @@ public sealed partial class MainWindow
 
     private async void OnCompanion(object sender, RoutedEventArgs e) => await ShowCompanionAsync();
 
+    private async void OnQrCode(object sender, RoutedEventArgs e) => await ShowCompanionAsync(turnOn: true);
+
+    /// <summary>A QR code from the engine's rows, black on the white margin cameras need.</summary>
+    private static void DrawQr(Canvas canvas, IReadOnlyList<string> rows)
+    {
+        canvas.Children.Clear();
+        if (rows.Count == 0) return;
+        var cell = Math.Floor(canvas.Width / (rows.Count + 8));
+        var dark = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black);
+        for (var y = 0; y < rows.Count; y++)
+            for (var x = 0; x < rows[y].Length; x++)
+            {
+                if (rows[y][x] != '1') continue;
+                var run = 1;                                  // neighbors in one rectangle: fewer elements, no seams
+                while (x + run < rows[y].Length && rows[y][x + run] == '1') run++;
+                var r = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = run * cell, Height = cell, Fill = dark };
+                Canvas.SetLeft(r, (x + 4) * cell);
+                Canvas.SetTop(r, (y + 4) * cell);
+                canvas.Children.Add(r);
+                x += run - 1;
+            }
+        var side = (rows.Count + 8) * cell;
+        canvas.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, side, side) };
+    }
+
     /// <summary>The tablet companion: switches the engine's web server on and shows where to point the tablet's browser.</summary>
-    private async Task ShowCompanionAsync()
+    public async Task ShowCompanionAsync(bool turnOn = false)
     {
         if (_engine is null) return;
         var engine = _engine;
@@ -48,6 +73,15 @@ public sealed partial class MainWindow
         details.Children.Add(pin);
         details.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { newPin, copy } });
         details.Children.Add(count);
+        var canvas = new Canvas { Width = 222, Height = 222, HorizontalAlignment = HorizontalAlignment.Center,
+                                  Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White) };
+        var link = new TextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center };
+        var copyLink = new Button { Content = "Copy link", HorizontalAlignment = HorizontalAlignment.Center };
+        var scan = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed };
+        scan.Children.Add(canvas);
+        scan.Children.Add(new TextBlock { Text = "Scan it with the camera: it opens the sliders and signs in.", Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center });
+        scan.Children.Add(link);
+        scan.Children.Add(copyLink);
         var body = new StackPanel { Spacing = 12, Width = 440 };
         body.Children.Add(new TextBlock
         {
@@ -56,6 +90,7 @@ public sealed partial class MainWindow
                    + "The tablet must be on the same network as this computer. Only a browser that has the PIN can connect.",
         });
         body.Children.Add(on);
+        body.Children.Add(scan);
         body.Children.Add(details);
         body.Children.Add(error);
         body.Children.Add(new TextBlock
@@ -63,7 +98,7 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, Opacity = 0.7, FontSize = 12,
             Text = "The connection is not encrypted, as on any home network page: use it on a network you trust. Windows may ask to allow Lighthouse through its firewall the first time: allow it on private networks.",
         });
-        var dlg = new ContentDialog { Title = "iPad and tablet companion", XamlRoot = Content.XamlRoot, CloseButtonText = "Done", DefaultButton = ContentDialogButton.Close, Content = body };
+        var dlg = new ContentDialog { Title = "iPad and tablet companion", XamlRoot = Content.XamlRoot, CloseButtonText = "Done", DefaultButton = ContentDialogButton.Close, Content = new ScrollViewer { Content = body } };
 
         CompanionStatus status = new(false, 0, "", [], 0);
         var quiet = true;
@@ -77,6 +112,9 @@ public sealed partial class MainWindow
             address.Text = s.Urls.Count > 0 ? string.Join("\n", s.Urls) : "This computer has no network address";
             pin.Text = s.Pin;
             count.Text = "Tablets connected: " + s.Clients;
+            scan.Visibility = s.Running && s.Qr.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            link.Text = s.Link;
+            DrawQr(canvas, s.Qr);
         }
         async Task Ask(string tool, JsonObject? args = null)
         {
@@ -108,7 +146,19 @@ public sealed partial class MainWindow
             package.SetText(status.Urls.FirstOrDefault() ?? "");
             Clipboard.SetContent(package);
         };
-        await Ask("remote_status");
+        copyLink.Click += (_, _) =>
+        {
+            var package = new DataPackage();
+            package.SetText(status.Link);
+            Clipboard.SetContent(package);
+        };
+        if (turnOn)
+        {
+            settings = settings with { On = true };
+            settings.Save(CompanionFile);
+            await Ask("remote_start", settings.StartArguments());
+        }
+        else await Ask("remote_status");
         // tablets come and go while the window is open
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromSeconds(3);

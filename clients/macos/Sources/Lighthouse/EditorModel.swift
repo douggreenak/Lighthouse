@@ -174,7 +174,9 @@ final class EditorModel {
     var redoCount = 0
 
     /// One undo step: the slider values before it and, for a preset, which one and how long the history was.
-    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)? }
+    /// What the engine needs to bring back the edits a reset took away.
+    struct Snapshot { var id: Int, historyEnd: Int }
+    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil }
 
     @ObservationIgnored private var undoStack: [UndoStep] = []
     @ObservationIgnored private var redoStack: [UndoStep] = []
@@ -360,21 +362,17 @@ final class EditorModel {
         changed()
     }
 
-    func resetAll() {
-        checkpoint()
-        values = Develop.neutralValues()
-        changed()
-    }
-
     func undo() {
         guard let step = undoStack.popLast() else { return }
-        redoStack.append(UndoStep(values: values, preset: step.preset))
+        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset))
         values = step.values; sync()
-        if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
+        if let snapshot = step.reset { Task { await restoreReset(snapshot) } }
+        else if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
     }
 
     func redo() {
         guard let step = redoStack.popLast() else { return }
+        if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
         undoStack.append(UndoStep(values: values, preset: step.preset))
         values = step.values; sync()
         if let preset = step.preset { Task { await reapplyPreset(preset.name) } } else { changed() }
@@ -588,9 +586,24 @@ final class EditorModel {
     @ObservationIgnored private(set) var lastEdit = ContinuousClock.now
     var isIdle: Bool { ContinuousClock.now - lastEdit > .milliseconds(1500) && !busy }
 
+    /// A mask is being painted or dragged: small quick pictures until it is let go.
+    @ObservationIgnored var maskDragging = false
+
+    func endMaskDrag() {
+        guard maskDragging else { return }
+        maskDragging = false
+        changed()                       // the full-size picture and the save
+    }
+
     private func changed() {
         lastEdit = ContinuousClock.now
         requestPreview(draft: true)
+        if maskDragging {
+            // a full render or a save in the middle of a stroke would hold up the pictures that follow it
+            commitTask?.cancel()
+            refine?.cancel()
+            return
+        }
         scheduleCommit()
         // a slider in motion shows small, quick previews; the full-size one follows when it has been still for a moment
         refine?.cancel()
@@ -889,10 +902,26 @@ final class EditorModel {
         await reloadFromHistory()
     }
 
-    func resetEverything() async {
+    /// Every edit of this photo back to its default: sliders, masks, spots, curve and presets. One undo step.
+    func resetEverything(redoing: Bool = false) async {
         await commit()
-        await library.resetEdits(of: [photo])
-        checkpointAfterExternalChange()
+        let before = values
+        guard let r = try? await engine.call("reset_history", ["imgid": photo.id]), !r.isError,
+              let d = try? r.decodeJSON() as? [String: Any],
+              let id = d["snapshot"] as? Int, let end = d["history_end"] as? Int else {
+            status = "Could not reset this photo"
+            return
+        }
+        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end)))
+        if !redoing { redoStack.removeAll() }
+        sync()
+        library.photoEdited(photo)
+        await reloadFromHistory()
+    }
+
+    private func restoreReset(_ s: Snapshot) async {
+        _ = try? await engine.call("reset_history", ["imgid": photo.id, "snapshot": s.id, "history_end": s.historyEnd])
+        library.photoEdited(photo)
         await reloadFromHistory()
     }
 

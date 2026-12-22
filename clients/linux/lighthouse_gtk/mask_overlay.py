@@ -18,25 +18,29 @@ BRUSH_STEP_PX = 1.5                        # points of a stroke are at least thi
 HISTORY_JUMP_PX = 400     # a history sample further than this from the pointer is a bad reading, not motion within one frame
 
 
-def history_points(hist, x, y):
-    """The points of an event's motion history (see `_samples`), ending at (x, y). A history entry whose position is missing,
-    not a number, exactly zero (what an unfilled axis reads as) or far from where the pointer is now is left out: it would be
-    clamped to the photo's edge and draw a line from the stroke into the corner."""
+def history_points(hist, x, y, here):
+    """The points of an event's motion history (see `_samples`), ending at (x, y). `here` is the event's own position, in
+    the history's coordinates (the window surface's): the history holds only the positions before it. An entry whose
+    position is missing, not a number, exactly zero (what an unfilled axis reads as) or far from the pointer is left out:
+    it would be clamped to the photo's edge and draw a line from the stroke into the corner."""
     out = []
     try:
-        if hist and len(hist) > 1:
-            lx, ly = hist[-1].axes[Gdk.AxisUse.X], hist[-1].axes[Gdk.AxisUse.Y]
-            for h in hist[:-1]:
-                hx, hy = h.axes[Gdk.AxisUse.X], h.axes[Gdk.AxisUse.Y]
-                if not (math.isfinite(hx) and math.isfinite(hy)) or (hx == 0.0 and hy == 0.0):
-                    continue
-                px, py = x + hx - lx, y + hy - ly
-                if math.hypot(px - x, py - y) > HISTORY_JUMP_PX:
-                    continue
-                out.append((px, py))
+        for h in hist or ():
+            hx, hy = h.axes[Gdk.AxisUse.X], h.axes[Gdk.AxisUse.Y]
+            if not (math.isfinite(hx) and math.isfinite(hy)) or (hx == 0.0 and hy == 0.0):
+                continue
+            px, py = x + hx - here[0], y + hy - here[1]
+            if math.hypot(px - x, py - y) > HISTORY_JUMP_PX:
+                continue
+            out.append((px, py))
     except (AttributeError, TypeError, IndexError, KeyError):
         out = []
     return out + [(x, y)]
+
+
+def outside(rect, x, y):
+    """How far (x, y) is outside `rect`, in pixels; 0 inside."""
+    return math.hypot(max(rect[0] - x, 0.0, x - rect[0] - rect[2]), max(rect[1] - y, 0.0, y - rect[1] - rect[3]))
 
 
 class MaskOverlay(Gtk.DrawingArea):
@@ -61,6 +65,8 @@ class MaskOverlay(Gtk.DrawingArea):
         self.pointer = None
         self._erase = False           # Alt is held: the next stroke takes away from the mask
         self._raw = []                # the pointer's positions in the stroke being painted
+        self._gap = False             # the pointer left the photo: the next point on it starts a new stroke
+        self._cache = {}              # the painted mask as pictures, so a redraw does not stroke every point again
         self.motion = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.motion.connect("motion", self._moved)
         self.motion.connect("leave", self._left)
@@ -126,11 +132,20 @@ class MaskOverlay(Gtk.DrawingArea):
         self.resized(a)
         return True
 
+    def dragging(self):
+        """True while a press is painting or moving the mask."""
+        return self._grab is not None
+
+    def _unit(self):
+        """What the brush's `size` is a fraction of: the photo's shorter side, as the engine reads it."""
+        rect = self._rect()
+        return max(min(rect[2], rect[3]), 1.0)
+
     def brush_px(self, shape):
         """The brush radius in screen pixels: set by the user, the same at every zoom. A mask loaded from the library
         has only its stored size, which is turned into pixels at the zoom now."""
         if "px" not in shape:
-            shape["px"] = min(max(shape["size"] * max(self._rect()[2], 1.0), BRUSH_PX_MIN), BRUSH_PX_MAX)
+            shape["px"] = min(max(shape["size"] * self._unit(), BRUSH_PX_MIN), BRUSH_PX_MAX)
         return shape["px"]
 
     def _samples(self, gesture, x, y):
@@ -138,16 +153,24 @@ class MaskOverlay(Gtk.DrawingArea):
         frame into one event; its history keeps the rest, which is what makes a fast stroke smooth."""
         try:
             ev = gesture.get_last_event(None)
-            hist = ev.get_history() if ev is not None else None
-        except (AttributeError, TypeError):
-            hist = None
-        return history_points(hist, x, y)
+            ok, ex, ey = ev.get_position()
+            hist = ev.get_history() if ok else None
+        except (AttributeError, TypeError, ValueError):
+            hist, ex, ey = None, 0.0, 0.0
+        return history_points(hist, x, y, (ex, ey))
 
     def _emit(self, a, points):
         """Store points along the stroke, a new stroke taking over when this one is full."""
         rect = self._rect()
         step = max(BRUSH_STEP_PX, self.brush_px(a.shape) * 0.1)
         for (qx, qy) in points:
+            # well off the photo nothing is painted; clamping those points to the edge would draw a line along it
+            if outside(rect, qx, qy) > self.brush_px(a.shape):
+                self._gap = True
+                continue
+            if self._gap:
+                self._gap = False
+                local.begin_stroke(a.shape, "subtract" if self._op == "subtract" else "add")
             if geo.stroke_len(a.shape) >= geo.BRUSH_MAX:
                 local.begin_stroke(a.shape, "subtract" if self._op == "subtract" else "add")
             geo.paint(a.shape, qx, qy, rect, step * 0.5)     # the curve points are about `step` apart; none is lost
@@ -191,6 +214,10 @@ class MaskOverlay(Gtk.DrawingArea):
             self.moved()
             self.released()
 
+    def finish(self):
+        """End a drag in progress, as letting go would."""
+        self._abort()
+
     def _cancelled(self, *_a):
         self._abort()
 
@@ -212,6 +239,10 @@ class MaskOverlay(Gtk.DrawingArea):
         # the gesture sits on the overlay container; the drawing area fills it, so the coordinates agree
         if a.shape["type"] == "brush":
             # a press on the picture starts a stroke; the points keep coming from the drag
+            if outside(self._rect(), x, y) > self.brush_px(a.shape):
+                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                return
+            self._gap = False
             self._grab = "paint"
             self._start = (x, y)
             try:
@@ -221,7 +252,7 @@ class MaskOverlay(Gtk.DrawingArea):
             self._op = "subtract" if alt or self._erase else "add"
             rect = self._rect()
             # the radius in pixels, as set, is this fraction of the photo's width at the zoom now
-            a.shape["size"] = min(max(self.brush_px(a.shape) / max(rect[2], 1.0), 0.0002), 0.5)
+            a.shape["size"] = min(max(self.brush_px(a.shape) / self._unit(), 0.0002), 0.5)
             local.begin_stroke(a.shape, self._op)      # a press away from the last stroke is a new spot
             self._raw = [(x, y)]
             geo.paint(a.shape, x, y, rect)
@@ -279,42 +310,109 @@ class MaskOverlay(Gtk.DrawingArea):
             self._grab = None
             self.released()
 
+    def _paint_stroke(self, cr, a, shape, i, pts, rect, scale):
+        """One stroke into `cr`, whose pixels are `scale` of the screen's."""
+        size, hardness = local.stroke_cfg(shape, i)
+        erase = local.stroke_op(shape, i) == "subtract"
+        radius = max(size * min(rect[2], rect[3]), 0.75)
+        core = radius * hardness
+        soft = (radius - core) * scale
+        layers = 1 if soft < 1.0 else min(8, int(soft) + 1)
+        # points much closer together than the brush is wide change nothing to see and cost the most to stroke
+        gap = max(radius * 0.12, 1.0 / scale)
+        thin = [pts[0]]
+        for q in pts[1:-1]:
+            if math.hypot(q[0] - thin[-1][0], q[1] - thin[-1][1]) >= gap:
+                thin.append(q)
+        thin.append(pts[-1] if len(pts) > 1 else (pts[0][0] + 0.01, pts[0][1]))
+        cr.set_operator(cairo.OPERATOR_DEST_OUT if erase else cairo.OPERATOR_OVER)   # erasing takes away what is below
+        cr.new_path()
+        cr.move_to(*thin[0])
+        for q in thin[1:]:
+            cr.line_to(*q)
+        path = cr.copy_path()
+        for k in range(layers):
+            # outside in: each layer is a little narrower and the alphas make a straight fall-off from the edge
+            r = radius - (radius - core) * k / layers if layers > 1 else radius
+            alpha = 1.0 / (layers - k)
+            if a.strengthen:
+                alpha *= 0.4
+            cr.new_path()
+            cr.append_path(path)
+            cr.set_source_rgba(1.0, 0.2, 0.2, alpha)
+            cr.set_line_width(max(r * 2, 1.5))
+            cr.stroke()
+
+    def _painted(self, a, shape, rect, view):
+        """The mask over `view` (the part of the photo on screen) as a picture at reduced scale, and that scale. The
+        finished strokes are kept from one redraw to the next; only the last one is drawn again when it grows."""
+        strokes = list(local.strokes(shape))
+        cfg = [local.stroke_cfg(shape, i) + (local.stroke_op(shape, i),) for i in range(len(strokes))]
+        unit = min(rect[2], rect[3])
+        smallest = min([max(c[0] * unit, 1.0) for c in cfg] or [1.0])
+        scale = min(1.0, max(0.2, 10.0 / smallest), 900.0 / max(view[2], view[3], 1.0))
+        width, height = max(int(view[2] * scale) + 1, 1), max(int(view[3] * scale) + 1, 1)
+        place = (tuple(round(v, 1) for v in rect), tuple(round(v, 1) for v in view), scale, a.strengthen)
+
+        def key(n):
+            return place + tuple((len(strokes[i]), cfg[i], tuple(strokes[i][0]), tuple(strokes[i][-1])) for i in range(n))
+
+        def canvas(under):
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            cr = cairo.Context(surface)
+            if under is not None:
+                cr.set_source_surface(under, 0, 0)
+                cr.paint()
+            cr.scale(scale, scale)
+            cr.translate(-view[0], -view[1])
+            cr.set_line_cap(1)
+            cr.set_line_join(1)
+            return surface, cr
+
+        def screen(i):
+            return [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in strokes[i]]
+
+        live = self._raw[-1] if self._grab == "paint" and self._raw and not self._gap else None
+        whole = key(len(strokes)) + (live,)
+        if self._cache.get("whole", (None,))[0] == whole:
+            return self._cache["whole"][1], scale
+        last = len(strokes) - 1
+        under = key(max(last, 0))
+        if self._cache.get("under", (None,))[0] != under:
+            have = self._cache.get("under")
+            start, below = 0, None
+            # one more stroke was finished since: add it to what is there instead of drawing all of them again
+            if have and last > 0 and have[0] == key(last - 1):
+                start, below = last - 1, have[1]
+            surface, cr = canvas(below)
+            for i in range(start, max(last, 0)):
+                self._paint_stroke(cr, a, shape, i, screen(i), rect, scale)
+            self._cache["under"] = (under, surface)
+        surface, cr = canvas(self._cache["under"][1])
+        if last >= 0:
+            pts = screen(last)
+            if live is not None:
+                pts.append(live)                   # the stroke reaches the pointer without waiting for the next point
+            self._paint_stroke(cr, a, shape, last, pts, rect, scale)
+        self._cache["whole"] = (whole, surface)
+        return surface, scale
+
     def _draw_brush(self, cr, a, shape, rect):
-        """The painted mask as one flat red, however often strokes overlap (they are drawn opaque into a group that is then
-        laid over the photo once), with the feathering as a soft edge. Strokes that erase take away from what is under
-        them. With "strengthen" on, overlaps add up, and so they get darker here too."""
+        """The painted mask as one flat red, however often strokes overlap (they are drawn opaque into a picture that is
+        then laid over the photo once), with the feathering as a soft edge. Strokes that erase take away from what is
+        under them. With "strengthen" on, overlaps add up, and so they get darker here too."""
         cr.set_line_cap(1)
         cr.set_line_join(1)
-        cr.push_group()
-        live = self._raw[-1] if self._grab == "paint" and self._raw else None
-        all_strokes = list(local.strokes(shape))
-        for i, stroke_pts in enumerate(all_strokes):
-            pts = [(rect[0] + fx * rect[2], rect[1] + fy * rect[3]) for fx, fy in stroke_pts]
-            if live is not None and i == len(all_strokes) - 1:
-                pts.append(live)                   # the stroke reaches the pointer without waiting for the next point
-            size, hardness = local.stroke_cfg(shape, i)
-            erase = local.stroke_op(shape, i) == "subtract"
-            radius = max(size * rect[2], 0.75)
-            core = radius * hardness
-            layers = 1 if radius - core < 1.0 else min(8, int(radius - core) + 1)
-            cr.set_operator(cairo.OPERATOR_DEST_OUT if erase else cairo.OPERATOR_OVER)   # erasing takes away what is below
-            for k in range(layers):
-                # outside in: each layer is a little narrower and the alphas make a straight fall-off from the edge
-                r = radius - (radius - core) * k / layers if layers > 1 else radius
-                alpha = 1.0 / (layers - k)
-                if a.strengthen:
-                    alpha *= 0.4
-                cr.move_to(*pts[0])
-                for q in pts[1:]:
-                    cr.line_to(*q)
-                if len(pts) == 1:
-                    cr.line_to(pts[0][0] + 0.01, pts[0][1])
-                cr.set_source_rgba(1.0, 0.2, 0.2, alpha)
-                cr.set_line_width(max(r * 2, 1.5))
-                cr.stroke()
-        cr.set_operator(cairo.OPERATOR_OVER)
-        cr.pop_group_to_source()
-        cr.paint_with_alpha(0.45)
+        x0, y0, x1, y1 = cr.clip_extents()
+        view = (x0, y0, x1 - x0, y1 - y0)
+        if view[2] > 0 and view[3] > 0 and shape.get("points"):
+            surface, scale = self._painted(a, shape, rect, view)
+            cr.save()
+            cr.translate(view[0], view[1])
+            cr.scale(1 / scale, 1 / scale)
+            cr.set_source_surface(surface, 0, 0)
+            cr.paint_with_alpha(0.45)
+            cr.restore()
         if self.pointer is not None:
             px, py = self.pointer
             outer = self.brush_px(shape)                      # the same size on screen at every zoom

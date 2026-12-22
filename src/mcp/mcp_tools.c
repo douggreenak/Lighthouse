@@ -613,9 +613,21 @@ static JsonNode *_tool_list_conf(JsonObject *args)
 static JsonNode *_tool_reset_history(JsonObject *args)
 {
   char *err = NULL;
-  if(!dt_bridge_reset_history(_arg_int(args, "imgid", 0), &err))
+  const int imgid = _arg_int(args, "imgid", 0);
+  // "snapshot" and "history_end", as an earlier reset returned them, put the edits back
+  if(args && json_object_has_member(args, "snapshot"))
+  {
+    if(!dt_bridge_restore_history(imgid, _arg_int(args, "snapshot", -1), _arg_int(args, "history_end", 0), &err))
+    { JsonNode *r = _text_result(err ? err : "error", TRUE); g_free(err); return r; }
+    return _text_result("{\"ok\":true}", FALSE);
+  }
+  int snapshot = 0, history_end = 0;
+  if(!dt_bridge_reset_history(imgid, &snapshot, &history_end, &err))
   { JsonNode *r = _text_result(err ? err : "error", TRUE); g_free(err); return r; }
-  return _text_result("{\"ok\":true}", FALSE);
+  gchar *text = g_strdup_printf("{\"ok\":true,\"snapshot\":%d,\"history_end\":%d}", snapshot, history_end);
+  JsonNode *r = _text_result(text, FALSE);
+  g_free(text);
+  return r;
 }
 
 static JsonNode *_tool_import_style(JsonObject *args)

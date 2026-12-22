@@ -33,6 +33,11 @@
                 <Button x:Name="RedoButton" AutomationProperties.Name="Redo" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
                     <SymbolIcon Symbol="Redo" />
                 </Button>
+                <Button x:Name="ResetPhotoButton" Content="Reset" AutomationProperties.Name="Reset photo"
+                        ToolTipService.ToolTip="Put every setting of this photo back to its default (can be undone)" Click="OnResetAll" />
+                <Button x:Name="QrButton" AutomationProperties.Name="QR code for the web sliders" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone" Click="OnQrCode">
+                    <FontIcon Glyph="&#xED14;" FontSize="16" />
+                </Button>
                 <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
                     <Button.Flyout>
                         <Flyout Opening="OnPresetsOpening" Placement="BottomEdgeAlignedLeft">

@@ -55,7 +55,18 @@ public enum MaskGeometry {
     /// Add the point under `p` to a brush's stroke unless it is too close to the last one. True when added.
     @discardableResult
     public static func paint(_ a: inout LocalAdjustment, at p: CGPoint, in r: CGRect) -> Bool {
-        guard a.kind == .brush, r.width > 0, r.height > 0, a.points.count - (a.breaks.last ?? 0) < brushMax else { return false }
+        guard a.kind == .brush, r.width > 0, r.height > 0 else { return false }
+        // well off the photo nothing is painted: clamping such points to the edge would draw a line along it
+        let outX = max(Double(r.minX - p.x), 0, Double(p.x - r.maxX)), outY = max(Double(r.minY - p.y), 0, Double(p.y - r.maxY))
+        if (outX * outX + outY * outY).squareRoot() > a.brushSize * unit(r) {
+            a.gap = !a.points.isEmpty
+            return false
+        }
+        if a.gap {
+            a.gap = false
+            a.beginStroke(subtract: a.strokeBrush(a.strokes.count - 1).subtract)
+        }
+        guard a.points.count - (a.breaks.last ?? 0) < brushMax else { return false }
         let fx = min(max(Double(p.x - r.minX) / Double(r.width), 0), 1)
         let fy = min(max(Double(p.y - r.minY) / Double(r.height), 0), 1)
         if let last = a.points.last, !(a.breaks.contains(a.points.count)) {

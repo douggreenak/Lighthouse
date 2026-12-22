@@ -64,9 +64,25 @@ public static class MaskGeometry
     public const int BrushMax = 1000;        // what the engine accepts in one stroke
 
     /// <summary>Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added.</summary>
+    /// <summary>Is (px, py) further outside the photo than the brush reaches?</summary>
+    public static bool OffPhoto(LocalAdjustment a, double px, double py, Rect r)
+    {
+        var dx = Math.Max(Math.Max(r.X - px, 0), px - r.X - r.W);
+        var dy = Math.Max(Math.Max(r.Y - py, 0), py - r.Y - r.H);
+        return Math.Sqrt(dx * dx + dy * dy) > a.BrushSize * Unit(r);
+    }
+
     public static bool Paint(LocalAdjustment a, double px, double py, Rect r)
     {
-        if (!a.Brush || r.W <= 0 || r.H <= 0 || a.Points.Count - (a.Breaks.Count > 0 ? a.Breaks[^1] : 0) >= BrushMax) return false;
+        if (!a.Brush || r.W <= 0 || r.H <= 0) return false;
+        // well off the photo nothing is painted: clamping such points to the edge would draw a line along it
+        if (OffPhoto(a, px, py, r)) { a.Gap = a.Points.Count > 0; return false; }
+        if (a.Gap)
+        {
+            a.Gap = false;
+            a.BeginStroke(a.StrokeBrush(a.Strokes().Count - 1).Subtract);
+        }
+        if (a.Points.Count - (a.Breaks.Count > 0 ? a.Breaks[^1] : 0) >= BrushMax) return false;
         double fx = Math.Clamp((px - r.X) / r.W, 0, 1), fy = Math.Clamp((py - r.Y) / r.H, 0, 1);
         if (a.Points.Count > 0 && !a.Breaks.Contains(a.Points.Count))
         {

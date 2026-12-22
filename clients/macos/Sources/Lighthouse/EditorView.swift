@@ -15,7 +15,6 @@ struct EditorView: View {
     @State private var showPanel = ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_PANEL"] == nil
     @State private var showPresets = false
     @State private var tool: EditorTool?
-    @State private var confirmReset = false
     @FocusState private var focused: Bool
 
     init(photo: Photo, engine: Engine, onExport: @escaping () -> Void, onClose: @escaping () -> Void,
@@ -64,9 +63,6 @@ struct EditorView: View {
             DevelopPanel(model: model).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
         .toolbar { toolbar }
-        .confirmationDialog("Reset all edits of \(photo.name)?", isPresented: $confirmReset) {
-            Button("Reset edits", role: .destructive) { Task { await model.resetEverything() } }
-        } message: { Text("This removes every edit from the photo's history.") }
         .alert("Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
                                                                               set: { if !$0 { model.subjectOffer = nil } })) {
             Button("Download") { model.downloadSubjectModel() }
@@ -96,7 +92,7 @@ struct EditorView: View {
         .onReceive(NotificationCenter.default.publisher(for: .redoEdit)) { _ in model.redo() }
         .onReceive(NotificationCenter.default.publisher(for: .copySettings)) { _ in Task { await model.copySettings() } }
         .onReceive(NotificationCenter.default.publisher(for: .pasteSettings)) { _ in Task { await model.pasteSettings() } }
-        .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in confirmReset = true }
+        .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in Task { await model.resetEverything() } }
     }
 
     // MARK: - picture
@@ -164,7 +160,10 @@ struct EditorView: View {
                 .disabled(model.undoCount == 0).help("Undo the last edit (⌘Z)")
             Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
+            Button("Reset") { Task { await model.resetEverything() } }
+                .help("Put every setting of this photo back to its default (can be undone)")
         }
+        ToolbarItem { QRButton() }
         ToolbarItemGroup {
             Toggle(isOn: $model.showBefore) { Label(model.showBefore ? "After" : "Before", systemImage: "rectangle.lefthalf.inset.filled") }
                 .help("Show the original (\\)")
@@ -212,7 +211,7 @@ struct EditorView: View {
                 Button("Paste Settings") { Task { await model.pasteSettings() } }
                     .disabled(library.clipboard == nil)
                 Divider()
-                Button("Reset All Edits…", role: .destructive) { confirmReset = true }
+                Button("Reset All Edits", role: .destructive) { Task { await model.resetEverything() } }
             } label: { Label("Settings", systemImage: "doc.on.clipboard") }
                 .help("Copy and paste settings, or reset")
         }

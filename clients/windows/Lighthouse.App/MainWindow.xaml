@@ -68,6 +68,9 @@
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton Icon="Share" Label="Export" Click="OnExportSelection" />
+                    <AppBarButton Label="QR code" Click="OnQrCode" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone">
+                        <AppBarButton.Icon><FontIcon Glyph="&#xED14;" /></AppBarButton.Icon>
+                    </AppBarButton>
                     <AppBarButton Icon="Edit" Label="Photo">
                         <AppBarButton.Flyout>
                             <MenuFlyout>

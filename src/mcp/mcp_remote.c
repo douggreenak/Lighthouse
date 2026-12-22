@@ -27,6 +27,7 @@
 #define _CRT_RAND_S
 #endif
 
+#include "mcp_qr.h"
 #include "mcp/mcp_remote.h"
 
 #include <gio/gio.h>
@@ -166,6 +167,16 @@ JsonObject *mcp_remote_status(void)
       g_free(u);
     }
     json_object_set_array_member(o, "urls", urls);
+    if(ip)
+    {
+      // what the QR code holds: the address with the PIN after '#', which the browser keeps to itself, so that
+      // scanning signs the tablet in
+      gchar *link = g_strdup_printf("http://%s:%d/#pin=%s", ip, _port, _pin ? _pin : "");
+      json_object_set_string_member(o, "link", link);
+      JsonArray *rows = mcp_qr_rows(link);
+      if(rows) json_object_set_array_member(o, "qr", rows);
+      g_free(link);
+    }
     g_free(ip);
   }
   g_mutex_unlock(&_lock);

@@ -267,6 +267,7 @@ struct ContentView: View {
             }
             ToolbarItemGroup {
                 if library.isBusy { ProgressView().controlSize(.small).help(library.exportStatus ?? (library.importing ? "Importing photos" : "Working…")) }
+                QRButton()
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Add photos from a folder (⇧⌘I)")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {

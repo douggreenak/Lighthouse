@@ -45,6 +45,9 @@ public struct CompanionStatus: Equatable, Sendable {
     public var pin = ""
     public var urls: [String] = []
     public var clients = 0
+    /// The address with the PIN, and its QR code: a row of "0"/"1" per line of modules.
+    public var link = ""
+    public var qr: [String] = []
 
     public init() {}
 
@@ -56,6 +59,8 @@ public struct CompanionStatus: Equatable, Sendable {
         s.pin = o["pin"] as? String ?? ""
         s.urls = o["urls"] as? [String] ?? []
         s.clients = o["clients"] as? Int ?? 0
+        s.link = o["link"] as? String ?? ""
+        s.qr = o["qr"] as? [String] ?? []
         return s
     }
 }

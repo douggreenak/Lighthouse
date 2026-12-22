@@ -2,7 +2,7 @@ namespace Lighthouse.Core;
 
 /// <summary>The painted brush mask as a small picture for the overlay: strokes that add make it red, strokes that take away cut
 /// out of what is under them, and with "strengthen" overlapping strokes get darker. Coordinates are fractions of the image; a
-/// stroke's size is a fraction of the width.</summary>
+/// stroke's size is a fraction of the shorter side.</summary>
 public static class BrushRaster
 {
     /// <summary>Coverage 0..1 for each of <paramref name="w"/> x <paramref name="h"/> cells, row after row.</summary>
@@ -14,7 +14,7 @@ public static class BrushRaster
         {
             var b = a.StrokeBrush(i);
             var stroke = new bool[w * h];
-            var r = Math.Max(b.Size * w, 1.0);
+            var r = Math.Max(b.Size * Math.Min(w, h), 1.0);
             double? lx = null, ly = null;
             foreach (var (fx, fy) in all[i])
             {

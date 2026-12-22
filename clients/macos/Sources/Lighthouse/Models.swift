@@ -107,6 +107,7 @@ final class LibraryModel {
     var survey: [Photo]?                 // the photos being compared, if any
     var showMap = false                  // the map sheet
     var showCompanion = false            // the tablet companion sheet
+    var companionTurnOn = false          // opened by the QR button: switch the server on
     var mergeRequest: MergeRequest?      // the merge sheet
     var relinkRolls: [RollInfo]?         // the photos-not-found sheet
     var importFraction = 0.0             // how far the running import has got (0 to 1)

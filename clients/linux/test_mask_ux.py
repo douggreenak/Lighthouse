@@ -101,14 +101,14 @@ class App(Adw.Application):
             pump(100)
         pump(500)
         rect = mv._rect()
-        a.shape["px"] = 0.04 * rect[2]
+        a.shape["px"] = 0.04 * min(rect[2], rect[3])
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.4)
         for i in range(1, 20):
             mv._update(None, i * rect[2] * 0.02, 0)
         mv._end()
         pump(300)
         rect = mv._rect()                             # a later render can differ by a pixel in size: measure again
-        a.shape["px"] = 0.12 * rect[2]
+        a.shape["px"] = 0.12 * min(rect[2], rect[3])
         mv._begin(mv.gesture, rect[0] + rect[2] * 0.3, rect[1] + rect[3] * 0.7)
         for i in range(1, 20):
             mv._update(None, i * rect[2] * 0.02, 0)
@@ -177,8 +177,8 @@ class App(Adw.Application):
         mv._begin(mv.gesture, pt.x, pt.y)
         mv._end()
         small = a.shape["cfg"][-1]["size"]
-        assert abs(small - mv.brush_px(a.shape) / after[2]) < 1e-6, (small, mv.brush_px(a.shape), after[2])
-        assert small < a.shape["cfg"][0]["size"] or mv.brush_px(a.shape) != 0.04 * rect[2]
+        assert abs(small - mv.brush_px(a.shape) / min(after[2], after[3])) < 1e-6, (small, mv.brush_px(a.shape), after)
+        assert small < a.shape["cfg"][0]["size"] or mv.brush_px(a.shape) != 0.04 * min(rect[2], rect[3])
         snap(w, "zoomed")
         ed.set_zoom(False)
         pump(800)

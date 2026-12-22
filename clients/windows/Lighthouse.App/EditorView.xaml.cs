@@ -815,7 +815,9 @@ public sealed partial class EditorView : UserControl
             _dots[s.Id].Visibility = DevelopTable.IsEdited(s, now) ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnResetAll(object sender, RoutedEventArgs e) => _session.ResetAll();
+    private async void OnQrCode(object sender, RoutedEventArgs e) => await _host.ShowCompanionAsync(turnOn: true);
+
+    private void OnResetAll(object sender, RoutedEventArgs e) => _ = _session.ResetAllAsync();
 
     // the spinner shows while the preview renders and while a slower job (auto, a preset, the subject) runs
     private bool _previewBusy;
@@ -1151,11 +1153,13 @@ public sealed partial class EditorView : UserControl
         }
         if (ShownMask is not { } a) return false;
         var p = e.GetCurrentPoint(Scroller).Position;
-        _maskGrab = a.Brush ? "paint" : MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
+        _maskGrab = a.Brush ? (MaskGeometry.OffPhoto(a, p.X, p.Y, MaskRect()) ? null : "paint") : MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
         if (_maskGrab is null) return false;
+        _session.MaskDragging = true;
         if (a.Brush)
         {
             // a press starts a new stroke; Alt held takes away from the mask
+            a.Gap = false;
             a.BeginStroke(InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
             MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged();
         }
@@ -1190,6 +1194,7 @@ public sealed partial class EditorView : UserControl
         _maskGrab = null;
         _spotGrab = -1;
         Scroller.ReleasePointerCapture(e.Pointer);
+        _session.MaskDragging = false;
         if (wasSpot) return true;
         RebuildLocals();                           // show the new numbers in the sliders
         return true;

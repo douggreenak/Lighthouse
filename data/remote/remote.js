@@ -771,6 +771,17 @@
     node.addEventListener('click', function () { if (new Date().getTime() - fired > 600 && !node.disabled) { fn(); } }, false);
   }
 
+  // a scanned QR code carries the PIN after '#': take it from there, and out of the address bar
+  function loginFromLink() {
+    var m = /^#pin=([0-9A-Za-z]+)$/.exec(window.location.hash || '');
+    if (!m) { return false; }
+    if (window.history && window.history.replaceState) { window.history.replaceState(null, '', window.location.pathname); }
+    show('login', true);
+    $('pin').value = m[1];
+    login();
+    return true;
+  }
+
   function init() {
     $('pin-go').addEventListener('click', login, false);
     $('pin').addEventListener('keydown', function (ev) { if (ev.keyCode === 13) { login(); } }, false);
@@ -801,6 +812,7 @@
     window.addEventListener('orientationchange', function () { window.setTimeout(function () { if (cur) { requestPreview(FIT_SIZE, beforeOn); } }, 300); }, false);
     wireSwipe();
     syncUndo();
+    if (loginFromLink()) { return; }
     if (token) {
       // is the saved sign-in still good? (the engine may have been restarted)
       request('GET', '/api/status', null, 'text', function (status) {

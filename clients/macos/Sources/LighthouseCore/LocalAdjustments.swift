@@ -59,6 +59,9 @@ public struct LocalAdjustment: Identifiable, Equatable {
         cfg.append(BrushStroke(size: brushSize, hardness: hardness, subtract: subtract))
     }
 
+    /// The pointer left the photo while painting: the next point on it starts a new stroke.
+    public var gap = false
+
     /// Take everything painted away.
     public mutating func clearStrokes() { points = []; breaks = []; cfg = [] }
     /// A subject outlined by the AI: closed Bezier nodes [x, y, c1x, c1y, c2x, c2y], fractions of the image.

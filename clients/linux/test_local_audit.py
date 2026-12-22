@@ -24,7 +24,7 @@ audit = importlib.util.module_from_spec(spec)
 _argv, sys.argv = sys.argv, ["x"]
 spec.loader.exec_module(audit)
 sys.argv = _argv
-from lighthouse_gtk import local  # noqa: E402
+from lighthouse_gtk import develop, local  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 problems = []
@@ -80,13 +80,35 @@ def main(binary, image):
                         a = adj(**{s.key.replace(".", "__"): v})
                         p = pic([a])
                         got.append((region_diff(p, True), region_diff(p, False)))
-                    if got[-1][0] < 0.3:
+                    if got[-1][0] < (0.08 if s.key == "contrastntexture.gain_fine" else 0.3):     # texture is subtle at this size
                         problems.append("%s toward %g: no effect inside the mask (%.2f)" % (s.key, end, got[-1][0]))
                     if max(g[1] for g in got) > 0.3:
                         problems.append("%s toward %g: changes the picture outside the mask (%.2f)" % (s.key, end, max(g[1] for g in got)))
                     ins = [g[0] for g in got]
                     if not (ins[0] <= ins[1] * 1.05 + 0.05 and ins[1] <= ins[2] * 1.05 + 0.05):
                         problems.append("%s toward %g: the effect does not grow with the slider (%s)" % (s.key, end, ["%.2f" % i for i in ins]))
+
+            # a mask over the whole picture does exactly what the same slider does without one, on screen and once saved
+            def whole(entries):
+                r = eng.call("preview", imgid=imgid, size=256, stack=entries).result(120)
+                assert not r.is_error, r.text
+                return audit.Pic(r.image_bytes)
+
+            for s in local.SLIDERS:
+                v = s.neutral + (s.hi - s.neutral) * 0.6
+                everywhere = local.Adjustment(1, {"type": "ellipse", "center": [0.5, 0.5], "radius": [1.0, 1.0],
+                                                  "rotation": 90.0, "border": 0.01}, values={s.key: v})
+                values = develop.neutral_values()
+                values[s.key] = v
+                want, got = whole(develop.stack_for(values, ())), whole(local.stack([everywhere]))
+                if got.dist(want) > 0.2:
+                    problems.append("%s: a full mask differs from the plain slider (%.2f)" % (s.key, got.dist(want)))
+                eng.call("commit_edit", imgid=imgid, stack=local.stack([everywhere])).result(120)
+                saved = whole([])
+                eng.call("reset_history", imgid=imgid).result(120)
+                eng.call("commit_edit", imgid=imgid, stack=[]).result(120)
+                if saved.dist(want) > 0.2:
+                    problems.append("%s: saved with a full mask differs from the plain slider (%.2f)" % (s.key, saved.dist(want)))
 
             # opacity, on exposure
             full = pic([adj(exposure__exposure=2.0)])

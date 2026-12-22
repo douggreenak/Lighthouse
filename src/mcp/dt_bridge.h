@@ -170,8 +170,11 @@ char *dt_bridge_list_conf_json(const char *prefix);
     darktable auto-applies the first time it renders an undeveloped image */
 void dt_bridge_set_read_only(const gboolean on);
 
-/** clear an image's edit history */
-gboolean dt_bridge_reset_history(int imgid, char **err);
+/** clear an image's edit history. `snapshot` and `history_end` get what dt_bridge_restore_history needs to take it back */
+gboolean dt_bridge_reset_history(int imgid, int *snapshot, int *history_end, char **err);
+
+/** put back the edits a reset took away */
+gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err);
 
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,
                                void *imgids_jsonarray, char **err);

@@ -25,7 +25,32 @@ def autostart(window):
     fut.add_done_callback(done)
 
 
-def show(window):
+def qr_button(window):
+    """The top bars' button: the sliders' web page as a QR code and a link."""
+    btn = Gtk.Button(label="QR", tooltip_text="Show a QR code and link for the sliders on a tablet or phone")
+    btn.update_property([Gtk.AccessibleProperty.LABEL], ["QR code for the web sliders"])
+    btn.connect("clicked", lambda _b: show(window, turn_on=True))
+    return btn
+
+
+def _draw_qr(area, cr, width, height, rows):
+    if not rows:
+        return
+    n = len(rows) + 8                           # four modules of white around it, or cameras miss it
+    cell = max(1, min(width, height) // n)
+    x0, y0 = (width - cell * n) // 2, (height - cell * n) // 2
+    cr.set_source_rgb(1, 1, 1)
+    cr.rectangle(x0, y0, cell * n, cell * n)
+    cr.fill()
+    cr.set_source_rgb(0, 0, 0)
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            if c == "1":
+                cr.rectangle(x0 + (x + 4) * cell, y0 + (y + 4) * cell, cell, cell)
+    cr.fill()
+
+
+def show(window, turn_on=False):
     st = state_mod.load()
     dlg = Adw.Dialog(title="iPad and tablet companion", content_width=480, content_height=560)
     page = Adw.PreferencesPage()
@@ -37,6 +62,18 @@ def show(window):
     intro.add(switch)
     page.add(intro)
     where = Adw.PreferencesGroup(title="On the tablet")
+    code = {"rows": [], "link": ""}
+    scan = Adw.PreferencesGroup(title="Scan with the camera", description="It opens the sliders and signs in.")
+    area = Gtk.DrawingArea(content_width=220, content_height=220, halign=Gtk.Align.CENTER)
+    area.update_property([Gtk.AccessibleProperty.LABEL], ["QR code of the link below"])
+    area.set_draw_func(lambda a, cr, w, h: _draw_qr(a, cr, w, h, code["rows"]))
+    link_row = Adw.ActionRow(title="Link", subtitle_selectable=True)
+    copy_link = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Copy the link")
+    copy_link.update_property([Gtk.AccessibleProperty.LABEL], ["Copy the link"])
+    copy_link.connect("clicked", lambda _b: window.get_clipboard().set(code["link"]))
+    link_row.add_suffix(copy_link)
+    scan.add(area)
+    scan.add(link_row)
     addr = Adw.ActionRow(title="Open this address in Safari", subtitle="Starting…", subtitle_selectable=True)
     copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Copy the address")
     copy.update_property([Gtk.AccessibleProperty.LABEL], ["Copy the address"])
@@ -48,6 +85,7 @@ def show(window):
     where.add(addr)
     where.add(pin_row)
     where.add(count)
+    page.add(scan)
     page.add(where)
     note = Adw.PreferencesGroup(
         description="The connection is not encrypted, as on any home network page: use it on a network you trust. "
@@ -62,6 +100,10 @@ def show(window):
         on = bool(res.get("running"))
         switch.set_active(on)
         where.set_visible(on)
+        code["rows"], code["link"] = (res.get("qr") or [], res.get("link", "")) if on else ([], "")
+        scan.set_visible(bool(code["rows"]))
+        link_row.set_subtitle(code["link"])
+        area.queue_draw()
         if on:
             status["urls"] = res.get("urls", [])
             addr.set_subtitle("\n".join(status["urls"]) or "(this computer has no network address)")
@@ -101,7 +143,14 @@ def show(window):
     new.connect("clicked", new_pin)
     copy.connect("clicked", lambda _b: window.get_clipboard().set((status["urls"] or [""])[0]))
     dlg._quiet = True
-    ask("remote_status")
+    if turn_on and not st["on"]:
+        st["on"] = True
+        state_mod.save(st)
+    if turn_on:
+        ask("remote_start", **state_mod.start_args(st))
+    else:
+        ask("remote_status")
+    scan.set_visible(False)
     GLib.timeout_add(500, lambda: setattr(dlg, "_quiet", False) or GLib.SOURCE_REMOVE)
     # the number of tablets changes while the window is open
     tick = GLib.timeout_add_seconds(3, lambda: (ask("remote_status") if switch.get_active() else None) or GLib.SOURCE_CONTINUE)
