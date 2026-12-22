@@ -112,6 +112,13 @@ public actor Engine {
         if process.isRunning { process.terminate() }
     }
 
+    /// Close and wait for the process to be gone, so the library is not in use when a copy of it is made.
+    public nonisolated func closeAndWait() {
+        close()
+        let deadline = Date().addingTimeInterval(15)
+        while process.isRunning && Date() < deadline { usleep(50_000) }
+    }
+
     // MARK: - plumbing
 
     private func request(method: String, params: [String: Any]) async throws -> ToolResult {

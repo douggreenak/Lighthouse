@@ -21,6 +21,8 @@ public sealed partial class MainWindow
             {
                 var project = Project.Load(_projectPath);
                 _configDir = project.ConfigDir; _configGiven = true;
+                _project = project;
+                await PrepareShareAsync(project);
                 _recents.Add(project);
                 Title = project.Name; TitleBarText.Text = project.Name;
             }
@@ -142,11 +144,41 @@ public sealed partial class MainWindow
         if (_projectOpen) return;
         _projectOpen = true;
         _configDir = project.ConfigDir;
+        _project = project;
+        if (!await PrepareShareAsync(project)) { _projectOpen = false; _project = null; return; }
         _recents.Add(project);
         Title = project.Name;
         TitleBarText.Text = project.Name;
         Welcome.Visibility = Visibility.Collapsed;
         await StartAsync();
+    }
+
+    private Project? _project;
+
+    /// <summary>A project on a network share is worked on from a copy on this disk: bring that copy up to date first.</summary>
+    private async Task<bool> PrepareShareAsync(Project project)
+    {
+        if (project.Remote is null) return true;
+        ShowToast("Opening the project from the network share…", InfoBarSeverity.Informational);
+        try
+        {
+            var note = await Task.Run(() => ProjectSync.Prepare(project, text => DispatcherQueue.TryEnqueue(() => ShowToast(text, InfoBarSeverity.Informational))));
+            if (note is not null)
+                await new ContentDialog { Title = "Project changed on the share", XamlRoot = Content.XamlRoot, CloseButtonText = "OK",
+                    Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap } }.ShowAsync();
+            return true;
+        }
+        catch (ProjectException e) { ShowWelcome(e.Message); return false; }
+    }
+
+    /// <summary>After the engine is gone: the working copy goes back to the share.</summary>
+    private async Task PushToShareAsync()
+    {
+        if (_project is not { Remote: not null } p) return;
+        ShowToast("Saving the project to the network share…", InfoBarSeverity.Informational);
+        var ok = await Task.Run(() => ProjectSync.Push(p));
+        ShowToast(ok ? "Project saved to the network share." : "The network share is away; the project will be saved there the next time it is opened.",
+                  ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 
     private async void OnCloseProject(object sender, RoutedEventArgs e) => await CloseProjectAsync();
@@ -157,6 +189,7 @@ public sealed partial class MainWindow
         if (!_projectOpen) return;
         if (_editor is not null) { await _editor.FlushAsync(); CloseEditor(); }
         if (_engine is { } engine) { _engine = null; await engine.DisposeAsync(); }
+        await PushToShareAsync();
         _photos.Clear();
         Nav.MenuItems.Clear();
         _projectOpen = false;

@@ -78,7 +78,16 @@ public sealed partial class MainWindow : Window
             try { await _editor.FlushAsync(); } catch (Exception) { }
             Close();
         };
-        Closed += async (_, _) => { if (_engine is not null) await _engine.DisposeAsync(); };
+        Closed += (_, _) =>
+        {
+            // off the UI thread and waited for: the process is about to end, and the copy back to a share must finish first
+            var engine = _engine; var project = _project;
+            Task.Run(async () =>
+            {
+                if (engine is not null) await engine.DisposeAsync();
+                if (project is { Remote: not null }) ProjectSync.Push(project);
+            }).Wait(TimeSpan.FromMinutes(5));
+        };
         // an error dialog needs a loaded window, so start once the content is up
         ((FrameworkElement)Content).Loaded += (_, _) => _ = BeginAsync();
     }

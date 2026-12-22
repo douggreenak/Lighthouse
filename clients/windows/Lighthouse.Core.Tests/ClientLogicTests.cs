@@ -723,3 +723,97 @@ public class RelinkTests
         Assert.Equal([new RollInfo(7, "Trip", "/p/Trip", 4, true)], r);
     }
 }
+
+public class ProjectSyncTests
+{
+    private static string Temp() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "lh-sync-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    private static Project Make(string root)
+    {
+        var share = Directory.CreateDirectory(Path.Combine(root, "share", "P.library")).FullName;
+        return new Project(Path.Combine(root, "share", "P.lighthouse"), "P", Path.Combine(root, "work", "P.library"), share);
+    }
+
+    private static void Write(string text, string file, int ageSeconds = 0)
+    {
+        File.WriteAllText(file, text);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(-ageSeconds));
+    }
+
+    [Fact]
+    public void FirstOpenCopiesTheCatalogAndPushWritesItBack()
+    {
+        var root = Temp();
+        try
+        {
+            var p = Make(root);
+            Write("v1", Path.Combine(p.Remote!, "library.db"), 100);
+            Write("keep", Path.Combine(p.Remote!, ".hidden"));
+            Assert.Null(ProjectSync.Prepare(p));
+            Assert.Equal("v1", File.ReadAllText(Path.Combine(p.ConfigDir, "library.db")));
+            Assert.False(File.Exists(Path.Combine(p.ConfigDir, ".hidden")));        // scratch is not state
+            Write("v2", Path.Combine(p.ConfigDir, "library.db"));
+            Assert.True(ProjectSync.Push(p));
+            Assert.Equal("v2", File.ReadAllText(Path.Combine(p.Remote!, "library.db")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void ChangeOnTheShareAloneIsTaken()
+    {
+        var root = Temp();
+        try
+        {
+            var p = Make(root);
+            Write("v1", Path.Combine(p.Remote!, "library.db"), 100);
+            ProjectSync.Prepare(p);
+            Write("changed on share", Path.Combine(p.Remote!, "library.db"), 10);
+            Assert.Null(ProjectSync.Prepare(p));
+            Assert.Equal("changed on share", File.ReadAllText(Path.Combine(p.ConfigDir, "library.db")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void ChangeOnBothSidesKeepsTheLocalVersionBeside()
+    {
+        var root = Temp();
+        try
+        {
+            var p = Make(root);
+            Write("v1", Path.Combine(p.Remote!, "library.db"), 100);
+            ProjectSync.Prepare(p);
+            Write("local edit!", Path.Combine(p.ConfigDir, "library.db"), 20);
+            Write("share edit", Path.Combine(p.Remote!, "library.db"), 10);
+            Assert.NotNull(ProjectSync.Prepare(p));
+            Assert.Equal("share edit", File.ReadAllText(Path.Combine(p.ConfigDir, "library.db")));
+            Assert.Contains(Directory.GetDirectories(Path.GetDirectoryName(p.ConfigDir)!), d => d.Contains(".conflict-"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void AwayShareFailsPushQuietly()
+    {
+        var root = Temp();
+        try
+        {
+            var p = Make(root) with { Remote = Path.Combine(root, "nul:", "x") };
+            Directory.CreateDirectory(p.ConfigDir);
+            Write("x", Path.Combine(p.ConfigDir, "library.db"));
+            Assert.False(ProjectSync.Push(p));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void WorkDirIsPerProjectFile()
+    {
+        var a = ProjectSync.WorkDir(@"C:\s\A.lighthouse", @"C:\w");
+        Assert.NotEqual(a, ProjectSync.WorkDir(@"C:\t\A.lighthouse", @"C:\w"));
+        Assert.StartsWith("A-", Path.GetFileName(a));
+        Assert.EndsWith(".library", a);
+        Assert.True(ProjectSync.IsNetworkPath(@"\\server\share\A.lighthouse"));
+    }
+}

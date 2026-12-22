@@ -10,8 +10,18 @@ public struct Project: Equatable, Sendable {
     public var path: URL?          // the project file; nil for a library made before projects existed
     public var name: String
     public var configDir: URL
+    /// For a project on a network share: the library folder on the share; `configDir` is then this computer's working copy.
+    public var remote: URL?
 
-    public init(path: URL?, name: String, configDir: URL) { self.path = path; self.name = name; self.configDir = configDir }
+    public init(path: URL?, name: String, configDir: URL, remote: URL? = nil) {
+        self.path = path; self.name = name; self.configDir = configDir; self.remote = remote
+    }
+
+    /// The project with its library on this computer's disk when the project file is on a network share.
+    private static func placed(file: URL, name: String, library: URL) -> Project {
+        ProjectSync.isNetworkPath(file) ? Project(path: file, name: name, configDir: ProjectSync.workDir(for: file), remote: library)
+                                        : Project(path: file, name: name, configDir: library)
+    }
 
     public struct Failure: Error, LocalizedError, Equatable {
         public let message: String
@@ -41,7 +51,7 @@ public struct Project: Equatable, Sendable {
         } catch {
             throw Failure(message: "Could not create the project: \(error.localizedDescription)")
         }
-        return Project(path: file, name: title, configDir: dir.appendingPathComponent(library))
+        return placed(file: file, name: title, library: dir.appendingPathComponent(library))
     }
 
     /// Read a project file; throws when it is missing or is not one.
@@ -58,7 +68,7 @@ public struct Project: Equatable, Sendable {
             throw Failure(message: "\(name) names a library outside its folder")
         }
         let title = (obj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? file.deletingPathExtension().lastPathComponent
-        return Project(path: file, name: title, configDir: file.deletingLastPathComponent().appendingPathComponent(library))
+        return placed(file: file, name: title, library: file.deletingLastPathComponent().appendingPathComponent(library))
     }
 }
 

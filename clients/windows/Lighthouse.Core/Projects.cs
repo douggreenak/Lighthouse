@@ -6,8 +6,12 @@ namespace Lighthouse.Core;
 public sealed class ProjectException(string message) : Exception(message);
 
 /// <summary>A project: a small file the user saves where they like, with its library folder beside it.</summary>
-public sealed record Project(string? Path, string Name, string ConfigDir)
+public sealed record Project(string? Path, string Name, string ConfigDir, string? Remote = null)
 {
+    /// <summary>For a project on a network share the engine works on a copy on this disk, and the library on the share is `remote`.</summary>
+    private static Project Placed(string file, string name, string library) =>
+        ProjectSync.IsNetworkPath(file) ? new Project(file, name, ProjectSync.WorkDir(file), library) : new Project(file, name, library);
+
     public const string Extension = ".lighthouse";
     public const int Format = 1;
 
@@ -40,7 +44,7 @@ public sealed record Project(string? Path, string Name, string ConfigDir)
         }
         catch (IOException e) { throw new ProjectException("Could not create the project: " + e.Message); }
         catch (UnauthorizedAccessException e) { throw new ProjectException("Could not create the project: " + e.Message); }
-        return new Project(path, title, System.IO.Path.Combine(dir, library));
+        return Placed(path, title, System.IO.Path.Combine(dir, library));
     }
 
     /// <summary>Read a project file; throws when it is missing or is not one.</summary>
@@ -60,7 +64,7 @@ public sealed record Project(string? Path, string Name, string ConfigDir)
         if (System.IO.Path.IsPathRooted(library) || library.Contains(':') || library.StartsWith('\\') || library.Replace('\\', '/').Split('/').Contains(".."))
             throw new ProjectException($"{file} names a library outside its folder");
         var name = obj["name"]?.GetValue<string>() is { Length: > 0 } n ? n : System.IO.Path.GetFileNameWithoutExtension(path);
-        return new Project(path, name, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, library));
+        return Placed(path, name, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, library));
     }
 }
 

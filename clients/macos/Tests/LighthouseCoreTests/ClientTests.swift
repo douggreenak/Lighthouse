@@ -987,3 +987,77 @@ final class RelinkTests: XCTestCase {
         XCTAssertEqual(r, [RollInfo(id: 7, name: "Trip", folder: "/p/Trip", images: 4, inProject: true)])
     }
 }
+
+/// A project on a network share works from a copy on this disk and writes it back.
+final class ProjectSyncTests: XCTestCase {
+    private func temp() -> URL {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("lh-sync-" + UUID().uuidString)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    private func project(_ root: URL) -> Project {
+        let share = root.appendingPathComponent("share/P.library"), work = root.appendingPathComponent("work/P.library")
+        try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
+        return Project(path: root.appendingPathComponent("share/P.lighthouse"), name: "P", configDir: work, remote: share)
+    }
+
+    private func write(_ text: String, _ url: URL, age: TimeInterval = 0) {
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(age)], ofItemAtPath: url.path)
+    }
+
+    private func read(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+
+    func testFirstOpenCopiesTheCatalogAndPushWritesItBack() throws {
+        let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
+        let p = project(root)
+        write("v1", p.remote!.appendingPathComponent("library.db"), age: -100)
+        write("keep", p.remote!.appendingPathComponent(".hidden"))
+        XCTAssertNil(try ProjectSync.prepare(p))
+        XCTAssertEqual(read(p.configDir.appendingPathComponent("library.db")), "v1")
+        XCTAssertNil(read(p.configDir.appendingPathComponent(".hidden")))                 // scratch is not state
+        write("v2", p.configDir.appendingPathComponent("library.db"))
+        XCTAssertTrue(ProjectSync.push(p))
+        XCTAssertEqual(read(p.remote!.appendingPathComponent("library.db")), "v2")
+    }
+
+    func testChangeOnTheShareAloneIsTaken() throws {
+        let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
+        let p = project(root)
+        write("v1", p.remote!.appendingPathComponent("library.db"), age: -100)
+        _ = try ProjectSync.prepare(p)
+        write("changed on share", p.remote!.appendingPathComponent("library.db"), age: -10)
+        XCTAssertNil(try ProjectSync.prepare(p))
+        XCTAssertEqual(read(p.configDir.appendingPathComponent("library.db")), "changed on share")
+    }
+
+    func testChangeOnBothSidesKeepsTheLocalVersionBeside() throws {
+        let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
+        let p = project(root)
+        write("v1", p.remote!.appendingPathComponent("library.db"), age: -100)
+        _ = try ProjectSync.prepare(p)
+        write("local edit!", p.configDir.appendingPathComponent("library.db"), age: -20)
+        write("share edit", p.remote!.appendingPathComponent("library.db"), age: -10)
+        let note = try ProjectSync.prepare(p)
+        XCTAssertNotNil(note)
+        XCTAssertEqual(read(p.configDir.appendingPathComponent("library.db")), "share edit")
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: p.configDir.deletingLastPathComponent().path)
+        XCTAssertTrue(siblings.contains { $0.contains(".conflict-") })
+    }
+
+    func testAwayShareFailsPushQuietly() {
+        let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
+        var p = project(root)
+        write("x", p.configDir.deletingLastPathComponent().appendingPathComponent("a"))
+        p.remote = URL(fileURLWithPath: "/proc/definitely/not/here")
+        XCTAssertFalse(ProjectSync.push(p))
+    }
+
+    func testWorkDirIsPerProjectFile() {
+        let a = ProjectSync.workDir(for: URL(fileURLWithPath: "/Volumes/s/A.lighthouse"), base: URL(fileURLWithPath: "/w"))
+        let b = ProjectSync.workDir(for: URL(fileURLWithPath: "/Volumes/t/A.lighthouse"), base: URL(fileURLWithPath: "/w"))
+        XCTAssertNotEqual(a, b)
+        XCTAssertTrue(a.lastPathComponent.hasPrefix("A-") && a.lastPathComponent.hasSuffix(".library"))
+    }
+}

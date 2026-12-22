@@ -227,6 +227,18 @@ final class LibraryModel {
         configDir = project.configDir
         recents.add(project)
         showWelcome = false
+        if project.remote != nil {       // on a network share: the catalog is worked on from a copy on this disk
+            message = "Opening the project from the network share…"
+            busyCount += 1
+            let result: Result<String?, Error> = await Task.detached {
+                Result { try ProjectSync.prepare(project, progress: { text in Task { @MainActor in LibraryModel.shared.message = text } }) }
+            }.value
+            busyCount -= 1
+            switch result {
+            case .failure(let e): self.project = nil; projectProblem = e.localizedDescription; showWelcome = true; return
+            case .success(let note): if let note { alert = note }
+            }
+        }
         await start()
     }
 
@@ -237,11 +249,24 @@ final class LibraryModel {
         }
     }
 
+    /// Close the engine and, for a project on a network share, write the working copy back to the share. The engine is
+    /// closed first so the catalog is whole; the copy goes on in the background.
+    func pushToShare() {
+        guard let engine else { return }
+        guard let project, project.remote != nil else { engine.close(); return }
+        message = "Saving the project to the network share…"
+        Task.detached {
+            engine.closeAndWait()
+            let ok = ProjectSync.push(project)
+            await MainActor.run { LibraryModel.shared.message = ok ? "Project saved to the network share" : "The network share is away; the project will be saved there the next time it is opened" }
+        }
+    }
+
     /// Back to the welcome screen: the engine stops and the library is emptied from view.
     func closeProject() {
         guard project != nil || engine != nil else { return }
         opened = nil
-        engine?.close()
+        pushToShare()
         engine = nil
         allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
         project = nil

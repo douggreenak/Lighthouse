@@ -29,7 +29,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
-        LibraryModel.shared.engine?.close()
+        let lib = LibraryModel.shared
+        if let engine = lib.engine, let project = lib.project, project.remote != nil {
+            engine.closeAndWait()                 // quitting: write the working copy back to the share before going
+            ProjectSync.push(project)
+        } else {
+            lib.engine?.close()
+        }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
