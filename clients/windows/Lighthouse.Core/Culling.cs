@@ -93,4 +93,30 @@ public static class Culling
         }
         return (calls, after);
     }
+
+    /// <summary>Engine calls that put photos back as they were. Each item is a photo as it was and as it is now. Stars are set
+    /// first, because setting stars clears the reject flag, then the flag, then the labels.</summary>
+    public static List<EngineCall> UndoCalls(IEnumerable<(PhotoState Old, PhotoState Now)> items)
+    {
+        var list = items.ToList();
+        var calls = new List<EngineCall>();
+        foreach (var g in list.Where(i => i.Old.Rating != i.Now.Rating || i.Old.Rejected != i.Now.Rejected)
+                     .GroupBy(i => (Stars: Math.Max(i.Old.Rating, 0), i.Old.Rejected)).OrderBy(g => g.Key.Stars).ThenBy(g => g.Key.Rejected))
+        {
+            calls.Add(new("set_rating", new() { ["imgids"] = Ids(g.Select(i => i.Old.ImgId)), ["rating"] = g.Key.Stars }));
+            if (g.Key.Rejected) calls.Add(new("set_rating", new() { ["imgids"] = Ids(g.Select(i => i.Old.ImgId)), ["reject"] = true }));
+        }
+        foreach (var want in new[] { true, false })
+        {
+            var ids = list.Where(i => i.Old.Flagged != i.Now.Flagged && i.Old.Flagged == want).Select(i => i.Old.ImgId).ToList();
+            if (ids.Count > 0) calls.Add(new("tag_images", new() { ["imgids"] = Ids(ids), ["tags"] = new JsonArray(FlagTag), ["remove"] = !want }));
+        }
+        var colors = new SortedDictionary<string, List<int>>(StringComparer.Ordinal);
+        foreach (var (o, n) in list)
+            foreach (var c in o.Labels.Except(n.Labels).Concat(n.Labels.Except(o.Labels)))
+                (colors.TryGetValue(c, out var l) ? l : colors[c] = []).Add(o.ImgId);
+        foreach (var (c, ids) in colors)
+            calls.Add(new("set_color_label", new() { ["imgids"] = Ids(ids), ["color"] = c, ["toggle"] = true }));
+        return calls;
+    }
 }

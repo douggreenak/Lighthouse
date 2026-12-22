@@ -829,3 +829,36 @@ public class EngineDeathTests
         Assert.Equal("The engine stopped answering.", EngineClient.DescribeDeath(null, ""));
     }
 }
+
+public class CullUndoTests
+{
+    private static PhotoState S(int id, int r, bool rej, string[] labels, bool flag = false) => new(id, r, rej, labels, flag);
+
+    [Fact]
+    public void StarsComeBackBeforeTheRejectFlag()
+    {
+        var c = Culling.UndoCalls([(S(1, 3, false, []), S(1, 3, true, []))]);
+        Assert.Single(c);
+        Assert.Equal("set_rating", c[0].Tool);
+        Assert.Equal(3, c[0].Arguments["rating"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void RejectedPhotosAreRejectedAgainAfterTheirStars()
+    {
+        var c = Culling.UndoCalls([(S(7, 2, true, []), S(7, 5, false, []))]);
+        Assert.Equal(2, c.Count);
+        Assert.True(c[1].Arguments["reject"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void FlagsAndLabelsAreRestored()
+    {
+        var c = Culling.UndoCalls([(S(4, 0, false, ["red"], true), S(4, 0, false, ["blue"]))]);
+        Assert.False(c.First(x => x.Tool == "tag_images").Arguments["remove"]!.GetValue<bool>());
+        Assert.Equal(["blue", "red"], c.Where(x => x.Tool == "set_color_label").Select(x => x.Arguments["color"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void NothingChangedIsNoCalls() => Assert.Empty(Culling.UndoCalls([(S(1, 1, false, []), S(1, 1, false, []))]));
+}

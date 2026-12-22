@@ -84,6 +84,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { library.relinkRolls != nil }, set: { if !$0 { library.relinkRolls = nil; Task { await library.checkMissingRolls() } } })) {
             RelinkSheet(rolls: library.relinkRolls ?? [], onClose: { library.relinkRolls = nil; Task { await library.checkMissingRolls() } }).environment(library)
         }
+        .sheet(isPresented: $library.showShortcuts) { ShortcutsSheet { library.showShortcuts = false } }
         .sheet(item: $library.mergeRequest) { req in
             MergeSheet(request: req, onGo: { settings, hide in
                 Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
@@ -334,6 +335,8 @@ struct ContentView: View {
         case .escape: library.selection = []; return .handled
         default: break
         }
+        if press.modifiers == .command, press.characters == "z" { library.undoCull(); return .handled }
+        if press.modifiers == .command, press.characters == "i" { library.invertSelection(); return .handled }
         guard press.modifiers.isEmpty else { return .ignored }
         if press.characters == "e", let p = library.selectedPhotos.first { library.opened = p; return .handled }
         if press.characters == "n", library.selectedPhotos.count > 1 { library.survey = Array(library.selectedPhotos.prefix(8)); return .handled }

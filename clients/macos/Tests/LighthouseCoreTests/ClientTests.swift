@@ -1069,3 +1069,34 @@ final class EngineDeathTests: XCTestCase {
         XCTAssertTrue(Engine.describeDeath(status: 1, signalled: false, tail: "boom\n\ntrace").hasSuffix("boom\ntrace"))
     }
 }
+
+final class CullUndoTests: XCTestCase {
+    func testStarsComeBackBeforeTheRejectFlag() {
+        let old = CullState(rating: 3, rejected: false, labels: [], flagged: false)
+        let now = CullState(rating: 3, rejected: true, labels: [], flagged: false)
+        let c = CullUndo.calls([(1, old, now)])
+        XCTAssertEqual(c.map(\.tool), ["set_rating"])
+        XCTAssertEqual(c[0].args["rating"] as? Int, 3)
+    }
+
+    func testRejectedPhotosAreRejectedAgainAfterTheirStars() {
+        let old = CullState(rating: 2, rejected: true, labels: [], flagged: false)
+        let now = CullState(rating: 5, rejected: false, labels: [], flagged: false)
+        let c = CullUndo.calls([(7, old, now)])
+        XCTAssertEqual(c.count, 2)
+        XCTAssertEqual(c[1].args["reject"] as? Bool, true)
+    }
+
+    func testFlagsAndLabelsAreRestored() {
+        let old = CullState(rating: 0, rejected: false, labels: ["red"], flagged: true)
+        let now = CullState(rating: 0, rejected: false, labels: ["blue"], flagged: false)
+        let c = CullUndo.calls([(4, old, now)])
+        XCTAssertEqual(c.first { $0.tool == "tag_images" }?.args["remove"] as? Bool, false)
+        XCTAssertEqual(c.filter { $0.tool == "set_color_label" }.compactMap { $0.args["color"] as? String }, ["blue", "red"])
+    }
+
+    func testNothingChangedIsNoCalls() {
+        let s = CullState(rating: 1, rejected: false, labels: [], flagged: false)
+        XCTAssertTrue(CullUndo.calls([(1, s, s)]).isEmpty)
+    }
+}

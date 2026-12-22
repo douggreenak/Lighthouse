@@ -630,6 +630,18 @@ public sealed partial class MainWindow : Window
             PhotoGrid.SelectAll();
             return;
         }
+        if (ctrl && !shift && e.Key == VirtualKey.I)
+        {
+            e.Handled = true;
+            InvertSelection();
+            return;
+        }
+        if (ctrl && !shift && e.Key == VirtualKey.Z)
+        {
+            e.Handled = true;
+            await UndoCullAsync();
+            return;
+        }
         if (!ctrl && !shift && e.Key == VirtualKey.N)
         {
             e.Handled = true;
@@ -647,6 +659,7 @@ public sealed partial class MainWindow : Window
             >= VirtualKey.Number0 and <= VirtualKey.Number9 => (char)('0' + (e.Key - VirtualKey.Number0)),
             >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => (char)('0' + (e.Key - VirtualKey.NumberPad0)),
             VirtualKey.X => 'x',
+            VirtualKey.P => 'p',
             _ => '\0',
         };
         if (c != '\0' && Culling.ActionFor(c) is { } action && SelectedPhotos() is { Count: > 0 } picked)
@@ -667,6 +680,8 @@ public sealed partial class MainWindow : Window
         if (_engine is null || photos.Count == 0) return;
         var (calls, after) = Culling.Plan(photos.Select(p => p.State).ToList(), action);
         var before = photos.ToDictionary(p => p.ImgId, p => p.State);
+        _cullUndo.Add(photos.ToDictionary(p => p, p => p.State));
+        if (_cullUndo.Count > 50) _cullUndo.RemoveAt(0);
         foreach (var p in photos) p.Apply(after[p.ImgId]);
         if (_filter.Unrated && action is CullAction.Rating or CullAction.Reject)
             CullAdvance(photos.Where(p => after[p.ImgId].Rating != 0 || after[p.ImgId].Rejected).ToList());
@@ -681,6 +696,66 @@ public sealed partial class MainWindow : Window
             ShowToast("Could not change the rating: " + e.Message, InfoBarSeverity.Error);
         }
     }
+
+    private readonly List<Dictionary<PhotoItem, PhotoState>> _cullUndo = [];
+
+    /// <summary>Ctrl+Z in the grid: put back the stars, flag, reject and labels the last change replaced.</summary>
+    private async Task UndoCullAsync()
+    {
+        if (_engine is null) return;
+        if (_cullUndo.Count == 0) { ShowToast("Nothing to undo.", InfoBarSeverity.Informational); return; }
+        var entry = _cullUndo[^1];
+        _cullUndo.RemoveAt(_cullUndo.Count - 1);
+        var calls = Culling.UndoCalls(entry.Select(kv => (kv.Value, kv.Key.State)));
+        foreach (var (p, was) in entry) p.Apply(was);
+        try
+        {
+            foreach (var call in calls)
+                if ((await _engine.CallAsync(call.Tool, call.Arguments)).IsError) throw new EngineException("the engine refused");
+        }
+        catch (EngineException e) { ShowToast("Could not undo: " + e.Message, InfoBarSeverity.Error); }
+    }
+
+    /// <summary>Ctrl+I: what was selected is not, and the rest is.</summary>
+    private void InvertSelection()
+    {
+        var was = SelectedPhotos().ToHashSet();
+        PhotoGrid.SelectedItems.Clear();
+        foreach (var p in _photos.Where(p => !was.Contains(p))) PhotoGrid.SelectedItems.Add(p);
+    }
+
+    private async void OnInvertSelection(object sender, RoutedEventArgs e) => InvertSelection();
+    private async void OnUndoCull(object sender, RoutedEventArgs e) => await UndoCullAsync();
+
+    /// <summary>The keys of the library and the editor, in one window.</summary>
+    private async void OnShortcuts(object sender, RoutedEventArgs e)
+    {
+        var body = new StackPanel { Spacing = 14, Width = 440 };
+        foreach (var (heading, rows) in Shortcuts)
+        {
+            body.Children.Add(new TextBlock { Text = heading, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            foreach (var (keys, what) in rows)
+            {
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.Children.Add(new TextBlock { Text = what, TextWrapping = TextWrapping.Wrap });
+                var k = new TextBlock { Text = keys, Opacity = 0.7, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas") };
+                Grid.SetColumn(k, 1);
+                grid.Children.Add(k);
+                body.Children.Add(grid);
+            }
+        }
+        await new ContentDialog { Title = "Keyboard shortcuts", XamlRoot = Content.XamlRoot, CloseButtonText = "Done",
+            Content = new ScrollViewer { Content = body, MaxHeight = 480 } }.ShowAsync();
+    }
+
+    private static readonly (string, (string, string)[])[] Shortcuts =
+    [
+        ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
+        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo")]),
+        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("\\", "Before and after")]),
+    ];
 
     /// <summary>Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo.</summary>
     private void CullAdvance(List<PhotoItem> decided)

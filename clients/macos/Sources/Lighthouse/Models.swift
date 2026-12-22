@@ -890,6 +890,29 @@ final class LibraryModel {
 
     // MARK: - rating and labels
 
+    var showShortcuts = false
+    private var cullUndo: [[(photo: Photo, state: CullState)]] = []
+
+    private func cullState(_ p: Photo) -> CullState { CullState(rating: p.rating, rejected: p.rejected, labels: p.labels, flagged: p.flagged) }
+
+    /// Remember what a change is about to replace, for Ctrl+Z in the grid.
+    private func rememberCull(_ photos: [Photo]) {
+        cullUndo.append(photos.map { ($0, cullState($0)) })
+        if cullUndo.count > 50 { cullUndo.removeFirst(cullUndo.count - 50) }
+    }
+
+    /// ⌘Z in the grid: put back the stars, flag, reject and labels the last change replaced.
+    func undoCull() {
+        guard let entries = cullUndo.popLast() else { message = "Nothing to undo"; return }
+        let items = entries.map { (id: $0.photo.id, old: $0.state, now: cullState($0.photo)) }
+        for e in entries { e.photo.rating = e.state.rating; e.photo.rejected = e.state.rejected; e.photo.labels = e.state.labels; e.photo.flagged = e.state.flagged }
+        for c in CullUndo.calls(items) { tell(c.tool, c.args) }
+    }
+
+    func invertSelection() {
+        selection = Set(photos.map(\.id)).subtracting(selection)
+    }
+
     private func tell(_ tool: String, _ args: [String: Any]) {
         guard let engine else { return }
         Task { [weak self] in
@@ -914,6 +937,7 @@ final class LibraryModel {
     func setRating(_ stars: Int, for photos: [Photo]) {
         guard !photos.isEmpty else { return }
         let next = cullNext(after: photos, deciding: stars > 0)
+        rememberCull(photos)
         for p in photos { p.rating = stars; p.rejected = false }
         advance(to: next, deciding: stars > 0)
         tell("set_rating", ["imgids": photos.map(\.id), "rating": stars])
@@ -922,6 +946,7 @@ final class LibraryModel {
     /// Reject, or give a rejected photo back its stars.
     func toggleReject(for photos: [Photo]) {
         guard !photos.isEmpty else { return }
+        rememberCull(photos)
         if photos.allSatisfy(\.rejected) {
             for p in photos { p.rejected = false; tell("set_rating", ["imgids": [p.id], "rating": max(p.rating, 0)]) }
         } else {
@@ -940,6 +965,7 @@ final class LibraryModel {
     func toggleFlag(for photos: [Photo]) {
         guard !photos.isEmpty else { return }
         let off = photos.allSatisfy(\.flagged)
+        rememberCull(photos)
         for p in photos { p.flagged = !off }
         tell("tag_images", ["imgids": photos.map(\.id), "tags": [Self.flagTag], "remove": off])
     }
@@ -949,6 +975,7 @@ final class LibraryModel {
         // like Lightroom: if every photo has it, take it off; otherwise put it on the ones without
         let remove = photos.allSatisfy { $0.labels.contains(color) }
         let todo = photos.filter { $0.labels.contains(color) == remove }
+        rememberCull(todo)
         for p in todo {
             if remove { p.labels.removeAll { $0 == color } } else { p.labels.append(color) }
         }
