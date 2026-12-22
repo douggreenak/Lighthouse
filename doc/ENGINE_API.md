@@ -383,11 +383,13 @@ Create a new saved style from a library image's current history.
 
 ### `reset_history`
 
-clear an image's edit history, returning it to the state it had on import. refused when the server runs with --read-only
+clear an image's edit history, returning it to the state it had on import. The answer carries `snapshot` and `history_end`: pass both back to put the edits back (for as long as this engine runs). refused when the server runs with --read-only
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `imgid` | integer | yes | image to clear |
+| `snapshot` | integer | no | from an earlier reset: restore those edits instead of clearing |
+| `history_end` | integer | no | from the same earlier reset |
 
 ### `import_style`
 

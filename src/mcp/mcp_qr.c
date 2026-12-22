@@ -115,7 +115,7 @@ static int _masked(const int mask, const int x, const int y)
   }
 }
 
-// how hard the pattern is to read: long runs, solid blocks and an uneven share of dark (the standard's rules 1, 2, 4)
+// how hard the pattern is to read: long runs, solid blocks and an uneven share of dark (the standard's four rules)
 static int _penalty(const _qr_t *q)
 {
   const int n = q->size;
@@ -131,6 +131,18 @@ static int _penalty(const _qr_t *q)
         last = v;
         if(run == 5) score += 3;
         else if(run > 5) score += 1;
+      }
+    }
+  // rule 3: anything that looks like a finder pattern (1011101 with four light modules beside it)
+  for(int dir = 0; dir < 2; dir++)
+    for(int a = 0; a < n; a++)
+    {
+      int window = 0;
+      for(int b = 0; b < n + 4; b++)   // four light modules of margin on each side
+      {
+        const int v = b < n ? (dir ? q->dark[b][a] : q->dark[a][b]) : 0;
+        window = ((window << 1) | v) & 0x7ff;
+        if(b >= 6 && (window == 0x05d || window == 0x5d0)) score += 40;
       }
     }
   for(int y = 0; y < n; y++)
