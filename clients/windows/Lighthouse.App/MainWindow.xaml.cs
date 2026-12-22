@@ -1154,13 +1154,41 @@ public sealed partial class MainWindow : Window
     }
 
     private bool _engineGone;
+    private readonly List<DateTime> _deaths = [];
 
-    /// <summary>The engine crashed: say so once (every later action would otherwise add its own error) and what is safe.</summary>
+    /// <summary>The engine crashed: start a new one on the same project and open the photo that was open, with a note saying so.
+    /// Not when it keeps happening (three times in ten minutes), or the same crash would go round for ever: then one error says
+    /// so once (every later action would otherwise add its own) with the details.</summary>
     private async Task EngineStoppedAsync()
     {
         if (_engineGone) return;
+        var dead = _engine;
+        var now = DateTime.UtcNow;
+        _deaths.RemoveAll(t => now - t > TimeSpan.FromMinutes(10));
+        _deaths.Add(now);
+        var why = (dead?.DeathReason ?? "").Split('\n').FirstOrDefault()?.TrimEnd('.') is { Length: > 0 } w ? w : "no reason given";
+        if (_deaths.Count <= 3 && Environment.GetEnvironmentVariable("LIGHTHOUSE_NO_AUTO_RESTART") is null && await TryRestartEngineAsync(dead, why)) return;
         _engineGone = true;
-        await ShowErrorAsync("Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Close Lighthouse and open it again to carry on.");
+        var details = string.IsNullOrWhiteSpace(dead?.DeathReason) ? "" : "\n\n" + dead!.DeathReason;
+        await ShowErrorAsync("Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Close Lighthouse and open it again to carry on." + details);
+    }
+
+    private async Task<bool> TryRestartEngineAsync(EngineClient? dead, string why)
+    {
+        var resume = _editor?.Photo.ImgId;
+        try
+        {
+            if (_editor is not null) CloseEditor();
+            if (dead is not null) await dead.DisposeAsync();
+            _engine = null;
+            await StartAsync();
+            if (_engine is null) return false;
+            await LoadPhotosAsync();
+            if (resume is { } id && _photos.FirstOrDefault(p => p.ImgId == id) is { } again) OpenEditor(again);
+            ShowToast($"The engine stopped ({why}) and was started again. Your ratings and edits are saved; the details are in engine-crash.log in the project's folder.", InfoBarSeverity.Warning);
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 
     private async Task ShowErrorAsync(string message)

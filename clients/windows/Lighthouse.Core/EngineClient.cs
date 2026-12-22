@@ -56,6 +56,33 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
     private int _nextId;
     private volatile bool _closed;
     private volatile bool _disposing;
+    private string? _crashLog;
+
+    /// <summary>How the engine ended, once <see cref="Stopped"/> has been raised: its exit status and last words.</summary>
+    public string DeathReason { get; private set; } = "";
+
+    /// <summary>The sentence for an engine that ended: the exit status (a crash shows as a code like 0xC0000005), then what it
+    /// wrote on its error stream.</summary>
+    public static string DescribeDeath(int? exitCode, string tail)
+    {
+        var how = exitCode is null ? "The engine stopped answering."
+            : exitCode < 0 || exitCode > 0xFFFF ? $"The engine crashed (exit code 0x{(uint)exitCode.Value:X8})."
+            : $"The engine exited with status {exitCode}.";
+        var rest = string.Join("\n", tail.Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)));
+        return rest.Length == 0 ? how : how + "\n\n" + rest;
+    }
+
+    private void RecordDeath()
+    {
+        int? code = null;
+        try { if (_proc.WaitForExit(3000)) code = _proc.ExitCode; } catch (InvalidOperationException) { }
+        _errReader.Wait(TimeSpan.FromSeconds(3));          // the last lines on stderr (a crash's trace) are still arriving
+        var tail = string.Join("\n", _errLines);
+        DeathReason = DescribeDeath(code, tail.Length > 6000 ? tail[^6000..] : tail);
+        if (_crashLog is null) return;
+        try { File.AppendAllText(_crashLog, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {DeathReason.Replace("\n", "\n    ")}\n"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     private EngineClient(Process proc)
     {
@@ -93,11 +120,11 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         // OpenMP threads that finish early spin, waiting for the next job. Measured on Linux and a Mac: a thumbnail cost
         // 140-220 ms of CPU against 50-65 ms when the threads sleep, and took no longer (a fifth less on the Mac).
         if (Environment.GetEnvironmentVariable("OMP_WAIT_POLICY") is null) psi.Environment["OMP_WAIT_POLICY"] = "passive";
-        return StartAsync(psi);
+        return StartAsync(psi, Path.Combine(configDir, "engine-crash.log"));
     }
 
     /// <summary>Start any process that speaks the protocol (the tests use a stand-in).</summary>
-    public static async Task<EngineClient> StartAsync(ProcessStartInfo psi)
+    public static async Task<EngineClient> StartAsync(ProcessStartInfo psi, string? crashLog = null)
     {
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
@@ -107,7 +134,7 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         psi.StandardErrorEncoding = new UTF8Encoding(false);
         var proc = Process.Start(psi) ?? throw new EngineException("the engine could not be started");
         proc.StandardInput.NewLine = "\n";
-        var client = new EngineClient(proc);
+        var client = new EngineClient(proc) { _crashLog = crashLog };
         try
         {
             await client.RequestAsync("initialize", new JsonObject { ["capabilities"] = new JsonObject { ["lighthouse"] = new JsonObject { ["changes"] = true } } }).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
@@ -203,7 +230,10 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
             if (_pending.TryRemove(id, out var tcs))
                 tcs.TrySetException(new EngineException("the engine stopped"));
         if (!_disposing)
+        {
+            RecordDeath();
             try { Stopped?.Invoke(); } catch { /* a bad listener must not hide the end of the reader */ }
+        }
     }
 
     private async Task ReadErrors()

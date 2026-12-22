@@ -1061,3 +1061,11 @@ final class ProjectSyncTests: XCTestCase {
         XCTAssertTrue(a.lastPathComponent.hasPrefix("A-") && a.lastPathComponent.hasSuffix(".library"))
     }
 }
+
+final class EngineDeathTests: XCTestCase {
+    func testDeathIsDescribedByStatusAndLastWords() {
+        XCTAssertEqual(Engine.describeDeath(status: 3, signalled: false, tail: "\n \n"), "The engine exited with status 3.")
+        XCTAssertTrue(Engine.describeDeath(status: SIGSEGV, signalled: true, tail: "boom\n\ntrace").hasPrefix("The engine was ended by signal 11 (SIGSEGV)."))
+        XCTAssertTrue(Engine.describeDeath(status: 1, signalled: false, tail: "boom\n\ntrace").hasSuffix("boom\ntrace"))
+    }
+}

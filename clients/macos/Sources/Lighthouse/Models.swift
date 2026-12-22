@@ -82,7 +82,7 @@ final class LibraryModel {
     var card: CardOffer?                 // a camera card that was just inserted, offered for import
     @ObservationIgnored private var cardObserver: NSObjectProtocol?
     var alert: String? {                 // an error dialog
-        didSet { if engineGone, alert != nil, alert != Self.engineGoneMessage { alert = Self.engineGoneMessage } }
+        didSet { if engineGone, alert != nil, !(alert?.hasPrefix(Self.engineGoneMessage) ?? true) { alert = Self.engineGoneMessage + (crashDetails.isEmpty ? "" : "\n\n" + crashDetails) } }
     }
     private var engineGone = false
     static let engineGoneMessage = "Lighthouse's engine stopped. Ratings and edits made before this are saved in your library (an edit from the last second may not be). Quit Lighthouse and open it again to carry on."
@@ -465,16 +465,42 @@ final class LibraryModel {
 
     // MARK: - engine plumbing
 
+    /// The exit status and last words of the engine that stopped, for the error window.
+    var crashDetails = ""
+    private var deaths: [Date] = []
+
+    /// The engine stopped: start a new one on the same project and open the photo that was open, with a note saying so.
+    /// Not when it keeps happening (three times in ten minutes), or the same crash would go round for ever: then the
+    /// window shows the error and its details.
+    func tryAutoRestart() async -> Bool {
+        let now = Date()
+        deaths = deaths.filter { now.timeIntervalSince($0) < 600 } + [now]
+        guard deaths.count <= 3, project != nil || options.configDir != nil, ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_AUTO_RESTART"] == nil else { return false }
+        let why = (engine?.deathReason ?? "").split(separator: "\n").first.map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".")) } ?? "no reason given"
+        let resume = opened?.id
+        opened = nil
+        engine = nil
+        await start()
+        if engine == nil { return false }
+        if let resume, let again = allPhotos.first(where: { $0.id == resume }) { opened = again }
+        message = "The engine stopped (\(why)) and was started again. Your ratings and edits are saved; the details are in engine-crash.log in the project's folder."
+        return true
+    }
+
     func start() async {
         do {
             engine = try await Engine(configDir: configDir)
             // another program changed the library (a second Lighthouse, a script): show it
             watchCards()
+            let thisEngine = engine
             engine?.onStopped = {
                 Task { @MainActor in
                     let m = LibraryModel.shared
+                    guard m.engine === thisEngine else { return }        // an old engine's end is not news
+                    if await m.tryAutoRestart() { return }
                     m.engineGone = true
-                    m.alert = Self.engineGoneMessage
+                    m.crashDetails = thisEngine?.deathReason ?? ""
+                    m.alert = Self.engineGoneMessage + (m.crashDetails.isEmpty ? "" : "\n\n" + m.crashDetails)
                 }
             }
             engine?.onChange = { what in

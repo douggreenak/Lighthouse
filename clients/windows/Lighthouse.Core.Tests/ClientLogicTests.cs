@@ -817,3 +817,15 @@ public class ProjectSyncTests
         Assert.True(ProjectSync.IsNetworkPath(@"\\server\share\A.lighthouse"));
     }
 }
+
+public class EngineDeathTests
+{
+    [Fact]
+    public void DeathIsDescribedByStatusAndLastWords()
+    {
+        Assert.Equal("The engine exited with status 3.", EngineClient.DescribeDeath(3, "\n  \n"));
+        Assert.StartsWith("The engine crashed (exit code 0xC0000005).", EngineClient.DescribeDeath(unchecked((int)0xC0000005), "boom\n\ntrace"));
+        Assert.EndsWith("boom\ntrace", EngineClient.DescribeDeath(1, "boom\n\ntrace"));
+        Assert.Equal("The engine stopped answering.", EngineClient.DescribeDeath(null, ""));
+    }
+}

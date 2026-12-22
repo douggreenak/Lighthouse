@@ -83,7 +83,16 @@ public actor Engine {
         process.environment = env
         process.standardInput = stdin
         process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
+        // what the engine says as it dies (a crash's trace) is kept for the error window and the log beside the library
+        let stderr = Pipe()
+        process.standardError = stderr
+        errorLog = configDir.appendingPathComponent("engine-crash.log")
+        let tail = errorTail
+        stderr.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            tail.withLock { $0 = String(($0 + String(decoding: d, as: UTF8.self)).suffix(6000)) }
+        }
         input = stdin.fileHandleForWriting
         try process.run()
 
@@ -170,10 +179,43 @@ public actor Engine {
     /// Called once when the engine ends without `close()` having been asked for (a crash).
     public nonisolated(unsafe) var onStopped: (@Sendable () -> Void)?
     private nonisolated let closing = OSAllocatedUnfairLock(initialState: false)
+    private nonisolated let errorTail = OSAllocatedUnfairLock(initialState: "")
+    nonisolated(unsafe) private var errorLog: URL?
+    /// How the engine ended, once `onStopped` has been called: its exit status and last words.
+    public nonisolated(unsafe) private(set) var deathReason = ""
+
+    /// The sentence for an engine that ended: the exit status or signal, then what it wrote on its error stream.
+    nonisolated static func describeDeath(status: Int32, signalled: Bool, tail: String) -> String {
+        let how: String
+        if signalled { how = "The engine was ended by signal \(status) (\(signalName(status)))." }
+        else { how = "The engine exited with status \(status)." }
+        let rest = tail.split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
+        return rest.isEmpty ? how : how + "\n\n" + rest
+    }
+
+    nonisolated static func signalName(_ n: Int32) -> String {
+        [SIGSEGV: "SIGSEGV", SIGABRT: "SIGABRT", SIGKILL: "SIGKILL", SIGBUS: "SIGBUS", SIGILL: "SIGILL", SIGFPE: "SIGFPE", SIGTERM: "SIGTERM", SIGPIPE: "SIGPIPE"][n] ?? "signal"
+    }
+
+    private nonisolated func recordDeath() {
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning && Date() < deadline { usleep(50_000) }
+        guard !process.isRunning else { deathReason = "The engine stopped answering."; return }
+        Thread.sleep(forTimeInterval: 0.1)         // the last lines on stderr are still arriving
+        deathReason = Engine.describeDeath(status: process.terminationStatus, signalled: process.terminationReason == .uncaughtSignal,
+                                           tail: errorTail.withLock { $0 })
+        if let log = errorLog {
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            let entry = "\(f.string(from: Date()))  " + deathReason.replacingOccurrences(of: "\n", with: "\n    ") + "\n"
+            if let h = FileHandle(forWritingAtPath: log.path) ?? { FileManager.default.createFile(atPath: log.path, contents: nil); return FileHandle(forWritingAtPath: log.path) }() {
+                h.seekToEndOfFile(); h.write(Data(entry.utf8)); try? h.close()
+            }
+        }
+    }
 
     private func finish() {
         stopped = true
-        if !closing.withLock({ $0 }) { onStopped?() }
+        if !closing.withLock({ $0 }) { recordDeath(); onStopped?() }
         let all = waiting
         waiting = [:]
         for (_, cont) in all { cont.resume(throwing: EngineError.stopped) }
