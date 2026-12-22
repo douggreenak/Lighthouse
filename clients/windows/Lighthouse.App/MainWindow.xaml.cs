@@ -132,6 +132,7 @@ public sealed partial class MainWindow : Window
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
+            _ = CheckMissingRollsAsync();
             await StartCompanionIfOnAsync();
             if (_screenshot is null && Environment.GetEnvironmentVariable("LIGHTHOUSE_NO_UPDATE_CHECK") is null)
                 _ = CheckForUpdatesAsync(silent: true);   // offers the update when there is one; says nothing otherwise
@@ -240,9 +241,12 @@ public sealed partial class MainWindow : Window
         Nav.MenuItems.Clear();
         var total = rolls.Sum(r => r?["images"]?.GetValue<int>() ?? 0);
         Nav.MenuItems.Add(RollItem("All photos", null, total));
-        foreach (var r in rolls)
-            Nav.MenuItems.Add(RollItem(r!["name"]!.GetValue<string>(), r["film_roll"]!.GetValue<int>(),
-                                       r["images"]?.GetValue<int>() ?? 0));
+        foreach (var info in RollInfo.Parse(rolls.ToJsonString()))
+        {
+            var item = RollItem(info.Name, info.Id, info.Images);
+            AttachRollMenu(item, info);
+            Nav.MenuItems.Add(item);
+        }
         var tags = ((await _engine.CallAsync("list_tags")).Json as JsonArray ?? []).Where(t => (t?["count"]?.GetValue<int>() ?? 0) > 0).ToList();
         if (tags.Count > 0)
         {

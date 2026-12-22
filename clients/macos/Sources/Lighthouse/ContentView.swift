@@ -81,6 +81,9 @@ struct ContentView: View {
             SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
         }
         .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
+        .sheet(isPresented: Binding(get: { library.relinkRolls != nil }, set: { if !$0 { library.relinkRolls = nil; Task { await library.checkMissingRolls() } } })) {
+            RelinkSheet(rolls: library.relinkRolls ?? [], onClose: { library.relinkRolls = nil; Task { await library.checkMissingRolls() } }).environment(library)
+        }
         .sheet(item: $library.mergeRequest) { req in
             MergeSheet(request: req, onGo: { settings, hide in
                 Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
@@ -163,7 +166,16 @@ struct ContentView: View {
             }
             Section("Folders") {
                 ForEach(library.rolls) { roll in
-                    Label(roll.name, systemImage: "folder").badge(roll.images).tag(SidebarItem.roll(roll))
+                    Label(roll.name, systemImage: library.missingRolls.contains(roll.id) ? "exclamationmark.triangle" : "folder")
+                        .badge(roll.images).tag(SidebarItem.roll(roll))
+                        .contextMenu {
+                            Button("Rename…") { library.renameRoll(roll) }
+                            if library.missingRolls.contains(roll.id) {
+                                Button("Locate the Folder…") {
+                                    Task { await library.showRelink([RollInfo(id: roll.id, name: roll.name, folder: roll.folder, images: roll.images, inProject: false)]) }
+                                }
+                            }
+                        }
                 }
             }
             if !library.tags.isEmpty {

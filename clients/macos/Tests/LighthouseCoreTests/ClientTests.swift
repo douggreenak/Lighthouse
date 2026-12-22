@@ -959,3 +959,31 @@ final class MergeSettingsTests: XCTestCase {
         XCTAssertNil(MergeRecord.parse("not json"))
     }
 }
+
+/// The photos-not-found window's logic.
+final class RelinkTests: XCTestCase {
+    func testLastPartReadsAnySystemsPath() {
+        XCTAssertEqual(RollInfo.lastPart("/Users/me/Photos/Trip"), "Trip")
+        XCTAssertEqual(RollInfo.lastPart("D:\\Photos\\Trip\\"), "Trip")
+        XCTAssertEqual(RollInfo.lastPart(""), "")
+    }
+
+    func testMissingLooksAtFoldersOnly() {
+        let rolls = [RollInfo(id: 1, name: "a", folder: "/here", images: 3, inProject: false),
+                     RollInfo(id: 2, name: "b", folder: "/gone", images: 2, inProject: false),
+                     RollInfo(id: 3, name: "c", folder: "/gone2", images: 0, inProject: false),
+                     RollInfo(id: 4, name: "Merged", folder: "/gone3", images: 1, inProject: true)]
+        let m = RollInfo.missing(rolls, isFolder: { $0 == "/here" })
+        XCTAssertEqual(m.map(\.id), [2])      // an empty roll and the project's own folder are not "missing"
+    }
+
+    func testCandidatesTryTheFolderOfTheSameNameFirst() {
+        let r = RollInfo(id: 1, name: "", folder: "D:\\Photos\\Trip", images: 1, inProject: false)
+        XCTAssertEqual(RollInfo.candidates(r, parent: "/Volumes/Photos"), ["/Volumes/Photos/Trip", "/Volumes/Photos"])
+    }
+
+    func testParseKeepsTheFields() {
+        let r = RollInfo.parse("[{\"film_roll\":7,\"name\":\"Trip\",\"folder\":\"/p/Trip\",\"images\":4,\"in_project\":true}]")
+        XCTAssertEqual(r, [RollInfo(id: 7, name: "Trip", folder: "/p/Trip", images: 4, inProject: true)])
+    }
+}

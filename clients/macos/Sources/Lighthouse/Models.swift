@@ -36,6 +36,7 @@ struct FilmRoll: Identifiable, Hashable {
     let id: Int
     let name: String
     let images: Int
+    var folder = ""
 }
 
 /// A tag (keyword or Lightroom collection) and how many photos carry it.
@@ -107,6 +108,9 @@ final class LibraryModel {
     var showMap = false                  // the map sheet
     var showCompanion = false            // the tablet companion sheet
     var mergeRequest: MergeRequest?      // the merge sheet
+    var relinkRolls: [RollInfo]?         // the photos-not-found sheet
+    var relinkAsked = false              // said once per project
+    var missingRolls: Set<Int> = []      // folders that cannot be found
     var isMerging = false
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
@@ -455,6 +459,7 @@ final class LibraryModel {
             _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await loadPresets()
             await startCompanionIfOn()
+            Task { await checkMissingRolls() }
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
             await drive()
         } catch {
@@ -564,7 +569,8 @@ final class LibraryModel {
             if let arr = try r.decodeJSON() as? [[String: Any]] {
                 rolls = arr.map { FilmRoll(id: $0["film_roll"] as? Int ?? 0,
                                            name: $0["name"] as? String ?? "",
-                                           images: $0["images"] as? Int ?? 0) }
+                                           images: $0["images"] as? Int ?? 0,
+                                           folder: $0["folder"] as? String ?? "") }
             }
             if let t = try await engine.call("list_tags").decodeJSON() as? [[String: Any]] {
                 tags = t.compactMap { d in

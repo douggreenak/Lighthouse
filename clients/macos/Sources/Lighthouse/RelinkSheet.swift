@@ -1,0 +1,136 @@
+import AppKit
+import LighthouseCore
+import SwiftUI
+
+/// Photos whose folder is not where the project says: the project was opened on another computer, a drive has another
+/// name, a folder was moved. One window lists every folder that cannot be found and lets the user say where each one is
+/// now (or one folder that holds them all).
+struct RelinkSheet: View {
+    @Environment(LibraryModel.self) private var library
+    let rolls: [RollInfo]
+    let onClose: () -> Void
+    @State private var found: [Int: String] = [:]
+    @State private var busy = false
+
+    private var remaining: [RollInfo] { rolls.filter { found[$0.id] == nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Photos not found").font(.title2.weight(.semibold))
+            Text("This project was made on another computer, or the photos have been moved. The edits are safe in the project; Lighthouse only needs to know where the photos are now.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            List(rolls) { r in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.name.isEmpty ? RollInfo.lastPart(r.folder) : r.name)
+                        Text(found[r.id] ?? "\(r.folder)  ·  \(r.images) photo\(r.images == 1 ? "" : "s")")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer()
+                    if found[r.id] != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    else { Button("Locate…") { Task { await locate(r) } }.disabled(busy) }
+                }
+            }
+            .frame(minHeight: 180)
+            HStack {
+                if remaining.count > 1 { Button("They Are All in One Folder…") { Task { await locateAll() } }.disabled(busy) }
+                Spacer()
+                Button(remaining.isEmpty ? "Done" : "Not Now") { onClose() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 620, height: 460)
+    }
+
+    private func pick(_ message: String) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.message = message
+        return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    private func relink(_ r: RollInfo, to folder: String, quiet: Bool) async {
+        guard let engine = library.engine else { return }
+        busy = true
+        defer { busy = false }
+        guard let res = try? await engine.call("relink_film_roll", ["film_roll": r.id, "folder": folder]) else { return }
+        if res.isError { if !quiet { library.message = res.text }; return }
+        let info = (try? res.decodeJSON()) as? [String: Any]
+        found[r.id] = "\(info?["found"] as? Int ?? 0) of \(info?["images"] as? Int ?? r.images) photos found in \(folder)"
+        await library.reload()
+    }
+
+    private func locate(_ r: RollInfo) async {
+        guard let p = pick("Where are the photos of \(r.name.isEmpty ? RollInfo.lastPart(r.folder) : r.name) now?") else { return }
+        await relink(r, to: p, quiet: false)
+    }
+
+    /// Each missing folder is looked for by its own name inside the folder picked (or the folder itself, for one).
+    private func locateAll() async {
+        guard let parent = pick("Which folder holds the folders of these photos?") else { return }
+        for r in remaining {
+            for c in RollInfo.candidates(r, parent: parent) {
+                var d: ObjCBool = false
+                if FileManager.default.fileExists(atPath: c, isDirectory: &d), d.boolValue { await relink(r, to: c, quiet: true); break }
+            }
+        }
+    }
+}
+
+extension LibraryModel {
+    /// After the sidebar is filled: find the rolls that are not there (off the main thread) and, if any, say so.
+    func checkMissingRolls() async {
+        guard let engine, !relinkAsked, let r = try? await engine.call("list_film_rolls"), !r.isError else { return }
+        let all = RollInfo.parse(r.text)
+        let gone = await Task.detached { RollInfo.missing(all) }.value
+        missingRolls = Set(gone.map(\.id))
+        if !gone.isEmpty { relinkAsked = true; relinkRolls = gone }
+    }
+
+    func showRelink(_ only: [RollInfo]? = nil) async {
+        guard let engine, let r = try? await engine.call("list_film_rolls"), !r.isError else { return }
+        let all = RollInfo.parse(r.text)
+        var gone = only ?? []
+        if only == nil { gone = await Task.detached { RollInfo.missing(all) }.value }
+        if gone.isEmpty { message = "No photos are missing" } else { relinkRolls = gone }
+    }
+
+    /// Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched).
+    func renameRoll(_ roll: FilmRoll) {
+        let alert = NSAlert()
+        alert.messageText = "Rename"
+        let was = RollInfo.lastPart(roll.folder)
+        alert.informativeText = "This is the name the sidebar shows. The folder on the disk keeps its own name. Leave it empty to go back to the folder's name (\(was))."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.stringValue = roll.name
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, let engine else { return }
+        let name = field.stringValue
+        Task {
+            _ = try? await engine.call("rename_film_roll", ["film_roll": roll.id, "name": name])
+            await reload()
+        }
+    }
+}
+
+extension LibraryModel {
+    /// Edits live in the project and no .xmp file is made beside the photos unless asked: this asks.
+    func writeXmpForSelected() async {
+        let photos = contextPhotos
+        guard !photos.isEmpty else { message = "Select the photos to write XMP files for"; return }
+        let alert = NSAlert()
+        alert.messageText = "Write XMP files?"
+        alert.informativeText = "This puts a small .xmp file beside each of the \(photos.count) selected photos, holding its edits, rating and labels, for other programs to read. The photos themselves are not changed, and your edits stay in the project either way."
+        alert.addButton(withTitle: "Write XMP Files")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, let engine else { return }
+        if let r = try? await engine.call("write_sidecars", ["imgids": photos.map(\.id)]) {
+            if r.isError { message = r.text; return }
+            let n = (((try? r.decodeJSON()) as? [String: Any])?["written"] as? [Any])?.count ?? 0
+            message = "\(n) XMP file\(n == 1 ? "" : "s") written"
+        }
+    }
+}

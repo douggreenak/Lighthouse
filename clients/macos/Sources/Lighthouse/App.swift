@@ -162,8 +162,10 @@ struct LighthouseApp: App {
                 Button("Slideshow") { lib.startSlideshow(shuffle: false) }
                 Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }
                 Button("Survey Selected Photos") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
+                Button("Photos Not Found…") { Task { await lib.showRelink() } }
                 Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
                 Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
+                Button("Write XMP Files for Selected Photos…") { Task { await lib.writeXmpForSelected() } }
                 Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
                 }

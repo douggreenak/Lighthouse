@@ -686,3 +686,40 @@ public class MergeSettingsTests
         finally { File.Delete(Prefs.File); Prefs.File = old; }
     }
 }
+
+public class RelinkTests
+{
+    [Fact]
+    public void LastPartReadsAnySystemsPath()
+    {
+        Assert.Equal("Trip", RollInfo.LastPart("/Users/me/Photos/Trip"));
+        Assert.Equal("Trip", RollInfo.LastPart("D:\\Photos\\Trip\\"));
+        Assert.Equal("", RollInfo.LastPart(""));
+    }
+
+    [Fact]
+    public void MissingLooksAtFoldersOnly()
+    {
+        var rolls = new[]
+        {
+            new RollInfo(1, "a", "/here", 3, false), new RollInfo(2, "b", "/gone", 2, false),
+            new RollInfo(3, "c", "/gone2", 0, false), new RollInfo(4, "Merged", "/gone3", 1, true),
+        };
+        Assert.Equal([2], RollInfo.Missing(rolls, p => p == "/here").Select(r => r.Id));    // an empty roll and the project's own folder are not missing
+    }
+
+    [Fact]
+    public void CandidatesTryTheFolderOfTheSameNameFirst()
+    {
+        var r = new RollInfo(1, "", "/Users/me/Photos/Trip", 1, false);
+        Assert.Equal([Path.Combine("D:\\Photos", "Trip"), "D:\\Photos"], RollInfo.Candidates(r, "D:\\Photos"));
+        Assert.Equal("Trip", r.Title);
+    }
+
+    [Fact]
+    public void ParseKeepsTheFields()
+    {
+        var r = RollInfo.Parse("[{\"film_roll\":7,\"name\":\"Trip\",\"folder\":\"/p/Trip\",\"images\":4,\"in_project\":true}]");
+        Assert.Equal([new RollInfo(7, "Trip", "/p/Trip", 4, true)], r);
+    }
+}

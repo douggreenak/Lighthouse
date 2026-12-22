@@ -87,7 +87,9 @@
                                 <MenuFlyoutSubItem x:Name="PasteOnlyMenu" Text="Paste only…" />
                                 <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
+                                <MenuFlyoutItem Text="Photos not found…" Click="OnPhotosNotFound" />
                                 <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
+                                <MenuFlyoutItem Text="Write XMP files for selected photos…" Click="OnWriteXmp" />
                                 <MenuFlyoutItem Text="Restore library from a backup…" Click="OnRestoreLibrary" />
                             </MenuFlyout>
                         </AppBarButton.Flyout>
