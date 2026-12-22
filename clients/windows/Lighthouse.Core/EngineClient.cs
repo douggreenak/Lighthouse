@@ -137,7 +137,7 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         var client = new EngineClient(proc) { _crashLog = crashLog };
         try
         {
-            await client.RequestAsync("initialize", new JsonObject { ["capabilities"] = new JsonObject { ["lighthouse"] = new JsonObject { ["changes"] = true } } }).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+            await client.RequestAsync("initialize", new JsonObject { ["capabilities"] = new JsonObject { ["lighthouse"] = new JsonObject { ["changes"] = true, ["progress"] = true } } }).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is EngineException or TimeoutException)
         {
@@ -197,6 +197,9 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
     /// <summary>The library changed: what kinds of state ("images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for another process's edit). Raised on a background thread.</summary>
     public event Action<string[]>? Changed;
 
+    /// <summary>How far a long job has got: its name (import_images) and a fraction from 0 to 1. Raised on a background thread.</summary>
+    public event Action<string, double>? Progress;
+
     /// <summary>The engine ended on its own (a crash), not because the client closed it. Raised once, on a background thread.</summary>
     public event Action? Stopped;
 
@@ -214,6 +217,11 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
                 {
                     var what = (msg["params"]?["what"] as JsonArray)?.Select(w => w?.GetValue<string>() ?? "").ToArray() ?? [];
                     try { Changed?.Invoke(what); } catch { /* a bad listener must not stop the replies */ }
+                    continue;
+                }
+                if (msg?["method"]?.GetValue<string>() == "notifications/lighthouse/progress")
+                {
+                    try { Progress?.Invoke(msg["params"]?["what"]?.GetValue<string>() ?? "", msg["params"]?["progress"]?.GetValue<double>() ?? 0); } catch { /* a bad listener must not stop the replies */ }
                     continue;
                 }
                 if (msg?["id"] is not JsonValue idv || !idv.TryGetValue<int>(out var id)) continue;

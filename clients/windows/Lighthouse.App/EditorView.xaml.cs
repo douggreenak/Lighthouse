@@ -685,7 +685,7 @@ public sealed partial class EditorView : UserControl
         {
             card.Children.Add(new TextBlock
             {
-                Text = a.Points.Count == 0 ? "Paint on the photo with the mouse. Hold Alt to take away from the mask." : "Each press paints a new stroke. Hold Alt to take away from the mask (shown in blue).",
+                Text = a.Points.Count == 0 ? "Paint on the photo with the mouse. Hold Alt to take away from the mask." : "Each press paints a new stroke. Hold Alt to take away from the mask.",
                 TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             });
             card.Children.Add(LocalRow("Brush size", 1, 50, 1, a.BrushSize * 100, v => a.BrushSize = v / 100, 0, "%"));
@@ -1075,21 +1075,16 @@ public sealed partial class EditorView : UserControl
         if (a.Brush)
         {
             if (a.Points.Count == 0) return;
-            // strokes that take away from the mask are drawn in pale blue, over what they take away from
-            var all = a.Strokes();
-            for (var i = 0; i < all.Count; i++)
-            {
-                var b = a.StrokeBrush(i);
-                var line = new Microsoft.UI.Xaml.Shapes.Polyline
-                {
-                    Stroke = new SolidColorBrush(b.Subtract ? Color.FromArgb(110, 90, 190, 255) : Color.FromArgb(90, 255, 64, 64)),
-                    StrokeThickness = Math.Max(b.Size * r.W * 2, 2),
-                    StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                };
-                foreach (var (fx, fy) in all[i]) line.Points.Add(new Windows.Foundation.Point(r.X + fx * r.W, r.Y + fy * r.H));
-                if (all[i].Count == 1) line.Points.Add(new Windows.Foundation.Point(r.X + all[i][0].X * r.W + 0.01, r.Y + all[i][0].Y * r.H));
-                MaskCanvas.Children.Add(line);
-            }
+            // the mask as a small picture: strokes that take away cut out of what is under them
+            const int Cells = 320;
+            var cw = r.W >= r.H ? Cells : Math.Max((int)(Cells * r.W / r.H), 1);
+            var ch = r.W >= r.H ? Math.Max((int)(Cells * r.H / r.W), 1) : Cells;
+            var bmp = new WriteableBitmap(cw, ch);
+            using (var stream = bmp.PixelBuffer.AsStream()) { var bytes = BrushRaster.Bgra(a, cw, ch); stream.Write(bytes, 0, bytes.Length); }
+            var overlay = new Microsoft.UI.Xaml.Controls.Image { Source = bmp, Width = r.W, Height = r.H, Stretch = Stretch.Fill, IsHitTestVisible = false };
+            Canvas.SetLeft(overlay, r.X);
+            Canvas.SetTop(overlay, r.Y);
+            MaskCanvas.Children.Add(overlay);
             return;
         }
         var c = hs[a.Ellipse ? "center" : "anchor"];

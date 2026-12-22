@@ -1023,3 +1023,35 @@ public class ErrorLogTests
         finally { try { Directory.Delete(Path.GetDirectoryName(ErrorLog.File)!, true); } catch (IOException) { } ErrorLog.File = old; }
     }
 }
+
+public class BrushRasterTests
+{
+    [Fact]
+    public void AnErasingStrokeCutsOutWhatIsUnderIt()
+    {
+        var a = new LocalAdjustment(1, false, true) { BrushSize = 0.1 };
+        a.BeginStroke(); a.Points.AddRange([(0.1, 0.5), (0.9, 0.5)]);
+        a.BeginStroke(true); a.Points.AddRange([(0.5, 0.3), (0.5, 0.7)]);
+        var c = BrushRaster.Coverage(a, 100, 100);
+        Assert.Equal(1f, c[50 * 100 + 20]);      // painted, away from the erase
+        Assert.Equal(0f, c[50 * 100 + 50]);      // erased where the second stroke crosses
+        Assert.Equal(0f, c[10 * 100 + 10]);      // never painted
+    }
+
+    [Fact]
+    public void OverlapsGetDarkerOnlyWhenStrengthened()
+    {
+        LocalAdjustment Two(bool strengthen)
+        {
+            var a = new LocalAdjustment(1, false, true) { BrushSize = 0.1, Strengthen = strengthen };
+            a.BeginStroke(); a.Points.Add((0.5, 0.5));
+            a.BeginStroke(); a.Points.Add((0.5, 0.5));
+            return a;
+        }
+        Assert.Equal(1f, BrushRaster.Coverage(Two(false), 100, 100)[50 * 100 + 50]);
+        Assert.Equal(1f, BrushRaster.Coverage(Two(true), 100, 100)[50 * 100 + 50]);       // two halves make a whole
+        var one = new LocalAdjustment(1, false, true) { BrushSize = 0.1, Strengthen = true };
+        one.BeginStroke(); one.Points.Add((0.5, 0.5));
+        Assert.Equal(0.5f, BrushRaster.Coverage(one, 100, 100)[50 * 100 + 50]);
+    }
+}

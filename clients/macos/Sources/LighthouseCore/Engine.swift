@@ -105,7 +105,7 @@ public actor Engine {
             } catch {}
             await self?.finish()
         }
-        _ = try await request(method: "initialize", params: ["capabilities": ["lighthouse": ["changes": true]]])
+        _ = try await request(method: "initialize", params: ["capabilities": ["lighthouse": ["changes": true, "progress": true]]])
     }
 
     /// Run a tool. A tool that fails is a result with `isError` set; this throws
@@ -152,7 +152,16 @@ public actor Engine {
     /// "styles", "history", or "external" for another process's edit).
     public nonisolated(unsafe) var onChange: (@Sendable ([String]) -> Void)?
 
+    /// How far a long job has got: its name (`import_images`) and a fraction from 0 to 1. Called on a background thread.
+    public nonisolated(unsafe) var onProgress: (@Sendable (String, Double) -> Void)?
+
     private func handle(line: String) {
+        if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+           note["method"] as? String == "notifications/lighthouse/progress" {
+            let p = note["params"] as? [String: Any]
+            onProgress?(p?["what"] as? String ?? "", (p?["progress"] as? NSNumber)?.doubleValue ?? 0)
+            return
+        }
         if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
            note["method"] as? String == "notifications/lighthouse/changed" {
             let what = ((note["params"] as? [String: Any])?["what"] as? [String]) ?? []

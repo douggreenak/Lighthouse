@@ -109,6 +109,7 @@ final class LibraryModel {
     var showCompanion = false            // the tablet companion sheet
     var mergeRequest: MergeRequest?      // the merge sheet
     var relinkRolls: [RollInfo]?         // the photos-not-found sheet
+    var importFraction = 0.0             // how far the running import has got (0 to 1)
     var relinkAsked = false              // said once per project
     var missingRolls: Set<Int> = []      // folders that cannot be found
     var isMerging = false
@@ -503,6 +504,10 @@ final class LibraryModel {
                     m.alert = Self.engineGoneMessage + (m.crashDetails.isEmpty ? "" : "\n\n" + m.crashDetails)
                 }
             }
+            engine?.onProgress = { what, fraction in
+                guard what == "import_images" else { return }
+                Task { @MainActor in LibraryModel.shared.importFraction = fraction }
+            }
             engine?.onChange = { what in
                 if what.contains("external") { Task { @MainActor in LibraryModel.shared.externalChange() } }
             }
@@ -663,6 +668,7 @@ final class LibraryModel {
     func importItems(_ urls: [URL]) async {
         guard let engine else { return }
         importing = true
+        importFraction = 0
         var files: [String] = []
         for url in urls {
             var isDir: ObjCBool = false

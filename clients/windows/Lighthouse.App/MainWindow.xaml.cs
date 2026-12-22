@@ -138,6 +138,10 @@ public sealed partial class MainWindow : Window
             _engine = await EngineClient.StartAsync(_configDir);
             WatchCards();
             _engine.Stopped += () => DispatcherQueue.TryEnqueue(() => _ = EngineStoppedAsync());
+            _engine.Progress += (what, fraction) =>
+            {
+                if (what == "import_images") DispatcherQueue.TryEnqueue(() => CountText.Text = $"Importing… {(int)Math.Round(fraction * 100)}%");
+            };
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
@@ -900,6 +904,7 @@ public sealed partial class MainWindow : Window
         var files = await picker.PickMultipleFilesAsync();
         if (files is null || files.Count == 0 || _engine is null) return;
         BusyBegin();
+        CountText.Text = "Importing…";
         try
         {
             var r = await _engine.CallAsync("import_images", new JsonObject { ["paths"] = new JsonArray(files.Select(f => (JsonNode)f.Path).ToArray()) });

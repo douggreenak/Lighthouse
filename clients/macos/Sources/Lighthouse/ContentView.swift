@@ -259,7 +259,7 @@ struct ContentView: View {
         .safeAreaInset(edge: .top, spacing: 0) { FilterBar() }
         .searchable(text: $library.filter.text, placement: .toolbar, prompt: "Search file names")
         .navigationTitle(title)
-        .navigationSubtitle(library.importing ? "Importing…" : (library.exportStatus ?? subtitle(n)))
+        .navigationSubtitle(library.importing ? (library.importFraction > 0 ? "Importing… \(Int((library.importFraction * 100).rounded()))%" : "Importing…") : (library.exportStatus ?? subtitle(n)))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { library.closeProject() } label: { Label("Projects", systemImage: "square.grid.2x2") }
