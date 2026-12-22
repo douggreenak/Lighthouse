@@ -56,6 +56,7 @@ class MaskOverlay(Gtk.DrawingArea):
         self.gesture.connect("drag-begin", self._begin)
         self.gesture.connect("drag-update", self._update)
         self.gesture.connect("drag-end", self._end)
+        self.gesture.connect("cancel", self._cancelled)       # the window manager or another control took the press away
         # the brush's circles follow the pointer; this too sits on the container, as the overlay takes no input
         self.pointer = None
         self._erase = False           # Alt is held: the next stroke takes away from the mask
@@ -84,7 +85,10 @@ class MaskOverlay(Gtk.DrawingArea):
         was = self.pointer is not None
         self.pointer = (x, y)
         try:
-            self._erase = bool(c.get_current_event_state() & Gdk.ModifierType.ALT_MASK)
+            state = c.get_current_event_state()
+            self._erase = bool(state & Gdk.ModifierType.ALT_MASK)
+            if self._grab is not None and not state & Gdk.ModifierType.BUTTON1_MASK:
+                self._abort()          # the button came up without GTK telling us (Alt+drag is a window move on many desktops)
         except (AttributeError, TypeError):
             pass
         if self._brush() is not None:
@@ -173,7 +177,25 @@ class MaskOverlay(Gtk.DrawingArea):
                                     max(BRUSH_STEP_PX, self.brush_px(a.shape) * 0.1)))
         self._raw = []
 
+    def _abort(self):
+        """A drag that ended without `drag-end`: close the stroke as a release would, so the next press starts clean."""
+        if self._grab is None and not self._raw:
+            return
+        a = self.get_adjustment()
+        if self._grab == "paint" and a is not None and a.shape["type"] == "brush":
+            self._finish(a)
+        self._raw = []
+        was, self._grab = self._grab, None
+        self.queue_draw()
+        if was is not None:
+            self.moved()
+            self.released()
+
+    def _cancelled(self, *_a):
+        self._abort()
+
     def _begin(self, gesture, x, y):
+        self._abort()                  # whatever an earlier press left behind is over
         if self.pick is not None:
             rect = self._rect()
             if rect[2] > 0 and rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3]:
@@ -217,6 +239,9 @@ class MaskOverlay(Gtk.DrawingArea):
     def _update(self, _g, dx, dy):
         a = self.get_adjustment()
         if a is None or self._grab is None:
+            return
+        if self._grab == "paint" and a.shape["type"] != "brush":
+            self._abort()              # the selected mask changed under the drag
             return
         if self._grab == "paint":
             for qx, qy in self._samples(_g, self._start[0] + dx, self._start[1] + dy):

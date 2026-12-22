@@ -12,7 +12,7 @@ public static partial class DevelopTable
         {
             new("White balance", new DevParam[]
             {
-                new("Temp", "channelmixerrgb", "temperature", 2000.0, 11000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
+                new("Temp", "channelmixerrgb", "rel_temperature", 2000.0, 11000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
             }),
             new("Tone", new DevParam[]
             {
@@ -182,10 +182,17 @@ public static partial class DevelopTable
         ["channelmixerrgb"] = new() { ["illuminant"] = "DT_ILLUMINANT_D" },
     };
 
+    // fields written with the sliders but not checked when reading history back
+    public static readonly Dictionary<string, Dictionary<string, double>> Extra = new()
+    {
+        ["vignette"] = new() { ["saturation"] = 0.0 },
+        ["toneequal"] = new() { ["smoothing"] = 0.6 },
+    };
+
     // what a slider does, in a sentence, by its key (the tool-tip)
     public static readonly Dictionary<string, string> Hints = new()
     {
-        ["channelmixerrgb.temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). The middle is the daylight white point",
+        ["channelmixerrgb.rel_temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         ["exposure.exposure"] = "The overall brightness, in stops: +1 makes everything twice as bright",
         ["colorbalancergb.contrast"] = "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
         ["shadhi.highlights"] = "Negative recovers detail in the brightest areas, positive brightens them",

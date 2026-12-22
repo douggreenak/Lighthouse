@@ -68,7 +68,7 @@ public enum Develop {
     }
 
     private static let hints: [String: String] = [
-        "channelmixerrgb.temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). The middle is the daylight white point",
+        "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
         "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
         "shadhi.highlights": "Negative recovers detail in the brightest areas, positive brightens them",
@@ -85,7 +85,7 @@ public enum Develop {
     public static let sections: [DevSection] = [
         DevSection(id: "basic", title: "Basic", symbol: "slider.horizontal.3", groups: [
             DevGroup("White balance", [
-                P("Temp", "channelmixerrgb", "temperature", 2000, 11000, step: 50, neutral: 6500,
+                P("Temp", "channelmixerrgb", "rel_temperature", 2000, 11000, step: 50, neutral: 6500,
                   unit: " K", signed: false),
             ]),
             DevGroup("Tone", [
@@ -229,6 +229,16 @@ public enum Develop {
         "channelmixerrgb": ["illuminant": "DT_ILLUMINANT_D"],
     ]
 
+    /// Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like the Temp
+    /// slider: an import carries it under this key (no slider has it) and `stack(for:)` sets the daylight temperature as given.
+    public static let absTemperature = "channelmixerrgb.temperature"
+
+    /// Fields written with the sliders but not checked when reading history back (an older edit has the module's own value there).
+    public static let extra: [String: [String: Double]] = [
+        "vignette": ["saturation": 0],
+        "toneequal": ["smoothing": 0.6],
+    ]
+
     public static let allParams: [DevParam] = sections.flatMap(\.params)
     private static let byKey: [String: DevParam] = Dictionary(uniqueKeysWithValues: allParams.map { ($0.key, $0) })
     private static let ops: [String] = {
@@ -269,11 +279,20 @@ public enum Develop {
             if edited {
                 var params: [String: Any] = [:]
                 for (k, v) in fixed[op] ?? [:] { params[k] = v }
+                for (k, v) in extra[op] ?? [:] { params[k] = v }
                 for p in mine { params[p.field] = (values[p.key] ?? p.neutral) * p.factor + p.offset }
                 stack.append(["operation": op, "params": params])
             } else if activeOps.contains(op) {
                 stack.append(["operation": op, "enabled": false])
             }
+        }
+        if let t = values[absTemperature],
+           !stack.contains(where: { $0["operation"] as? String == "channelmixerrgb" && ($0["enabled"] as? Bool ?? true) }) {
+            stack.removeAll { $0["operation"] as? String == "channelmixerrgb" }
+            var params: [String: Any] = [:]
+            for (k, v) in fixed["channelmixerrgb"] ?? [:] { params[k] = v }
+            params["temperature"] = t
+            stack.append(["operation": "channelmixerrgb", "params": params])
         }
         return stack
     }

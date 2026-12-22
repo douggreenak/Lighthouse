@@ -44,7 +44,6 @@ public static partial class Lightroom
         ["PostCropVignetteFeather"] = ("vignette.falloff_scale", 1),
         ["GrainAmount"] = ("grain.strength", 1),
         ["GrainSize"] = ("grain.scale", 0.3),          // Lightroom 0-100, here 1-30
-        ["Temperature"] = ("channelmixerrgb.temperature", 1),
         ["HueAdjustmentRed"] = ("colorequal.hue_red", 1),
         ["HueAdjustmentOrange"] = ("colorequal.hue_orange", 1),
         ["HueAdjustmentYellow"] = ("colorequal.hue_yellow", 1),
@@ -278,10 +277,15 @@ public static partial class Lightroom
             if (Bookkeeping.Contains(name) || name.StartsWith("Camera") || name.StartsWith("Lens")
                 || name.StartsWith("Crop") || name.StartsWith("Orientation")) continue;
             var n = Number(raw);
+            if (name == "Temperature")
+            {
+                if (n is { } kelvin && kelvin >= 2000) values[DevelopTable.AbsTemperature] = Math.Max(2000, Math.Min(11000, kelvin));   // absolute Kelvin, on a raw photo
+                else if (n is not null) unmapped.Add(name);                                                                           // a relative value on a non-raw photo
+                continue;
+            }
             if (Map.TryGetValue(name, out var target) && n is { } num)
             {
                 if (!table.TryGetValue(target.Key, out var slider)) { unmapped.Add(name); continue; }
-                if (name == "Temperature" && num < 2000) { unmapped.Add(name); continue; }   // relative on a non-raw photo
                 var v = Math.Max(slider.Lo, Math.Min(slider.Hi, num * target.Scale));
                 if (v != slider.Neutral) values[target.Key] = v;
             }

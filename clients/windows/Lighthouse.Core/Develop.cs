@@ -96,6 +96,8 @@ public static partial class DevelopTable
                 var ps = new JsonObject();
                 if (Fixed.TryGetValue(op, out var fixedFields))
                     foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
+                if (Extra.TryGetValue(op, out var extraFields))
+                    foreach (var kv in extraFields) ps[kv.Key] = kv.Value;
                 foreach (var p in mine) ps[p.Field] = Value(p) * p.Factor + p.Offset;
                 stack.Add(new JsonObject { ["operation"] = op, ["params"] = ps });
             }
@@ -104,8 +106,24 @@ public static partial class DevelopTable
                 stack.Add(new JsonObject { ["operation"] = op, ["enabled"] = false });
             }
         }
+        if (values.TryGetValue(AbsTemperature, out var abs)
+            && !stack.Any(e => e!["operation"]!.GetValue<string>() == "channelmixerrgb" && (e["enabled"]?.GetValue<bool>() ?? true)))
+        {
+            for (var i = stack.Count - 1; i >= 0; i--)
+                if (stack[i]!["operation"]!.GetValue<string>() == "channelmixerrgb") stack.RemoveAt(i);
+            var ps = new JsonObject();
+            if (Fixed.TryGetValue("channelmixerrgb", out var fixedFields))
+                foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
+            ps["temperature"] = abs;
+            stack.Add(new JsonObject { ["operation"] = "channelmixerrgb", ["params"] = ps });
+        }
         return stack;
     }
+
+    /// <summary>Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like
+    /// the Temp slider: an import carries it under this key (no slider has it) and <see cref="StackFor"/> sets the daylight
+    /// temperature as given.</summary>
+    public const string AbsTemperature = "channelmixerrgb.temperature";
 
     public static bool IsEdited(DevSection section, IReadOnlyDictionary<string, double> values) =>
         section.Params.Any(p => !p.IsNeutral(values.TryGetValue(p.Key, out var v) ? v : p.Neutral));

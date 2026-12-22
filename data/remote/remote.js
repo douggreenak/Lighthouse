@@ -315,6 +315,8 @@
       if (any) {
         var params = {}, fx = LH_FIXED[op], f;
         if (fx) { for (f in fx) { if (fx.hasOwnProperty(f)) { params[f] = fx[f]; } } }
+        var ex = LH_EXTRA[op];
+        if (ex) { for (f in ex) { if (ex.hasOwnProperty(f)) { params[f] = ex[f]; } } }
         for (j = 0; j < mine.length; j++) {
           var val = v[mine[j].key]; if (val === undefined) { val = mine[j].neutral; }
           params[mine[j].field] = val * mine[j].factor + mine[j].offset;

@@ -248,6 +248,7 @@ struct CenterSlider: View {
     let onEnd: () -> Void
     let onStep: (Double) -> Void
     @State private var active = false
+    @GestureState private var held = false      // resets by itself when the drag is cancelled, which `onEnded` never hears of
 
     private let thumb: CGFloat = 18
 
@@ -267,6 +268,7 @@ struct CenterSlider: View {
             .frame(height: 22)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($held) { _, state, _ in state = true }
                 .onChanged { g in
                     if !active { active = true; onBegin() }
                     var v = range.lowerBound + Double((g.location.x - thumb / 2) / (w - thumb)) * span
@@ -275,7 +277,8 @@ struct CenterSlider: View {
                     else if step > 0 { v = (v / step).rounded() * step }
                     if v != value { onChange(min(max(v, range.lowerBound), range.upperBound)) }
                 }
-                .onEnded { _ in active = false; onEnd() })
+                .onEnded { _ in if active { active = false; onEnd() } })
+            .onChange(of: held) { _, down in if !down && active { active = false; onEnd() } }     // a cancelled drag ends here
         }
         .frame(height: 22)
         .accessibilityElement()

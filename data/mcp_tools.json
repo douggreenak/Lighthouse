@@ -108,7 +108,7 @@
                 "type": "string"
               },
               "params": {
-                "description": "field name -> value, encoded exactly as encode_params does: a number outside the field's introspected min/max is rejected, not clamped",
+                "description": "field name -> value, encoded exactly as encode_params does: a number outside the field's introspected min/max is rejected, not clamped. Two exceptions, matching what get_history reports: exposure.exposure in instance 0 is relative to the picture's own default (0 is as imported; a raw file's +0.7 EV lift is added by the engine), and channelmixerrgb takes rel_temperature, a white balance where 6500 is the picture as shot",
                 "type": "object"
               },
               "blob_hex": {

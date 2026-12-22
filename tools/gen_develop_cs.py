@@ -65,6 +65,13 @@ def generate():
         inner = ", ".join("[%s] = %s" % (string(k), string(v)) for k, v in fields.items())
         out.append("        [%s] = new() { %s }," % (string(op), inner))
     out += ["    };", "",
+            "    // fields written with the sliders but not checked when reading history back",
+            "    public static readonly Dictionary<string, Dictionary<string, double>> Extra = new()",
+            "    {"]
+    for op, fields in d.EXTRA.items():
+        inner = ", ".join("[%s] = %s" % (string(k), num(v)) for k, v in fields.items())
+        out.append("        [%s] = new() { %s }," % (string(op), inner))
+    out += ["    };", "",
             "    // what a slider does, in a sentence, by its key (the tool-tip)",
             "    public static readonly Dictionary<string, string> Hints = new()", "    {"]
     for k, v in d.HINTS.items():

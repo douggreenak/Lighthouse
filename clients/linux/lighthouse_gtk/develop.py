@@ -62,7 +62,7 @@ S = Slider
 SECTIONS = (
     Section("basic", "Basic", "preferences-system-symbolic", (
         _g("White balance",
-           S("Temp", "channelmixerrgb", "temperature", 2000, 11000, 50, 6500,
+           S("Temp", "channelmixerrgb", "rel_temperature", 2000, 11000, 50, 6500,
              unit=" K", signed=False)),
         _g("Tone",
            S("Exposure", "exposure", "exposure", -5, 5, 0.05, unit=" EV", decimals=2),
@@ -187,7 +187,17 @@ SECTIONS = (
 # when reading history back (an auto-applied color calibration is not)
 FIXED = {"channelmixerrgb": {"illuminant": "DT_ILLUMINANT_D"}}
 
+# fields written with the sliders so a module does only what its sliders say, but not checked when reading history back
+# (an older edit has the module's own value there). The vignette's own default also drains the colour from the corners,
+# and the tone equalizer's own width makes a band reach across the whole range, with the opposite sign beyond its
+# neighbours: a narrower one keeps "Blacks" to the blacks.
+EXTRA = {"vignette": {"saturation": 0.0}, "toneequal": {"smoothing": 0.6}}
+
 ALL = tuple(s for sec in SECTIONS for s in sec.sliders)
+
+# Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like the Temp
+# slider: an import carries it under this key (no slider has it) and `stack_for` sets the daylight temperature as given
+ABS_TEMPERATURE = "channelmixerrgb.temperature"
 _OPS = tuple(dict.fromkeys(s.op for s in ALL))
 
 
@@ -229,12 +239,17 @@ def stack_for(values, active_ops=()):
     for op in _OPS:
         mine = [s for s in ALL if s.op == op]
         if any(not s.is_neutral(values.get(s.key, s.neutral)) for s in mine):
-            params = dict(FIXED.get(op, {}))
+            params = dict(FIXED.get(op, {}), **EXTRA.get(op, {}))
             for s in mine:
                 params[s.field] = values.get(s.key, s.neutral) * s.factor + s.offset
             stack.append({"operation": op, "params": params})
         elif op in active_ops:
             stack.append({"operation": op, "enabled": False})
+    t = values.get(ABS_TEMPERATURE)
+    if t is not None and not any(e["operation"] == "channelmixerrgb" and e.get("enabled", True) for e in stack):
+        stack = [e for e in stack if e["operation"] != "channelmixerrgb"]
+        stack.append({"operation": "channelmixerrgb",
+                      "params": dict(FIXED["channelmixerrgb"], temperature=float(t))})
     return stack
 
 
@@ -248,7 +263,7 @@ def ops_in_stack(stack):
 
 # what a slider does, in a sentence: the tool-tip. The same words as the macOS table
 HINTS = {
-    "channelmixerrgb.temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). The middle is the daylight white point",
+    "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
     "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
     "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
     "shadhi.highlights": "Negative recovers detail in the brightest areas, positive brightens them",

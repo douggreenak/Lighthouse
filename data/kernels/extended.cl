@@ -402,10 +402,11 @@ splittoning (read_only image2d_t in, write_only image2d_t out, const int width, 
     hsl.y = hsl.z < balance ? shadow_saturation : highlight_saturation;
     const float ra = hsl.z < balance ? clipf(2.0f*fabs(-balance + compress + hsl.z))
                                      : clipf(2.0f*fabs(-balance - compress + hsl.z));
+    const float fade = fmin(hsl.y * 5.0f, 1.0f);       // no saturation, no tint (see splittoning.c)
 
     float4 mixrgb = HSL_2_RGB(hsl);
 
-    pixel.xyz = clamp(pixel * (1.0f - ra) + mixrgb * ra, (float4)0.0f, (float4)1.0f).xyz;
+    pixel.xyz = clamp(pixel * (1.0f - ra * fade) + mixrgb * (ra * fade), (float4)0.0f, (float4)1.0f).xyz;
   }
 
   write_imagef (out, (int2)(x, y), pixel);

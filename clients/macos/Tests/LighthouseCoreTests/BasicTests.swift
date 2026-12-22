@@ -45,10 +45,31 @@ final class DevelopTests: XCTestCase {
     func testWhiteBalanceCarriesItsIlluminantAndIsNeutralAt6500() {
         var v = Develop.neutralValues()
         XCTAssertTrue(Develop.stack(for: v).isEmpty)
-        v["channelmixerrgb.temperature"] = 9000
+        v["channelmixerrgb.rel_temperature"] = 9000
         let p = Develop.stack(for: v)[0]["params"] as! [String: Any]
         XCTAssertEqual(p["illuminant"] as? String, "DT_ILLUMINANT_D")
-        XCTAssertEqual(p["temperature"] as? Double, 9000)
+        XCTAssertEqual(p["rel_temperature"] as? Double, 9000)
+    }
+
+    func testLightroomsAbsoluteTemperatureIsSetAsGivenAndASliderTakesOverFromIt() {
+        var v = Develop.neutralValues()
+        v[Develop.absTemperature] = 5200
+        var stack = Develop.stack(for: v)
+        var p = stack[0]["params"] as! [String: Any]
+        XCTAssertEqual(p["temperature"] as? Double, 5200)
+        XCTAssertNil(p["rel_temperature"])
+        v["channelmixerrgb.rel_temperature"] = 7000
+        stack = Develop.stack(for: v)
+        XCTAssertEqual(stack.count, 1)
+        p = stack[0]["params"] as! [String: Any]
+        XCTAssertEqual(p["rel_temperature"] as? Double, 7000)
+    }
+
+    func testTheVignetteDoesNotAlsoDrainTheColour() {
+        var v = Develop.neutralValues()
+        v["vignette.brightness"] = -50
+        let p = Develop.stack(for: v)[0]["params"] as! [String: Any]
+        XCTAssertEqual(p["saturation"] as? Double, 0)
     }
 
     func testCropIsNeutralOnlyWhenItCoversTheImage() {
@@ -73,7 +94,7 @@ final class DevelopTests: XCTestCase {
         XCTAssertEqual(v["exposure.black"]!, 50, accuracy: 1e-6)
         XCTAssertEqual(v["shadhi.shadows"], 0)          // disabled reads as neutral
         XCTAssertEqual(v["colorbalancergb.contrast"]!, 30, accuracy: 1e-6)
-        XCTAssertEqual(v["channelmixerrgb.temperature"], 6500)
+        XCTAssertEqual(v["channelmixerrgb.rel_temperature"], 6500)
     }
 
     func testEveryParameterKeyIsUnique() {
@@ -82,7 +103,7 @@ final class DevelopTests: XCTestCase {
 
     func testDisplay() {
         XCTAssertEqual(Develop.param("exposure.exposure")!.show(0.5), "+0.50 EV")
-        XCTAssertEqual(Develop.param("channelmixerrgb.temperature")!.show(5500), "5500 K")
+        XCTAssertEqual(Develop.param("channelmixerrgb.rel_temperature")!.show(5500), "5500 K")
         XCTAssertEqual(Develop.param("colorbalancergb.shadows_H")!.show(200), "200°")
     }
 }

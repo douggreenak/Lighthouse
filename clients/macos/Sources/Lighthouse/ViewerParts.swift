@@ -230,6 +230,7 @@ struct UpdateSheet: View {
 /// `MaskGeometry`; a press that misses every handle passes through to the picture.
 struct MaskOverlay: View {
     @State private var painting = false     // a stroke is being painted
+    @GestureState private var held = false  // the press is still down; it resets by itself when a drag is cancelled, which `onEnded` never hears of
     @Bindable var model: EditorModel
     let imageSize: CGSize   // only its shape is used
     var body: some View {
@@ -255,6 +256,7 @@ struct MaskOverlay: View {
                         Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
                             .position(x: rect.midX, y: rect.midY)
                             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mask"))
+                                .updating($held) { _, state, _ in state = true }
                                 .onChanged { v in
                                     guard let cur = model.shownMask else { return }
                                     var moved = cur
@@ -265,6 +267,7 @@ struct MaskOverlay: View {
                                     if MaskGeometry.paint(&moved, at: v.location, in: rect) { model.editLocal(cur.k) { $0 = moved } }
                                 }
                                 .onEnded { _ in painting = false })
+                            .onChange(of: held) { _, down in if !down { painting = false } }     // a cancelled drag: the next press is a new stroke
                             .accessibilityLabel("Paint the brush stroke on the photo")
                     }
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture

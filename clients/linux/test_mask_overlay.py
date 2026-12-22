@@ -74,6 +74,30 @@ class App(Adw.Application):
             from gi.repository import Gdk
             paint = Gtk_snapshot(w)
             paint.save_to_png(shot)
+        # a brush whose release never arrives (a cancelled gesture, Alt+drag taken by the window manager) must not stay stuck
+        ed.local_panel._add("brush")
+        pump(800)
+        b = ed.local_panel.selected
+        assert b.kind == "brush", b.kind
+        rect = mv._rect()
+        cx, cy = rect[0] + rect[2] / 2, rect[1] + rect[3] / 2
+        mv._begin(mv.gesture, cx, cy)
+        mv._update(mv.gesture, 40, 10)
+        assert mv._grab == "paint" and len(b.shape["points"]) > 3
+        mv._cancelled()                                              # the press is taken away
+        assert mv._grab is None and mv._raw == [], (mv._grab, mv._raw)
+        before = len(b.shape["points"])
+        mv._begin(mv.gesture, cx - 80, cy + 60)                      # painting works again, as a new stroke
+        mv._update(mv.gesture, 30, 0)
+        mv._end()
+        assert len(b.shape["points"]) > before + 3 and mv._grab is None
+        mv._begin(mv.gesture, cx, cy - 50)                           # a press that never gets its release, then a new press
+        mv._update(mv.gesture, 20, 0)
+        assert mv._grab == "paint"
+        mv._begin(mv.gesture, cx + 90, cy + 40)
+        assert mv._grab == "paint" and len(mv._raw) == 1, mv._raw     # the old stroke was closed, a fresh one began
+        mv._end()
+        assert mv._grab is None
         print("mask overlay ok")
         w.close_editor()
         self.quit()

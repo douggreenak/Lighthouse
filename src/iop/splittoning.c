@@ -179,7 +179,8 @@ void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *c
       dt_aligned_pixel_t mixrgb;
       hsl2rgb(mixrgb, shadow_hue, shadow_saturation, l);
 
-      const float ra = CLIP((balance - compress - l) * 2.0f);
+      // a tint of no saturation is no tint: fade the effect out below 20% instead of toning toward plain grey
+      const float ra = CLIP((balance - compress - l) * 2.0f) * fminf(shadow_saturation * 5.0f, 1.0f);
       const float la = (1.0f - ra);
 
       dt_aligned_pixel_t toned;
@@ -192,7 +193,7 @@ void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *c
       dt_aligned_pixel_t mixrgb;
       hsl2rgb(mixrgb, highlight_hue, highlight_saturation, l);
 
-      const float ra = CLIP((l - (balance + compress)) * 2.0f);
+      const float ra = CLIP((l - (balance + compress)) * 2.0f) * fminf(highlight_saturation * 5.0f, 1.0f);
       const float la = (1.0f - ra);
 
       dt_aligned_pixel_t toned;

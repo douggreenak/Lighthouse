@@ -36,7 +36,6 @@ public enum Lightroom {
         "PostCropVignetteFeather": ("vignette.falloff_scale", 1),
         "GrainAmount": ("grain.strength", 1),
         "GrainSize": ("grain.scale", 0.3),          // Lightroom 0-100, here 1-30
-        "Temperature": ("channelmixerrgb.temperature", 1),
         "HueAdjustmentRed": ("colorequal.hue_red", 1),
         "HueAdjustmentOrange": ("colorequal.hue_orange", 1),
         "HueAdjustmentYellow": ("colorequal.hue_yellow", 1),
@@ -271,9 +270,13 @@ public enum Lightroom {
             if bookkeeping.contains(name) || ["Camera", "Lens", "Crop", "Orientation"].contains(where: name.hasPrefix) { continue }
             if curveNames.contains(name), parseCurve(raw) != nil { continue }   // carried over by toCurves
             let n = number(raw)
+            if name == "Temperature" {
+                if let num = n, num >= 2000 { values[Develop.absTemperature] = max(2000, min(11000, num)) }   // absolute Kelvin, on a raw photo
+                else if n != nil { unmapped.insert(name) }                                                    // a relative value on a non-raw photo
+                continue
+            }
             if let target = map[name], let num = n {
                 guard let slider = Develop.param(target.key) else { unmapped.insert(name); continue }
-                if name == "Temperature", num < 2000 { unmapped.insert(name); continue }   // relative on a non-raw photo
                 let v = max(slider.lo, min(slider.hi, num * target.scale))
                 if v != slider.neutral { values[target.key] = v }
             } else if raw == "false" || (n != nil && n == (untouched[name] ?? 0)) {

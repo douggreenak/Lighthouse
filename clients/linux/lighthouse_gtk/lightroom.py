@@ -8,6 +8,8 @@ masks, calibration) is returned by name instead of being dropped silently.
 """
 import re
 
+from .develop import ABS_TEMPERATURE
+
 # Lightroom setting -> (slider key, scale). Same units on both sides unless scaled.
 MAP = {
     "Exposure2012": ("exposure.exposure", 1),
@@ -39,7 +41,6 @@ MAP = {
     "PostCropVignetteFeather": ("vignette.falloff_scale", 1),
     "GrainAmount": ("grain.strength", 1),
     "GrainSize": ("grain.scale", 0.3),          # Lightroom 0-100, here 1-30
-    "Temperature": ("channelmixerrgb.temperature", 1),
     "HueAdjustmentRed": ("colorequal.hue_red", 1),
     "HueAdjustmentOrange": ("colorequal.hue_orange", 1),
     "HueAdjustmentYellow": ("colorequal.hue_yellow", 1),
@@ -220,14 +221,17 @@ def to_values(crs, table):
         if name in BOOKKEEPING or name.startswith(("Camera", "Lens", "Crop", "Orientation")):
             continue
         n = _number(raw)
+        if name == "Temperature":
+            if n is not None and n >= 2000:       # absolute Kelvin, on a raw photo
+                values[ABS_TEMPERATURE] = max(2000.0, min(11000.0, n))
+            elif n is not None:
+                unmapped.append(name)            # a relative value on a non-raw photo
+            continue
         if name in MAP and n is not None:
             key, scale = MAP[name]
             s = table.get(key)
             if s is None:
                 unmapped.append(name)
-                continue
-            if name == "Temperature" and n < 2000:
-                unmapped.append(name)            # a relative value on a non-raw photo
                 continue
             v = max(s.lo, min(s.hi, n * scale))
             if v != s.neutral:

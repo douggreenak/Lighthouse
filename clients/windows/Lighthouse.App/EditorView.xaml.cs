@@ -1208,7 +1208,13 @@ public sealed partial class EditorView : UserControl
 
     private void OnPanMove(object sender, PointerRoutedEventArgs e)
     {
-        if (_maskGrab is not null) { MaskMove(e); return; }
+        if (_maskGrab is not null)
+        {
+            // the button came up without a release reaching us: end the stroke so the next press starts clean
+            if (!e.GetCurrentPoint(Scroller).Properties.IsLeftButtonPressed) { MaskEnd(e); return; }
+            MaskMove(e);
+            return;
+        }
         if (!_panning) return;
         var p = e.GetCurrentPoint(Scroller).Position;
         Scroller.ChangeView(_panOffset.H - (p.X - _panFrom.X), _panOffset.V - (p.Y - _panFrom.Y), null, true);

@@ -40,6 +40,7 @@
 #include "views/view.h"
 #include "common/introspection.h"
 #include "common/iop_order.h"
+#include "common/illuminants.h"
 #include "common/history.h"
 #include "common/styles.h"
 #include "common/tags.h"
@@ -440,8 +441,61 @@ char *dt_bridge_module_schema_json(const char *op, char **err)
 }
 
 // write a { field: value, ... } object for all scalar fields of `blob`
+// the colour temperature of the picture as it was shot, in K: what the white balance has to be set to for the
+// color calibration module to leave the picture alone. A picture without camera coefficients (a JPEG, a PNG)
+// has the pipeline's own white, D50 at 5003 K.
+static float _as_shot_cct(const dt_image_t *img)
+{
+  float x = 0.f, y = 0.f;
+  if(img && dt_image_is_raw(img))
+  {
+    const dt_aligned_pixel_t ratios = { 1.f, 1.f, 1.f, 1.f };
+    if(find_illuminant_xy_from_as_shot_coeffs(img, ratios, &x, &y))
+    {
+      const float t = xy_to_CCT(x, y);
+      if(isfinite(t)) return CLAMP(t, 2000.f, 25000.f);
+    }
+  }
+  return 5003.f;
+}
+
+// the exposure a module starts with on this picture: the scene-referred workflow lifts a raw file by 0.7 EV (plus what a
+// DNG asks for) in the first instance, which is what the unedited picture looks like. Same rule as exposure.c reload_defaults.
+static float _default_exposure(const dt_image_t *img, const int multi_priority)
+{
+  if(img && multi_priority == 0 && dt_image_is_rawprepare_supported(img) && dt_is_scene_referred())
+    return (dt_image_is_monochrome(img) ? 0.0f : 0.7f) + img->dng_baseline_exposure;
+  return 0.0f;
+}
+
+// what a history item needs to say its fields the way the clients' sliders do
+typedef struct
+{
+  float as_shot;                // _as_shot_cct, or 0 for none
+  float exposure_default;       // _default_exposure of the first instance
+  int multi_priority;
+  gboolean valid;
+} _slider_ctx_t;
+
+// "rel_temperature" is the temperature slider of the clients: 6500 means the picture as shot, and a step up or down
+// warms or cools it by the same amount (in mired, the scale the eye follows) as a step in daylight Kelvin would from 6500
+#define REL_TEMPERATURE_NEUTRAL 6500.0
+
+static double _rel_to_abs_temperature(const double rel, const float as_shot)
+{
+  const double mired = 1e6 / as_shot + 1e6 / rel - 1e6 / REL_TEMPERATURE_NEUTRAL;
+  return CLAMP(mired > 0.0 ? 1e6 / mired : 25000.0, 1667.0, 25000.0);
+}
+
+static double _abs_to_rel_temperature(const double abs_k, const float as_shot)
+{
+  const double mired = 1e6 / REL_TEMPERATURE_NEUTRAL + 1e6 / abs_k - 1e6 / as_shot;
+  return CLAMP(mired > 0.0 ? 1e6 / mired : 25000.0, 100.0, 100000.0);
+}
+
+// with `as_shot` (> 0, see _as_shot_cct), a color calibration set to a daylight temperature also reports that temperature as "rel_temperature"
 static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
-                                 JsonBuilder *b)
+                                 JsonBuilder *b, const _slider_ctx_t *ctx)
 {
   dt_introspection_field_t *lin = so->get_introspection_linear();
   json_builder_begin_object(b);
@@ -453,6 +507,26 @@ static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
     if(!p) continue;
     json_builder_set_member_name(b, f->header.field_name);
     _add_value(b, f, p);
+  }
+  if(ctx && ctx->valid && !g_strcmp0(so->op, "exposure"))
+  {
+    // the exposure is reported relative to the picture's own default (see _default_exposure): 0 is as imported
+    const float *exposure = so->get_p((void *)blob, "exposure");
+    if(exposure && ctx->multi_priority == 0)
+    {
+      json_builder_set_member_name(b, "exposure");
+      json_builder_add_double_value(b, *exposure - ctx->exposure_default);
+    }
+  }
+  if(ctx && ctx->valid && ctx->as_shot > 0.f && !g_strcmp0(so->op, "channelmixerrgb"))
+  {
+    const int *illuminant = so->get_p((void *)blob, "illuminant");
+    const float *temperature = so->get_p((void *)blob, "temperature");
+    if(illuminant && temperature && *illuminant == DT_ILLUMINANT_D && *temperature > 0.f)
+    {
+      json_builder_set_member_name(b, "rel_temperature");
+      json_builder_add_double_value(b, _abs_to_rel_temperature(*temperature, ctx->as_shot));
+    }
   }
   json_builder_end_object(b);
 }
@@ -492,7 +566,7 @@ char *dt_bridge_decode_params_json(const char *op, const char *blob_hex, char **
   json_builder_set_member_name(b, "version");
   json_builder_add_int_value(b, intro->params_version);
   json_builder_set_member_name(b, "fields");
-  _write_fields_object(so, blob, b);
+  _write_fields_object(so, blob, b, NULL);
   json_builder_end_object(b);
 
   char *out = _builder_to_string(b);
@@ -1684,7 +1758,7 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
   if(!op) { _seterr(err, "stack entry missing 'operation'"); return FALSE; }
   const int multi_priority = json_object_has_member(entry, "multi_priority")
                      ? (int)json_object_get_int_member(entry, "multi_priority") : 0;
-  const gboolean enabled = json_object_has_member(entry, "enabled")
+  gboolean enabled = json_object_has_member(entry, "enabled")
                      ? json_object_get_boolean_member(entry, "enabled") : TRUE;
 
   dt_iop_module_t *mod = dt_iop_get_module_by_op_priority(dev->iop, op, multi_priority);
@@ -1776,6 +1850,20 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
       _seterr(err, "module '%s' has no introspection for 'params'", op);
       return FALSE;
     }
+    // the clients' temperature slider, in terms of the picture as shot (see _rel_to_abs_temperature)
+    if(fields && !g_strcmp0(op, "channelmixerrgb") && json_object_has_member(fields, "rel_temperature"))
+    {
+      const double rel = json_object_get_double_member(fields, "rel_temperature");
+      json_object_remove_member(fields, "rel_temperature");
+      json_object_set_double_member(fields, "temperature",
+                                    _rel_to_abs_temperature(rel > 0.0 ? rel : REL_TEMPERATURE_NEUTRAL,
+                                                            _as_shot_cct(&dev->image_storage)));
+    }
+    // exposure is given relative to the picture's own default (see _default_exposure)
+    if(fields && !g_strcmp0(op, "exposure") && json_object_has_member(fields, "exposure"))
+      json_object_set_double_member(fields, "exposure",
+                                    json_object_get_double_member(fields, "exposure")
+                                    + _default_exposure(&dev->image_storage, mod->multi_priority));
     // the live block, so setting one field layers onto the image's current
     // values instead of resetting the rest to defaults
     const void *defaults = (mod->params_size == (int32_t)mod->so->get_introspection()->size)
@@ -1814,6 +1902,16 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
   }
   memcpy(mod->params, blob, size);
   g_free(blob);
+  // a client's slider put back at neutral switches its module off. A raw file starts with exposure (the lift) and color
+  // calibration (as-shot white balance) on goes back to its defaults and stays on: switching it off would be a change
+  if(!enabled && mod->multi_priority == 0 && dt_image_is_rawprepare_supported(&dev->image_storage)
+     && (!g_strcmp0(op, "exposure") || !g_strcmp0(op, "channelmixerrgb"))
+     && !json_object_has_member(entry, "params") && !json_object_has_member(entry, "blob_hex")
+     && !json_object_has_member(entry, "mask") && !json_object_has_member(entry, "spots"))
+  {
+    memcpy(mod->params, mod->default_params, mod->params_size);
+    enabled = TRUE;
+  }
   mod->enabled = enabled;
   if(json_object_has_member(entry, "mask"))
   {
@@ -4572,6 +4670,17 @@ char *dt_bridge_get_history_json(int imgid, char **err)
   // made, a different thing entirely
   GList *order_list = dt_ioppr_get_iop_order_list((dt_imgid_t)imgid, FALSE);
 
+  // the picture's own white, for the temperature as the clients show it
+  _slider_ctx_t ctx = { 0.f, 0.f, 0, FALSE };
+  const dt_image_t *imgs = dt_image_cache_get((dt_imgid_t)imgid, 'r');
+  if(imgs)
+  {
+    ctx.as_shot = _as_shot_cct(imgs);
+    ctx.exposure_default = _default_exposure(imgs, 0);
+    ctx.valid = TRUE;
+    dt_image_cache_read_release(imgs);
+  }
+
   JsonBuilder *b = json_builder_new();
   json_builder_begin_array(b);
   while(sqlite3_step(st) == SQLITE_ROW)
@@ -4612,7 +4721,8 @@ char *dt_bridge_get_history_json(int imgid, char **err)
       if(blob && (size_t)blen == intro->size && version == intro->params_version)
       {
         json_builder_set_member_name(b, "fields");
-        _write_fields_object(so, blob, b);
+        ctx.multi_priority = mp;
+        _write_fields_object(so, blob, b, &ctx);
       }
     }
     if(op && !g_strcmp0(op, "rgbcurve") && blob && (size_t)blen >= sizeof(_rgbcurve_head_t))

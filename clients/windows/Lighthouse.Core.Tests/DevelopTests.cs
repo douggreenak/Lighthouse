@@ -49,12 +49,35 @@ public class DevelopTests
     public void NonZeroNeutralDoesNotSwitchTheModuleOn()
     {
         var v = DevelopTable.NeutralValues();
-        Assert.Equal(6500, v["channelmixerrgb.temperature"]);
+        Assert.Equal(6500, v["channelmixerrgb.rel_temperature"]);
         Assert.Empty(DevelopTable.StackFor(v));
-        v["channelmixerrgb.temperature"] = 5000;
+        v["channelmixerrgb.rel_temperature"] = 5000;
         var ps = (JsonObject)Op(DevelopTable.StackFor(v), "channelmixerrgb")["params"]!;
         Assert.Equal("DT_ILLUMINANT_D", ps["illuminant"]!.GetValue<string>());
-        Assert.Equal(5000.0, ps["temperature"]!.GetValue<double>());
+        Assert.Equal(5000.0, ps["rel_temperature"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void LightroomsAbsoluteTemperatureIsSetAsGivenAndASliderTakesOverFromIt()
+    {
+        var v = DevelopTable.NeutralValues();
+        v[DevelopTable.AbsTemperature] = 5200;
+        var stack = DevelopTable.StackFor(v);
+        var ps = (JsonObject)Op(stack, "channelmixerrgb")["params"]!;
+        Assert.Equal(5200.0, ps["temperature"]!.GetValue<double>());
+        Assert.False(ps.ContainsKey("rel_temperature"));
+        v["channelmixerrgb.rel_temperature"] = 7000;
+        stack = DevelopTable.StackFor(v);
+        Assert.Single(stack);
+        Assert.Equal(7000.0, ((JsonObject)Op(stack, "channelmixerrgb")["params"]!)["rel_temperature"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void TheVignetteDoesNotAlsoDrainTheColour()
+    {
+        var v = DevelopTable.NeutralValues();
+        v["vignette.brightness"] = -50;
+        Assert.Equal(0.0, ((JsonObject)Op(DevelopTable.StackFor(v), "vignette")["params"]!)["saturation"]!.GetValue<double>());
     }
 
     [Fact]
@@ -85,7 +108,7 @@ public class DevelopTests
         Assert.Equal(0.0, r["shadhi.shadows"]);              // a disabled module is neutral
         Assert.Equal(0.0, r["colorbalancergb.vibrance"]);    // other instances are ignored
         Assert.Equal(25.0, r["colorbalancergb.contrast"], 9); // engine value / factor
-        Assert.Equal(6500.0, r["channelmixerrgb.temperature"]); // not ours
+        Assert.Equal(6500.0, r["channelmixerrgb.rel_temperature"]); // not ours
         Assert.Equal(DevelopTable.All.Length, r.Count);
     }
 
@@ -103,7 +126,7 @@ public class DevelopTests
     [InlineData("exposure.exposure", 0.5, "+0.50 EV")]
     [InlineData("exposure.exposure", -1.0, "-1.00 EV")]
     [InlineData("colorbalancergb.contrast", 0, "+0")]
-    [InlineData("channelmixerrgb.temperature", 6500, "6500 K")]
+    [InlineData("channelmixerrgb.rel_temperature", 6500, "6500 K")]
     public void ValuesAreShownLikeTheOtherClients(string key, double value, string shown) =>
         Assert.Equal(shown, DevelopTable.All.Single(p => p.Key == key).Show(value));
 }

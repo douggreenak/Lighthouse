@@ -35,10 +35,19 @@ def main():
 
     # a slider whose neutral is not zero must not switch its module on at rest
     v = neutral_values()
-    assert v["channelmixerrgb.temperature"] == 6500 and stack_for(v) == []
-    v["channelmixerrgb.temperature"] = 5000
+    assert v["channelmixerrgb.rel_temperature"] == 6500 and stack_for(v) == []
+    v["channelmixerrgb.rel_temperature"] = 5000
     p = stack_for(v)[0]["params"]
-    assert p == {"illuminant": "DT_ILLUMINANT_D", "temperature": 5000}, p
+    assert p == {"illuminant": "DT_ILLUMINANT_D", "rel_temperature": 5000}, p
+    # Lightroom's absolute temperature is set as given, and a slider move takes over from it
+    v = neutral_values()
+    v["channelmixerrgb.temperature"] = 5200
+    assert stack_for(v) == [{"operation": "channelmixerrgb", "params": {"illuminant": "DT_ILLUMINANT_D", "temperature": 5200.0}}]
+    v["channelmixerrgb.rel_temperature"] = 7000
+    assert stack_for(v)[0]["params"]["rel_temperature"] == 7000 and len(stack_for(v)) == 1
+    v = neutral_values()
+    v["vignette.brightness"] = -50
+    assert stack_for(v)[0]["params"]["saturation"] == 0.0, "the vignette darkens, it does not also drain the colour"
 
     # resetting a slider switches the module off rather than leaving it applied
     back = stack_for(neutral_values(), active_ops={"exposure", "shadhi"})
@@ -65,7 +74,7 @@ def main():
     assert r["shadhi.shadows"] == 0.0, "a disabled module reads as neutral"
     assert r["colorbalancergb.vibrance"] == 0.0, "other instances are ignored"
     assert abs(r["colorbalancergb.contrast"] - 25) < 1e-9, "engine value / factor"
-    assert r["channelmixerrgb.temperature"] == 6500, "not ours"
+    assert r["channelmixerrgb.rel_temperature"] == 6500, "not ours"
     assert len(r) == len(ALL)
 
     # HSL sliders carry an offset: saturation 1.0 in the engine is 0 on the slider

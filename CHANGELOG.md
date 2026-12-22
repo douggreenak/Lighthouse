@@ -2,6 +2,18 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.55
+
+**Masking no longer gets stuck (all platforms).** If a brush stroke lost its mouse release (the window manager took an Alt+drag, a touch or gesture was cancelled), the brush kept following the cursor with a line from the last point and no new stroke could start until the mask was cancelled. A stroke now ends when the button is no longer down, when the gesture is cancelled, and when a new press arrives. The same fix is in the Mac and Windows editors; on the Mac a cancelled slider drag also no longer leaves the slider "active" (which skipped the next undo step).
+
+**Every slider audited (all platforms).** A new test drives all 81 develop sliders and the local-adjustment sliders through the real engine: neutral must change nothing, both ends must give a sound picture, the effect must grow and go the way its name says, and the value must read back exactly. It found and fixed:
+- **Temp**: the first touch used to jump the picture (at the neutral 6500 K the picture shifted by several levels and 26% in saturation). 6500 K is now the picture as it was shot, on JPEGs and raw files. Lightroom's absolute Temperature in imported settings is applied as an absolute white balance.
+- **Exposure on raw files**: the slider's 0 is now the picture as imported (raw files start with a +0.7 EV lift). Before, the first touch darkened the picture by 0.7 EV, and putting Exposure or Temp back at neutral switched the lift or the as-shot white balance off.
+- **Vignette** drained color from the corners even with every slider at neutral; **Split toning** tinted toward grey at zero saturation (CPU and OpenCL); **Tone equalizer** bands rang into their neighbours (smoothing is now 0.6).
+- A test compares the slider tables of the three clients and the tablet page, so a slider cannot differ on one platform.
+
+**Mac and Windows**: import shows a percentage; the Windows brush overlay cuts erased strokes out of the red overlay.
+
 ## 1.0.54
 
 **A tablet as a remote control (all platforms).** The engine can run a small web server, off until you switch it on (Photo menu, "iPad and tablet companion…" on Linux, macOS and Windows): it shows a PIN and the addresses to open. The page has the library grid, then a photo with all the develop sliders (Basic, Tone Equalizer, HSL, Color Grading, Detail, Effects, Geometry), previous and next, undo and redo, before and after, Auto, Reset, presets, stars, reject and color labels. Dragging a slider shows a small picture at once and the sharp one when you stop; the edit is saved in the project like one made on the computer. It is written for an iPad Air 1st generation (Safari 12, iOS 12.5): plain ES5 JavaScript, no frameworks, touch events. Only the allowed tools can be called (not export, import or file access), the PIN is needed to sign in, five wrong PINs lock sign-in for 30 s, and connections are cut off when they stall. It is plain HTTP on your own network: do not expose the port to the internet. I could not test on a real iPad here: the page was driven in Chromium with touch emulation, checked as ES5 by a parser and by a scan for newer features, and tried in portrait and landscape; if something is off on the iPad, tell me what you see. Engine tools: `remote_start`, `remote_stop`, `remote_status`.
