@@ -215,6 +215,8 @@ final class EditorModel {
     func load() async {
         library.editor = self
         if let r = try? await engine.call("get_merge", ["imgid": photo.id]), !r.isError { isMerged = true }
+        // the camera's own stored preview: there at once even for a big raw, until the saved picture or the render arrives
+        Task { [weak self] in await self?.quickLook() }
         let t0 = ContinuousClock.now
         func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
         loadStartMs = ms(t0 - opened)
@@ -226,6 +228,7 @@ final class EditorModel {
         if let r = viewResult, let data = r.imageData,
            shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
             traceNote = "view"
+            sharpShown = true
             image = img
             noteFirstPicture()
         }
@@ -234,6 +237,18 @@ final class EditorModel {
            let json = try? r.decodeJSON() as? [String: Any] {
             info = PhotoInfo.parse(json)
         }
+    }
+
+    /// A sharper picture than the grid's thumbnail is on screen (the saved picture or a render): the stand-in is not wanted.
+    @ObservationIgnored private var sharpShown = false
+
+    private func quickLook() async {
+        guard let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": Self.viewSize, "quick": true]),
+              !r.isError, !r.cancelled, let data = r.imageData, !sharpShown, shown == 0,
+              let img = await Task.detached(operation: { EditorModel.decode(data) }).value, !sharpShown, shown == 0 else { return }
+        traceNote = "quick"
+        image = img
+        noteFirstPicture()
     }
 
     /// Read the sliders back from the image's history (after a preset, a paste or a reset).

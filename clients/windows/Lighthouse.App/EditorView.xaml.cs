@@ -52,6 +52,13 @@ public sealed partial class EditorView : UserControl
         if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
 
         _session.PreviewReady += OnPreview;
+        _session.InterimReady += async png =>
+        {
+            // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
+            if (_lastPng is not null) return;
+            var bmp = await MakeBitmapAsync(png, false);
+            if (_lastPng is null) Picture.Source = bmp;
+        };
         _session.ValuesReset += OnValuesReset;
         _session.Status += t => StatusText.Text = t;
         _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
@@ -63,10 +70,31 @@ public sealed partial class EditorView : UserControl
         photo.PropertyChanged += (_, _) => ShowRating();
         ShowRating();
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);
-        Loaded += (_, _) => { Focus(FocusState.Programmatic); _ = _session.LoadAsync(); _ = ShowMergeButtonAsync(); };
+        Loaded += (_, _) => { Focus(FocusState.Programmatic); _ = _session.ShowInterimAsync(() => _lastPng is null); _ = _session.LoadAsync(); _ = ShowMergeButtonAsync(); _ = PrefetchNeighboursAsync(); };
     }
 
     public PhotoItem Photo { get; }
+
+    private readonly CancellationTokenSource _prefetch = new();
+
+    /// <summary>The next few photos in the direction being flipped are made ready on the engine's disk, one at a time, once the
+    /// photo in the viewer has had a moment to itself; they open as a file read.</summary>
+    private async Task PrefetchNeighboursAsync()
+    {
+        try
+        {
+            foreach (var id in _host.NeighbourIds(Photo))
+            {
+                await Task.Delay(700, _prefetch.Token);
+                while (_previewBusy) await Task.Delay(300, _prefetch.Token);
+                await _engine.CallAsync("view", new JsonObject { ["imgid"] = id, ["size"] = EditorSession.ViewSize, ["no_image"] = true });
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or EngineException) { }
+    }
+
+    /// <summary>The viewer is going away: stop making ready the neighbours.</summary>
+    public void StopPrefetch() => _prefetch.Cancel();
 
     /// <summary>A photo made by a merge has its settings behind a button, to change them and make the merge again.</summary>
     private async Task ShowMergeButtonAsync()

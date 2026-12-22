@@ -402,6 +402,24 @@ public sealed partial class MainWindow : Window
         ShowToast($"Auto sync: edits to any of these {picked.Count} photos are applied to the others.", InfoBarSeverity.Success);
     }
 
+    private int? _lastOpenedIndex;
+
+    /// <summary>The photos around this one to make ready, in the direction the user is going: three ahead and one behind.</summary>
+    public IReadOnlyList<int> NeighbourIds(PhotoItem photo)
+    {
+        var i = _photos.IndexOf(photo);
+        if (i < 0) return [];
+        var forward = _lastOpenedIndex is not { } was || i >= was;
+        _lastOpenedIndex = i;
+        var order = new List<int>();
+        for (var d = 1; d <= 3; d++)
+        {
+            foreach (var j in d == 1 ? new[] { i + (forward ? d : -d), i + (forward ? -d : d) } : [i + (forward ? d : -d)])
+                if (j >= 0 && j < _photos.Count) order.Add(_photos[j].ImgId);
+        }
+        return order;
+    }
+
     public IReadOnlyList<int> SyncTargetsFor(PhotoItem photo) =>
         _syncGroup.Any(p => p.ImgId == photo.ImgId) ? _syncGroup.Where(p => p.ImgId != photo.ImgId).Select(p => p.ImgId).ToList() : [];
 
@@ -840,6 +858,7 @@ public sealed partial class MainWindow : Window
 
     public void CloseEditor()
     {
+        _editor?.StopPrefetch();
         EditorHost.Visibility = Visibility.Collapsed;
         EditorHost.Content = null;
         EditorRow.Height = new GridLength(0);

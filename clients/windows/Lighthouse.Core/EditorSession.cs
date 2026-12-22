@@ -125,6 +125,33 @@ public sealed class EditorSession
 
     public int FullSize => Math.Min(Math.Max(LongEdge, ZoomMin), ZoomMax);
 
+    /// <summary>The size of the picture kept on disk for opening and flipping: one size for every photo, so a neighbour fetched in
+    /// the background is the very file the viewer asks for when it gets there.</summary>
+    public const int ViewSize = 1600;
+
+    /// <summary>A stand-in picture (the saved one, or the camera's own preview) is ready: shown until a render arrives.</summary>
+    public event Action<byte[]>? InterimReady;
+    private int _interim;     // 1: the camera's stored preview, 2: the saved picture (it has the edits)
+
+    /// <summary>The saved picture when this photo has been seen before (a file read), else the camera's own stored preview, which is
+    /// there at once even for a big raw. The first one to arrive is shown; a render replaces them.</summary>
+    public async Task ShowInterimAsync(Func<bool> stillWanted)
+    {
+        async Task Try(string tool, JsonObject args, int rank)
+        {
+            try
+            {
+                var r = await _engine.CallAsync(tool, args);
+                if (r.IsError || r.Cancelled || r.ImageBytes is not { Length: > 0 } png || _interim >= rank || !stillWanted()) return;
+                _interim = rank;
+                InterimReady?.Invoke(png);
+            }
+            catch (EngineException) { }
+        }
+        await Task.WhenAll(Try("thumbnail", new() { ["imgid"] = ImgId, ["size"] = ViewSize, ["quick"] = true }, 1),
+                           Try("view", new() { ["imgid"] = ImgId, ["size"] = ViewSize }, 2));
+    }
+
     /// <summary>A preview picture (PNG bytes) is ready to show.</summary>
     public event Action<byte[]>? PreviewReady;
     /// <summary>The values changed from outside the sliders (load, undo, reset): move the sliders to them.</summary>
