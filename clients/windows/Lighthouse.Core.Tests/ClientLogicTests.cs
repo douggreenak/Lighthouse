@@ -895,3 +895,85 @@ public class AiRemoveTests
         Assert.True(Assert.Single(spots).SX > 0.5);
     }
 }
+
+public class BrushStrokeTests
+{
+    private static void Stroke(LocalAdjustment a, bool subtract, params (double, double)[] pts)
+    {
+        a.BeginStroke(subtract);
+        a.Points.AddRange(pts);
+    }
+
+    [Fact]
+    public void PressesMakeSeparateStrokesWithTheirOwnBrush()
+    {
+        var a = new LocalAdjustment(1, false, true) { BrushSize = 0.05 };
+        Stroke(a, false, (0.1, 0.1), (0.2, 0.1));
+        a.BrushSize = 0.1;
+        Stroke(a, false, (0.8, 0.8), (0.9, 0.8));
+        Assert.Equal(2, a.Strokes().Count);
+        Assert.Equal(0.05, a.StrokeBrush(0).Size);
+        Assert.Equal(0.1, a.StrokeBrush(1).Size);
+        var shapes = (System.Text.Json.Nodes.JsonArray)a.Mask()["shapes"]!;
+        Assert.Equal(2, shapes.Count);
+        Assert.Equal(2, ((System.Text.Json.Nodes.JsonArray)shapes[0]!["points"]!).Count);
+    }
+
+    [Fact]
+    public void ErasingIsSentAsSubtractAndAnOnlyErasedBrushHasNoMask()
+    {
+        var a = new LocalAdjustment(1, false, true);
+        Stroke(a, true, (0.5, 0.5));
+        Assert.True(a.Empty);
+        Stroke(a, false, (0.4, 0.4));
+        Assert.False(a.Empty);
+        var shapes = (System.Text.Json.Nodes.JsonArray)a.Mask()["shapes"]!;
+        Assert.Equal("subtract", shapes[0]!["op"]!.GetValue<string>());
+        Assert.Null(shapes[1]!["op"]);
+    }
+
+    [Fact]
+    public void StrengthenAndFeatherAreInTheMaskOnlyWhenSet()
+    {
+        var a = new LocalAdjustment(1, false, true);
+        Stroke(a, false, (0.5, 0.5));
+        Assert.Null(a.Mask()["strengthen"]);
+        Assert.Null(a.Mask()["feather"]);
+        a.Strengthen = true; a.Feather = 0.3;
+        Assert.True(a.Mask()["strengthen"]!.GetValue<bool>());
+        Assert.Equal(0.3, a.Mask()["feather"]!.GetValue<double>());
+        var g = new LocalAdjustment(2, true) { Feather = 0.2 };
+        Assert.Equal(0.2, g.Mask()["feather"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void StrokesComeBackFromHistory()
+    {
+        var a = new LocalAdjustment(1, false, true);
+        Stroke(a, false, (0.1, 0.1), (0.2, 0.2));
+        Stroke(a, true, (0.7, 0.7));
+        a.Strengthen = true; a.Feather = 0.1;
+        System.Text.Json.Nodes.JsonNode history = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+        {
+            ["operation"] = "exposure", ["multi_priority"] = 1, ["enabled"] = true, ["mask"] = a.Mask(),
+            ["fields"] = new System.Text.Json.Nodes.JsonObject { ["exposure"] = 1.0 },
+        });
+        var back = LocalAdjustment.FromHistory(history).Single();
+        Assert.Equal(2, back.Strokes().Count);
+        Assert.True(back.StrokeBrush(1).Subtract);
+        Assert.True(back.Strengthen);
+        Assert.Equal(0.1, back.Feather, 6);
+    }
+
+    [Fact]
+    public void APaintedPointFollowsAStrokeBreakWithoutTheDistanceCheck()
+    {
+        var a = new LocalAdjustment(1, false, true);
+        var r = new MaskGeometry.Rect(0, 0, 100, 100);
+        a.BeginStroke();
+        Assert.True(MaskGeometry.Paint(a, 50, 50, r));
+        a.BeginStroke();
+        Assert.True(MaskGeometry.Paint(a, 50, 50, r));
+        Assert.Equal(2, a.Strokes().Count);
+    }
+}

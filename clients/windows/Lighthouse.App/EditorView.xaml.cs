@@ -653,14 +653,18 @@ public sealed partial class EditorView : UserControl
         {
             card.Children.Add(new TextBlock
             {
-                Text = a.Points.Count == 0 ? "Paint on the photo with the mouse." : "Paint on the photo to extend the stroke.",
+                Text = a.Points.Count == 0 ? "Paint on the photo with the mouse. Hold Alt to take away from the mask." : "Each press paints a new stroke. Hold Alt to take away from the mask (shown in blue).",
                 TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             });
             card.Children.Add(LocalRow("Brush size", 1, 50, 1, a.BrushSize * 100, v => a.BrushSize = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Hardness", 0, 100, 1, a.Hardness * 100, v => a.Hardness = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Flow", 0, 100, 1, a.Flow * 100, v => a.Flow = v / 100, 0, "%"));
-            var clear = new Button { Content = "Clear the stroke" };
-            clear.Click += (_, _) => { a.Points.Clear(); RebuildLocals(); _session.LocalsChanged(); };
+            var strengthen = new CheckBox { Content = "Strengthen mask by overlapping", IsChecked = a.Strengthen };
+            ToolTipService.SetToolTip(strengthen, "Strokes that overlap add up; off, the strongest one counts");
+            strengthen.Click += (_, _) => { a.Strengthen = strengthen.IsChecked == true; _session.LocalsChanged(); };
+            card.Children.Add(strengthen);
+            var clear = new Button { Content = "Clear the strokes" };
+            clear.Click += (_, _) => { a.ClearStrokes(); RebuildLocals(); _session.LocalsChanged(); };
             card.Children.Add(clear);
         }
         else
@@ -679,6 +683,7 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
             card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
         }
+        card.Children.Add(LocalRow("Edge feather", 0, 100, 1, a.Feather * 100, v => a.Feather = v / 100, 0, "%"));
         card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
         var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
         invert.Click += (_, _) => { a.Invert = invert.IsChecked == true; _session.LocalsChanged(); };
@@ -1038,14 +1043,21 @@ public sealed partial class EditorView : UserControl
         if (a.Brush)
         {
             if (a.Points.Count == 0) return;
-            var line = new Microsoft.UI.Xaml.Shapes.Polyline
+            // strokes that take away from the mask are drawn in pale blue, over what they take away from
+            var all = a.Strokes();
+            for (var i = 0; i < all.Count; i++)
             {
-                Stroke = new SolidColorBrush(Color.FromArgb(90, 255, 64, 64)), StrokeThickness = Math.Max(a.BrushSize * r.W * 2, 2),
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            };
-            foreach (var (fx, fy) in a.Points) line.Points.Add(new Windows.Foundation.Point(r.X + fx * r.W, r.Y + fy * r.H));
-            if (a.Points.Count == 1) line.Points.Add(new Windows.Foundation.Point(r.X + a.Points[0].X * r.W + 0.01, r.Y + a.Points[0].Y * r.H));
-            MaskCanvas.Children.Add(line);
+                var b = a.StrokeBrush(i);
+                var line = new Microsoft.UI.Xaml.Shapes.Polyline
+                {
+                    Stroke = new SolidColorBrush(b.Subtract ? Color.FromArgb(110, 90, 190, 255) : Color.FromArgb(90, 255, 64, 64)),
+                    StrokeThickness = Math.Max(b.Size * r.W * 2, 2),
+                    StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                };
+                foreach (var (fx, fy) in all[i]) line.Points.Add(new Windows.Foundation.Point(r.X + fx * r.W, r.Y + fy * r.H));
+                if (all[i].Count == 1) line.Points.Add(new Windows.Foundation.Point(r.X + all[i][0].X * r.W + 0.01, r.Y + all[i][0].Y * r.H));
+                MaskCanvas.Children.Add(line);
+            }
             return;
         }
         var c = hs[a.Ellipse ? "center" : "anchor"];
@@ -1114,7 +1126,12 @@ public sealed partial class EditorView : UserControl
         var p = e.GetCurrentPoint(Scroller).Position;
         _maskGrab = a.Brush ? "paint" : MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
         if (_maskGrab is null) return false;
-        if (a.Brush) { MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged(); }
+        if (a.Brush)
+        {
+            // a press starts a new stroke; Alt held takes away from the mask
+            a.BeginStroke(InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+            MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged();
+        }
         Scroller.CapturePointer(e.Pointer);
         e.Handled = true;
         return true;

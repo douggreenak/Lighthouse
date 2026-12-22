@@ -1130,3 +1130,74 @@ final class AiRemoveTests: XCTestCase {
         XCTAssertGreaterThan(spots[0].sx, 0.5)
     }
 }
+
+final class BrushStrokeTests: XCTestCase {
+    private func stroke(_ a: inout LocalAdjustment, _ pts: [[Double]], subtract: Bool = false) {
+        a.beginStroke(subtract: subtract)
+        a.points += pts
+    }
+
+    func testPressesMakeSeparateStrokesWithTheirOwnBrush() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        a.brushSize = 0.05
+        stroke(&a, [[0.1, 0.1], [0.2, 0.1]])
+        a.brushSize = 0.1
+        stroke(&a, [[0.8, 0.8], [0.9, 0.8]])
+        XCTAssertEqual(a.strokes.count, 2)
+        XCTAssertEqual(a.strokeBrush(0).size, 0.05)
+        XCTAssertEqual(a.strokeBrush(1).size, 0.1)
+        let shapes = a.mask()["shapes"] as? [[String: Any]]
+        XCTAssertEqual(shapes?.count, 2)
+        XCTAssertEqual((shapes?[0]["points"] as? [[Double]])?.count, 2)
+    }
+
+    func testErasingIsSentAsSubtractAndAnOnlyErasedBrushHasNoMask() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        stroke(&a, [[0.5, 0.5]], subtract: true)
+        XCTAssertTrue(a.isEmpty)
+        stroke(&a, [[0.4, 0.4]])
+        XCTAssertFalse(a.isEmpty)
+        let shapes = a.mask()["shapes"] as? [[String: Any]]
+        XCTAssertEqual(shapes?[0]["op"] as? String, "subtract")
+        XCTAssertNil(shapes?[1]["op"])
+    }
+
+    func testStrengthenAndFeatherAreInTheMaskOnlyWhenSet() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        stroke(&a, [[0.5, 0.5]])
+        XCTAssertNil(a.mask()["strengthen"])
+        XCTAssertNil(a.mask()["feather"])
+        a.strengthen = true; a.feather = 0.3
+        XCTAssertEqual(a.mask()["strengthen"] as? Bool, true)
+        XCTAssertEqual(a.mask()["feather"] as? Double, 0.3)
+        var g = LocalAdjustment(k: 2, kind: .ellipse)
+        g.feather = 0.2
+        XCTAssertEqual(g.mask()["feather"] as? Double, 0.2)
+    }
+
+    func testStrokesComeBackFromHistory() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        stroke(&a, [[0.1, 0.1], [0.2, 0.2]])
+        stroke(&a, [[0.7, 0.7]], subtract: true)
+        a.strengthen = true; a.feather = 0.1
+        a.values["exposure.exposure"] = 1
+        let history: [[String: Any]] = [["operation": "exposure", "multi_priority": 1, "enabled": true, "mask": a.mask(),
+                                         "fields": ["exposure": 1.0]]]
+        let back = LocalAdjustment.from(history: history)
+        XCTAssertEqual(back.count, 1)
+        XCTAssertEqual(back[0].strokes.count, 2)
+        XCTAssertTrue(back[0].strokeBrush(1).subtract)
+        XCTAssertTrue(back[0].strengthen)
+        XCTAssertEqual(back[0].feather, 0.1, accuracy: 1e-9)
+    }
+
+    func testAPaintedPointFollowsAStrokeBreakWithoutTheDistanceCheck() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        let r = CGRect(x: 0, y: 0, width: 100, height: 100)
+        a.beginStroke()
+        XCTAssertTrue(MaskGeometry.paint(&a, at: CGPoint(x: 50, y: 50), in: r))
+        a.beginStroke()
+        XCTAssertTrue(MaskGeometry.paint(&a, at: CGPoint(x: 50, y: 50), in: r))     // same place, new stroke
+        XCTAssertEqual(a.strokes.count, 2)
+    }
+}

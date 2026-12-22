@@ -439,12 +439,14 @@ struct LocalCard: View {
                     Text("The outline of the subject you clicked. Mask strength softens it; Invert adjusts everything else.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else if a.kind == .brush {
-                    Text(a.points.isEmpty ? "Paint on the photo with the mouse." : "Paint on the photo to extend the stroke.")
+                    Text(a.points.isEmpty ? "Paint on the photo with the mouse. Hold Option to take away from the mask." : "Each press paints a new stroke. Hold Option to take away from the mask.")
                         .font(.callout).foregroundStyle(.secondary)
                     slider("Brush size", { $0.brushSize * 100 }, { $0.brushSize = $1 / 100 }, in: 1...50, unit: "%")
                     slider("Hardness", { $0.hardness * 100 }, { $0.hardness = $1 / 100 }, in: 0...100, unit: "%")
                     slider("Flow", { $0.flow * 100 }, { $0.flow = $1 / 100 }, in: 0...100, unit: "%")
-                    Button("Clear the stroke") { model.editLocal(k) { $0.points = [] } }.buttonStyle(.borderless).font(.callout)
+                    Toggle("Strengthen mask by overlapping", isOn: Binding(get: { a.strengthen }, set: { v in model.editLocal(k) { $0.strengthen = v } }))
+                        .font(.callout).help("Strokes that overlap add up; off, the strongest one counts")
+                    Button("Clear the strokes") { model.editLocal(k) { $0.clearStrokes() } }.buttonStyle(.borderless).font(.callout)
                 } else {
                     slider(a.kind == .gradient ? "Position across" : "Center across", { $0.x * 100 }, { $0.x = $1 / 100 }, in: 0...100, unit: "%")
                     slider(a.kind == .gradient ? "Position down" : "Center down", { $0.y * 100 }, { $0.y = $1 / 100 }, in: 0...100, unit: "%")
@@ -456,6 +458,7 @@ struct LocalCard: View {
                     slider(a.kind == .gradient ? "Softness" : "Feather", { $0.softness * 100 }, { $0.softness = $1 / 100 },
                            in: a.kind == .gradient ? 1...100 : 0...100, unit: "%")
                 }
+                slider("Edge feather", { $0.feather * 100 }, { $0.feather = $1 / 100 }, in: 0...100, unit: "%")
                 slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")
                 Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))
                     .font(.callout)

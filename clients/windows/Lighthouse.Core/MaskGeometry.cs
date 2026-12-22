@@ -66,9 +66,9 @@ public static class MaskGeometry
     /// <summary>Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added.</summary>
     public static bool Paint(LocalAdjustment a, double px, double py, Rect r)
     {
-        if (!a.Brush || r.W <= 0 || r.H <= 0 || a.Points.Count >= BrushMax) return false;
+        if (!a.Brush || r.W <= 0 || r.H <= 0 || a.Points.Count - (a.Breaks.Count > 0 ? a.Breaks[^1] : 0) >= BrushMax) return false;
         double fx = Math.Clamp((px - r.X) / r.W, 0, 1), fy = Math.Clamp((py - r.Y) / r.H, 0, 1);
-        if (a.Points.Count > 0)
+        if (a.Points.Count > 0 && !a.Breaks.Contains(a.Points.Count))
         {
             var (lx, ly) = a.Points[^1];
             if (Math.Sqrt(Math.Pow((fx - lx) * r.W, 2) + Math.Pow((fy - ly) * r.H, 2)) < BrushStep * Unit(r)) return false;

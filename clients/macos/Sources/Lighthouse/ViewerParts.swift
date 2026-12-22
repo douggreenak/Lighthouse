@@ -229,6 +229,7 @@ struct UpdateSheet: View {
 /// The selected local adjustment's mask drawn over the fitted picture, with handles to drag. The geometry is in
 /// `MaskGeometry`; a press that misses every handle passes through to the picture.
 struct MaskOverlay: View {
+    @State private var painting = false     // a stroke is being painted
     @Bindable var model: EditorModel
     let imageSize: CGSize   // only its shape is used
     var body: some View {
@@ -257,8 +258,13 @@ struct MaskOverlay: View {
                                 .onChanged { v in
                                     guard let cur = model.shownMask else { return }
                                     var moved = cur
+                                    if !painting {          // a press starts a new stroke; Option held takes away from the mask
+                                        painting = true
+                                        moved.beginStroke(subtract: NSEvent.modifierFlags.contains(.option))
+                                    }
                                     if MaskGeometry.paint(&moved, at: v.location, in: rect) { model.editLocal(cur.k) { $0 = moved } }
-                                })
+                                }
+                                .onEnded { _ in painting = false })
                             .accessibilityLabel("Paint the brush stroke on the photo")
                     }
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture
@@ -299,14 +305,25 @@ struct MaskOverlay: View {
             return
         }
         if a.kind == .brush {
-            guard let first = a.points.first else { return }
+            guard !a.points.isEmpty else { return }
             func at(_ q: [Double]) -> CGPoint { CGPoint(x: Double(r.minX) + q[0] * Double(r.width), y: Double(r.minY) + q[1] * Double(r.height)) }
-            path.move(to: at(first))
-            if a.points.count == 1 { path.addLine(to: CGPoint(x: at(first).x + 0.01, y: at(first).y)) }
-            for q in a.points.dropFirst() { path.addLine(to: at(q)) }
             ctx.clip(to: Path(r))
-            ctx.stroke(path, with: .color(Color(red: 1, green: 0.25, blue: 0.25).opacity(0.35)),
-                       style: StrokeStyle(lineWidth: max(a.brushSize * Double(r.width) * 2, 2), lineCap: .round, lineJoin: .round))
+            // the painted mask as one flat red however often strokes overlap (they are drawn opaque into a layer that is laid
+            // over the photo once); a stroke that takes away erases what is under it
+            ctx.opacity = 0.35
+            ctx.drawLayer { layer in
+                for (i, pts) in a.strokes.enumerated() {
+                    let b = a.strokeBrush(i)
+                    var one = Path()
+                    one.move(to: at(pts[0]))
+                    if pts.count == 1 { one.addLine(to: CGPoint(x: at(pts[0]).x + 0.01, y: at(pts[0]).y)) }
+                    for q in pts.dropFirst() { one.addLine(to: at(q)) }
+                    var l = layer
+                    l.blendMode = b.subtract ? .destinationOut : .normal
+                    l.stroke(one, with: .color(Color(red: 1, green: 0.25, blue: 0.25)),
+                             style: StrokeStyle(lineWidth: max(b.size * Double(r.width) * 2, 2), lineCap: .round, lineJoin: .round))
+                }
+            }
             return
         }
         if a.kind == .gradient, let c = hs["anchor"], let rot = hs["rotate"] {

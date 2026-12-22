@@ -37,8 +37,50 @@ public sealed class LocalAdjustment
     public double BrushSize { get; set; } = 0.05;
     public double Hardness { get; set; } = 0.5;
     public double Flow { get; set; } = 1.0;
-    /// <summary>A brush with nothing painted has no mask to send.</summary>
-    public bool Empty => Brush && Points.Count == 0;
+    /// <summary>The brush each stroke was painted with: a stroke keeps its size and hardness when the brush is resized afterwards,
+    /// and may take away from the mask instead of adding to it.</summary>
+    public sealed record BrushStroke(double Size, double Hardness, bool Subtract);
+    /// <summary>`Breaks` holds the index in `Points` where each stroke after the first starts, so two spots painted apart are not
+    /// joined by a line.</summary>
+    public List<int> Breaks { get; } = [];
+    public List<BrushStroke> Cfg { get; } = [];
+    /// <summary>Brush: strokes that overlap add up; off, the strongest one counts.</summary>
+    public bool Strengthen { get; set; }
+    /// <summary>Softens the edge of the whole mask, whatever its kind (0 to 1).</summary>
+    public double Feather { get; set; }
+
+    /// <summary>The brush's points as separate strokes.</summary>
+    public List<List<(double X, double Y)>> Strokes()
+    {
+        var cuts = Breaks.Where(b => b > 0 && b < Points.Count).Distinct().Order().ToList();
+        var outList = new List<List<(double, double)>>();
+        var last = 0;
+        foreach (var c in cuts.Append(Points.Count))
+        {
+            if (c > last) outList.Add(Points.GetRange(last, c - last));
+            last = c;
+        }
+        return outList;
+    }
+
+    public BrushStroke StrokeBrush(int i) => i < Cfg.Count ? Cfg[i] : new BrushStroke(BrushSize, Hardness, false);
+
+    /// <summary>The next painted point starts a new stroke, painted with the brush as it is now (`subtract` takes away from the mask).</summary>
+    public void BeginStroke(bool subtract = false)
+    {
+        var n = Points.Count;
+        if (n > 0 && !Breaks.Contains(n)) Breaks.Add(n);
+        var done = n > 0 ? Strokes().Count : 0;
+        while (Cfg.Count < done) Cfg.Add(new BrushStroke(BrushSize, Hardness, false));
+        Cfg.RemoveRange(done, Cfg.Count - done);
+        Cfg.Add(new BrushStroke(BrushSize, Hardness, subtract));
+    }
+
+    /// <summary>Take everything painted away.</summary>
+    public void ClearStrokes() { Points.Clear(); Breaks.Clear(); Cfg.Clear(); }
+
+    /// <summary>A brush with nothing painted (or only erased) has no mask to send.</summary>
+    public bool Empty => Brush && !Strokes().Select((_, i) => StrokeBrush(i)).Any(b => !b.Subtract);
     public double X { get; set; } = 0.5;
     public double Y { get; set; } = 0.5;
     public double Rotation { get; set; }
@@ -73,20 +115,24 @@ public sealed class LocalAdjustment
             {
                 ["shapes"] = new JsonArray(new JsonObject { ["type"] = "path", ["nodes"] = nodes, ["border"] = PathBorder }),
                 ["opacity"] = Opacity, ["invert"] = Invert,
-            };
+            }.WithFeather(Feather);
         }
         if (Brush)
         {
-            var pts = new JsonArray();
-            foreach (var (x, y) in Points) pts.Add(new JsonArray(x, y));
-            return new JsonObject
+            var shapes = new JsonArray();
+            var all = Strokes();
+            for (var i = 0; i < all.Count; i++)
             {
-                ["shapes"] = new JsonArray(new JsonObject
-                {
-                    ["type"] = "brush", ["points"] = pts, ["size"] = BrushSize, ["hardness"] = Hardness, ["density"] = Flow,
-                }),
-                ["opacity"] = Opacity, ["invert"] = Invert,
-            };
+                var pts = new JsonArray();
+                foreach (var (x, y) in all[i]) pts.Add(new JsonArray(x, y));
+                var b = StrokeBrush(i);
+                var one = new JsonObject { ["type"] = "brush", ["points"] = pts, ["size"] = b.Size, ["hardness"] = b.Hardness, ["density"] = Flow };
+                if (b.Subtract) one["op"] = "subtract";
+                shapes.Add(one);
+            }
+            var mask = new JsonObject { ["shapes"] = shapes, ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
+            if (Strengthen) mask["strengthen"] = true;
+            return mask;
         }
         var shape = Ellipse
             ? new JsonObject
@@ -99,7 +145,7 @@ public sealed class LocalAdjustment
                 ["type"] = "gradient", ["anchor"] = new JsonArray(X, Y), ["rotation"] = Rotation,
                 ["compression"] = Softness, ["curvature"] = Curvature,
             };
-        return new JsonObject { ["shapes"] = new JsonArray(shape), ["opacity"] = Opacity, ["invert"] = Invert };
+        return new JsonObject { ["shapes"] = new JsonArray(shape), ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
     }
 
     /// <summary>The stack entries that make the image match this adjustment.</summary>
@@ -194,6 +240,8 @@ public sealed class LocalAdjustment
             {
                 a.Ellipse = s["type"]?.GetValue<string>() == "ellipse";
                 a.Brush = s["type"]?.GetValue<string>() == "brush";
+                a.Feather = item["mask"]!["feather"]?.GetValue<double>() ?? 0;
+                a.Strengthen = item["mask"]!["strengthen"]?.GetValue<bool>() ?? false;
                 a.Path = s["type"]?.GetValue<string>() == "path";
                 if (a.Path)
                 {
@@ -204,11 +252,17 @@ public sealed class LocalAdjustment
                 }
                 if (a.Brush)
                 {
-                    a.Points.Clear();
-                    foreach (var pt in s["points"] as JsonArray ?? [])
-                        if (pt is JsonArray { Count: 2 } xy) a.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
-                    a.BrushSize = s["size"]?.GetValue<double>() ?? a.BrushSize;
-                    a.Hardness = s["hardness"]?.GetValue<double>() ?? a.Hardness;
+                    // one brush shape per stroke in the engine; one list of points with breaks here
+                    a.ClearStrokes();
+                    foreach (var sh in item["mask"]!["shapes"] as JsonArray ?? [])
+                    {
+                        if (sh?["type"]?.GetValue<string>() != "brush") continue;
+                        if (a.Points.Count > 0) a.Breaks.Add(a.Points.Count);
+                        foreach (var pt in sh["points"] as JsonArray ?? [])
+                            if (pt is JsonArray { Count: 2 } xy) a.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
+                        a.Cfg.Add(new BrushStroke(sh["size"]?.GetValue<double>() ?? 0.05, sh["hardness"]?.GetValue<double>() ?? 0.5, sh["op"]?.GetValue<string>() == "subtract"));
+                    }
+                    if (a.Cfg.Count > 0) { a.BrushSize = a.Cfg[^1].Size; a.Hardness = a.Cfg[^1].Hardness; }
                     a.Flow = s["density"]?.GetValue<double>() ?? a.Flow;
                 }
                 a.Opacity = item["mask"]!["opacity"]?.GetValue<double>() ?? 100;
@@ -227,5 +281,15 @@ public sealed class LocalAdjustment
                     a.Values[p.Key] = (d - p.Offset) / p.Factor;
         }
         return found.Values.Where(a => a.ActiveOps.Count > 0).ToList();
+    }
+}
+
+internal static class MaskJson
+{
+    /// <summary>The mask with the edge feather set when there is one.</summary>
+    public static JsonObject WithFeather(this JsonObject mask, double feather)
+    {
+        if (feather > 0) mask["feather"] = feather;
+        return mask;
     }
 }

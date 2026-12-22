@@ -25,6 +25,42 @@ public struct LocalAdjustment: Identifiable, Equatable {
     /// A brush: the stroke the user painted ([x, y] fractions of the image), the brush radius as a fraction of the width.
     public var points: [[Double]] = []
     public var brushSize = 0.05, hardness = 0.5, flow = 1.0
+    /// A brush is several strokes: `breaks` holds the index in `points` where each stroke after the first starts, so two
+    /// spots painted apart are not joined by a line, and `cfg` the brush each stroke was painted with (a stroke keeps its
+    /// size and hardness when the brush is resized afterwards, and may take away from the mask instead of adding to it).
+    public var breaks: [Int] = []
+    public var cfg: [BrushStroke] = []
+    /// Brush: strokes that overlap add up; off, the strongest one counts.
+    public var strengthen = false
+    /// Softens the edge of the whole mask, whatever its kind (0 to 1).
+    public var feather = 0.0
+
+    public struct BrushStroke: Equatable { public var size: Double, hardness: Double, subtract: Bool
+        public init(size: Double, hardness: Double, subtract: Bool) { self.size = size; self.hardness = hardness; self.subtract = subtract } }
+
+    /// The brush's points as separate strokes.
+    public var strokes: [[[Double]]] {
+        let cuts = Set(breaks.filter { $0 > 0 && $0 < points.count }).sorted()
+        var out: [[[Double]]] = [], last = 0
+        for c in cuts + [points.count] where c > last { out.append(Array(points[last..<c])); last = c }
+        return out
+    }
+
+    /// The brush stroke `i` was painted with.
+    public func strokeBrush(_ i: Int) -> BrushStroke { i < cfg.count ? cfg[i] : BrushStroke(size: brushSize, hardness: hardness, subtract: false) }
+
+    /// The next painted point starts a new stroke, painted with the brush as it is now (`subtract` takes away from the mask).
+    public mutating func beginStroke(subtract: Bool = false) {
+        let n = points.count
+        if n > 0, !breaks.contains(n) { breaks.append(n) }
+        let done = n > 0 ? strokes.count : 0
+        while cfg.count < done { cfg.append(BrushStroke(size: brushSize, hardness: hardness, subtract: false)) }
+        cfg.removeSubrange(done...)
+        cfg.append(BrushStroke(size: brushSize, hardness: hardness, subtract: subtract))
+    }
+
+    /// Take everything painted away.
+    public mutating func clearStrokes() { points = []; breaks = []; cfg = [] }
     /// A subject outlined by the AI: closed Bezier nodes [x, y, c1x, c1y, c2x, c2y], fractions of the image.
     public var nodes: [[Double]] = []
     public var pathBorder = 0.003
@@ -45,20 +81,31 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public func value(_ key: String) -> Double { values[key] ?? Develop.param(key)?.neutral ?? 0 }
 
     /// A brush with nothing painted has no mask to send.
-    public var isEmpty: Bool { kind == .brush && points.isEmpty }
+    public var isEmpty: Bool { kind == .brush && !strokes.indices.contains { !strokeBrush($0).subtract } }
 
     public func mask() -> [String: Any] {
         var shape: [String: Any]
         if kind == .path {
             shape = ["type": "path", "nodes": nodes, "border": pathBorder]
         } else if kind == .brush {
-            shape = ["type": "brush", "points": points, "size": brushSize, "hardness": hardness, "density": flow]
+            let shapes: [[String: Any]] = strokes.enumerated().map { i, pts in
+                let b = strokeBrush(i)
+                var one: [String: Any] = ["type": "brush", "points": pts, "size": b.size, "hardness": b.hardness, "density": flow]
+                if b.subtract { one["op"] = "subtract" }
+                return one
+            }
+            var out: [String: Any] = ["shapes": shapes, "opacity": opacity, "invert": invert]
+            if feather > 0 { out["feather"] = feather }
+            if strengthen { out["strengthen"] = true }
+            return out
         } else if kind == .gradient {
             shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
         } else {
             shape = ["type": "ellipse", "center": [x, y], "radius": [radiusX, radiusY], "rotation": rotation, "border": softness]
         }
-        return ["shapes": [shape], "opacity": opacity, "invert": invert]
+        var out: [String: Any] = ["shapes": [shape], "opacity": opacity, "invert": invert]
+        if feather > 0 { out["feather"] = feather }
+        return out
     }
 
     /// The stack entries that make the image match this adjustment.
@@ -133,10 +180,18 @@ public struct LocalAdjustment: Identifiable, Equatable {
                         a.nodes = (s["nodes"] as? [[NSNumber]])?.filter { $0.count == 6 }.map { $0.map(\.doubleValue) } ?? []
                         a.pathBorder = (s["border"] as? NSNumber)?.doubleValue ?? a.pathBorder
                     }
+                    a.feather = (m["feather"] as? NSNumber)?.doubleValue ?? 0
+                    a.strengthen = m["strengthen"] as? Bool ?? false
                     if a.kind == .brush {
-                        a.points = (s["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
-                        a.brushSize = (s["size"] as? NSNumber)?.doubleValue ?? a.brushSize
-                        a.hardness = (s["hardness"] as? NSNumber)?.doubleValue ?? a.hardness
+                        // one brush shape per stroke in the engine; one list of points with breaks here
+                        a.points = []; a.breaks = []; a.cfg = []
+                        for sh in (m["shapes"] as? [[String: Any]] ?? []) where sh["type"] as? String == "brush" {
+                            if !a.points.isEmpty { a.breaks.append(a.points.count) }
+                            a.points += (sh["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
+                            a.cfg.append(BrushStroke(size: (sh["size"] as? NSNumber)?.doubleValue ?? 0.05, hardness: (sh["hardness"] as? NSNumber)?.doubleValue ?? 0.5,
+                                                     subtract: sh["op"] as? String == "subtract"))
+                        }
+                        if let last = a.cfg.last { a.brushSize = last.size; a.hardness = last.hardness }
                         a.flow = (s["density"] as? NSNumber)?.doubleValue ?? a.flow
                     }
                     func pair(_ name: String) -> (Double, Double)? {
