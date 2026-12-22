@@ -105,6 +105,7 @@ final class LibraryModel {
     var syncGroup: [Photo] = []
     var survey: [Photo]?                 // the photos being compared, if any
     var showMap = false                  // the map sheet
+    var showCompanion = false            // the tablet companion sheet
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
@@ -407,6 +408,7 @@ final class LibraryModel {
             await reload()
             _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await loadPresets()
+            await startCompanionIfOn()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
             await drive()
         } catch {

@@ -897,3 +897,38 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(Cards.message(label: "X", count: Cards.maxScan), "X inserted: many photos")
     }
 }
+
+/// The tablet companion's saved choices and the engine's status text.
+final class CompanionTests: XCTestCase {
+    func testNewPinIsSixDigits() {
+        for _ in 0..<50 { XCTAssertTrue(CompanionSettings.isValid(pin: CompanionSettings.newPin())); XCTAssertEqual(CompanionSettings.newPin().count, 6) }
+    }
+
+    func testDefaultsAreOffWithASteadyPort() {
+        let d = UserDefaults(suiteName: "lh-companion-test-1")!
+        d.removePersistentDomain(forName: "lh-companion-test-1")
+        let s = CompanionSettings.load(d)
+        XCTAssertFalse(s.on)
+        XCTAssertEqual(s.port, 8765)
+        XCTAssertEqual(s.pin.count, 6)
+    }
+
+    func testChoicesAreRemembered() {
+        let d = UserDefaults(suiteName: "lh-companion-test-2")!
+        d.removePersistentDomain(forName: "lh-companion-test-2")
+        var s = CompanionSettings()
+        s.on = true; s.pin = "123456"; s.port = 9000
+        s.save(d)
+        XCTAssertEqual(CompanionSettings.load(d), s)
+        d.set("12ab", forKey: "companionPin")     // a damaged PIN is replaced
+        XCTAssertTrue(CompanionSettings.isValid(pin: CompanionSettings.load(d).pin))
+    }
+
+    func testStatusParses() {
+        let t = "{\"running\":true,\"port\":8765,\"pin\":\"042042\",\"clients\":2,\"urls\":[\"http://10.0.0.5:8765/\"]}"
+        let s = CompanionStatus.parse(t)
+        XCTAssertTrue(s.running); XCTAssertEqual(s.port, 8765); XCTAssertEqual(s.pin, "042042"); XCTAssertEqual(s.clients, 2)
+        XCTAssertEqual(s.urls, ["http://10.0.0.5:8765/"])
+        XCTAssertFalse(CompanionStatus.parse("not json").running)
+    }
+}

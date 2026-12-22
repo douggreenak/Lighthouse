@@ -81,6 +81,7 @@ struct ContentView: View {
             SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
         }
         .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
+        .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
         .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
         .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }
         .onReceive(NotificationCenter.default.publisher(for: .ingestPhotos)) { _ in ingesting = true }

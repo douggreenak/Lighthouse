@@ -595,3 +595,46 @@ public class CardTests
         Assert.Equal("X inserted: many photos", Cards.Message("X", Cards.MaxScan));
     }
 }
+
+public class CompanionTests
+{
+    [Fact]
+    public void NewPinIsSixDigits()
+    {
+        for (var i = 0; i < 50; i++) { var p = CompanionSettings.NewPin(); Assert.Equal(6, p.Length); Assert.True(CompanionSettings.IsValidPin(p)); }
+    }
+
+    [Fact]
+    public void DefaultsAreOffWithASteadyPortAndChoicesAreRemembered()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "lh-companion-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var s = CompanionSettings.Load(file);
+            Assert.False(s.On);
+            Assert.Equal(8765, s.Port);
+            Assert.True(CompanionSettings.IsValidPin(s.Pin));
+            new CompanionSettings(true, "123456", 9000).Save(file);
+            Assert.Equal(new CompanionSettings(true, "123456", 9000), CompanionSettings.Load(file));
+            File.WriteAllText(file, "{\"on\":true,\"pin\":\"12ab\",\"port\":-5}");      // damaged: replaced, not trusted
+            var d = CompanionSettings.Load(file);
+            Assert.True(CompanionSettings.IsValidPin(d.Pin));
+            Assert.Equal(8765, d.Port);
+            File.WriteAllText(file, "not json");
+            Assert.False(CompanionSettings.Load(file).On);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void StatusParses()
+    {
+        var s = CompanionStatus.Parse("{\"running\":true,\"port\":8765,\"pin\":\"042042\",\"clients\":2,\"urls\":[\"http://10.0.0.5:8765/\"]}");
+        Assert.True(s.Running);
+        Assert.Equal(8765, s.Port);
+        Assert.Equal("042042", s.Pin);
+        Assert.Equal(2, s.Clients);
+        Assert.Equal(["http://10.0.0.5:8765/"], s.Urls);
+        Assert.False(CompanionStatus.Parse("not json").Running);
+    }
+}

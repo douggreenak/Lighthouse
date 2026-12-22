@@ -132,6 +132,7 @@ public sealed partial class MainWindow : Window
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
+            await StartCompanionIfOnAsync();
             if (_screenshot is null && Environment.GetEnvironmentVariable("LIGHTHOUSE_NO_UPDATE_CHECK") is null)
                 _ = CheckForUpdatesAsync(silent: true);   // offers the update when there is one; says nothing otherwise
             if (_importDir is not null) await ImportAsync(_importDir);
