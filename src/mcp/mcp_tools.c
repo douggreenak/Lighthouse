@@ -17,6 +17,7 @@
 */
 
 #include "mcp/mcp_tools.h"
+#include "mcp/mcp_remote.h"
 #include "mcp/dt_bridge.h"
 
 #include <stdio.h>
@@ -777,6 +778,47 @@ typedef struct mcp_handler_t
   mcp_tool_fn fn;
 } mcp_handler_t;
 
+static JsonNode *_remote_result(JsonObject *status)
+{
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, status);
+  JsonGenerator *gen = json_generator_new();
+  json_generator_set_root(gen, n);
+  gchar *text = json_generator_to_data(gen, NULL);
+  JsonNode *r = _text_result(text, FALSE);
+  g_free(text);
+  g_object_unref(gen);
+  json_node_unref(n);
+  return r;
+}
+
+static JsonNode *_tool_remote_start(JsonObject *args)
+{
+  char *err = NULL;
+  const char *pin = args && json_object_has_member(args, "pin") ? json_object_get_string_member(args, "pin") : NULL;
+  JsonObject *st = mcp_remote_start((int)_arg_int(args, "port", 0), pin, &err);
+  if(!st)
+  {
+    JsonNode *r = _text_result(err ? err : "remote_start failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  return _remote_result(st);
+}
+
+static JsonNode *_tool_remote_stop(JsonObject *args)
+{
+  (void)args;
+  mcp_remote_stop();
+  return _remote_result(mcp_remote_status());
+}
+
+static JsonNode *_tool_remote_status(JsonObject *args)
+{
+  (void)args;
+  return _remote_result(mcp_remote_status());
+}
+
 // tool behaviour lives in C; the presentation (name/description/inputSchema)
 // is loaded from mcp_tools.json in the data folder and matched here by name
 static const mcp_handler_t _handlers[] = {
@@ -824,6 +866,9 @@ static const mcp_handler_t _handlers[] = {
   { "merge_images",     _tool_merge_images },
   { "get_merge",        _tool_get_merge },
   { "remerge",          _tool_remerge },
+  { "remote_start",     _tool_remote_start },
+  { "remote_stop",      _tool_remote_stop },
+  { "remote_status",    _tool_remote_status },
 };
 static const size_t _n_handlers = sizeof(_handlers) / sizeof(_handlers[0]);
 

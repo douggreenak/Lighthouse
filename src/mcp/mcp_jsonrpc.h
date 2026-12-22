@@ -26,3 +26,11 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out);
 
 /** tell the client how far a long job has got: a notification, `progress` 0..1 */
 void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress);
+
+/** run a tool from any thread (the companion web server), as the loop would: under the render lock, with the client
+    told what changed. returns the tool's result, or NULL with *found FALSE for an unknown tool */
+#include <json-glib/json-glib.h>
+JsonNode *mcp_jsonrpc_run_tool(const char *name, JsonObject *args, gboolean *found);
+
+/** the library's change counter, which a browser polls to see that something moved */
+guint64 mcp_jsonrpc_db_version(void);

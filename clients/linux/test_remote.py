@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""The companion web page: a tablet's browser as a remote control. Checks, with a real engine:
+ - the page and its scripts are plain ES5 and old-Safari CSS (an iPad Air 1 runs Safari 12) and the slider table is the apps' own,
+ - sign-in with a PIN, wrong PINs, only the allowed tools, files that are not the page's are not served,
+ - pictures, edits and ratings through the HTTP interface, and the app is told what changed,
+ - in a real browser (Chromium, a 1024x768 touch tablet) a library tap, a slider drag, next photo, a star and Undo all reach the engine.
+
+usage: test_remote.py ENGINE_BINARY IMAGE
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(HERE))
+WEB = os.path.join(ROOT, "data", "remote")
+from lighthouse_gtk.engine import Engine  # noqa: E402
+
+fails = []
+
+
+def check(cond, what):
+    if not cond:
+        fails.append(what)
+        print("FAIL", what)
+
+
+# -- 1. old Safari: the files themselves ---------------------------------------------------------------------------
+js = {n: open(os.path.join(WEB, n)).read() for n in ("remote.js", "sliders.js")}
+css = open(os.path.join(WEB, "remote.css")).read()
+html = open(os.path.join(WEB, "index.html")).read()
+code = {n: re.sub(r"/\*.*?\*/|//[^\n]*", "", t, flags=re.S) for n, t in js.items()}   # comments may name what is banned
+for n, t in code.items():
+    for bad, why in ((r"=>", "arrow function"), (r"\blet\b", "let"), (r"\bconst\b", "const"), (r"`", "template string"),
+                     (r"\?\.", "optional chaining"), (r"\?\?", "nullish coalescing"), (r"\bfetch\(", "fetch"), (r"\bPromise\b", "Promise"),
+                     (r"\basync\b|\bawait\b", "async"), (r"\bclass\s+\w", "class"), (r"\.\.\.", "spread"), (r"\.includes\(", "includes"),
+                     (r"Object\.(assign|entries|values|fromEntries)", "Object.*"), (r"Array\.from|\.find\(|\.findIndex\(|\.flat\(", "newer Array"),
+                     (r"\.(startsWith|endsWith|padStart|padEnd|repeat)\(", "newer String"), (r"\bPointerEvent\b|pointerdown|pointermove", "pointer events"),
+                     (r"ResizeObserver|IntersectionObserver", "observers"), (r"\.closest\(", "closest")):
+        check(not re.search(bad, t), "%s uses %s, which Safari 12 may not have" % (n, why))
+for bad, why in ((r"\bgap\s*:", "flex gap"), (r"\binset\s*:", "inset"), (r"aspect-ratio", "aspect-ratio"), (r"var\(--", "custom properties"),
+                 (r"\b(clamp|min|max)\(", "min/max/clamp"), (r":is\(|:where\(|:focus-visible", "newer selectors"), (r"backdrop-filter", "backdrop-filter")):
+    check(not re.search(bad, re.sub(r"/\*.*?\*/", "", css, flags=re.S)), "remote.css uses %s" % why)
+check("script src=\"/web/" in html and "<script type=\"module\"" not in html, "page loads plain scripts")
+node = shutil.which("node")
+if node:
+    for n in js:
+        r = subprocess.run([node, "--check", os.path.join(WEB, n)], capture_output=True, text=True)
+        check(r.returncode == 0, "node --check %s: %s" % (n, r.stderr[:200]))
+r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_remote_sliders.py"), "--check"])
+check(r.returncode == 0, "data/remote/sliders.js is out of date: run tools/gen_remote_sliders.py")
+print("files ok" if not fails else "files FAILED")
+
+# -- 2. the server ----------------------------------------------------------------------------------------------------
+base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+os.makedirs(base + "/photos")
+for n in range(3):
+    shutil.copy(sys.argv[2], "%s/photos/p%d.jpg" % (base, n))
+eng = Engine(base + "/cfg", sys.argv[1])
+changes = []
+eng.on_change = lambda what, imgids: changes.append((list(what), list(imgids or [])))
+eng.call("import_images", folder=base + "/photos").result(120)
+ids = sorted(i["imgid"] for i in eng.call("list_images").result(30).json)
+
+check(not eng.call("remote_status").result(10).json["running"], "off until asked")
+st = eng.call("remote_start", port=0, pin="4242").result(10).json
+check(st["running"] and st["pin"] == "4242" and st["port"] > 0 and st["urls"], "remote_start answers with port, PIN and addresses")
+st2 = eng.call("remote_start", port=0).result(10).json
+check(st2["port"] == st["port"], "starting twice keeps the running server")
+URL = "http://127.0.0.1:%d" % st["port"]
+
+
+def http(method, path, body=None, tok=None, raw=False, headers=None):
+    req = urllib.request.Request(URL + path, data=None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode()), method=method)
+    if tok:
+        req.add_header("X-Token", tok)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+        d = r.read()
+        return r.status, (d if raw else d.decode()), r.headers
+    except urllib.error.HTTPError as x:
+        return x.code, x.read().decode(), x.headers
+
+
+check(http("GET", "/")[0] == 200 and "Lighthouse" in http("GET", "/")[1], "the page is served")
+for f in ("remote.js", "remote.css", "sliders.js"):
+    check(http("GET", "/web/" + f)[0] == 200, f + " is served")
+for bad in ("/web/../../etc/passwd", "/web/..%2f..%2fetc%2fpasswd", "/web/.hidden", "/web/a/b", "/web/%2e%2e/x", "/etc/passwd", "/web/index.html%00.js"):
+    check(http("GET", bad)[0] == 404, "not served: " + bad)
+check(http("GET", "/api/status")[0] == 401, "API needs a token")
+check(http("POST", "/api/call", {"name": "list_images"}, tok="nope")[0] == 401, "a wrong token is refused")
+check(http("POST", "/api/login", {"pin": "1111"})[0] == 401, "a wrong PIN is refused")
+code, text, _ = http("POST", "/api/login", {"pin": "4242"})
+check(code == 200, "the PIN signs in")
+tok = json.loads(text)["token"]
+check(len(tok) == 32, "token is 128 bits")
+check(http("GET", "/api/status", tok=tok)[0] == 200, "token works")
+check(http("GET", "/api/status?t=" + tok)[0] == 200, "token in the address works (for pictures)")
+
+imgs = json.loads(http("POST", "/api/call", {"name": "list_images"}, tok)[1])["data"]
+check(len(imgs) == 3, "list_images through HTTP")
+rolls = json.loads(http("POST", "/api/call", {"name": "list_film_rolls"}, tok)[1])["data"]
+check(rolls and rolls[0]["images"] == 3, "list_film_rolls through HTTP")
+for tool in ("export_images", "import_images", "backup_library", "get_conf", "relink_film_roll", "remote_stop", "remote_start", "render", "write_sidecars", "nonsense"):
+    check(http("POST", "/api/call", {"name": tool, "arguments": {}}, tok)[0] == 403, "tool not allowed from a browser: " + tool)
+for body in (None, b"{", b"[]", b"null", b"\xff\xfe", json.dumps({"name": 5}).encode()):
+    c = http("POST", "/api/call", body, tok)[0]
+    check(c in (400, 403), "bad body %r answered %s" % (body, c))
+check(http("POST", "/api/call", {"name": "get_history", "arguments": {"imgid": 99999}}, tok)[0] == 200, "unknown photo is an answer, not a hang")
+c, d, h = http("GET", "/api/thumb?id=%d&size=200&t=%s" % (ids[0], tok), raw=True)
+check(c == 200 and d[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1"), "thumbnail is a picture")
+check(http("GET", "/api/thumb?id=99999&size=200&t=" + tok)[0] == 400, "thumbnail of a missing photo is an error")
+c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "format": "jpeg", "stack": [{"operation": "exposure", "params": {"exposure": 1.5}}], "seq": 50}, tok, raw=True)
+check(c == 200 and d[:2] == b"\xff\xd8" and h.get("Content-Type") == "image/jpeg", "preview is a JPEG")
+c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": [], "seq": 10}, tok, raw=True)
+check(c == 204 and h.get("X-Cancelled"), "an older preview is not made")
+c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": [{"operation": "no_such_module"}], "seq": 60}, tok, raw=True)
+check(c in (200, 400), "a bad module in a preview is answered (%s)" % c)
+
+changes.clear()
+check(json.loads(http("POST", "/api/call", {"name": "set_rating", "arguments": {"imgids": [ids[1]], "rating": 4}}, tok)[1])["isError"] is False, "rating through HTTP")
+time.sleep(0.5)
+check(any("ratings" in w or "images" in w for w, _i in changes), "the app is told about a rating made on the tablet: %r" % changes)
+check([i for i in eng.call("list_images").result(30).json if i["imgid"] == ids[1]][0]["rating"] == 4, "the rating is in the library")
+http("POST", "/api/call", {"name": "commit_edit", "arguments": {"imgid": ids[2], "stack": [{"operation": "exposure", "params": {"exposure": 0.8}}]}}, tok)
+hist = eng.call("get_history", imgid=ids[2]).result(30).json
+ex = [x for x in hist if x["operation"] == "exposure"]
+check(ex and abs(ex[-1]["fields"]["exposure"] - 0.8) < 1e-4, "an edit through HTTP is in the history")
+
+# wrong PINs lock the door for a while; then the right one still works after the wait would be 30 s, so test last
+for _ in range(5):
+    code = http("POST", "/api/login", {"pin": "9999"})[0]
+check(code == 401 or code == 429, "five wrong PINs")
+check(http("POST", "/api/login", {"pin": "4242"})[0] == 429, "after five wrong PINs even the right one waits")
+check(http("GET", "/api/status", tok=tok)[0] == 200, "a signed-in browser is not locked out")
+
+# a flood of connections that say nothing must not stop the server
+import socket
+socks = []
+for _ in range(20):
+    s = socket.create_connection(("127.0.0.1", st["port"]))
+    s.sendall(b"GET /api/status HTTP/1.1\r\nHost: x\r\n")      # never finished
+    socks.append(s)
+big = socket.create_connection(("127.0.0.1", st["port"]))
+big.sendall(b"POST /api/call HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n")
+big.settimeout(10)
+try:
+    reply = big.recv(100)
+except Exception:
+    reply = b""
+check(b"400" in reply, "an absurd Content-Length is refused")
+t0 = time.time()
+check(http("GET", "/api/status", tok=tok)[0] == 200 and time.time() - t0 < 5, "silent connections do not block the server")
+for s in socks:
+    s.close()
+big.close()
+print("server ok" if len(fails) == 0 else "server FAILED")
+
+# -- 3. a browser -----------------------------------------------------------------------------------------------------
+exe = shutil.which("chromium-browser") or shutil.which("chromium") or shutil.which("google-chrome")
+try:
+    import websocket  # noqa: F401
+except ImportError:
+    exe = None
+if not exe:
+    print("no browser (chromium and python websocket-client): the page was not driven")
+else:
+    from remote_browser import Browser
+    eng.call("remote_stop").result(10)
+    st = eng.call("remote_start", port=0, pin="7777").result(10).json
+    b = Browser(exe, tmp=os.environ.get("TMPDIR"))
+    try:
+        b.go("http://127.0.0.1:%d/" % st["port"])
+        b.wait("!!document.getElementById('pin')", "sign-in page")
+        b.js("document.getElementById('pin').value='0000'")
+        b.tap_sel("#pin-go")
+        b.wait("document.getElementById('login-msg').textContent.length>0", "wrong PIN message")
+        b.js("document.getElementById('pin').value='7777'")
+        b.tap_sel("#pin-go")
+        b.wait("document.querySelectorAll('.tile').length==3", "three tiles")
+        b.wait("Array.prototype.every.call(document.querySelectorAll('.tile img'),function(i){return i.complete&&i.naturalWidth>0})", "thumbnails")
+        b.tap_sel(".tile")
+        b.wait("document.getElementById('viewer').className.indexOf('hidden')<0", "viewer")
+        b.wait("document.querySelectorAll('.row').length>60", "sliders")
+        b.wait("document.getElementById('pic').naturalWidth>0", "picture")
+        name = b.js("document.getElementById('v-name').textContent")
+        # a drag on Exposure
+        rows = b.js("Array.prototype.map.call(document.querySelectorAll('#pane-basic .row'),function(r){return r.querySelector('.name').textContent})")
+        i = rows.index("Exposure")
+        r = b.js("(function(){var t=document.querySelectorAll('#pane-basic .row')[%d].querySelector('.track');var r=t.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()" % i)
+        pic0 = b.js("document.getElementById('pic').src")
+        b.drag(r[0] + r[2] / 2, r[1] + r[3] / 2, r[0] + r[2] * 0.75, r[1] + r[3] / 2)
+        b.wait("document.getElementById('pic').src!=" + json.dumps(pic0), "picture changes while sliding")
+        shown = b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i)
+        check(shown.startswith("+2"), "slider shows %s after a drag to 75%%" % shown)
+        cur_id = None
+        for _ in range(40):
+            hist = [im for im in eng.call("list_images").result(30).json]
+            time.sleep(0.25)
+            for im in hist:
+                h = eng.call("get_history", imgid=im["imgid"]).result(30).json
+                if any(x["operation"] == "exposure" and x["fields"].get("exposure", 0) > 2 for x in h):
+                    cur_id = im["imgid"]
+            if cur_id:
+                break
+        check(cur_id is not None, "the dragged exposure reached the library")
+        # a second slider tap on the plus button
+        b.js("document.querySelector('.tab:nth-child(1)').click()")
+        pr = b.js("(function(){var e=document.querySelectorAll('#pane-basic .row')[%d].querySelectorAll('.step')[1];var r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()" % i)
+        before = b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i)
+        b.tap(pr[0], pr[1])
+        after = b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i)
+        check(before != after, "the + button steps the slider (%s -> %s)" % (before, after))
+        # Undo takes the drag back
+        b.tap_sel("#v-undo")
+        time.sleep(0.5)
+        check(b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i) == before, "Undo takes the + step back")
+        b.tap_sel("#v-undo")
+        time.sleep(0.5)
+        check(b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i).startswith("0") or
+              b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i).startswith("+0"), "Undo takes the drag back")
+        time.sleep(1.5)
+        # a star, and the next photo
+        b.tap_sel("#stars .star:nth-child(3)")
+        time.sleep(1.0)
+        rated = [im for im in eng.call("list_images").result(30).json if im["rating"] == 3]
+        check(len(rated) >= 1, "a star tapped on the tablet is in the library")
+        b.tap_sel("#v-next")
+        b.wait("document.getElementById('v-name').textContent!=" + json.dumps(name), "next photo")
+        b.drag(200, 300, 700, 300)      # a swipe right on the photo: back
+        b.wait("document.getElementById('v-name').textContent==" + json.dumps(name), "swipe back")
+        b.tap_sel("#v-before")
+        time.sleep(1.0)
+        check(b.js("document.getElementById('v-before').textContent") == "After", "Before button toggles")
+        b.tap_sel("#v-before")
+        b.tap_sel("#v-back")
+        b.wait("document.getElementById('library').className.indexOf('hidden')<0", "back to the library")
+        errs = [m for m in b.logs if m.startswith("EXC") or ("error" in m and "favicon" not in m and "/api/login" not in m)]
+        check(not errs, "no script errors in the browser: %r" % errs)
+        b.shot(os.path.join(base, "remote.png"))
+        print("browser ok" if not errs else "browser FAILED")
+    except (AssertionError, RuntimeError) as e:
+        try:
+            where = b.js("location.href + ' | ' + document.body.innerHTML.slice(0, 200)")
+        except Exception:
+            where = "?"
+        check(False, "browser: %s %r %s" % (e, b.logs[-5:], where))
+    finally:
+        b.close()
+
+eng.call("remote_stop").result(10)
+try:
+    urllib.request.urlopen(URL, timeout=3)
+    check(False, "server stopped")
+except Exception:
+    pass
+eng.close()
+shutil.rmtree(base, ignore_errors=True)
+print("remote ok" if not fails else "remote FAILED: %d" % len(fails))
+sys.exit(1 if fails else 0)

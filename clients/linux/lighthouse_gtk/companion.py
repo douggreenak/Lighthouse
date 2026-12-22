@@ -1,0 +1,109 @@
+"""The tablet companion window: switches the engine's web server on and shows where to point the tablet's browser."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from . import companion_state as state_mod
+from .engine import EngineError
+
+
+def autostart(window):
+    """When the window opens: start the server if it was left on."""
+    st = state_mod.load()
+    if not st["on"]:
+        return
+    fut = window.engine.call("remote_start", **state_mod.start_args(st))
+
+    def done(f):
+        try:
+            f.result()
+        except EngineError:
+            # the saved port is taken (another Lighthouse is running): any free one will do, the window shows which
+            window.engine.call("remote_start", port=0, pin=st["pin"])
+    fut.add_done_callback(done)
+
+
+def show(window):
+    st = state_mod.load()
+    dlg = Adw.Dialog(title="iPad and tablet companion", content_width=480, content_height=560)
+    page = Adw.PreferencesPage()
+    intro = Adw.PreferencesGroup(
+        description="Use a tablet's browser as a remote control: browse the library, move the sliders, go back and forward. "
+                    "It works on an iPad Air from 2013 on. The tablet must be on the same network as this computer. "
+                    "Nothing leaves your network, and only a browser that has the PIN can connect.")
+    switch = Adw.SwitchRow(title="Allow a tablet to connect")
+    intro.add(switch)
+    page.add(intro)
+    where = Adw.PreferencesGroup(title="On the tablet")
+    addr = Adw.ActionRow(title="Open this address in Safari", subtitle="Starting…", subtitle_selectable=True)
+    copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"], tooltip_text="Copy the address")
+    copy.update_property([Gtk.AccessibleProperty.LABEL], ["Copy the address"])
+    addr.add_suffix(copy)
+    pin_row = Adw.ActionRow(title="PIN", subtitle="", subtitle_selectable=True)
+    new = Gtk.Button(label="New PIN", valign=Gtk.Align.CENTER, css_classes=["flat"])
+    pin_row.add_suffix(new)
+    count = Adw.ActionRow(title="Connected tablets", subtitle="0")
+    where.add(addr)
+    where.add(pin_row)
+    where.add(count)
+    page.add(where)
+    note = Adw.PreferencesGroup(
+        description="The connection is not encrypted, as on any home network page: use it on a network you trust. "
+                    "A computer's firewall may ask to allow Lighthouse the first time.")
+    page.add(note)
+    view = Adw.ToolbarView(content=page)
+    view.add_top_bar(Adw.HeaderBar())
+    dlg.set_child(view)
+    status = {"urls": []}
+
+    def show_status(res):
+        on = bool(res.get("running"))
+        switch.set_active(on)
+        where.set_visible(on)
+        if on:
+            status["urls"] = res.get("urls", [])
+            addr.set_subtitle("\n".join(status["urls"]) or "(this computer has no network address)")
+            pin_row.set_subtitle(res.get("pin", ""))
+            count.set_subtitle(str(res.get("clients", 0)))
+        return GLib.SOURCE_REMOVE
+
+    def ask(tool, **args):
+        fut = window.engine.call(tool, **args)
+
+        def done(f):
+            try:
+                res = f.result().json
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(window.toast, "The companion could not start: %s" % e)
+                GLib.idle_add(show_status, {"running": False})
+                return
+            GLib.idle_add(show_status, res)
+        fut.add_done_callback(done)
+
+    def toggled(row, _p):
+        if getattr(dlg, "_quiet", False):
+            return
+        s = state_mod.load()
+        s["on"] = row.get_active()
+        state_mod.save(s)
+        ask("remote_start", **state_mod.start_args(s)) if s["on"] else ask("remote_stop")
+
+    def new_pin(_b):
+        s = state_mod.load()
+        s["pin"] = state_mod.new_pin()
+        state_mod.save(s)
+        ask("remote_stop")
+        GLib.timeout_add(300, lambda: ask("remote_start", **state_mod.start_args(s)) or GLib.SOURCE_REMOVE)
+
+    switch.connect("notify::active", toggled)
+    new.connect("clicked", new_pin)
+    copy.connect("clicked", lambda _b: window.get_clipboard().set((status["urls"] or [""])[0]))
+    dlg._quiet = True
+    ask("remote_status")
+    GLib.timeout_add(500, lambda: setattr(dlg, "_quiet", False) or GLib.SOURCE_REMOVE)
+    # the number of tablets changes while the window is open
+    tick = GLib.timeout_add_seconds(3, lambda: (ask("remote_status") if switch.get_active() else None) or GLib.SOURCE_CONTINUE)
+    dlg.connect("closed", lambda _d: GLib.source_remove(tick))
+    dlg.present(window)

@@ -1,0 +1,98 @@
+/* Written for Safari 12 (iPad Air 1, iOS 12): no flex gap, no CSS variables, no inset, no aspect-ratio. */
+* { -webkit-box-sizing: border-box; box-sizing: border-box; -webkit-tap-highlight-color: rgba(0,0,0,0); }
+html, body { margin: 0; padding: 0; height: 100%; background: #16181c; color: #e8eaed;
+  font: 17px/1.3 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; overflow: hidden;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+.hidden { display: none !important; }
+.screen { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+
+/* sign in */
+#login { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+  -webkit-justify-content: center; justify-content: center; }
+.login-box { width: 360px; max-width: 90%; text-align: center; }
+.logo { font-size: 34px; font-weight: 300; letter-spacing: 1px; margin-bottom: 14px; }
+.login-box p { color: #9aa0a6; margin: 0 0 18px; }
+#pin { width: 100%; font-size: 30px; text-align: center; padding: 12px; border-radius: 10px; border: 1px solid #3c4048;
+  background: #23262b; color: #fff; letter-spacing: 6px; -webkit-user-select: text; user-select: text; }
+.msg { min-height: 24px; margin-top: 12px; color: #f28b82; }
+
+/* buttons: 44 px high at least, the size a finger needs */
+button, select { font: inherit; color: #e8eaed; }
+.btn, button.big, select { min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #3c4048;
+  background: #2a2d33; -webkit-appearance: none; appearance: none; }
+select { padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, #9aa0a6 50%), linear-gradient(135deg, #9aa0a6 50%, transparent 50%);
+  background-position: calc(100% - 17px) 19px, calc(100% - 12px) 19px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+.btn:active, button.big:active { background: #3b3f47; }
+.btn.small { min-height: 40px; padding: 0 12px; }
+.btn.on { background: #3a6ea5; border-color: #4a86c5; }
+.btn[disabled] { opacity: .35; }
+button.big { width: 100%; margin-top: 16px; font-size: 20px; min-height: 54px; }
+button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
+.nav { width: 56px; padding: 0; font-size: 20px; }
+
+.bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; padding: 8px 10px; background: #1d2025; border-bottom: 1px solid #2c3036;
+  display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.bar > * { margin-right: 8px; }
+.bar .title { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; font-size: 19px; font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: center; }
+#library .bar .title { text-align: left; }
+#roll { max-width: 300px; }
+
+/* library */
+.grid { position: absolute; top: 60px; left: 0; right: 0; bottom: 0; overflow-y: scroll; -webkit-overflow-scrolling: touch; padding: 8px 4px 40px; }
+.tile { display: inline-block; vertical-align: top; width: 160px; height: 160px; margin: 4px; position: relative; background: #23262b;
+  border-radius: 6px; overflow: hidden; }
+.tile img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+.tile .meta { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 4px; font-size: 13px; color: #ffd24d;
+  background: -webkit-linear-gradient(top, rgba(0,0,0,0), rgba(0,0,0,.75)); background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.75)); }
+.tile.rej img { opacity: .35; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-left: 3px; }
+.center-msg { position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: #9aa0a6; margin-top: -12px; pointer-events: none; }
+
+/* viewer: the photo, and the controls beside it (below it when the iPad is upright) */
+#stage { position: absolute; top: 60px; left: 0; right: 0; bottom: 0; }
+#photo { position: absolute; top: 0; left: 0; bottom: 0; right: 380px; background: #0e0f11; overflow: hidden; }
+#pic { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+#side { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; background: #1d2025; border-left: 1px solid #2c3036; overflow-y: scroll;
+  -webkit-overflow-scrolling: touch; padding: 10px 12px 60px; }
+@media (orientation: portrait) {
+  #photo { right: 0; bottom: 44%; }
+  #side { top: 56%; left: 0; width: auto; border-left: 0; border-top: 1px solid #2c3036; }
+}
+.busy { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 11px; border: 3px solid #4a86c5; border-top-color: transparent;
+  -webkit-animation: spin .8s linear infinite; animation: spin .8s linear infinite; }
+@-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.rate { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin-bottom: 8px; }
+.rate > * { margin-right: 8px; margin-bottom: 6px; }
+.star { display: inline-block; width: 40px; height: 44px; line-height: 44px; text-align: center; font-size: 30px; color: #5f6368; }
+.star.on { color: #ffd24d; }
+.lab { display: inline-block; width: 34px; height: 34px; border-radius: 17px; border: 3px solid transparent; margin-right: 6px; vertical-align: middle; }
+.lab.on { border-color: #fff; }
+.actions { display: -webkit-box; display: -webkit-flex; display: flex; margin-bottom: 8px; }
+.actions > * { margin-right: 8px; }
+.actions select { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; }
+
+.tabs { display: -webkit-box; display: -webkit-flex; display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 4px -4px 8px; }
+.tab { -webkit-flex: none; flex: none; padding: 0 14px; height: 44px; line-height: 44px; margin: 0 4px; border-radius: 8px; background: #2a2d33; color: #c4c7cc; }
+.tab.on { background: #3a6ea5; color: #fff; }
+.tab.edited:after { content: " \25CF"; color: #ffd24d; font-size: 11px; }
+
+/* a slider: a wide track you can drag anywhere on, with buttons for the small steps */
+.group-title { margin: 14px 0 2px; color: #9aa0a6; font-size: 14px; text-transform: uppercase; letter-spacing: .5px; }
+.row { margin: 6px 0 10px; }
+.row .head { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; height: 26px; }
+.row .name { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; }
+.row .val { color: #9aa0a6; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
+.row.edited .val { color: #ffd24d; }
+.row .ctl { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.step { -webkit-flex: none; flex: none; width: 44px; height: 44px; line-height: 40px; text-align: center; font-size: 26px; color: #9aa0a6; }
+.step:active { color: #fff; }
+.track { position: relative; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; height: 44px; -ms-touch-action: none; touch-action: none; }
+.track .rail { position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: #3c4048; }
+.track .fill { position: absolute; top: 20px; height: 4px; background: #4a86c5; border-radius: 2px; }
+.track .mid { position: absolute; top: 14px; width: 2px; height: 16px; margin-left: -1px; background: #6b7078; }
+.track .knob { position: absolute; top: 7px; width: 30px; height: 30px; margin-left: -15px; border-radius: 15px; background: #e8eaed;
+  -webkit-box-shadow: 0 1px 4px rgba(0,0,0,.6); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.row.edited .knob { background: #fff; }

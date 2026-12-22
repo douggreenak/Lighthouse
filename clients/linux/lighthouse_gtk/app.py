@@ -16,7 +16,7 @@ from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import cards, filters, render_cache  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
-from . import diag, relink
+from . import companion, diag, relink
 from .merge_dialog import MergeDialog
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
@@ -273,6 +273,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Map…", "win.map")
         photo_menu.append("Print…", "win.print")
         photo_menu.append("Reset edits", "win.reset-edits")
+        photo_menu.append("iPad and tablet companion…", "win.companion")
         photo_menu.append("Keyboard shortcuts", "win.shortcuts")
         photo_menu.append("Check for updates…", "win.check-updates")
         photo_menu.append("Check library for missing photos…", "win.check-library")
@@ -285,6 +286,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("show-in-folder", lambda *_a: self.show_in_folder()),
                               ("copy-path", lambda *_a: self.copy_path()),
                               ("shortcuts", lambda *_a: self.show_shortcuts()),
+                              ("companion", lambda *_a: companion.show(self)),
                               ("ingest", self._ingest), ("lr-catalog", self._lr_catalog), ("lr-folder", self._lr_folder),
                               ("lr-preset", lambda *_a: self.lr_preset()),
                               ("survey", lambda *_a: self.survey()),
@@ -2353,6 +2355,7 @@ class LighthouseApp(Adw.Application):
         if self.welcome is not None:
             self.welcome.close()
         engine.call("backup_library", if_older_than_hours=24, keep=10)   # a daily copy of the library database
+        companion.autostart(win)
         if self.import_dir:
             win.import_folder(self.import_dir)
             self.import_dir = None

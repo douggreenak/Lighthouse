@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lighthouse</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Lighthouse">
+<link rel="stylesheet" href="/web/remote.css">
+</head>
+<body>
+
+<div id="login" class="screen">
+  <div class="login-box">
+    <div class="logo">Lighthouse</div>
+    <p>Type the PIN shown in the Lighthouse app on the computer.</p>
+    <input id="pin" type="tel" pattern="[0-9]*" maxlength="12" autocomplete="off" placeholder="PIN">
+    <button id="pin-go" class="big primary">Connect</button>
+    <div id="login-msg" class="msg"></div>
+  </div>
+</div>
+
+<div id="library" class="screen hidden">
+  <div class="bar">
+    <div class="title">Library</div>
+    <select id="roll"></select>
+    <select id="minstars">
+      <option value="0">All photos</option>
+      <option value="1">1+ stars</option>
+      <option value="2">2+ stars</option>
+      <option value="3">3+ stars</option>
+      <option value="4">4+ stars</option>
+      <option value="5">5 stars</option>
+    </select>
+    <button id="lib-refresh" class="btn">Refresh</button>
+  </div>
+  <div id="grid" class="grid"></div>
+  <div id="lib-msg" class="center-msg"></div>
+</div>
+
+<div id="viewer" class="screen hidden">
+  <div class="bar">
+    <button id="v-back" class="btn">&#9664; Library</button>
+    <button id="v-prev" class="btn nav" aria-label="Previous photo">&#9664;</button>
+    <div id="v-name" class="title"></div>
+    <button id="v-next" class="btn nav" aria-label="Next photo">&#9654;</button>
+    <button id="v-undo" class="btn">Undo</button>
+    <button id="v-redo" class="btn">Redo</button>
+    <button id="v-before" class="btn">Before</button>
+  </div>
+  <div id="stage">
+    <div id="photo">
+      <img id="pic" alt="">
+      <div id="busy" class="busy hidden"></div>
+      <div id="v-msg" class="center-msg"></div>
+    </div>
+    <div id="side">
+      <div class="rate">
+        <span id="stars"></span>
+        <button id="v-reject" class="btn small">Reject</button>
+        <span id="labels"></span>
+      </div>
+      <div class="actions">
+        <button id="v-auto" class="btn small">Auto</button>
+        <button id="v-reset" class="btn small">Reset</button>
+        <select id="v-preset"></select>
+      </div>
+      <div id="tabs" class="tabs"></div>
+      <div id="sliders" class="sliders"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/web/sliders.js"></script>
+<script src="/web/remote.js"></script>
+</body>
+</html>

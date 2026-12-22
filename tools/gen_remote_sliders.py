@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Write data/remote/sliders.js, the slider table of the companion web page, from clients/linux develop.py.
+
+The page needs the same sliders, ranges and slider-to-module mapping as the apps. Run this after changing develop.py;
+`--check` exits 1 when the file is out of date (the Linux test suite does that).
+"""
+import importlib.util
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "data", "remote", "sliders.js")
+
+
+def build():
+    spec = importlib.util.spec_from_file_location("develop", os.path.join(ROOT, "clients/linux/lighthouse_gtk/develop.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["develop"] = mod
+    spec.loader.exec_module(mod)
+    sections = []
+    for sec in mod.SECTIONS:
+        groups = []
+        for g in sec.groups:
+            sl = []
+            for s in g.sliders:
+                sl.append({"key": s.key, "label": s.label, "op": s.op, "field": s.field, "lo": s.lo, "hi": s.hi,
+                           "step": s.step, "neutral": s.neutral, "factor": s.factor, "offset": s.offset,
+                           "unit": s.unit, "dec": s.decimals, "signed": bool(s.signed)})
+            groups.append({"title": g.title, "sliders": sl})
+        sections.append({"id": sec.id, "title": sec.title, "groups": groups})
+    text = "// made by tools/gen_remote_sliders.py from clients/linux/lighthouse_gtk/develop.py: do not edit\n"
+    text += "var LH_SECTIONS = " + json.dumps(sections, ensure_ascii=True, separators=(",", ":")) + ";\n"
+    text += "var LH_FIXED = " + json.dumps(mod.FIXED, separators=(",", ":")) + ";\n"
+    return text
+
+
+if __name__ == "__main__":
+    text = build()
+    if "--check" in sys.argv:
+        cur = open(OUT).read() if os.path.exists(OUT) else ""
+        sys.exit(0 if cur == text else 1)
+    open(OUT, "w").write(text)
+    print("wrote", OUT, len(text), "bytes")

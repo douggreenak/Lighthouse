@@ -1109,5 +1109,38 @@
       "required": [],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "remote_start",
+    "description": "Start the companion web server: a page for a tablet's browser (made to work on an iPad Air 1 with iOS 12) with the photo, the sliders, back and forward. It answers on the local network, only to a browser that has signed in with the PIN, and only runs the tools for looking, rating and editing. Returns { running, port, pin, urls[], clients }. Starting it twice returns the running one.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "type": "integer",
+          "description": "TCP port; omit or 0 for a free one"
+        },
+        "pin": {
+          "type": "string",
+          "description": "4 to 12 characters the browser must give; omit for a new six digit PIN"
+        }
+      }
+    }
+  },
+  {
+    "name": "remote_stop",
+    "description": "Stop the companion web server. Every browser has to sign in again if it is started again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "remote_status",
+    "description": "Whether the companion web server runs, on which port, with which PIN, at which addresses, and how many browsers are signed in.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
   }
 ]

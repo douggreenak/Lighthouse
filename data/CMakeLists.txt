@@ -169,6 +169,11 @@ if(USE_MCP)
   #
   FILE(COPY mcp_tools.json DESTINATION "${DARKTABLE_DATADIR}")
   install(FILES mcp_tools.json DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/darktable COMPONENT DTApplication)
+  #
+  # The companion web page the engine serves to a tablet's browser
+  #
+  FILE(COPY remote DESTINATION "${DARKTABLE_DATADIR}")
+  install(DIRECTORY remote DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/darktable COMPONENT DTApplication)
 endif(USE_MCP)
 
 #

@@ -21,6 +21,7 @@
 #include "common/file_location.h"
 #include "mcp/dt_bridge.h"
 #include "mcp/mcp_jsonrpc.h"
+#include "mcp/mcp_remote.h"
 #include "mcp/mcp_tools.h"
 
 #include <glib.h>
@@ -226,6 +227,12 @@ int main(int argc, char **argv)
     return 2;
   }
   g_free(tools_file);
+  {
+    gchar *web = g_build_filename(datadir, "remote", NULL);
+    mcp_remote_set_webdir(web);
+    g_free(web);
+  }
+
   dt_bridge_preview_sweep();
   mcp_jsonrpc_loop(stdin, proto_out ? proto_out : stdout);
   dt_bridge_preview_release();

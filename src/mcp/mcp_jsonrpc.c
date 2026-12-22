@@ -248,6 +248,40 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
   json_array_unref(imgids);
 }
 
+// a tool called from another thread than the stdio loop (the companion web server): the same lock as the loop's own
+// calls, and the client is told what changed, so a photo rated on a tablet shows its stars in the app
+JsonNode *mcp_jsonrpc_run_tool(const char *name, JsonObject *args, gboolean *found)
+{
+  // thumbnails run beside everything else, as in the loop's thread pool
+  const gboolean light = !g_strcmp0(name, "thumbnail");
+  static __thread gboolean marked = FALSE;
+  if(light && !marked) { dt_bridge_mark_pool_thread(); marked = TRUE; }
+  if(!light) dt_bridge_pipe_lock();
+  g_strlcpy(mcp_current_tool, name ? name : "", sizeof(mcp_current_tool));
+  JsonNode *result = mcp_tools_call_node(name, args, found);
+  mcp_current_tool[0] = '\0';
+  if(!light) dt_bridge_pipe_unlock();
+  if(result && _notify && _loop_out)
+  {
+    JsonObject *ro = JSON_NODE_HOLDS_OBJECT(result) ? json_node_get_object(result) : NULL;
+    const gboolean failed = ro && json_object_has_member(ro, "isError") && json_object_get_boolean_member(ro, "isError");
+    if(!failed)
+    {
+      JsonArray *imgids = json_array_new();
+      JsonArray *what = mcp_tools_changes(name, args, imgids);
+      if(json_array_get_length(what) > 0) _send_changed(_loop_out, what, imgids);
+      json_array_unref(what);
+      json_array_unref(imgids);
+    }
+  }
+  return result;
+}
+
+guint64 mcp_jsonrpc_db_version(void)
+{
+  return dt_bridge_db_version();
+}
+
 // the answer to a preview that a newer request has made pointless
 static JsonNode *_cancelled_result(void)
 {

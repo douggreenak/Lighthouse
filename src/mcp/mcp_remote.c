@@ -1,0 +1,708 @@
+/*
+    This file is part of darktable,
+    Copyright (C) 2026 darktable developers.
+
+    darktable is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    darktable is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with darktable.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The companion: a small web server in the engine, so a tablet's browser can be a remote control for the library
+// (the photo, the sliders, back and forward). It is the engine's own, so it is the same on Linux, macOS and Windows,
+// and it works with whichever app has the engine open: what it changes is told to that app like any other change.
+//
+// It is off until a client asks for it, signs a browser in with a PIN, and only answers a short list of tools.
+// The page is plain HTTP/1.1 with one request per connection, which is all an old Safari needs.
+
+#ifdef _WIN32
+#define _CRT_RAND_S
+#endif
+
+#include "mcp/mcp_remote.h"
+
+#include <gio/gio.h>
+#include <glib.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <io.h>
+#endif
+
+#include "mcp/mcp_jsonrpc.h"
+
+#define MAX_HEADER 16384
+#define MAX_BODY (4 * 1024 * 1024)
+#define MAX_TOKENS 24
+#define PIN_TRIES 5
+#define PIN_LOCK_SECONDS 30
+
+// the only tools a browser may run: looking, rating, editing. Nothing that reads or writes other places on the
+// computer (import, export, backups, settings, file paths) is here
+static const char *const _allowed[] = {
+  "list_images", "list_film_rolls", "get_history", "get_metadata", "set_rating", "set_color_label", "list_styles",
+  "apply_style", "reset_history", "auto_settings", "commit_edit", "list_tags", NULL
+};
+
+static GMutex _lock;
+static GSocketService *_svc = NULL;
+static int _port = 0;
+static gchar *_pin = NULL;
+static gchar *_webdir = NULL;
+static GHashTable *_tokens = NULL;        // token -> last seen (monotonic µs)
+static int _fails = 0;
+static gint64 _locked_until = 0;
+static gint _latest_seq = 0;              // the newest preview asked for: older ones are not worth rendering
+
+void mcp_remote_set_webdir(const char *dir)
+{
+  g_mutex_lock(&_lock);
+  g_free(_webdir);
+  _webdir = g_strdup(dir);
+  g_mutex_unlock(&_lock);
+}
+
+// ---------------------------------------------------------------------------
+// random text for the PIN and the tokens
+// ---------------------------------------------------------------------------
+
+static void _random_bytes(guint8 *buf, size_t n)
+{
+#ifdef _WIN32
+  for(size_t i = 0; i < n; i += sizeof(unsigned int))
+  {
+    unsigned int r = 0;
+    rand_s(&r);
+    memcpy(buf + i, &r, MIN(sizeof(r), n - i));
+  }
+#else
+  FILE *f = fopen("/dev/urandom", "rb");
+  size_t got = f ? fread(buf, 1, n, f) : 0;
+  if(f) fclose(f);
+  if(got != n)
+    for(size_t i = got; i < n; i++) buf[i] = (guint8)g_random_int_range(0, 256);
+#endif
+}
+
+static gchar *_new_token(void)
+{
+  guint8 b[16];
+  _random_bytes(b, sizeof(b));
+  GString *s = g_string_new(NULL);
+  for(int i = 0; i < 16; i++) g_string_append_printf(s, "%02x", b[i]);
+  return g_string_free(s, FALSE);
+}
+
+static gchar *_new_pin(void)
+{
+  guint8 b[4];
+  _random_bytes(b, sizeof(b));
+  const guint32 v = ((guint32)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) % 1000000u;
+  return g_strdup_printf("%06u", v);
+}
+
+// ---------------------------------------------------------------------------
+// where to find it: the addresses this computer has on its network
+// ---------------------------------------------------------------------------
+
+// the address the computer uses to reach the rest of the network: a UDP socket "connected" to a far address sends
+// nothing, but the system picks the interface it would use. Works the same on every platform
+static gchar *_lan_address(void)
+{
+  GError *e = NULL;
+  GSocket *s = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_DATAGRAM, G_SOCKET_PROTOCOL_DEFAULT, &e);
+  if(!s) { g_clear_error(&e); return NULL; }
+  gchar *out = NULL;
+  GInetAddress *far = g_inet_address_new_from_string("192.0.2.1");
+  GSocketAddress *to = g_inet_socket_address_new(far, 9);
+  if(g_socket_connect(s, to, NULL, NULL))
+  {
+    GSocketAddress *me = g_socket_get_local_address(s, NULL);
+    if(me && G_IS_INET_SOCKET_ADDRESS(me))
+      out = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(me)));
+    if(me) g_object_unref(me);
+  }
+  g_object_unref(to);
+  g_object_unref(far);
+  g_object_unref(s);
+  if(out && (!g_strcmp0(out, "0.0.0.0") || g_str_has_prefix(out, "127."))) g_clear_pointer(&out, g_free);
+  return out;
+}
+
+JsonObject *mcp_remote_status(void)
+{
+  JsonObject *o = json_object_new();
+  g_mutex_lock(&_lock);
+  const gboolean on = _svc != NULL;
+  json_object_set_boolean_member(o, "running", on);
+  if(on)
+  {
+    json_object_set_int_member(o, "port", _port);
+    json_object_set_string_member(o, "pin", _pin ? _pin : "");
+    json_object_set_int_member(o, "clients", _tokens ? g_hash_table_size(_tokens) : 0);
+    JsonArray *urls = json_array_new();
+    gchar *ip = _lan_address();
+    if(ip)
+    {
+      gchar *u = g_strdup_printf("http://%s:%d/", ip, _port);
+      json_array_add_string_element(urls, u);
+      g_free(u);
+    }
+    const char *host = g_get_host_name();
+    if(host && *host && !strchr(host, ' ') && g_strcmp0(host, "localhost"))
+    {
+      gchar *u = g_strdup_printf("http://%s:%d/", host, _port);
+      json_array_add_string_element(urls, u);
+      g_free(u);
+    }
+    json_object_set_array_member(o, "urls", urls);
+    g_free(ip);
+  }
+  g_mutex_unlock(&_lock);
+  return o;
+}
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+
+typedef struct request_t
+{
+  gchar *method;
+  gchar *path;        // without the query
+  gchar *query;       // after the "?", or NULL
+  gchar *token;       // X-Token header
+  gchar *body;
+  gsize body_len;
+} request_t;
+
+static void _request_clear(request_t *r)
+{
+  g_free(r->method);
+  g_free(r->path);
+  g_free(r->query);
+  g_free(r->token);
+  g_free(r->body);
+}
+
+static gboolean _send(GOutputStream *out, int status, const char *type, const guint8 *data, gsize len,
+                      const char *extra)
+{
+  const char *text = status == 200 ? "OK" : status == 204 ? "No Content" : status == 400 ? "Bad Request"
+                     : status == 401 ? "Unauthorized" : status == 403 ? "Forbidden" : status == 404 ? "Not Found"
+                     : status == 429 ? "Too Many Requests" : "Error";
+  gchar *head = g_strdup_printf("HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %" G_GSIZE_FORMAT "\r\n"
+                                "Cache-Control: no-store\r\nConnection: close\r\n"
+                                "X-Content-Type-Options: nosniff\r\n%s\r\n",
+                                status, text, type, len, extra ? extra : "");
+  gboolean ok = g_output_stream_write_all(out, head, strlen(head), NULL, NULL, NULL);
+  if(ok && len) ok = g_output_stream_write_all(out, data, len, NULL, NULL, NULL);
+  g_free(head);
+  return ok;
+}
+
+static void _send_text(GOutputStream *out, int status, const char *msg)
+{
+  _send(out, status, "text/plain; charset=utf-8", (const guint8 *)msg, strlen(msg), NULL);
+}
+
+static void _send_json(GOutputStream *out, int status, JsonNode *node)
+{
+  JsonGenerator *gen = json_generator_new();
+  json_generator_set_root(gen, node);
+  gsize len = 0;
+  gchar *s = json_generator_to_data(gen, &len);
+  _send(out, status, "application/json; charset=utf-8", (const guint8 *)s, len, NULL);
+  g_free(s);
+  g_object_unref(gen);
+}
+
+static gboolean _read_request(GInputStream *in, request_t *r)
+{
+  GByteArray *buf = g_byte_array_new();
+  guint8 chunk[2048];
+  gssize head_end = -1;
+  while(head_end < 0)
+  {
+    const gssize n = g_input_stream_read(in, chunk, sizeof(chunk), NULL, NULL);
+    if(n <= 0) { g_byte_array_free(buf, TRUE); return FALSE; }
+    g_byte_array_append(buf, chunk, n);
+    if(buf->len > MAX_HEADER + MAX_BODY) { g_byte_array_free(buf, TRUE); return FALSE; }
+    for(guint i = 3; i < buf->len && head_end < 0; i++)
+      if(buf->data[i] == '\n' && buf->data[i - 1] == '\r' && buf->data[i - 2] == '\n' && buf->data[i - 3] == '\r')
+        head_end = i + 1;
+    if(head_end < 0 && buf->len > MAX_HEADER) { g_byte_array_free(buf, TRUE); return FALSE; }
+  }
+  gchar *head = g_strndup((const gchar *)buf->data, head_end);
+  gchar **lines = g_strsplit(head, "\r\n", -1);
+  gboolean ok = FALSE;
+  gsize want = 0;
+  if(lines[0])
+  {
+    gchar **parts = g_strsplit(lines[0], " ", 3);
+    if(parts[0] && parts[1])
+    {
+      r->method = g_strdup(parts[0]);
+      const char *q = strchr(parts[1], '?');
+      r->path = q ? g_strndup(parts[1], q - parts[1]) : g_strdup(parts[1]);
+      r->query = q ? g_strdup(q + 1) : NULL;
+      ok = TRUE;
+    }
+    g_strfreev(parts);
+  }
+  for(int i = 1; ok && lines[i] && *lines[i]; i++)
+  {
+    if(!g_ascii_strncasecmp(lines[i], "content-length:", 15)) want = (gsize)g_ascii_strtoull(lines[i] + 15, NULL, 10);
+    else if(!g_ascii_strncasecmp(lines[i], "x-token:", 8)) r->token = g_strstrip(g_strdup(lines[i] + 8));
+  }
+  g_strfreev(lines);
+  g_free(head);
+  if(!ok || want > MAX_BODY) { g_byte_array_free(buf, TRUE); return FALSE; }
+  GByteArray *body = g_byte_array_new();
+  if((gsize)head_end < buf->len) g_byte_array_append(body, buf->data + head_end, buf->len - head_end);
+  while(body->len < want)
+  {
+    const gssize n = g_input_stream_read(in, chunk, sizeof(chunk), NULL, NULL);
+    if(n <= 0) { g_byte_array_free(buf, TRUE); g_byte_array_free(body, TRUE); return FALSE; }
+    g_byte_array_append(body, chunk, n);
+  }
+  r->body_len = want;
+  r->body = g_malloc(want + 1);
+  memcpy(r->body, body->data, want);
+  r->body[want] = '\0';
+  g_byte_array_free(buf, TRUE);
+  g_byte_array_free(body, TRUE);
+  return TRUE;
+}
+
+// the value of ?name= in a query string, or NULL
+static gchar *_query_value(const char *query, const char *name)
+{
+  if(!query) return NULL;
+  gchar **pairs = g_strsplit(query, "&", -1);
+  gchar *out = NULL;
+  const size_t n = strlen(name);
+  for(int i = 0; pairs[i] && !out; i++)
+    if(!strncmp(pairs[i], name, n) && pairs[i][n] == '=') out = g_uri_unescape_string(pairs[i] + n + 1, NULL);
+  g_strfreev(pairs);
+  return out;
+}
+
+static gboolean _token_ok(const char *token)
+{
+  if(!token || !*token) return FALSE;
+  g_mutex_lock(&_lock);
+  const gboolean ok = _tokens && g_hash_table_contains(_tokens, token);
+  if(ok) g_hash_table_replace(_tokens, g_strdup(token), GINT_TO_POINTER(1));
+  g_mutex_unlock(&_lock);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// files of the page
+// ---------------------------------------------------------------------------
+
+static const char *_type_for(const char *name)
+{
+  if(g_str_has_suffix(name, ".html")) return "text/html; charset=utf-8";
+  if(g_str_has_suffix(name, ".js")) return "application/javascript; charset=utf-8";
+  if(g_str_has_suffix(name, ".css")) return "text/css; charset=utf-8";
+  if(g_str_has_suffix(name, ".png")) return "image/png";
+  if(g_str_has_suffix(name, ".svg")) return "image/svg+xml";
+  if(g_str_has_suffix(name, ".json")) return "application/json";
+  return "application/octet-stream";
+}
+
+static void _serve_file(GOutputStream *out, const char *rel)
+{
+  // a file name of letters, digits, dot, dash and underscore: no folder, no ".."
+  if(!*rel) rel = "index.html";
+  for(const char *c = rel; *c; c++)
+    if(!g_ascii_isalnum(*c) && *c != '.' && *c != '-' && *c != '_') { _send_text(out, 404, "not found"); return; }
+  if(rel[0] == '.') { _send_text(out, 404, "not found"); return; }
+  g_mutex_lock(&_lock);
+  gchar *path = _webdir ? g_build_filename(_webdir, rel, NULL) : NULL;
+  g_mutex_unlock(&_lock);
+  gchar *data = NULL;
+  gsize len = 0;
+  if(path && g_file_get_contents(path, &data, &len, NULL))
+    _send(out, 200, _type_for(rel), (const guint8 *)data, len, NULL);
+  else
+    _send_text(out, 404, "not found");
+  g_free(data);
+  g_free(path);
+}
+
+// ---------------------------------------------------------------------------
+// the API
+// ---------------------------------------------------------------------------
+
+static gboolean _tool_allowed(const char *name)
+{
+  for(int i = 0; _allowed[i]; i++)
+    if(!g_strcmp0(name, _allowed[i])) return TRUE;
+  return FALSE;
+}
+
+static JsonObject *_parse_body(const request_t *r)
+{
+  if(!r->body || !*r->body) return json_object_new();
+  JsonParser *p = json_parser_new();
+  JsonObject *o = NULL;
+  if(json_parser_load_from_data(p, r->body, -1, NULL))
+  {
+    JsonNode *root = json_parser_get_root(p);
+    if(root && JSON_NODE_HOLDS_OBJECT(root)) o = json_object_ref(json_node_get_object(root));
+  }
+  g_object_unref(p);
+  return o;
+}
+
+// the text of a tool result's first text block, or NULL
+static const char *_result_text(JsonObject *res)
+{
+  if(!res || !json_object_has_member(res, "content")) return NULL;
+  JsonArray *c = json_object_get_array_member(res, "content");
+  for(guint i = 0; c && i < json_array_get_length(c); i++)
+  {
+    JsonObject *b = json_array_get_object_element(c, i);
+    if(b && !g_strcmp0(json_object_get_string_member(b, "type"), "text"))
+      return json_object_get_string_member(b, "text");
+  }
+  return NULL;
+}
+
+// the first image block's bytes and type
+static guchar *_result_image(JsonObject *res, gsize *len, const char **mime)
+{
+  if(!res || !json_object_has_member(res, "content")) return NULL;
+  JsonArray *c = json_object_get_array_member(res, "content");
+  for(guint i = 0; c && i < json_array_get_length(c); i++)
+  {
+    JsonObject *b = json_array_get_object_element(c, i);
+    if(b && !g_strcmp0(json_object_get_string_member(b, "type"), "image"))
+    {
+      *mime = json_object_get_string_member(b, "mimeType");
+      return g_base64_decode(json_object_get_string_member(b, "data"), len);
+    }
+  }
+  return NULL;
+}
+
+static gboolean _is_error(JsonObject *res)
+{
+  return res && json_object_has_member(res, "isError") && json_object_get_boolean_member(res, "isError");
+}
+
+static void _api_call(GOutputStream *out, const request_t *r)
+{
+  JsonObject *body = _parse_body(r);
+  const char *name = body && json_object_has_member(body, "name") ? json_object_get_string_member(body, "name") : NULL;
+  if(!name || !_tool_allowed(name))
+  {
+    _send_text(out, 403, "that tool is not available here");
+    if(body) json_object_unref(body);
+    return;
+  }
+  JsonObject *args = NULL;
+  if(json_object_has_member(body, "arguments"))
+  {
+    JsonNode *an = json_object_get_member(body, "arguments");
+    if(JSON_NODE_HOLDS_OBJECT(an)) args = json_node_get_object(an);
+  }
+  gboolean found = FALSE;
+  JsonNode *res = mcp_jsonrpc_run_tool(name, args, &found);
+  if(!found || !res || !JSON_NODE_HOLDS_OBJECT(res))
+  {
+    _send_text(out, 404, "unknown tool");
+  }
+  else
+  {
+    JsonObject *ro = json_node_get_object(res);
+    JsonObject *answer = json_object_new();
+    json_object_set_boolean_member(answer, "isError", _is_error(ro));
+    const char *text = _result_text(ro);
+    JsonParser *p = json_parser_new();
+    if(text && json_parser_load_from_data(p, text, -1, NULL) && json_parser_get_root(p))
+      json_object_set_member(answer, "data", json_node_copy(json_parser_get_root(p)));
+    else
+      json_object_set_string_member(answer, "data", text ? text : "");
+    g_object_unref(p);
+    JsonNode *an = json_node_new(JSON_NODE_OBJECT);
+    json_node_take_object(an, answer);
+    _send_json(out, 200, an);
+    json_node_unref(an);
+  }
+  if(res) json_node_unref(res);
+  json_object_unref(body);
+}
+
+// the picture of a tool that returns one: a preview with a stack of edits, or a thumbnail
+static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args, gint seq)
+{
+  gboolean found = FALSE;
+  if(seq)
+  {
+    // a newer request for the picture is on its way: this one is not worth the time
+    gint cur;
+    do { cur = g_atomic_int_get(&_latest_seq); } while(seq > cur && !g_atomic_int_compare_and_exchange(&_latest_seq, cur, seq));
+    if(seq < g_atomic_int_get(&_latest_seq)) { _send(out, 204, "text/plain", NULL, 0, "X-Cancelled: 1\r\n"); return; }
+  }
+  JsonNode *res = mcp_jsonrpc_run_tool(tool, args, &found);
+  if(!res || !JSON_NODE_HOLDS_OBJECT(res)) { _send_text(out, 404, "unknown tool"); if(res) json_node_unref(res); return; }
+  JsonObject *ro = json_node_get_object(res);
+  if(json_object_has_member(ro, "cancelled") && json_object_get_boolean_member(ro, "cancelled"))
+    _send(out, 204, "text/plain", NULL, 0, "X-Cancelled: 1\r\n");
+  else
+  {
+    gsize len = 0;
+    const char *mime = NULL;
+    guchar *img = _is_error(ro) ? NULL : _result_image(ro, &len, &mime);
+    if(img)
+    {
+      _send(out, 200, mime ? mime : "image/jpeg", img, len, "Cache-Control: private, max-age=3600\r\n");
+      g_free(img);
+    }
+    else
+    {
+      const char *t = _result_text(ro);
+      _send_text(out, 400, t && *t ? t : "no picture");
+    }
+  }
+  json_node_unref(res);
+}
+
+static void _api_preview(GOutputStream *out, const request_t *r)
+{
+  JsonObject *body = _parse_body(r);
+  if(!body) { _send_text(out, 400, "not JSON"); return; }
+  gint seq = json_object_has_member(body, "seq") ? (gint)json_object_get_int_member(body, "seq") : 0;
+  JsonObject *args = json_object_new();
+  const char *keep[] = { "imgid", "size", "format", "stack", NULL };
+  for(int i = 0; keep[i]; i++)
+    if(json_object_has_member(body, keep[i])) json_object_set_member(args, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
+  _api_picture(out, "preview", args, seq);
+  json_object_unref(args);
+  json_object_unref(body);
+}
+
+static void _api_thumb(GOutputStream *out, const request_t *r)
+{
+  gchar *id = _query_value(r->query, "id");
+  gchar *size = _query_value(r->query, "size");
+  JsonObject *args = json_object_new();
+  json_object_set_int_member(args, "imgid", id ? g_ascii_strtoll(id, NULL, 10) : 0);
+  json_object_set_int_member(args, "size", size ? g_ascii_strtoll(size, NULL, 10) : 256);
+  _api_picture(out, "thumbnail", args, 0);
+  json_object_unref(args);
+  g_free(id);
+  g_free(size);
+}
+
+static void _api_login(GOutputStream *out, const request_t *r)
+{
+  JsonObject *body = _parse_body(r);
+  const char *pin = body && json_object_has_member(body, "pin") ? json_object_get_string_member(body, "pin") : "";
+  g_mutex_lock(&_lock);
+  const gint64 now = g_get_monotonic_time();
+  if(now < _locked_until)
+  {
+    g_mutex_unlock(&_lock);
+    _send_text(out, 429, "too many wrong PINs; wait a little");
+  }
+  else if(_pin && pin && !g_strcmp0(pin, _pin))
+  {
+    _fails = 0;
+    if(!_tokens) _tokens = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    if(g_hash_table_size(_tokens) >= MAX_TOKENS) g_hash_table_remove_all(_tokens);   // the oldest devices sign in again
+    gchar *token = _new_token();
+    g_hash_table_insert(_tokens, g_strdup(token), GINT_TO_POINTER(1));
+    g_mutex_unlock(&_lock);
+    JsonObject *o = json_object_new();
+    json_object_set_string_member(o, "token", token);
+    JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+    json_node_take_object(n, o);
+    _send_json(out, 200, n);
+    json_node_unref(n);
+    g_free(token);
+  }
+  else
+  {
+    if(++_fails >= PIN_TRIES) { _fails = 0; _locked_until = now + (gint64)PIN_LOCK_SECONDS * G_USEC_PER_SEC; }
+    g_mutex_unlock(&_lock);
+    _send_text(out, 401, "wrong PIN");
+  }
+  if(body) json_object_unref(body);
+}
+
+static void _api_status(GOutputStream *out)
+{
+  JsonObject *o = json_object_new();
+  json_object_set_int_member(o, "db_version", (gint64)mcp_jsonrpc_db_version());
+  json_object_set_string_member(o, "app", "Lighthouse");
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  _send_json(out, 200, n);
+  json_node_unref(n);
+}
+
+static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GObject *src, gpointer data)
+{
+  (void)svc; (void)src; (void)data;
+  GSocket *sock = g_socket_connection_get_socket(conn);
+  g_socket_set_timeout(sock, 10);   // a connection that goes quiet is let go
+  GInputStream *in = g_io_stream_get_input_stream(G_IO_STREAM(conn));
+  GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
+  request_t r = { 0 };
+  if(!_read_request(in, &r)) { _send_text(out, 400, "bad request"); _request_clear(&r); return TRUE; }
+
+  const gboolean get = !g_strcmp0(r.method, "GET"), post = !g_strcmp0(r.method, "POST");
+  if(get && !g_strcmp0(r.path, "/")) _serve_file(out, "index.html");
+  else if(get && g_str_has_prefix(r.path, "/web/")) _serve_file(out, r.path + 5);
+  else if(post && !g_strcmp0(r.path, "/api/login")) _api_login(out, &r);
+  else if(g_str_has_prefix(r.path, "/api/"))
+  {
+    gchar *qt = _query_value(r.query, "t");
+    const gboolean ok = _token_ok(r.token) || _token_ok(qt);
+    g_free(qt);
+    if(!ok) _send_text(out, 401, "sign in");
+    else if(get && !g_strcmp0(r.path, "/api/status")) _api_status(out);
+    else if(get && !g_strcmp0(r.path, "/api/thumb")) _api_thumb(out, &r);
+    else if(post && !g_strcmp0(r.path, "/api/preview")) _api_preview(out, &r);
+    else if(post && !g_strcmp0(r.path, "/api/call")) _api_call(out, &r);
+    else _send_text(out, 404, "not found");
+  }
+  else _send_text(out, 404, "not found");
+  _request_clear(&r);
+  return TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// start and stop
+// ---------------------------------------------------------------------------
+
+// GIO hands out new connections from a main loop, which the engine does not have: the server gets a thread of its own
+// with one. The threaded service then runs each connection on a worker
+typedef struct start_t
+{
+  int port;
+  gboolean ok;
+  gchar *err;
+  GMutex lock;
+  GCond done;
+  gboolean finished;
+} start_t;
+
+static GThread *_thread = NULL;
+static GMainLoop *_loop = NULL;
+
+static gpointer _server_thread(gpointer data)
+{
+  start_t *st = data;
+  GMainContext *ctx = g_main_context_new();
+  g_main_context_push_thread_default(ctx);
+  GSocketService *svc = g_threaded_socket_service_new(32);
+  GError *e = NULL;
+  int got = st->port;
+  gboolean ok;
+  if(st->port > 0)
+    ok = g_socket_listener_add_inet_port(G_SOCKET_LISTENER(svc), st->port, NULL, &e);
+  else
+  {
+    got = g_socket_listener_add_any_inet_port(G_SOCKET_LISTENER(svc), NULL, &e);
+    ok = got > 0;
+  }
+  GMainLoop *loop = NULL;
+  if(ok)
+  {
+    g_signal_connect(svc, "run", G_CALLBACK(_handle), NULL);
+    g_socket_service_start(svc);
+    loop = g_main_loop_new(ctx, FALSE);
+  }
+  g_mutex_lock(&_lock);
+  _loop = loop;
+  _svc = ok ? svc : NULL;
+  _port = ok ? got : 0;
+  g_mutex_unlock(&_lock);
+  g_mutex_lock(&st->lock);
+  st->ok = ok;
+  st->err = ok ? NULL : g_strdup_printf("cannot listen%s%s", e ? ": " : "", e ? e->message : "");
+  st->finished = TRUE;
+  g_cond_signal(&st->done);
+  g_mutex_unlock(&st->lock);
+  g_clear_error(&e);
+  if(ok)
+  {
+    g_main_loop_run(loop);
+    g_socket_service_stop(svc);
+    g_socket_listener_close(G_SOCKET_LISTENER(svc));
+    g_main_loop_unref(loop);
+  }
+  g_object_unref(svc);
+  g_main_context_pop_thread_default(ctx);
+  g_main_context_unref(ctx);
+  return NULL;
+}
+
+JsonObject *mcp_remote_start(int port, const char *pin, char **err)
+{
+  g_mutex_lock(&_lock);
+  const gboolean already = _thread != NULL;
+  g_mutex_unlock(&_lock);
+  if(already) return mcp_remote_status();
+
+  start_t st = { .port = port };
+  g_mutex_init(&st.lock);
+  g_cond_init(&st.done);
+  g_mutex_lock(&_lock);
+  g_free(_pin);
+  _pin = pin && strlen(pin) >= 4 && strlen(pin) <= 12 ? g_strdup(pin) : _new_pin();
+  _fails = 0;
+  _locked_until = 0;
+  if(_tokens) g_hash_table_remove_all(_tokens);
+  g_mutex_unlock(&_lock);
+  GThread *t = g_thread_new("remote-server", _server_thread, &st);
+  g_mutex_lock(&st.lock);
+  while(!st.finished) g_cond_wait(&st.done, &st.lock);
+  g_mutex_unlock(&st.lock);
+  const gboolean ok = st.ok;
+  if(!ok)
+  {
+    g_thread_join(t);
+    if(err) *err = st.err; else g_free(st.err);
+    return NULL;
+  }
+  g_mutex_lock(&_lock);
+  _thread = t;
+  g_mutex_unlock(&_lock);
+  return mcp_remote_status();
+}
+
+void mcp_remote_stop(void)
+{
+  g_mutex_lock(&_lock);
+  GThread *t = _thread;
+  GMainLoop *loop = _loop;
+  _thread = NULL;
+  g_mutex_unlock(&_lock);
+  if(t)
+  {
+    if(loop) g_main_loop_quit(loop);
+    g_thread_join(t);
+  }
+  g_mutex_lock(&_lock);
+  _svc = NULL;
+  _loop = NULL;
+  if(_tokens) g_hash_table_remove_all(_tokens);
+  g_mutex_unlock(&_lock);
+}

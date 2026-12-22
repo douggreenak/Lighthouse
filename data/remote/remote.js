@@ -1,0 +1,812 @@
+/* Lighthouse companion page.
+   Written in plain ES5 with XMLHttpRequest and touch events so that it runs in Safari 12, the newest browser an
+   iPad Air (1st generation) has: no arrow functions, let/const, fetch, Promise, template strings or pointer events.
+   tests/test_remote_page.py checks that. The slider table is sliders.js, made from the apps' own table. */
+(function () {
+  'use strict';
+
+  var COLORS = ['red', 'yellow', 'green', 'blue', 'purple'];
+  var COLOR_CSS = { red: '#e5534b', yellow: '#e3b341', green: '#3fb950', blue: '#4a86c5', purple: '#a371f7' };
+  var DRAG_SIZE = 640;        // the picture while a slider moves
+  var FIT_SIZE = 1400;        // and once it stops: the iPad Air's picture area is about 700 points wide, 2 pixels each
+  var SETTLE_MS = 220;
+  var COMMIT_MS = 700;
+  var POLL_MS = 4000;
+
+  var token = null;
+  try { token = window.localStorage.getItem('lh_token'); } catch (e) { token = null; }
+
+  // browsers that treat touch listeners as passive unless told otherwise (newer ones) need {passive:false} for preventDefault;
+  // Safari 12 does not know the option and takes the old boolean
+  var passiveOption = false;
+  try {
+    var probe = Object.defineProperty({}, 'passive', { get: function () { passiveOption = true; return false; } });
+    window.addEventListener('lh-probe', null, probe);
+  } catch (e) { passiveOption = false; }
+  function onTouch(node, type, fn) { node.addEventListener(type, fn, passiveOption ? { passive: false } : false); }
+
+  function $(id) { return document.getElementById(id); }
+  function show(id, on) { var e = $(id); if (e) { if (on) { e.className = e.className.replace(/\bhidden\b/g, '').replace(/\s+$/, ''); } else if (!/\bhidden\b/.test(e.className)) { e.className += ' hidden'; } } }
+  function has(el, cls) { return (' ' + el.className + ' ').indexOf(' ' + cls + ' ') >= 0; }
+  function setClass(el, cls, on) {
+    var now = has(el, cls);
+    if (on && !now) { el.className = (el.className + ' ' + cls).replace(/^\s+/, ''); }
+    if (!on && now) { el.className = (' ' + el.className + ' ').replace(' ' + cls + ' ', ' ').replace(/^\s+|\s+$/g, ''); }
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.appendChild(document.createTextNode(text)); }
+    return e;
+  }
+  function clear(e) { while (e.firstChild) { e.removeChild(e.firstChild); } }
+
+  // ---------------------------------------------------------------- talking to the engine
+  function request(method, url, body, type, done) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, true);
+    if (token) { x.setRequestHeader('X-Token', token); }
+    if (body !== null) { x.setRequestHeader('Content-Type', 'application/json'); }
+    if (type) { x.responseType = type; }
+    x.timeout = 60000;
+    x.onload = function () {
+      if (x.status === 401 && url.indexOf('/api/login') < 0) { signedOut(); }
+      done(x.status, x.response, x);
+    };
+    x.onerror = function () { done(0, null, x); };
+    x.ontimeout = function () { done(0, null, x); };
+    x.send(body === null ? null : JSON.stringify(body));
+    return x;
+  }
+
+  // call(name, args, cb): cb(error text or null, data)
+  function call(name, args, cb) {
+    request('POST', '/api/call', { name: name, arguments: args || {} }, 'text', function (status, text) {
+      if (status !== 200) { cb(status ? String(text) : 'No connection to the computer', null); return; }
+      var r;
+      try { r = JSON.parse(text); } catch (e) { cb('Bad answer', null); return; }
+      if (r.isError) { cb(typeof r.data === 'string' ? r.data : 'Error', null); return; }
+      cb(null, r.data);
+    });
+  }
+
+  function signedOut() {
+    token = null;
+    try { window.localStorage.removeItem('lh_token'); } catch (e) { /* private mode */ }
+    stopPolling();
+    show('library', false); show('viewer', false); show('login', true);
+  }
+
+  // ---------------------------------------------------------------- sign in
+  function login() {
+    var pin = $('pin').value.replace(/\s/g, '');
+    $('login-msg').textContent = '';
+    if (!pin) { return; }
+    request('POST', '/api/login', { pin: pin }, 'text', function (status, text) {
+      if (status === 200) {
+        token = JSON.parse(text).token;
+        try { window.localStorage.setItem('lh_token', token); } catch (e) { /* private mode */ }
+        $('pin').value = '';
+        start();
+      } else if (status === 429) {
+        $('login-msg').textContent = 'Too many wrong PINs. Wait half a minute.';
+      } else if (status === 401) {
+        $('login-msg').textContent = 'That is not the PIN.';
+      } else {
+        $('login-msg').textContent = 'Cannot reach the computer.';
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- library
+  var rolls = [];
+  var images = [];          // everything the library lists
+  var shown = [];           // after the filters
+  var dbVersion = -1;
+  var pollTimer = 0;
+  var editing = false;      // a slider is moving: do not rebuild anything under the finger
+
+  function start() {
+    show('login', false);
+    show('library', true);
+    show('viewer', false);
+    loadLibrary(true);
+    startPolling();
+    loadPresets();
+  }
+
+  function loadLibrary(rebuildRolls) {
+    call('list_film_rolls', {}, function (err, data) {
+      if (err) { $('lib-msg').textContent = err; return; }
+      rolls = data.film_rolls || data;
+      if (rebuildRolls) { fillRolls(); }
+      loadImages();
+    });
+  }
+
+  function fillRolls() {
+    var sel = $('roll');
+    var keep = sel.value;
+    clear(sel);
+    var all = el('option', null, 'All folders');
+    all.value = '0';
+    sel.appendChild(all);
+    for (var i = 0; i < rolls.length; i++) {
+      var r = rolls[i];
+      var o = el('option', null, (r.name || r.folder) + ' (' + (r.count !== undefined ? r.count : (r.images || 0)) + ')');
+      o.value = String(r.film_roll !== undefined ? r.film_roll : r.id);
+      sel.appendChild(o);
+    }
+    if (keep) { sel.value = keep; }
+  }
+
+  function loadImages() {
+    var args = {};
+    var roll = parseInt($('roll').value, 10) || 0;
+    if (roll) { args.film_roll = roll; }
+    call('list_images', args, function (err, data) {
+      if (err) { $('lib-msg').textContent = err; return; }
+      images = data.images || data;
+      applyFilter();
+    });
+  }
+
+  function applyFilter() {
+    var min = parseInt($('minstars').value, 10) || 0;
+    shown = [];
+    for (var i = 0; i < images.length; i++) {
+      var im = images[i];
+      if (min && (im.rejected || (im.rating || 0) < min)) { continue; }
+      shown.push(im);
+    }
+    buildGrid();
+  }
+
+  function baseName(p) { return String(p || '').replace(/^.*[\/\\]/, ''); }
+  function nameOf(im) { return im.filename || baseName(im.path) || ('Photo ' + im.id); }
+  function idOf(im) { return im.id !== undefined ? im.id : im.imgid; }
+
+  function stars(n) { var s = ''; for (var i = 0; i < n; i++) { s += '★'; } return s; }
+
+  function buildGrid() {
+    var grid = $('grid');
+    clear(grid);
+    $('lib-msg').textContent = shown.length ? '' : 'No photos here. Import some in the Lighthouse app on the computer.';
+    for (var i = 0; i < shown.length; i++) { grid.appendChild(makeTile(i)); }
+    loadVisible();
+  }
+
+  function makeTile(i) {
+    var im = shown[i];
+    var t = el('div', 'tile' + (im.rejected ? ' rej' : ''));
+    t.setAttribute('data-i', String(i));
+    var img = el('img');
+    img.setAttribute('data-id', String(idOf(im)));
+    img.alt = '';
+    t.appendChild(img);
+    var meta = el('div', 'meta', stars(im.rating || 0));
+    var labels = im.labels || im.colors || [];
+    for (var k = 0; k < labels.length; k++) {
+      var d = el('span', 'dot'); d.style.background = COLOR_CSS[labels[k]] || '#999'; meta.appendChild(d);
+    }
+    t.appendChild(meta);
+    // a tap opens the photo; a drag scrolls the grid
+    var sx = 0, sy = 0, moved = false;
+    onTouch(t, 'touchstart', function (ev) { var p = ev.touches[0]; sx = p.clientX; sy = p.clientY; moved = false; });
+    onTouch(t, 'touchmove', function (ev) { var p = ev.touches[0]; if (Math.abs(p.clientX - sx) + Math.abs(p.clientY - sy) > 8) { moved = true; } });
+    onTouch(t, 'touchend', function (ev) { if (!moved) { ev.preventDefault(); openPhoto(i); } });
+    t.addEventListener('click', function () { openPhoto(i); }, false);
+    return t;
+  }
+
+  var thumbVersion = {};
+  function thumbUrl(id, size) {
+    return '/api/thumb?id=' + id + '&size=' + size + '&v=' + (thumbVersion[id] || 0) + '&t=' + encodeURIComponent(token || '');
+  }
+
+  // only the thumbnails on screen are asked for: a library of thousands must not start thousands of requests
+  var loadTimer = 0;
+  function loadVisible() {
+    loadTimer = 0;
+    var grid = $('grid');
+    var top = grid.scrollTop - 400, bottom = grid.scrollTop + grid.clientHeight + 600;
+    var tiles = grid.childNodes;
+    for (var i = 0; i < tiles.length; i++) {
+      var t = tiles[i];
+      if (t.offsetTop + t.offsetHeight < top) { continue; }
+      if (t.offsetTop > bottom) { break; }
+      var img = t.firstChild;
+      if (!img.getAttribute('src')) { img.src = thumbUrl(img.getAttribute('data-id'), 256); }
+    }
+  }
+  function scheduleVisible() { if (!loadTimer) { loadTimer = window.setTimeout(loadVisible, 120); } }
+
+  // ---------------------------------------------------------------- poll: something changed on the computer
+  function startPolling() { stopPolling(); pollTimer = window.setInterval(poll, POLL_MS); }
+  function stopPolling() { if (pollTimer) { window.clearInterval(pollTimer); pollTimer = 0; } }
+  function poll() {
+    if (editing) { return; }
+    request('GET', '/api/status', null, 'text', function (status, text) {
+      if (status !== 200) { return; }
+      var v = JSON.parse(text).db_version;
+      if (dbVersion >= 0 && v !== dbVersion && !editing) { refreshQuietly(); }
+      dbVersion = v;
+    });
+  }
+  // the stars and labels may have changed in the app: update them in place, so nothing jumps while someone browses
+  function refreshQuietly() {
+    var args = {};
+    var roll = parseInt($('roll').value, 10) || 0;
+    if (roll) { args.film_roll = roll; }
+    call('list_images', args, function (err, data) {
+      if (err || editing) { return; }
+      var fresh = data.images || data, byId = {}, i;
+      for (i = 0; i < fresh.length; i++) { byId[idOf(fresh[i])] = fresh[i]; }
+      for (i = 0; i < images.length; i++) {
+        var f = byId[idOf(images[i])];
+        if (f) { images[i].rating = f.rating; images[i].rejected = f.rejected; images[i].labels = f.labels || f.colors || []; images[i].flagged = f.flagged; }
+      }
+      if (!has($('library'), 'hidden')) { applyFilterKeepScroll(); }
+      if (cur) { showRating(); }
+    });
+  }
+  function applyFilterKeepScroll() { var g = $('grid'), s = g.scrollTop; applyFilter(); g.scrollTop = s; loadVisible(); }
+
+  // ---------------------------------------------------------------- the editor
+  var cur = null;            // the photo being edited: the object from `shown`
+  var curIndex = -1;
+  var values = {};           // slider key -> value
+  var activeOps = {};        // modules the photo's history has switched on
+  var sliderEls = {};        // key -> { row, val, knob, fill, def }
+  var undoStack = [], redoStack = [];
+  var seq = 0;
+  var inflight = null, pending = false;
+  var settleTimer = 0, commitTimer = 0;
+  var beforeOn = false;
+  var section = 'basic';
+  var loaded = false;
+  var picUrl = null;
+  var sliderTable = null;    // key -> definition
+
+  function table() {
+    if (sliderTable) { return sliderTable; }
+    sliderTable = {};
+    for (var a = 0; a < LH_SECTIONS.length; a++) {
+      for (var g = 0; g < LH_SECTIONS[a].groups.length; g++) {
+        var sl = LH_SECTIONS[a].groups[g].sliders;
+        for (var i = 0; i < sl.length; i++) { sliderTable[sl[i].key] = sl[i]; }
+      }
+    }
+    return sliderTable;
+  }
+
+  function neutralValues() { var t = table(), v = {}, k; for (k in t) { if (t.hasOwnProperty(k)) { v[k] = t[k].neutral; } } return v; }
+  function isNeutral(s, v) { return Math.abs(v - s.neutral) <= (s.hi - s.lo) * 1e-6; }
+  function copyValues(v) { var o = {}, k; for (k in v) { if (v.hasOwnProperty(k)) { o[k] = v[k]; } } return o; }
+
+  // the sliders' values from the engine's get_history (the same reading as the apps)
+  function valuesFromHistory(history) {
+    var v = neutralValues(), state = {}, i, k;
+    for (i = 0; i < history.length; i++) {
+      if ((history[i].multi_priority || 0) === 0) { state[history[i].operation] = history[i]; }
+    }
+    var t = table();
+    for (k in t) {
+      if (!t.hasOwnProperty(k)) { continue; }
+      var s = t[k], item = state[s.op];
+      if (!item || !item.enabled) { continue; }
+      var fields = item.fields || {}, fixed = LH_FIXED[s.op], bad = false, f;
+      if (fixed) { for (f in fixed) { if (fixed.hasOwnProperty(f) && fields[f] !== fixed[f]) { bad = true; } } }
+      if (bad) { continue; }
+      var x = fields[s.field];
+      if (typeof x === 'number') { v[k] = (x - s.offset) / s.factor; }
+    }
+    return v;
+  }
+
+  // the stack that makes the picture match the values; a module back at neutral is switched off if it was on
+  function stackFor(v) {
+    var t = table(), ops = [], byOp = {}, k, i;
+    for (k in t) { if (t.hasOwnProperty(k)) { if (!byOp[t[k].op]) { byOp[t[k].op] = []; ops.push(t[k].op); } byOp[t[k].op].push(t[k]); } }
+    var stack = [];
+    for (i = 0; i < ops.length; i++) {
+      var op = ops[i], mine = byOp[op], any = false, j;
+      for (j = 0; j < mine.length; j++) { var x = v[mine[j].key]; if (x === undefined) { x = mine[j].neutral; } if (!isNeutral(mine[j], x)) { any = true; } }
+      if (any) {
+        var params = {}, fx = LH_FIXED[op], f;
+        if (fx) { for (f in fx) { if (fx.hasOwnProperty(f)) { params[f] = fx[f]; } } }
+        for (j = 0; j < mine.length; j++) {
+          var val = v[mine[j].key]; if (val === undefined) { val = mine[j].neutral; }
+          params[mine[j].field] = val * mine[j].factor + mine[j].offset;
+        }
+        stack.push({ operation: op, params: params });
+      } else if (activeOps[op]) {
+        stack.push({ operation: op, enabled: false });
+      }
+    }
+    return stack;
+  }
+
+  function openPhoto(i) {
+    if (i < 0 || i >= shown.length) { return; }
+    flushCommit();
+    curIndex = i; cur = shown[i];
+    show('library', false); show('viewer', true);
+    $('v-name').textContent = nameOf(cur);
+    $('v-prev').disabled = i === 0; $('v-next').disabled = i === shown.length - 1;
+    undoStack = []; redoStack = []; syncUndo();
+    beforeOn = false; setClass($('v-before'), 'on', false); $('v-before').textContent = 'Before';
+    loaded = false;
+    values = neutralValues(); activeOps = {};
+    buildSliders();
+    showRating();
+    $('v-msg').textContent = '';
+    setBusy(true);
+    // the thumbnail is there already: show it at once, sharper pictures follow
+    $('pic').src = thumbUrl(idOf(cur), 256);
+    var id = idOf(cur);
+    call('get_history', { imgid: id }, function (err, data) {
+      if (!cur || idOf(cur) !== id) { return; }
+      if (err) { $('v-msg').textContent = err; setBusy(false); return; }
+      var history = data.history || data;
+      values = valuesFromHistory(history);
+      activeOps = {};
+      for (var j = 0; j < history.length; j++) { if (history[j].enabled && (history[j].multi_priority || 0) === 0) { activeOps[history[j].operation] = true; } }
+      loaded = true;
+      updateSliders();
+      requestPreview(FIT_SIZE);
+    });
+  }
+
+  function step(delta) {
+    var n = curIndex + delta;
+    if (n < 0 || n >= shown.length) { return; }
+    openPhoto(n);
+  }
+
+  function backToLibrary() {
+    flushCommit();
+    cur = null;
+    show('viewer', false); show('library', true);
+    window.setTimeout(loadVisible, 0);
+  }
+
+  // ---- sliders
+  function fmt(s, v) {
+    var x = (Math.round(v / Math.pow(10, -s.dec)) * Math.pow(10, -s.dec)).toFixed(s.dec);
+    if (s.signed && v > 0) { x = '+' + x; }
+    return x + s.unit;
+  }
+
+  function buildSliders() {
+    var box = $('sliders'), tabs = $('tabs');
+    clear(box); clear(tabs);
+    sliderEls = {};
+    var i;
+    for (i = 0; i < LH_SECTIONS.length; i++) {
+      (function (sec) {
+        var t = el('div', 'tab', sec.title);
+        t.setAttribute('data-id', sec.id);
+        var tap = function (ev) { ev.preventDefault(); section = sec.id; showSection(); };
+        onTouch(t, 'touchend', tap);
+        t.addEventListener('click', function () { section = sec.id; showSection(); }, false);
+        tabs.appendChild(t);
+      })(LH_SECTIONS[i]);
+    }
+    for (i = 0; i < LH_SECTIONS.length; i++) {
+      var sec = LH_SECTIONS[i], pane = el('div', 'pane');
+      pane.id = 'pane-' + sec.id;
+      for (var g = 0; g < sec.groups.length; g++) {
+        var grp = sec.groups[g];
+        if (grp.title) { pane.appendChild(el('div', 'group-title', grp.title)); }
+        for (var j = 0; j < grp.sliders.length; j++) { pane.appendChild(makeRow(grp.sliders[j])); }
+      }
+      box.appendChild(pane);
+    }
+    showSection();
+  }
+
+  function showSection() {
+    var tabs = $('tabs').childNodes, i;
+    for (i = 0; i < tabs.length; i++) { setClass(tabs[i], 'on', tabs[i].getAttribute('data-id') === section); }
+    for (i = 0; i < LH_SECTIONS.length; i++) { var p = $('pane-' + LH_SECTIONS[i].id); if (p) { p.style.display = LH_SECTIONS[i].id === section ? 'block' : 'none'; } }
+    $('sliders').scrollTop = 0;
+  }
+
+  function makeRow(s) {
+    var row = el('div', 'row');
+    var head = el('div', 'head');
+    var name = el('div', 'name', s.label);
+    var val = el('div', 'val', fmt(s, s.neutral));
+    head.appendChild(name); head.appendChild(val);
+    var ctl = el('div', 'ctl');
+    var minus = el('div', 'step', '−'), plus = el('div', 'step', '+');
+    var track = el('div', 'track');
+    var rail = el('div', 'rail'), fill = el('div', 'fill'), mid = el('div', 'mid'), knob = el('div', 'knob');
+    track.appendChild(rail); track.appendChild(fill); track.appendChild(mid); track.appendChild(knob);
+    ctl.appendChild(minus); ctl.appendChild(track); ctl.appendChild(plus);
+    row.appendChild(head); row.appendChild(ctl);
+    var frac = function (v) { return (v - s.lo) / (s.hi - s.lo); };
+    mid.style.left = (frac(s.neutral) * 100) + '%';
+    sliderEls[s.key] = { row: row, val: val, knob: knob, fill: fill, s: s, frac: frac };
+
+    // double tap on the name puts the slider back
+    var last = 0;
+    var resetTap = function (ev) {
+      ev.preventDefault();
+      var now = new Date().getTime();
+      if (now - last < 450) { setValue(s, s.neutral, true); }
+      last = now;
+    };
+    onTouch(name, 'touchend', resetTap);
+    onTouch(val, 'touchend', resetTap);
+    name.addEventListener('dblclick', function () { setValue(s, s.neutral, true); }, false);
+
+    var nudge = function (dir) { var v = Math.max(s.lo, Math.min(s.hi, (values[s.key] === undefined ? s.neutral : values[s.key]) + dir * s.step)); setValue(s, v, true); };
+    attachRepeat(minus, function () { nudge(-1); });
+    attachRepeat(plus, function () { nudge(1); });
+
+    // dragging: one finger on the track, anywhere on it
+    var dragging = false;
+    var fromX = function (clientX) {
+      var r = track.getBoundingClientRect();
+      var f = (clientX - r.left - 15) / Math.max(1, r.width - 30);
+      f = Math.max(0, Math.min(1, f));
+      var v = s.lo + f * (s.hi - s.lo);
+      v = Math.round(v / s.step) * s.step;
+      if (Math.abs(v - s.neutral) < (s.hi - s.lo) * 0.012) { v = s.neutral; }      // a small magnet at "no edit"
+      return Math.max(s.lo, Math.min(s.hi, v));
+    };
+    onTouch(track, 'touchstart', function (ev) {
+      ev.preventDefault();
+      dragging = true; editing = true;
+      beginChange();
+      setValue(s, fromX(ev.touches[0].clientX), false);
+    });
+    onTouch(track, 'touchmove', function (ev) {
+      ev.preventDefault();
+      if (dragging) { setValue(s, fromX(ev.touches[0].clientX), false); }
+    });
+    var end = function (ev) { if (dragging) { ev.preventDefault(); dragging = false; editing = false; settleSoon(); } };
+    onTouch(track, 'touchend', end);
+    onTouch(track, 'touchcancel', end);
+    // a mouse, for a computer browser
+    track.addEventListener('mousedown', function (ev) {
+      dragging = true; editing = true; beginChange();
+      setValue(s, fromX(ev.clientX), false);
+      var move = function (e2) { setValue(s, fromX(e2.clientX), false); };
+      var up = function () { dragging = false; editing = false; document.removeEventListener('mousemove', move, false); document.removeEventListener('mouseup', up, false); settleSoon(); };
+      document.addEventListener('mousemove', move, false);
+      document.addEventListener('mouseup', up, false);
+    }, false);
+    return row;
+  }
+
+  // a button that repeats while it is held
+  function attachRepeat(node, fn) {
+    var timer = 0, rep = 0;
+    var stop = function () { if (timer) { window.clearTimeout(timer); timer = 0; } if (rep) { window.clearInterval(rep); rep = 0; } };
+    var go = function (ev) {
+      ev.preventDefault();
+      fn();
+      stop();
+      timer = window.setTimeout(function () { rep = window.setInterval(fn, 90); }, 450);
+    };
+    onTouch(node, 'touchstart', go);
+    onTouch(node, 'touchend', function (ev) { ev.preventDefault(); stop(); });
+    onTouch(node, 'touchcancel', stop);
+    node.addEventListener('mousedown', go, false);
+    node.addEventListener('mouseup', stop, false);
+    node.addEventListener('mouseleave', stop, false);
+  }
+
+  function paint(key) {
+    var e = sliderEls[key];
+    if (!e) { return; }
+    var v = values[key] === undefined ? e.s.neutral : values[key];
+    e.val.textContent = fmt(e.s, v);
+    var a = e.frac(e.s.neutral), b = e.frac(v);
+    e.knob.style.left = 'calc(15px + (100% - 30px) * ' + b + ')';
+    var lo = Math.min(a, b), hi = Math.max(a, b);
+    e.fill.style.left = 'calc(15px + (100% - 30px) * ' + lo + ')';
+    e.fill.style.width = 'calc((100% - 30px) * ' + (hi - lo) + ')';
+    setClass(e.row, 'edited', !isNeutral(e.s, v));
+  }
+
+  function updateSliders() {
+    for (var k in sliderEls) { if (sliderEls.hasOwnProperty(k)) { paint(k); } }
+    updateTabs();
+  }
+  function updateTabs() {
+    var tabs = $('tabs').childNodes;
+    for (var i = 0; i < LH_SECTIONS.length; i++) {
+      var edited = false;
+      for (var g = 0; g < LH_SECTIONS[i].groups.length && !edited; g++) {
+        var sl = LH_SECTIONS[i].groups[g].sliders;
+        for (var j = 0; j < sl.length; j++) { var v = values[sl[j].key]; if (v !== undefined && !isNeutral(sl[j], v)) { edited = true; break; } }
+      }
+      setClass(tabs[i], 'edited', edited);
+    }
+  }
+
+  // one undo step per drag (or tap, or button): the values as they were just before
+  var openStep = false;
+  function beginChange() {
+    if (!loaded) { return; }
+    if (!openStep) { undoStack.push(copyValues(values)); if (undoStack.length > 60) { undoStack.shift(); } redoStack = []; openStep = true; syncUndo(); }
+  }
+  function endStep() { openStep = false; }
+
+  function setValue(s, v, single) {
+    if (!loaded) { return; }
+    if (single) { beginChange(); }
+    values[s.key] = v;
+    paint(s.key); updateTabs();
+    if (single) { endStep(); }
+    changed(single);
+  }
+
+  function changed(settle) {
+    dragPreview();
+    if (settle) { settleSoon(); }
+    if (commitTimer) { window.clearTimeout(commitTimer); }
+    commitTimer = window.setTimeout(commit, COMMIT_MS);
+  }
+
+  function settleSoon() {
+    endStep();
+    if (settleTimer) { window.clearTimeout(settleTimer); }
+    settleTimer = window.setTimeout(function () { settleTimer = 0; requestPreview(FIT_SIZE); }, SETTLE_MS);
+  }
+
+  // ---- pictures
+  function setBusy(on) { show('busy', on); }
+
+  var lastDragAt = 0;
+  function dragPreview() {
+    if (beforeOn) { return; }
+    var now = new Date().getTime();
+    if (settleTimer) { window.clearTimeout(settleTimer); settleTimer = 0; }
+    if (now - lastDragAt < 60) { pending = true; return; }
+    lastDragAt = now;
+    requestPreview(DRAG_SIZE);
+  }
+
+  function requestPreview(size, noEdits) {
+    if (!cur) { return; }
+    if (inflight) { pending = size; return; }
+    pending = false;
+    var id = idOf(cur);
+    seq += 1;
+    var body = { imgid: id, size: size, format: 'jpeg', seq: (new Date().getTime() % 1000000000) + seq };
+    body.stack = noEdits ? [] : stackFor(values);
+    if (noEdits) { body.stack = beforeStack(); }
+    setBusy(true);
+    inflight = request('POST', '/api/preview', body, 'blob', function (status, blob) {
+      inflight = null;
+      if (cur && idOf(cur) === id && status === 200 && blob && blob.size) { showBlob(blob); }
+      else if (status === 400 && cur) { $('v-msg').textContent = 'Could not draw this photo'; }
+      if (pending) { var p = pending; pending = false; requestPreview(typeof p === 'number' ? p : DRAG_SIZE, beforeOn); }
+      else { setBusy(false); }
+    });
+  }
+
+  // "Before": every module our sliders touch is switched off
+  function beforeStack() {
+    var stack = [], seen = {}, t = table(), k;
+    for (k in t) { if (t.hasOwnProperty(k) && !seen[t[k].op]) { seen[t[k].op] = true; stack.push({ operation: t[k].op, enabled: false }); } }
+    return stack;
+  }
+
+  function showBlob(blob) {
+    var u = window.URL || window.webkitURL;
+    var img = $('pic');
+    var old = picUrl;
+    picUrl = u.createObjectURL(blob);
+    img.onload = function () { if (old) { try { u.revokeObjectURL(old); } catch (e) { /* gone */ } } img.onload = null; };
+    img.src = picUrl;
+    $('v-msg').textContent = '';
+  }
+
+  function commit() {
+    commitTimer = 0;
+    if (!cur || !loaded) { return; }
+    var stack = stackFor(values), i;
+    if (!stack.length) { return; }
+    var id = idOf(cur);
+    for (i = 0; i < stack.length; i++) { if (stack[i].enabled === false) { delete activeOps[stack[i].operation]; } else { activeOps[stack[i].operation] = true; } }
+    call('commit_edit', { imgid: id, stack: stack }, function (err) {
+      if (err) { $('v-msg').textContent = err; return; }
+      thumbVersion[id] = (thumbVersion[id] || 0) + 1;
+    });
+  }
+  function flushCommit() { if (commitTimer) { window.clearTimeout(commitTimer); commit(); } }
+
+  // ---- undo and redo
+  function syncUndo() { $('v-undo').disabled = !undoStack.length; $('v-redo').disabled = !redoStack.length; }
+  function applySnapshot(snap) { values = snap; updateSliders(); changed(true); }
+  function undo() { if (!undoStack.length || !loaded) { return; } redoStack.push(copyValues(values)); applySnapshot(undoStack.pop()); syncUndo(); }
+  function redo() { if (!redoStack.length || !loaded) { return; } undoStack.push(copyValues(values)); applySnapshot(redoStack.pop()); syncUndo(); }
+
+  // ---- buttons of the editor
+  function toggleBefore() {
+    beforeOn = !beforeOn;
+    setClass($('v-before'), 'on', beforeOn);
+    $('v-before').textContent = beforeOn ? 'After' : 'Before';
+    requestPreview(FIT_SIZE, beforeOn);
+  }
+
+  function resetAll() {
+    if (!cur || !loaded) { return; }
+    beginChange(); endStep();
+    var id = idOf(cur);
+    flushCommit();
+    call('reset_history', { imgid: id }, function (err) {
+      if (err) { $('v-msg').textContent = err; return; }
+      values = neutralValues(); activeOps = {};
+      updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1;
+      requestPreview(FIT_SIZE);
+    });
+  }
+
+  function auto() {
+    if (!cur || !loaded) { return; }
+    var id = idOf(cur);
+    setBusy(true);
+    call('auto_settings', { imgid: id }, function (err, data) {
+      if (err || !data || !data.values) { $('v-msg').textContent = err || 'Auto could not read this photo'; setBusy(false); return; }
+      if (data.good) { $('v-msg').textContent = 'This photo already looks good, so Auto left it alone'; setBusy(false); return; }
+      beginChange(); endStep();
+      var k, t = table();
+      for (k in data.values) { if (data.values.hasOwnProperty(k) && t[k]) { values[k] = data.values[k]; } }
+      updateSliders(); changed(true);
+    });
+  }
+
+  function loadPresets() {
+    call('list_styles', { limit: 2000 }, function (err, data) {
+      var sel = $('v-preset');
+      clear(sel);
+      var first = el('option', null, 'Presets'); first.value = ''; sel.appendChild(first);
+      if (err) { return; }
+      var list = data.styles || data;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].name.indexOf('_l10n_') >= 0) { continue; }      // the camera styles that come with the program: hundreds, and not for a tablet
+        var o = el('option', null, list[i].name); o.value = list[i].name; sel.appendChild(o);
+      }
+    });
+  }
+  function applyPreset() {
+    var name = $('v-preset').value;
+    if (!name || !cur) { return; }
+    var id = idOf(cur);
+    flushCommit();
+    call('apply_style', { name: name, imgid: id }, function (err) {
+      $('v-preset').value = '';
+      if (err) { $('v-msg').textContent = err; return; }
+      call('get_history', { imgid: id }, function (e2, data) {
+        if (e2 || !cur || idOf(cur) !== id) { return; }
+        var history = data.history || data;
+        values = valuesFromHistory(history); activeOps = {};
+        for (var j = 0; j < history.length; j++) { if (history[j].enabled && (history[j].multi_priority || 0) === 0) { activeOps[history[j].operation] = true; } }
+        updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE);
+      });
+    });
+  }
+
+  // ---- rating and labels
+  function showRating() {
+    if (!cur) { return; }
+    var box = $('stars'), i;
+    clear(box);
+    for (i = 1; i <= 5; i++) {
+      (function (n) {
+        var s = el('span', 'star' + ((cur.rating || 0) >= n && !cur.rejected ? ' on' : ''), '★');
+        var tap = function (ev) { ev.preventDefault(); rate(n); };
+        onTouch(s, 'touchend', tap);
+        s.addEventListener('click', function () { rate(n); }, false);
+        box.appendChild(s);
+      })(i);
+    }
+    setClass($('v-reject'), 'on', !!cur.rejected);
+    var lab = $('labels');
+    clear(lab);
+    var have = cur.labels || cur.colors || [];
+    for (i = 0; i < COLORS.length; i++) {
+      (function (c) {
+        var d = el('span', 'lab' + (have.indexOf(c) >= 0 ? ' on' : ''));
+        d.style.background = COLOR_CSS[c];
+        var tap = function (ev) { ev.preventDefault(); toggleLabel(c); };
+        onTouch(d, 'touchend', tap);
+        d.addEventListener('click', function () { toggleLabel(c); }, false);
+        lab.appendChild(d);
+      })(COLORS[i]);
+    }
+  }
+
+  function rate(n) {
+    if (!cur) { return; }
+    var id = idOf(cur), next = (cur.rating === n && !cur.rejected) ? 0 : n;
+    cur.rating = next; cur.rejected = false;
+    showRating();
+    call('set_rating', { imgids: [id], rating: next }, function (err) { if (err) { $('v-msg').textContent = err; } });
+  }
+  function toggleReject() {
+    if (!cur) { return; }
+    var id = idOf(cur), on = !cur.rejected;
+    cur.rejected = on;
+    showRating();
+    if (on) { call('set_rating', { imgids: [id], reject: true }, function (err) { if (err) { $('v-msg').textContent = err; } }); }
+    else { call('set_rating', { imgids: [id], rating: cur.rating || 0 }, function (err) { if (err) { $('v-msg').textContent = err; } }); }
+  }
+  function toggleLabel(c) {
+    if (!cur) { return; }
+    var have = (cur.labels || cur.colors || []).slice(0), at = have.indexOf(c);
+    if (at >= 0) { have.splice(at, 1); } else { have.push(c); }
+    cur.labels = have; showRating();
+    call('set_color_label', { imgids: [idOf(cur)], color: c, toggle: true }, function (err) { if (err) { $('v-msg').textContent = err; } });
+  }
+
+  // ---- swipe on the photo: next and previous
+  function wireSwipe() {
+    var photo = $('photo'), sx = 0, sy = 0, t0 = 0, one = false;
+    onTouch(photo, 'touchstart', function (ev) {
+      one = ev.touches.length === 1;
+      if (one) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; t0 = new Date().getTime(); }
+    });
+    onTouch(photo, 'touchend', function (ev) {
+      if (!one || !ev.changedTouches.length) { return; }
+      var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && new Date().getTime() - t0 < 700) { step(dx < 0 ? 1 : -1); }
+      one = false;
+    });
+  }
+
+  // ---------------------------------------------------------------- wiring
+  function tapOrClick(id, fn) {
+    var node = $(id), fired = 0;
+    onTouch(node, 'touchend', function (ev) { ev.preventDefault(); fired = new Date().getTime(); if (!node.disabled) { fn(); } });
+    node.addEventListener('click', function () { if (new Date().getTime() - fired > 600 && !node.disabled) { fn(); } }, false);
+  }
+
+  function init() {
+    $('pin-go').addEventListener('click', login, false);
+    $('pin').addEventListener('keydown', function (ev) { if (ev.keyCode === 13) { login(); } }, false);
+    $('roll').addEventListener('change', loadImages, false);
+    $('minstars').addEventListener('change', applyFilter, false);
+    $('grid').addEventListener('scroll', scheduleVisible, false);
+    tapOrClick('lib-refresh', function () { loadLibrary(true); });
+    tapOrClick('v-back', backToLibrary);
+    tapOrClick('v-prev', function () { step(-1); });
+    tapOrClick('v-next', function () { step(1); });
+    tapOrClick('v-undo', undo);
+    tapOrClick('v-redo', redo);
+    tapOrClick('v-before', toggleBefore);
+    tapOrClick('v-reject', toggleReject);
+    tapOrClick('v-auto', auto);
+    tapOrClick('v-reset', resetAll);
+    $('v-preset').addEventListener('change', applyPreset, false);
+    document.addEventListener('keydown', function (ev) {
+      if (has($('viewer'), 'hidden')) { return; }
+      if (ev.keyCode === 37) { step(-1); } else if (ev.keyCode === 39) { step(1); } else if (ev.keyCode === 27) { backToLibrary(); }
+    }, false);
+    // a drag on the page must not scroll or zoom it, except where something is meant to scroll
+    onTouch(document, 'touchmove', function (ev) {
+      var n = ev.target;
+      while (n && n !== document.body) { if (n.id === 'grid' || n.id === 'side' || n.id === 'tabs') { return; } n = n.parentNode; }
+      ev.preventDefault();
+    });
+    window.addEventListener('orientationchange', function () { window.setTimeout(function () { if (cur) { requestPreview(FIT_SIZE, beforeOn); } }, 300); }, false);
+    wireSwipe();
+    syncUndo();
+    if (token) {
+      // is the saved sign-in still good? (the engine may have been restarted)
+      request('GET', '/api/status', null, 'text', function (status) {
+        if (status === 200) { start(); } else { signedOut(); }
+      });
+    } else {
+      show('login', true);
+    }
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init, false); } else { init(); }
+})();
