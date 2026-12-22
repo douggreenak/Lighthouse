@@ -185,7 +185,7 @@
     img.alt = '';
     t.appendChild(img);
     var meta = el('div', 'meta', stars(im.rating || 0));
-    var labels = im.labels || im.colors || [];
+    var labels = im.color_labels || im.labels || im.colors || [];
     for (var k = 0; k < labels.length; k++) {
       var d = el('span', 'dot'); d.style.background = COLOR_CSS[labels[k]] || '#999'; meta.appendChild(d);
     }
@@ -244,7 +244,7 @@
       for (i = 0; i < fresh.length; i++) { byId[idOf(fresh[i])] = fresh[i]; }
       for (i = 0; i < images.length; i++) {
         var f = byId[idOf(images[i])];
-        if (f) { images[i].rating = f.rating; images[i].rejected = f.rejected; images[i].labels = f.labels || f.colors || []; images[i].flagged = f.flagged; }
+        if (f) { images[i].rating = f.rating; images[i].rejected = f.rejected; images[i].color_labels = f.color_labels || f.labels || f.colors || []; images[i].flagged = f.flagged; }
       }
       if (!has($('library'), 'hidden')) { applyFilterKeepScroll(); }
       if (cur) { showRating(); }
@@ -711,7 +711,7 @@
     setClass($('v-reject'), 'on', !!cur.rejected);
     var lab = $('labels');
     clear(lab);
-    var have = cur.labels || cur.colors || [];
+    var have = cur.color_labels || cur.labels || cur.colors || [];
     for (i = 0; i < COLORS.length; i++) {
       (function (c) {
         var d = el('span', 'lab' + (have.indexOf(c) >= 0 ? ' on' : ''));
@@ -741,9 +741,9 @@
   }
   function toggleLabel(c) {
     if (!cur) { return; }
-    var have = (cur.labels || cur.colors || []).slice(0), at = have.indexOf(c);
+    var have = (cur.color_labels || cur.labels || cur.colors || []).slice(0), at = have.indexOf(c);
     if (at >= 0) { have.splice(at, 1); } else { have.push(c); }
-    cur.labels = have; showRating();
+    cur.color_labels = have; showRating();
     call('set_color_label', { imgids: [idOf(cur)], color: c, toggle: true }, function (err) { if (err) { $('v-msg').textContent = err; } });
   }
 

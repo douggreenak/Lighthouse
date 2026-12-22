@@ -638,3 +638,51 @@ public class CompanionTests
         Assert.False(CompanionStatus.Parse("not json").Running);
     }
 }
+
+public class MergeSettingsTests
+{
+    [Fact]
+    public void DefaultsMatchTheEngine()
+    {
+        Assert.Equal(new Dictionary<string, double> { ["align"] = 1, ["contrast"] = 1, ["saturation"] = 1, ["exposure"] = 0, ["quality"] = 95 }, MergeSettings.Defaults("hdr"));
+        Assert.Equal(new Dictionary<string, double> { ["confidence"] = 0.6, ["crop"] = 1, ["scans"] = 0, ["quality"] = 95 }, MergeSettings.Defaults("panorama"));
+    }
+
+    [Fact]
+    public void StoredSettingsStayInRange()
+    {
+        var m = MergeSettings.Merged("hdr", new Dictionary<string, double> { ["contrast"] = 9, ["quality"] = 10, ["nonsense"] = 4 });
+        Assert.Equal(2, m["contrast"]);
+        Assert.Equal(50, m["quality"]);
+        Assert.False(m.ContainsKey("nonsense"));
+        Assert.Equal(1, m["align"]);
+    }
+
+    [Fact]
+    public void RecordParsesAndKnowsWhenItCanBeRedone()
+    {
+        var r = MergeRecord.Parse("{\"mode\":\"panorama\",\"settings\":{\"confidence\":0.3,\"crop\":0},\"hide_sources\":true,\"sources\":[{\"present\":true},{\"present\":true}]}");
+        Assert.Equal("panorama", r!.Mode);
+        Assert.Equal(0.3, r.Settings["confidence"]);
+        Assert.True(r.HideSources);
+        Assert.True(r.CanRedo);
+        Assert.False(MergeRecord.Parse("{\"mode\":\"hdr\",\"sources\":[{\"present\":true},{\"present\":false}]}")!.CanRedo);
+        Assert.Null(MergeRecord.Parse("not json"));
+    }
+
+    [Fact]
+    public void PrefsRememberAChoice()
+    {
+        var old = Prefs.File;
+        Prefs.File = Path.Combine(Path.GetTempPath(), "lh-prefs-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Assert.False(Prefs.GetBool("x"));
+            Prefs.Set("x", true);
+            Assert.True(Prefs.GetBool("x"));
+            File.WriteAllText(Prefs.File, "garbage");
+            Assert.False(Prefs.GetBool("x"));
+        }
+        finally { File.Delete(Prefs.File); Prefs.File = old; }
+    }
+}

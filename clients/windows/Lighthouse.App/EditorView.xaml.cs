@@ -63,10 +63,21 @@ public sealed partial class EditorView : UserControl
         photo.PropertyChanged += (_, _) => ShowRating();
         ShowRating();
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);
-        Loaded += (_, _) => { Focus(FocusState.Programmatic); _ = _session.LoadAsync(); };
+        Loaded += (_, _) => { Focus(FocusState.Programmatic); _ = _session.LoadAsync(); _ = ShowMergeButtonAsync(); };
     }
 
     public PhotoItem Photo { get; }
+
+    /// <summary>A photo made by a merge has its settings behind a button, to change them and make the merge again.</summary>
+    private async Task ShowMergeButtonAsync()
+    {
+        try
+        {
+            var r = await _engine.CallAsync("get_merge", new System.Text.Json.Nodes.JsonObject { ["imgid"] = Photo.ImgId });
+            if (!r.IsError) MergeSettingsButton.Visibility = Visibility.Visible;
+        }
+        catch (EngineException) { /* the engine stopped: the window says so */ }
+    }
 
     /// <summary>Move a slider as a hand would (for screenshots and tests of the real UI path).</summary>
     public void MoveSlider(string key, double value)
@@ -749,6 +760,7 @@ public sealed partial class EditorView : UserControl
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
+    private async void OnMergeSettings(object sender, RoutedEventArgs e) => await _host.EditMergeAsync(Photo);
     private async void OnMergeHdr(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("hdr");
     private async void OnMergePano(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("panorama");
 

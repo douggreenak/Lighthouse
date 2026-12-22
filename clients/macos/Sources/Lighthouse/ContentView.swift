@@ -81,6 +81,11 @@ struct ContentView: View {
             SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
         }
         .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
+        .sheet(item: $library.mergeRequest) { req in
+            MergeSheet(request: req, onGo: { settings, hide in
+                Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
+            }, onCancel: { library.mergeRequest = nil })
+        }
         .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
         .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
         .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }

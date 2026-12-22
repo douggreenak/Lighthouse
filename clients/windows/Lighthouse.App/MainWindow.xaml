@@ -74,6 +74,7 @@
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Merge selected to HDR" Click="OnMergeHdr" />
                                 <MenuFlyoutItem Text="Stitch selected into a panorama" Click="OnMergePano" />
+                                <MenuFlyoutItem Text="Merge settings…" Click="OnMergeSettings" />
                                 <MenuFlyoutItem Text="Map…" Click="OnMap" />
                                 <MenuFlyoutItem Text="iPad and tablet companion…" Click="OnCompanion" />
                                 <MenuFlyoutItem Text="Print…" Click="OnPrint" />

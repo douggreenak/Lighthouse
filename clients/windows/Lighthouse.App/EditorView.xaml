@@ -63,6 +63,8 @@
                         ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
                 <Button x:Name="PanoButton" Content="Pano" Click="OnMergePano"
                         ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
+                <Button x:Name="MergeSettingsButton" Content="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"

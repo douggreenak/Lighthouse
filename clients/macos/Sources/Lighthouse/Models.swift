@@ -106,6 +106,8 @@ final class LibraryModel {
     var survey: [Photo]?                 // the photos being compared, if any
     var showMap = false                  // the map sheet
     var showCompanion = false            // the tablet companion sheet
+    var mergeRequest: MergeRequest?      // the merge sheet
+    var isMerging = false
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
@@ -299,7 +301,8 @@ final class LibraryModel {
     }
 
     /// Merge the selected photos into one HDR picture ("hdr") or stitch them into a panorama ("panorama"). The open photo
-    /// counts as one of them when others are picked. The result is a new photo beside the first, and it opens.
+    /// counts as one of them when others are picked. A sheet asks for the settings; the result is a new photo kept in the
+    /// project, and it opens.
     func mergeSelected(mode: String) async {
         let what = mode == "hdr" ? "an HDR picture" : "a panorama"
         var ids = Set(selection)
@@ -309,21 +312,64 @@ final class LibraryModel {
             message = "Select the photos for \(what) first: ⌘-click each one, or ⇧-click a range"
             return
         }
-        guard !isBusy, let engine else { return }
+        guard !isMerging else { message = "A merge is already running"; return }
+        mergeRequest = MergeRequest(mode: mode, ids: picked)
+    }
+
+    /// The sheet's answer for a new merge.
+    func startMerge(_ req: MergeRequest, settings: [String: Double], hide: Bool) async {
+        mergeRequest = nil
+        guard let engine, !isMerging else { return }
+        isMerging = true
         busyCount += 1
-        defer { busyCount -= 1 }
+        defer { busyCount -= 1; isMerging = false }
+        message = req.mode == "hdr" ? "Merging \(req.ids.count) photos…" : "Stitching \(req.ids.count) photos…"
         do {
-            let r = try await engine.call("merge_images", ["imgids": picked, "mode": mode])
+            let r = try await engine.call("merge_images", ["imgids": req.ids, "mode": req.mode, "settings": settings, "hide_sources": hide])
             guard !r.isError, let info = try r.decodeJSON() as? [String: Any], let newId = info["imgid"] as? Int else {
                 alert = "Could not merge the photos: \(r.text)"
                 return
             }
-            message = mode == "hdr" ? "Merged \(picked.count) photos to HDR" : "Stitched \(picked.count) photos into a panorama"
+            message = req.mode == "hdr" ? "Merged \(req.ids.count) photos to HDR" : "Stitched \(req.ids.count) photos into a panorama"
             await reload()
             selection = [newId]
             if let p = photos.first(where: { $0.id == newId }) { opened = p }
         } catch {
             alert = "Could not merge the photos: \(error.localizedDescription)"
+        }
+    }
+
+    /// Photo > Merge Settings: the open photo, else the one photo selected.
+    func mergeSettingsAction() async {
+        let photo = opened ?? (selectedPhotos.count == 1 ? selectedPhotos.first : nil)
+        guard let photo else { message = "Select the merged photo whose settings you want to change"; return }
+        await editMerge(photo)
+    }
+
+    /// Open the settings of a merged photo again; making the merge again replaces the picture.
+    func editMerge(_ photo: Photo) async {
+        guard let engine, let r = try? await engine.call("get_merge", ["imgid": photo.id]) else { return }
+        guard !r.isError, let rec = MergeRecord.parse(r.text) else { message = "This photo was not made by a merge"; return }
+        guard rec.canRedo else { alert = "Cannot make this merge again: some of the photos it was made from are no longer in the project."; return }
+        mergeRequest = MergeRequest(mode: rec.mode, ids: Array(repeating: 0, count: rec.sources), settings: rec.settings, hideSources: rec.hideSources, redo: photo)
+    }
+
+    func remerge(_ req: MergeRequest, settings: [String: Double], hide: Bool) async {
+        mergeRequest = nil
+        guard let engine, let photo = req.redo, !isMerging else { return }
+        isMerging = true
+        busyCount += 1
+        defer { busyCount -= 1; isMerging = false }
+        message = "Making the merge again…"
+        do {
+            let r = try await engine.call("remerge", ["imgid": photo.id, "settings": settings, "hide_sources": hide])
+            if r.isError { alert = "Could not make the merge again: \(r.text)"; return }
+            message = "Merge made again"
+            photoEdited(photo)
+            await reload()
+            if opened?.id == photo.id { editor?.reloadPicture() }
+        } catch {
+            alert = "Could not make the merge again: \(error.localizedDescription)"
         }
     }
 

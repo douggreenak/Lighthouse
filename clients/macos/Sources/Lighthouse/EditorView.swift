@@ -198,6 +198,10 @@ struct EditorView: View {
                 Label("Pano", systemImage: "pano")
             }
             .help("Stitch the selected photos (⌘-click or ⇧-click in the filmstrip) into a panorama")
+            if model.isMerged {
+                Button { Task { await library.editMerge(model.photo) } } label: { Label("Merge Settings", systemImage: "slider.horizontal.3") }
+                    .help("Change the settings this photo was merged with and make the merge again")
+            }
             Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {

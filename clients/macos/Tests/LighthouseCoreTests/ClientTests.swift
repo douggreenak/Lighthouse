@@ -932,3 +932,30 @@ final class CompanionTests: XCTestCase {
         XCTAssertFalse(CompanionStatus.parse("not json").running)
     }
 }
+
+/// The merge window's settings table and the recipe the engine reports.
+final class MergeSettingsTests: XCTestCase {
+    func testDefaultsMatchTheEngine() {
+        XCTAssertEqual(MergeSettings.defaults("hdr"), ["align": 1, "contrast": 1, "saturation": 1, "exposure": 0, "quality": 95])
+        XCTAssertEqual(MergeSettings.defaults("panorama"), ["confidence": 0.6, "crop": 1, "scans": 0, "quality": 95])
+    }
+
+    func testStoredSettingsStayInRange() {
+        let m = MergeSettings.merged("hdr", ["contrast": 9, "quality": 10, "nonsense": 4])
+        XCTAssertEqual(m["contrast"], 2)
+        XCTAssertEqual(m["quality"], 50)
+        XCTAssertNil(m["nonsense"])
+        XCTAssertEqual(m["align"], 1)
+    }
+
+    func testRecordParsesAndKnowsWhenItCanBeRedone() {
+        let t = "{\"mode\":\"panorama\",\"settings\":{\"confidence\":0.3,\"crop\":0},\"hide_sources\":true,\"sources\":[{\"present\":true},{\"present\":true}]}"
+        let r = MergeRecord.parse(t)
+        XCTAssertEqual(r?.mode, "panorama")
+        XCTAssertEqual(r?.settings["confidence"], 0.3)
+        XCTAssertEqual(r?.hideSources, true)
+        XCTAssertEqual(r?.canRedo, true)
+        XCTAssertEqual(MergeRecord.parse("{\"mode\":\"hdr\",\"sources\":[{\"present\":true},{\"present\":false}]}")?.canRedo, false)
+        XCTAssertNil(MergeRecord.parse("not json"))
+    }
+}

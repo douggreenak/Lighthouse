@@ -206,8 +206,15 @@ final class EditorModel {
         await commit()
     }
 
+    /// A photo made by a merge has its settings behind a toolbar button, to change them and make the merge again.
+    var isMerged = false
+
+    /// The picture is different on the disk now (a merge made again): draw it again.
+    func reloadPicture() { Task { await reloadFromHistory(settle: true) } }
+
     func load() async {
         library.editor = self
+        if let r = try? await engine.call("get_merge", ["imgid": photo.id]), !r.isError { isMerged = true }
         let t0 = ContinuousClock.now
         func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
         loadStartMs = ms(t0 - opened)

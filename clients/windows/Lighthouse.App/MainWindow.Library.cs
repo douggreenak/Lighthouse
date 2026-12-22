@@ -32,6 +32,10 @@ public sealed partial class MainWindow
             ShowToast($"Select the photos for {what} first: Ctrl+click each one, or Shift+click a range.", InfoBarSeverity.Informational);
             return;
         }
+        var hideBefore = Prefs.GetBool("mergeHideSources");
+        var answer = await new MergeDialog(Content.XamlRoot, mode, picked.Count, null, hideBefore, false).AskAsync();
+        if (answer is not { } chosen) return;
+        Prefs.Set("mergeHideSources", chosen.Hide);
         _merging = true;
         try
         {
@@ -39,7 +43,10 @@ public sealed partial class MainWindow
             ShowToast(mode == "hdr" ? "Merging to HDR…" : "Stitching the panorama…", InfoBarSeverity.Informational);
             var ids = new JsonArray();
             foreach (var p in picked) ids.Add(p.ImgId);
-            var r = await _engine.CallAsync("merge_images", new JsonObject { ["imgids"] = ids, ["mode"] = mode });
+            var r = await _engine.CallAsync("merge_images", new JsonObject
+            {
+                ["imgids"] = ids, ["mode"] = mode, ["settings"] = MergeSettings.ToJson(chosen.Settings), ["hide_sources"] = chosen.Hide,
+            });
             if (r.IsError || r.Json?["imgid"] is not { } id)
             {
                 ShowToast("Could not merge the photos: " + r.Text, InfoBarSeverity.Error);
@@ -59,6 +66,45 @@ public sealed partial class MainWindow
                       InfoBarSeverity.Success);
         }
         catch (Exception ex) { ShowToast("Could not merge the photos: " + ex.Message, InfoBarSeverity.Error); }
+        finally { _merging = false; }
+    }
+
+    private async void OnMergeSettings(object sender, RoutedEventArgs e)
+    {
+        var photo = _editor?.Photo ?? (SelectedPhotos() is [var one] ? one : null);
+        if (photo is null) { ShowToast("Select the merged photo whose settings you want to change.", InfoBarSeverity.Informational); return; }
+        await EditMergeAsync(photo);
+    }
+
+    /// <summary>Open the settings of a merged photo again; making the merge again replaces the picture.</summary>
+    public async Task EditMergeAsync(PhotoItem photo)
+    {
+        if (_engine is null || _merging) return;
+        var r = await _engine.CallAsync("get_merge", new JsonObject { ["imgid"] = photo.ImgId });
+        if (r.IsError || MergeRecord.Parse(r.Text) is not { } rec) { ShowToast("This photo was not made by a merge.", InfoBarSeverity.Informational); return; }
+        if (!rec.CanRedo)
+        {
+            await new ContentDialog { Title = "Cannot make this merge again", XamlRoot = Content.XamlRoot, CloseButtonText = "OK",
+                Content = new TextBlock { Text = "Some of the photos it was made from are no longer in the project.", TextWrapping = TextWrapping.Wrap } }.ShowAsync();
+            return;
+        }
+        var answer = await new MergeDialog(Content.XamlRoot, rec.Mode, rec.Sources, rec.Settings, rec.HideSources, true).AskAsync();
+        if (answer is not { } chosen) return;
+        _merging = true;
+        try
+        {
+            if (_editor is not null) await _editor.FlushAsync();
+            ShowToast("Making the merge again…", InfoBarSeverity.Informational);
+            var res = await _engine.CallAsync("remerge", new JsonObject
+            {
+                ["imgid"] = photo.ImgId, ["settings"] = MergeSettings.ToJson(chosen.Settings), ["hide_sources"] = chosen.Hide,
+            });
+            if (res.IsError) { ShowToast("Could not make the merge again: " + res.Text, InfoBarSeverity.Error); return; }
+            await LoadPhotosAsync();
+            if (_editor is not null && _editor.Photo.ImgId == photo.ImgId) { CloseEditor(); OpenEditor(_photos.FirstOrDefault(p => p.ImgId == photo.ImgId) ?? photo); }
+            ShowToast("Merge made again", InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { ShowToast("Could not make the merge again: " + ex.Message, InfoBarSeverity.Error); }
         finally { _merging = false; }
     }
 
