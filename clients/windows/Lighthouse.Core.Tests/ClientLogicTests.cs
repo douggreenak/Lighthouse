@@ -977,3 +977,25 @@ public class BrushStrokeTests
         Assert.Equal(2, a.Strokes().Count);
     }
 }
+
+public class PhotoInfoTests
+{
+    [Fact]
+    public void LinesCarryTheFileCameraAndExposure()
+    {
+        var meta = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"filename":"a.nef","dimensions":{"width":6000,"height":4000},
+             "camera":{"maker":"NIKON CORPORATION","model":"NIKON Z 6","lens":"24-70mm f/4"},
+             "exif":{"exposure":0.004,"aperture":4.0,"focal_length":35,"iso":400,"datetime_taken":"2024:05:06 12:34:56"}}
+            """);
+        Assert.Equal(["a.nef", "6000 × 4000 px (24.0 MP)", "NIKON Z 6", "24-70mm f/4", "1/250 s  ·  f/4  ·  35 mm  ·  ISO 400", "2024-05-06 12:34:56"], PhotoInfo.Lines(meta));
+    }
+
+    [Fact]
+    public void MissingFieldsAreLeftOut()
+    {
+        var meta = System.Text.Json.Nodes.JsonNode.Parse("""{"filename":"b.jpg","exif":{"iso":0,"datetime_taken":"0000:00:00 00:00:00"}}""");
+        Assert.Equal(["b.jpg"], PhotoInfo.Lines(meta));
+        Assert.Empty(PhotoInfo.Lines(null));
+    }
+}

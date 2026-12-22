@@ -52,6 +52,7 @@ public sealed partial class EditorView : UserControl
         if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
 
         _session.PreviewReady += OnPreview;
+        _session.MetaReady += meta => { InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
         {
             // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
@@ -74,6 +75,9 @@ public sealed partial class EditorView : UserControl
     }
 
     public PhotoItem Photo { get; }
+
+    private void OnInfoClick(object sender, RoutedEventArgs e) =>
+        InfoOverlay.Visibility = InfoButton.IsChecked == true && InfoText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private readonly CancellationTokenSource _prefetch = new();
 
@@ -1574,6 +1578,7 @@ public sealed partial class EditorView : UserControl
         switch (e.Key)
         {
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
+            case VirtualKey.I: e.Handled = true; InfoButton.IsChecked = InfoButton.IsChecked != true; OnInfoClick(this, new RoutedEventArgs()); break;
             case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
             case VirtualKey.C: e.Handled = true; SetCropping(!_session.CropActive); break;

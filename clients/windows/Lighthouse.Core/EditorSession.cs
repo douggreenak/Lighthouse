@@ -129,6 +129,9 @@ public sealed class EditorSession
     /// the background is the very file the viewer asks for when it gets there.</summary>
     public const int ViewSize = 1600;
 
+    /// <summary>The photo's metadata (get_metadata) arrived: file, size, camera and exposure for the info overlay.</summary>
+    public event Action<JsonNode?>? MetaReady;
+
     /// <summary>A stand-in picture (the saved one, or the camera's own preview) is ready: shown until a render arrives.</summary>
     public event Action<byte[]>? InterimReady;
     private int _interim;     // 1: the camera's stored preview, 2: the saved picture (it has the edits)
@@ -170,6 +173,7 @@ public sealed class EditorSession
         try
         {
             var meta = await _engine.CallAsync("get_metadata", new() { ["imgid"] = ImgId });
+            if (!meta.IsError) MetaReady?.Invoke(meta.Json);
             if (!meta.IsError && meta.Json?["dimensions"] is JsonObject d)
             {
                 LongEdge = Math.Max(d["width"]?.GetValue<int>() ?? 0, d["height"]?.GetValue<int>() ?? 0);

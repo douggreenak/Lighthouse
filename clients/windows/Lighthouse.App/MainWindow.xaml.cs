@@ -891,6 +891,25 @@ public sealed partial class MainWindow : Window
         if (folder is not null) await ImportAsync(folder);
     }
 
+    /// <summary>Import just these pictures, chosen one by one.</summary>
+    private async void OnImportPictures(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var files = await picker.PickMultipleFilesAsync();
+        if (files is null || files.Count == 0 || _engine is null) return;
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync("import_images", new JsonObject { ["paths"] = new JsonArray(files.Select(f => (JsonNode)f.Path).ToArray()) });
+            if (r.IsError) await ShowErrorAsync(r.Text);
+            await RefreshAsync();
+        }
+        catch (EngineException ex) { await ShowErrorAsync(ex.Message); }
+        finally { BusyEnd(); }
+    }
+
     private async Task<string?> PickFolderAsync()
     {
         var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };

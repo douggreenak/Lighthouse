@@ -65,6 +65,7 @@
                         ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
                 <Button x:Name="MergeSettingsButton" Content="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed"
                         ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
+                <ToggleButton x:Name="InfoButton" Content="Info" Click="OnInfoClick" ToolTipService.ToolTip="Show the file, camera and exposure on the photo (I)" />
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"
@@ -105,6 +106,10 @@
                            VerticalAlignment="Center" />
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
+                <Border x:Name="InfoOverlay" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="12,8"
+                        CornerRadius="8" IsHitTestVisible="False" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                    <TextBlock x:Name="InfoText" FontSize="12" LineHeight="18" />
+                </Border>
                 <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
                         PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
                         PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
