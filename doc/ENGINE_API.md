@@ -444,3 +444,24 @@ Develop and write image files: one image via input, or several via imgids. names
 | `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image |
+
+### `remote_start`
+
+Start the companion web server: a page for a tablet's browser (made to work on an iPad Air 1 with iOS 12) with the photo, the sliders, back and forward. It answers on the local network, only to a browser that has signed in with the PIN, and only runs the tools for looking, rating and editing. Returns { running, port, pin, urls[], clients }. Starting it twice returns the running one.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `port` | integer | no | TCP port; omit or 0 for a free one |
+| `pin` | string | no | 4 to 12 characters the browser must give; omit for a new six digit PIN |
+
+### `remote_stop`
+
+Stop the companion web server. Every browser has to sign in again if it is started again.
+
+No arguments.
+
+### `remote_status`
+
+Whether the companion web server runs, on which port, with which PIN, at which addresses, and how many browsers are signed in.
+
+No arguments.

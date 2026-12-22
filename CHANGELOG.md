@@ -2,6 +2,24 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.54
+
+**A tablet as a remote control (all platforms).** The engine can run a small web server, off until you switch it on (Photo menu, "iPad and tablet companion…" on Linux, macOS and Windows): it shows a PIN and the addresses to open. The page has the library grid, then a photo with all the develop sliders (Basic, Tone Equalizer, HSL, Color Grading, Detail, Effects, Geometry), previous and next, undo and redo, before and after, Auto, Reset, presets, stars, reject and color labels. Dragging a slider shows a small picture at once and the sharp one when you stop; the edit is saved in the project like one made on the computer. It is written for an iPad Air 1st generation (Safari 12, iOS 12.5): plain ES5 JavaScript, no frameworks, touch events. Only the allowed tools can be called (not export, import or file access), the PIN is needed to sign in, five wrong PINs lock sign-in for 30 s, and connections are cut off when they stall. It is plain HTTP on your own network: do not expose the port to the internet. I could not test on a real iPad here: the page was driven in Chromium with touch emulation, checked as ES5 by a parser and by a scan for newer features, and tried in portrait and landscape; if something is off on the iPad, tell me what you see. Engine tools: `remote_start`, `remote_stop`, `remote_status`.
+
+**macOS and Windows catch up with Linux** (the audit is in `doc/PLATFORM_PARITY.md`):
+- Merge settings window for HDR and panorama, "Merge settings…" on merged photos, make the merge again, keep or hide the sources.
+- Photos not found: one window listing every folder, "Locate…" for each and "They are all in one folder…"; folders in the sidebar can be renamed (Lighthouse only) and, when missing, located.
+- Write XMP files for the selected photos on request.
+- Projects on a network share work from a copy on the local disk and are written back when the project is closed or the app quits; a change made on the share meanwhile is taken, and a change on both sides keeps the local version beside it.
+- If the engine stops, it is started again on the same project with the same photo open (three times in ten minutes, then the error window with the crash details); the engine's exit status and last words go to `engine-crash.log` beside the library; each app keeps its own error log (`app-errors.log`).
+- Undo of rating, flag and label changes in the grid, invert selection, a keyboard shortcuts window (and the P key in the Windows grid).
+- AI Remove: click an object and it is healed away with heal spots you can adjust.
+- Brush masks: each press is its own stroke with its own size; Option (Alt) erases; "Strengthen mask by overlapping"; edge feather for every mask kind.
+- The camera's stored preview shows at once when a photo opens, and the next photos are made ready on the engine's disk (Windows).
+- Windows: photo info on the photo (I), and "Import pictures…" for single files.
+
+Not done: macOS and Windows do not show the percentage while a folder imports (a busy indicator only). The macOS and Windows changes were built and unit tested on the Intel Mac VM and the Windows PC; I did not drive each new window by hand.
+
 ## 1.0.53
 
 Stability: the engine was crashed on purpose in many ways (new tools in `tools/chaos`), and what broke is fixed.

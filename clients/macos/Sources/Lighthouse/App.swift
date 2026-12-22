@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         NSApp.setActivationPolicy(.regular)
+        NSSetUncaughtExceptionHandler { e in
+            ErrorLog.write("Uncaught exception: \(e.name.rawValue)", (e.reason ?? "") + "\n" + e.callStackSymbols.joined(separator: "\n"))
+        }
     }
 
     // AppKit offers each bare command-line word (the value of `--cull 3`) as a file to open; ignoring them keeps the window

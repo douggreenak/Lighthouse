@@ -999,3 +999,23 @@ public class PhotoInfoTests
         Assert.Empty(PhotoInfo.Lines(null));
     }
 }
+
+public class ErrorLogTests
+{
+    [Fact]
+    public void AnErrorIsAppendedWithItsDetails()
+    {
+        var old = ErrorLog.File;
+        ErrorLog.File = Path.Combine(Path.GetTempPath(), "lh-err-" + Guid.NewGuid().ToString("N"), "app-errors.log");
+        try
+        {
+            ErrorLog.Write("first", new InvalidOperationException("boom"));
+            ErrorLog.Write("second", null);
+            var text = File.ReadAllText(ErrorLog.File);
+            Assert.Contains("first", text);
+            Assert.Contains("boom", text);
+            Assert.Contains("second", text);
+        }
+        finally { try { Directory.Delete(Path.GetDirectoryName(ErrorLog.File)!, true); } catch (IOException) { } ErrorLog.File = old; }
+    }
+}

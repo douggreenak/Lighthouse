@@ -1201,3 +1201,16 @@ final class BrushStrokeTests: XCTestCase {
         XCTAssertEqual(a.strokes.count, 2)
     }
 }
+
+final class ErrorLogTests: XCTestCase {
+    func testAnErrorIsAppendedWithItsDetails() throws {
+        let old = ErrorLog.file
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-err-" + UUID().uuidString)
+        ErrorLog.file = dir.appendingPathComponent("app-errors.log")
+        defer { try? FileManager.default.removeItem(at: dir); ErrorLog.file = old }
+        ErrorLog.write("first", "boom\nsecond line")
+        ErrorLog.write("again", "x")
+        let text = try String(contentsOf: ErrorLog.file, encoding: .utf8)
+        XCTAssertTrue(text.contains("first") && text.contains("boom") && text.contains("again"))
+    }
+}

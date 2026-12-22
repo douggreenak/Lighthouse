@@ -40,3 +40,24 @@ public enum CullUndo {
         return calls
     }
 }
+
+/// The app's own error log: what went wrong in the app itself (not the engine, which writes engine-crash.log beside the
+/// library), so a report of "it closed" has something to send. Kept small: the oldest half goes when it passes 512 KB.
+public enum ErrorLog {
+    nonisolated(unsafe) public static var file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Lighthouse", isDirectory: true).appendingPathComponent("app-errors.log")
+
+    public static func write(_ where_: String, _ details: String) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let entry = "\(f.string(from: Date()))  \(where_)\n    " + details.replacingOccurrences(of: "\n", with: "\n    ") + "\n"
+        if let size = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int, size > 512 * 1024,
+           let old = try? String(contentsOf: file, encoding: .utf8) {
+            try? String(old.suffix(old.count / 2)).write(to: file, atomically: true, encoding: .utf8)
+        }
+        if let h = FileHandle(forWritingAtPath: file.path) ?? { fm.createFile(atPath: file.path, contents: nil); return FileHandle(forWritingAtPath: file.path) }() {
+            h.seekToEndOfFile(); h.write(Data(entry.utf8)); try? h.close()
+        }
+    }
+}
