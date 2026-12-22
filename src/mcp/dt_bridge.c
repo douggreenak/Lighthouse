@@ -16,6 +16,11 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <png.h>
 #include <setjmp.h>
 #include "mcp/dt_bridge.h"
@@ -2070,6 +2075,7 @@ static cairo_surface_t *_render_surface(const char *path, int imgid_in, int widt
 gboolean dt_bridge_commit_edit(int imgid_in, void *stack_jsonarray, char **err)
 {
   if(imgid_in <= 0) { _seterr(err, "commit_edit: imgid is required"); return FALSE; }
+  if(!_require_image(imgid_in, "commit_edit", err)) return FALSE;
   const dt_image_t *img = dt_image_cache_get(imgid_in, 'r');
   const gboolean developed = img && (img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED);
   if(img) dt_image_cache_read_release(img);
@@ -2312,6 +2318,8 @@ static gboolean _write_png_rgb_fast(const uint8_t *rgb, const int w, const int h
 // has a history, so a thumbnail always matches what the editor shows
 static gboolean _thumbnail_from_mipmap(int imgid, int size, gboolean even_if_developed, uint8_t **png_out, size_t *png_len)
 {
+  // an id that is not in the library gets a cache entry with nothing behind it, and the blocking mipmap read below then waits for ever
+  if(!dt_is_valid_imgid((dt_imgid_t)imgid) || !_image_exists((dt_imgid_t)imgid)) return FALSE;
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return FALSE;
   const gboolean developed = (img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED) != 0;
@@ -2342,7 +2350,7 @@ static gboolean _thumbnail_from_mipmap(int imgid, int size, gboolean even_if_dev
 // once even for a big raw on a network share. darktable's mipmap cache keeps it, on disk too
 gboolean dt_bridge_quick_look_png(int imgid, int size, uint8_t **png_out, size_t *png_len, char **err)
 {
-  if(imgid <= 0) { _seterr(err, "thumbnail: imgid is required"); return FALSE; }
+  if(!_require_image(imgid, "thumbnail", err)) return FALSE;
   if(!_thumbnail_from_mipmap(imgid, CLAMP(size, 64, 2048), TRUE, png_out, png_len))
   {
     _seterr(err, "no stored preview for this photo");
@@ -3211,8 +3219,8 @@ static void _collect_folder(const char *folder, gboolean recursive, GPtrArray *o
         _collect_folder(full, TRUE, out);
       g_free(full);
     }
-    else if(dt_supported_image(name))
-      g_ptr_array_add(out, full);  // owned by the array
+    else if(dt_supported_image(name) && g_file_test(full, G_FILE_TEST_IS_REGULAR))
+      g_ptr_array_add(out, full);  // owned by the array; a pipe, a device or a broken link named like a photo is not a photo
     else
       g_free(full);  // sidecars and everything else darktable cannot read
   }
@@ -3241,14 +3249,30 @@ static gpointer _prefetch_worker(gpointer data)
     if(i >= (gint)pf->files->len) break;
     while(i > g_atomic_int_get(&pf->done) + IMPORT_AHEAD && g_atomic_int_get(&pf->next) < (gint)pf->files->len)
       g_usleep(2000);
-    FILE *f = g_fopen(g_ptr_array_index(pf->files, i), "rb");
+    const char *path = g_ptr_array_index(pf->files, i);
+#ifndef _WIN32
+    // not fopen(): a named pipe named like a photo makes a blocking open wait for ever, and the import waits for this thread
+    const int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if(fd >= 0)
+    {
+      struct stat st;
+      if(fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+      {
+        // the cache keeps what is read, and nothing here uses it
+        const ssize_t got = read(fd, buf, IMPORT_READ_BYTES);
+        (void)got;
+      }
+      close(fd);
+    }
+#else
+    FILE *f = g_fopen(path, "rb");
     if(f)
     {
-      // the cache keeps what is read, and nothing here uses it
       const size_t got = fread(buf, 1, IMPORT_READ_BYTES, f);
       (void)got;
       fclose(f);
     }
+#endif
   }
   g_free(buf);
   return NULL;

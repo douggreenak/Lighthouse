@@ -2501,6 +2501,71 @@ gboolean _iop_validate_params(dt_introspection_field_t *field,
   return all_ok;
 }
 
+// Params reach a module from the library, from sidecar files, from other versions and from callers that build them by hand;
+// a float that is not a number, a value outside what the field allows or an enum that names nothing makes a module loop for
+// hours, allocate without end or read outside its buffers. The sliders cannot produce these, so putting such a field back
+// to a legal value (the default for a bad one, the nearest limit for one out of range) changes no edit made with the program.
+// p is the field in the params, d the same field in the default params. Returns TRUE when something was changed.
+static gboolean _iop_sanitize_field(const dt_introspection_field_t *f, char *p, const char *d)
+{
+  gboolean changed = FALSE;
+#define CLAMP_INT(T, F)                                                                                                \
+  {                                                                                                                    \
+    T *v = (T *)p;                                                                                                     \
+    if(*v < f->F.Min) { *v = f->F.Min; changed = TRUE; }                                                               \
+    else if(*v > f->F.Max) { *v = f->F.Max; changed = TRUE; }                                                          \
+  }
+  switch(f->header.type)
+  {
+    case DT_INTROSPECTION_TYPE_FLOAT:
+    {
+      float *v = (float *)p;
+      if(!isfinite(*v)) { memcpy(v, d, sizeof(float)); changed = TRUE; }
+      if(*v < f->Float.Min) { *v = f->Float.Min; changed = TRUE; }
+      else if(*v > f->Float.Max) { *v = f->Float.Max; changed = TRUE; }
+      break;
+    }
+    case DT_INTROSPECTION_TYPE_INT: CLAMP_INT(int, Int) break;
+    case DT_INTROSPECTION_TYPE_UINT: CLAMP_INT(unsigned int, UInt) break;
+    case DT_INTROSPECTION_TYPE_SHORT: CLAMP_INT(short, Short) break;
+    case DT_INTROSPECTION_TYPE_USHORT: CLAMP_INT(unsigned short, UShort) break;
+    case DT_INTROSPECTION_TYPE_INT8: CLAMP_INT(int8_t, Int8) break;
+    case DT_INTROSPECTION_TYPE_UINT8: CLAMP_INT(uint8_t, UInt8) break;
+    case DT_INTROSPECTION_TYPE_BOOL:
+    {
+      gboolean *v = (gboolean *)p;
+      if(*v != TRUE && *v != FALSE) { *v = *v != 0; changed = TRUE; }
+      break;
+    }
+    case DT_INTROSPECTION_TYPE_ENUM:
+    {
+      int *v = (int *)p;
+      gboolean known = f->Enum.entries == 0;
+      for(size_t i = 0; i < f->Enum.entries && !known; i++) known = f->Enum.values[i].value == *v;
+      if(!known) { memcpy(v, d, sizeof(int)); changed = TRUE; }
+      break;
+    }
+    case DT_INTROSPECTION_TYPE_ARRAY:
+    {
+      const size_t esize = f->Array.field->header.size;
+      for(size_t i = 0; i < f->Array.count; i++)
+        changed |= _iop_sanitize_field(f->Array.field, p + i * esize, d + i * esize);
+      break;
+    }
+    case DT_INTROSPECTION_TYPE_STRUCT:
+      for(dt_introspection_field_t **c = f->Struct.fields; c && *c; c++)
+      {
+        const size_t rel = (*c)->header.offset - f->header.offset;
+        changed |= _iop_sanitize_field(*c, p + rel, d + rel);
+      }
+      break;
+    default:
+      break;                                   // unions, opaque blobs and the rest are left as they are
+  }
+#undef CLAMP_INT
+  return changed;
+}
+
 void dt_iop_commit_params(dt_iop_module_t *module,
                           dt_iop_params_t *params,
                           dt_develop_blend_params_t *blendop_params,
@@ -2559,7 +2624,23 @@ void dt_iop_commit_params(dt_iop_module_t *module,
     }
   }
 
-  module->commit_params(module, params, pipe, piece);
+  // the module is given params that are legal; the hash below is of what was asked for
+  dt_iop_params_t *legal = NULL;
+  {
+    const dt_introspection_t *intro = module->so->get_introspection();
+    if(intro && intro->field && intro->field->header.type == DT_INTROSPECTION_TYPE_STRUCT
+       && module->default_params && intro->size == module->params_size)
+    {
+      dt_iop_params_t *copy = g_malloc(module->params_size);
+      memcpy(copy, params, module->params_size);
+      if(_iop_sanitize_field(intro->field, (char *)copy, (const char *)module->default_params))
+        legal = copy;
+      else
+        g_free(copy);
+    }
+  }
+  module->commit_params(module, legal ? legal : params, pipe, piece);
+  g_free(legal);
 
   dt_hash_t phash = DT_INVALID_HASH;
   // 2. compute the hash only if piece is enabled

@@ -63,8 +63,11 @@ static void _send_node(FILE *out, JsonNode *root)
   if(_use_framing) fprintf(out, "Content-Length: %zu\r\n\r\n", (size_t)len);
   fwrite(s, 1, len, out);
   if(!_use_framing) fputc('\n', out);
-  fflush(out);
+  const gboolean failed = fflush(out) != 0 && (errno == EPIPE || errno == EBADF || errno == EIO);
   g_mutex_unlock(&_out_lock);
+  // nobody is reading the answers any more (the client closed its end or is gone): there is nothing left to do, and an
+  // engine that stays would keep the library locked. SIGTERM is how the engine is always ended, so it ends the same way
+  if(failed) raise(SIGTERM);
   g_free(s);
   g_object_unref(gen);
 }
@@ -88,6 +91,25 @@ static void _send_result(FILE *out, JsonNode *id, JsonNode *result)
   json_node_take_object(root, o);
   _send_node(out, root);
   json_node_unref(root);
+}
+
+// a request that cannot be parsed (a bad escape in a string, say) still carries its id near the start: finding it lets
+// the error go to the caller that is waiting, which would otherwise wait for ever for an answer with a null id
+static JsonNode *_salvage_id(const char *msg)
+{
+  const char *p = msg ? strstr(msg, "\"id\"") : NULL;
+  if(!p) return NULL;
+  p += 4;
+  while(*p == ' ' || *p == '\t') p++;
+  if(*p != ':') return NULL;
+  p++;
+  while(*p == ' ' || *p == '\t') p++;
+  char *end = NULL;
+  const gint64 v = g_ascii_strtoll(p, &end, 10);
+  if(end == p) return NULL;
+  JsonNode *n = json_node_new(JSON_NODE_VALUE);
+  json_node_set_int(n, v);
+  return n;
 }
 
 static void _send_error(FILE *out, JsonNode *id, int code, const char *msg)
@@ -182,6 +204,9 @@ void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progre
   json_node_unref(n);
 }
 
+// the tool this thread is running, for the crash report (see main.c)
+__thread char mcp_current_tool[48] = "";
+
 static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
 {
   JsonObject *params = NULL;
@@ -202,7 +227,9 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
   }
 
   gboolean found = FALSE;
+  g_strlcpy(mcp_current_tool, name, sizeof(mcp_current_tool));
   JsonNode *result = mcp_tools_call_node(name, args, &found);
+  mcp_current_tool[0] = '\0';
   if(!found)
   {
     if(result) json_node_unref(result);
@@ -508,7 +535,9 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out)
     GError *e = NULL;
     if(!json_parser_load_from_data(parser, msg, -1, &e))
     {
-      _send_error(out, NULL, ERR_PARSE, e ? e->message : "parse error");
+      JsonNode *salvaged = _salvage_id(msg);
+      _send_error(out, salvaged, ERR_PARSE, e ? e->message : "parse error");
+      if(salvaged) json_node_unref(salvaged);
       if(e) g_error_free(e);
       g_object_unref(parser);
       g_free(msg);

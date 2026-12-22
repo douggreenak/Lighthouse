@@ -2408,6 +2408,15 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
   const size_t bpp = dt_iop_buffer_dsc_to_bpp(*out_format);
   const size_t bufsize = (size_t)bpp * roi_out->width * roi_out->height;
 
+  // a module given parameters it cannot make sense of (a damaged or foreign edit) can ask for an output of no size or of a size
+  // nothing could hold; resampling to it then runs for hours or allocates until the system kills the process. Say no here.
+  if(roi_out->width < 1 || roi_out->height < 1 || roi_out->width > 400000 || roi_out->height > 400000
+     || bufsize > ((size_t)1 << 33))
+  {
+    dt_print_pipe(DT_DEBUG_ALWAYS, "pipe data: impossible output size", pipe, module, DT_DEVICE_NONE, &roi_in, roi_out);
+    return TRUE;
+  }
+
   // 1) if cached buffer is still available, return data
   dt_hash_t hash = dt_dev_pixelpipe_cache_hash(roi_out, pipe, pos);
 
@@ -2469,6 +2478,12 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
     else if(dt_dev_pixelpipe_cache_get(pipe, hash, bufsize,
                                        output, out_format, NULL, FALSE))
     {
+      if(!*output)
+      {
+        // no memory for the pipe's input: stop here with an error, nothing below can work with a missing buffer
+        dt_print_pipe(DT_DEBUG_ALWAYS, "pipe data: out of memory", pipe, module, DT_DEVICE_NONE, &roi_in, roi_out);
+        return TRUE;
+      }
       if(roi_in.scale == 1.0f)
       {
         /*  fast branch for 1:1 pixel copies. Supports all type of files via bpp.
@@ -2676,6 +2691,12 @@ static gboolean _dev_pixelpipe_process_rec(dt_dev_pixelpipe_t *pipe,
   // reserve new cache line for output
   dt_dev_pixelpipe_cache_get(pipe, hash, bufsize,
                              output, out_format, module, important_out && !visualize_mask);
+  if(!*output)
+  {
+    // the allocation failed: the module would write to nothing. fail the run (the caller reports it) rather than crash
+    dt_print_pipe(DT_DEBUG_ALWAYS, "pipe data: out of memory", pipe, module, DT_DEVICE_NONE, &roi_in, roi_out);
+    return TRUE;
+  }
 
   dt_times_t start;
   dt_get_perf_times(&start);
@@ -4076,6 +4097,16 @@ void dt_dev_pixelpipe_get_dimensions(dt_dev_pixelpipe_t *pipe,
     {
       // pass through regions of interest for gui post expose events
       roi_out = roi_in;
+    }
+
+    // a module given parameters it cannot make sense of (a damaged or foreign edit) can answer with a size of nothing or of
+    // billions of pixels; everything after would be scaled from that. The pipe then has no size, which every caller already
+    // treats as "cannot be processed"
+    if(roi_out.width < 1 || roi_out.height < 1 || roi_out.width > 400000 || roi_out.height > 400000)
+    {
+      dt_print_pipe(DT_DEBUG_ALWAYS, "impossible output size", pipe, module, DT_DEVICE_NONE, &roi_in, &roi_out);
+      roi_out.width = roi_out.height = 0;
+      break;
     }
 
     piece->buf_out = roi_out;

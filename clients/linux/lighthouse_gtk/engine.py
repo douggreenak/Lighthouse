@@ -16,6 +16,24 @@ import time
 from concurrent.futures import Future
 
 
+def _clean(v, depth=0):
+    """The value with text that cannot be sent made sendable: a lone surrogate (what a file name that is not valid UTF-8 becomes
+    in Python) is not text, the engine cannot read it and the request would never be answered; it is sent as U+FFFD."""
+    if isinstance(v, str):
+        try:
+            v.encode("utf-8")
+            return v
+        except UnicodeEncodeError:
+            return "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c for c in v)
+    if depth > 200:
+        return v
+    if isinstance(v, dict):
+        return {_clean(k, depth + 1): _clean(x, depth + 1) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_clean(x, depth + 1) for x in v]
+    return v
+
+
 class EngineError(Exception):
     """The engine reported an error or could not be reached."""
 
@@ -97,8 +115,9 @@ class Engine:
              "--conf", "cache_disk_backend=TRUE", *extra_core_args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         # the engine explains why it cannot start (a locked library, say) on stderr
-        self._errlines = collections.deque(maxlen=20)
-        threading.Thread(target=self._err_loop, daemon=True).start()
+        self._errlines = collections.deque(maxlen=150)
+        self._err_thread = threading.Thread(target=self._err_loop, daemon=True)
+        self._err_thread.start()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
         try:
@@ -129,7 +148,7 @@ class Engine:
             rid = self._next_id
             self._pending[rid] = fut
             line = json.dumps({"jsonrpc": "2.0", "id": rid, "method": method,
-                               "params": params}) + "\n"
+                               "params": _clean(params)}) + "\n"
             try:
                 self._proc.stdin.write(line.encode())
                 self._proc.stdin.flush()
@@ -219,8 +238,8 @@ class Engine:
             code = self._proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             code = None
-        time.sleep(0.2)             # the last lines on stderr are still arriving
-        tail = "\n".join(l for l in self._errlines if l.strip())[-1500:]
+        self._err_thread.join(timeout=3)     # the last lines on stderr (a crash's trace) are still arriving
+        tail = "\n".join(l for l in self._errlines if l.strip())[-6000:]
         if code is None:
             how = "The engine stopped answering."
         elif code < 0:

@@ -2,6 +2,7 @@
 import os
 import sys
 import threading
+import time
 
 import gi
 
@@ -15,7 +16,7 @@ from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import cards, filters, render_cache  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
 from .editor import EditorPage  # noqa: E402
-from . import relink
+from . import diag, relink
 from .merge_dialog import MergeDialog
 from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
@@ -158,6 +159,9 @@ class ThumbLoader:
     def _set_failed(photo):
         photo.failed = True
         return GLib.SOURCE_REMOVE
+
+
+_DEATHS = []          # when the engine stopped on its own, this run (see LibraryWindow._try_auto_restart)
 
 
 class LibraryWindow(Adw.ApplicationWindow):
@@ -1829,6 +1833,12 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.empty.set_description("Change or clear the filter." if self.filter.active
                                    else "Import a folder of photos to get started.")
         self.stack.set_visible_child_name("grid" if n else "empty")
+        path, self.resume_path = getattr(self, "resume_path", None), None
+        if path:                                    # an engine that stopped was started again: back to the photo that was open
+            for i in range(self.store.get_n_items()):
+                if self.store.get_item(i).path == path:
+                    self.open_editor(self.store.get_item(i))
+                    break
         return GLib.SOURCE_REMOVE
 
     def _build_filter_popover(self):
@@ -2139,10 +2149,34 @@ class LibraryWindow(Adw.ApplicationWindow):
             return          # the one dialog about the engine has been shown; each later action would add another
         Adw.AlertDialog(heading="Something went wrong", body=message).present(self)
 
+    def _try_auto_restart(self):
+        """The engine stopped: start a new one on the same project and open the photo that was open, with a note saying so.
+        Not when it keeps happening (three times in ten minutes), or the same crash would go round for ever: then the
+        window shows the error and its details."""
+        global _DEATHS
+        now = time.monotonic()
+        _DEATHS = [t for t in _DEATHS if now - t < 600] + [now]
+        app = self.get_application()
+        if len(_DEATHS) > 3 or self.project is None or not hasattr(app, "open_project") or os.environ.get("LIGHTHOUSE_NO_AUTO_RESTART"):
+            return False
+        why = (getattr(self.engine, "death_reason", "") or "").strip().splitlines()
+        app.resume = {"path": self.editor.photo.path if self.editor is not None else None,
+                      "note": "The engine stopped (%s) and was started again. Your ratings and edits are saved; "
+                              "the details are in engine-crash.log in the project's folder." % (
+                                  why[0].rstrip(".") if why else "no reason given")}
+        self._engine_gone = True
+        if self.editor is not None:
+            self.editor.engine_gone()
+        self._restart_project()
+        return True
+
     def _engine_died(self):
-        """The engine stopped on its own (a crash): cover the whole window with one error, so nothing is edited against
-        an engine that is gone. Ratings and edits made before are in the library, which the engine writes as it goes."""
+        """The engine stopped on its own (a crash): it is started again at once, or, when that keeps happening, the whole
+        window is covered with one error so nothing is edited against an engine that is gone. Ratings and edits made before
+        are in the library, which the engine writes as it goes."""
         if self._engine_gone:
+            return GLib.SOURCE_REMOVE
+        if self._try_auto_restart():
             return GLib.SOURCE_REMOVE
         self._engine_gone = True
         if self.editor is not None:
@@ -2308,7 +2342,11 @@ class LighthouseApp(Adw.Application):
             self.recents.add(project)
         win = LibraryWindow(self, engine, project)
         win.present()
-        if note:
+        resume, self.resume = getattr(self, "resume", None), None
+        if resume:
+            win.resume_path = resume.get("path")
+            win.toast(resume["note"])
+        elif note:
             win.toast(note)
         elif project.remote:
             win.toast("This project is on a network share: Lighthouse works on a copy on this computer and updates the share when you close it")
@@ -2328,4 +2366,5 @@ def main(argv=None):
     ap.add_argument("--import-dir", help="import this folder at start")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
+    diag.install()
     return LighthouseApp(args.configdir, args.import_dir, args.project).run([sys.argv[0]])

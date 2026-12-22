@@ -30,6 +30,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <execinfo.h>
+#define LH_HAVE_BACKTRACE 1
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -53,6 +58,39 @@ static gboolean _has_conf(char **argv, int argc, const char *key_prefix)
       return TRUE;
   return FALSE;
 }
+
+extern __thread char mcp_current_tool[48];
+
+#ifdef LH_HAVE_BACKTRACE
+// a crash leaves its trace in the engine's own words on stderr, which the client keeps in engine-crash.log: the signal, the
+// tool that was running and where in the code it was, so a crash on someone else's computer can be found without their
+// having a debugger. (darktable's own handler only helps where gdb is installed.) Only async-signal-safe calls after the first.
+static void _crash_report(int sig)
+{
+  static volatile sig_atomic_t again = 0;
+  if(!again)
+  {
+    again = 1;
+    char head[256];
+    const int n = snprintf(head, sizeof(head), "\n*** lighthouse-engine crashed: signal %d while running '%s' (%s) ***\n", sig,
+                           mcp_current_tool[0] ? mcp_current_tool : "no tool", darktable_package_string);
+    if(n > 0) { const ssize_t w = write(STDERR_FILENO, head, (size_t)n); (void)w; }
+    void *frames[64];
+    const int depth = backtrace(frames, 64);
+    backtrace_symbols_fd(frames, depth, STDERR_FILENO);
+  }
+  signal(sig, SIG_DFL);
+  raise(sig);        // end the way the system would have, so the exit status and any core file say the same
+}
+
+static void _install_crash_report(void)
+{
+  void *warm[4];
+  backtrace(warm, 4);          // the first call loads the unwinder, which must not happen inside the handler
+  const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT };
+  for(size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) signal(sigs[i], _crash_report);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -151,6 +189,13 @@ int main(int argc, char **argv)
     dt_conf_set_string("write_sidecar_files", "never");
 
   dt_bridge_project_fixup();
+#ifdef LH_HAVE_BACKTRACE
+  _install_crash_report();     // after dt_init, which sets handlers of its own
+#endif
+#ifndef _WIN32
+  // a client that is closed with its terminal (SIGHUP) takes the engine with it; darktable ignores the signal
+  signal(SIGHUP, SIG_DFL);
+#endif
 
   // tool descriptions and schemas live in the data folder, editable without a rebuild
   char datadir[PATH_MAX] = { 0 };
@@ -181,7 +226,6 @@ int main(int argc, char **argv)
     return 2;
   }
   g_free(tools_file);
-
   dt_bridge_preview_sweep();
   mcp_jsonrpc_loop(stdin, proto_out ? proto_out : stdout);
   dt_bridge_preview_release();

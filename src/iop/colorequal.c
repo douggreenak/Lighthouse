@@ -1735,11 +1735,15 @@ static inline float _cosine_coeffs(const float l,
 }
 
 static inline void _periodic_RBF_interpolate(float nodes[NODES],
-                                             const float smoothing,
+                                             const float smoothing_in,
                                              float *const LUT,
                                              const float hue_shift,
                                              const gboolean clip)
 {
+  // the loop below runs 3 * sqrt(smoothing) times per matrix entry: a smoothing read from damaged params (not a number, or
+  // enormous) made it run for hours. The sliders never go near this limit
+  const float smoothing = isfinite(smoothing_in) ? CLAMP(smoothing_in, 0.f, 10000.f) : 1.f;
+
   // Perform a periodic interpolation across hue angles using radial-basis functions
   // see https://eng.aurelienpierre.com/2022/06/interpolating-hue-angles/#Refined-approach
   // for the theory and Python demo

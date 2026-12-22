@@ -92,6 +92,9 @@
 
 #include <errno.h>
 #include <glib.h>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <glib/gstdio.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -749,6 +752,32 @@ static inline size_t _get_total_memory()
   }
   fclose(f);
   if(len > 0) free(line);
+  // a container or service that is limited to less memory than the machine has: the resource levels (what the pipeline
+  // tiles to) are fractions of this, and counting memory that cannot be had ends in an allocation that fails or in the
+  // system killing the process
+  {
+    size_t limit_kb = 0;
+    const char *files[] = { "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes" };
+    for(int i = 0; i < 2 && !limit_kb; i++)
+    {
+      FILE *cg = g_fopen(files[i], "rb");
+      if(!cg) continue;
+      char buf[64] = { 0 };
+      if(fgets(buf, sizeof(buf), cg) && g_ascii_isdigit(buf[0]))
+      {
+        const guint64 bytes = g_ascii_strtoull(buf, NULL, 10);
+        if(bytes > 0 && bytes < ((guint64)1 << 60)) limit_kb = (size_t)(bytes / 1024);
+      }
+      fclose(cg);
+    }
+    struct rlimit rl;
+    if(getrlimit(RLIMIT_AS, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur > 0)
+    {
+      const size_t as_kb = (size_t)(rl.rlim_cur / 1024);
+      if(!limit_kb || as_kb < limit_kb) limit_kb = as_kb;
+    }
+    if(limit_kb && (!mem || limit_kb < mem)) mem = limit_kb;
+  }
   return mem;
 #elif defined(__APPLE__) || defined(__DragonFly__) || defined(__FreeBSD__) || defined(__NetBSD__)            \
     || defined(__OpenBSD__)

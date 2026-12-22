@@ -2,6 +2,17 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.53
+
+Stability: the engine was crashed on purpose in many ways (new tools in `tools/chaos`), and what broke is fixed.
+- **If the engine stops, Lighthouse starts it again.** The same project opens again with the same photo, and a note says what happened; a crash that keeps repeating (three in ten minutes) ends in the error window with its details instead of going round for ever. Ratings and edits made before are in the library.
+- **A crash now says where it happened.** The engine writes the tool it was running and a stack trace to its log (`engine-crash.log` beside the library), and the window's Details show it, so a crash on one computer can be found from the log alone. The window's own errors and crashes are kept in `~/.local/state/lighthouse/gtk-errors.log`.
+- **Damaged edits cannot take the engine down.** Edit parameters from a damaged library or file, or from another version, are checked against each module's own limits before the module sees them (not a number, out of range, an unknown choice): such a value is put back to a legal one. This fixed a crash in Color equalizer and hangs of hours in Rotate pixels and Color equalizer. Edits made in the program are untouched (the seven reference edits render pixel for pixel as before).
+- **Out of memory is an error, not a crash.** A picture too big for the memory there is now fails with a message; a container or service memory limit is counted in how much work the engine does at once; an impossible output size from a module is refused.
+- **No request is left waiting.** A request with text that cannot be sent (a file name that is not valid UTF-8) used to wait for ever; a missing photo with `thumbnail` and `quick` waited for ever; importing a folder that holds a named pipe, or a link to a device, waited for ever. All now answer with an error or skip the item.
+- **The engine ends when its client is gone** (closed terminal, closed pipe) instead of staying with the library locked.
+- Tested without a crash or a hang: 7,000 calls with bad arguments to every tool, 190 damaged files (cut off, bytes flipped, noise, headers claiming a gigantic size, broken sidecars, pipes, link loops, unreadable files), 5,000 renders of every module with damaged parameters, the engine killed 4 ways in the middle of work, a damaged or locked library (11 ways), a full disk, a memory limit, hostile bytes on the pipe, and ten threads at once. Memory use stays flat over 600 renders. Not run on Mac or Windows.
+
 ## 1.0.52
 
 - **Brush masks: no more stray line into the corner while painting.** While a stroke is drawn, the window's record of the pointer's path within a frame can contain a reading that is wrong (zero, missing, not a number or far from the pointer). Brush points are kept inside the photo, so such a reading was clamped to a corner and drawn as a line from the stroke to it. Readings like that are now left out; the real positions are used as before. I could not make the fault happen on demand here, so this is the cause the code points to rather than one I watched; if a line still shows up, tell me what you were doing (pen, mouse, how fast, near an edge?).
