@@ -71,8 +71,8 @@ SHORTCUTS = [
 
 
 class Photo(GObject.Object):
-    imgid = GObject.Property(type=int)
-    path = GObject.Property(type=str)
+    # imgid and path are plain attributes: they never change on an object, and a property costs as much to set as
+    # everything else here together, which a big library pays thousands of times over
     rating = GObject.Property(type=int)
     labels = GObject.Property(type=object)
     rejected = GObject.Property(type=bool, default=False)
@@ -654,7 +654,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
     def picked_photos(self):
         """Only what is selected; empty when nothing is."""
         sel = self.selection.get_selection()
-        return [self.store.get_item(i) for i in range(self.store.get_n_items()) if sel.contains(i)]
+        return [self.store.get_item(sel.get_nth(k)) for k in range(sel.get_size())]   # only the picked ones are walked
 
     _merging = False
 
@@ -1669,12 +1669,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
 
     def _mark_in_strip(self, photo):
         """The filmstrip highlights the open photo and scrolls it into view, wherever the photo was opened from."""
-        for i in range(self.store.get_n_items()):
-            if self.store.get_item(i) is photo:
-                self.selection.unselect_all()
-                self.selection.select_item(i, True)
-                GLib.idle_add(lambda: self.grid.scroll_to(i, Gtk.ListScrollFlags.NONE, None) or GLib.SOURCE_REMOVE)
-                break
+        i = self._position(photo)
+        if i is not None:
+            self.selection.unselect_all()
+            self.selection.select_item(i, True)
+            GLib.idle_add(lambda: self.grid.scroll_to(i, Gtk.ListScrollFlags.NONE, None) or GLib.SOURCE_REMOVE)
 
     def _focus_editor(self):
         """Give the photo the keyboard focus unless the person is typing or has chosen a control."""
@@ -1701,12 +1700,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             self.reload()          # a photo reset while open no longer belongs here
 
     def open_neighbor(self, photo, delta):
-        for i in range(self.store.get_n_items()):
-            if self.store.get_item(i) is photo:
-                j = i + delta
-                if 0 <= j < self.store.get_n_items():
-                    self.open_editor(self.store.get_item(j))
-                return
+        i = self._position(photo)
+        if i is not None and 0 <= i + delta < self.store.get_n_items():
+            self.open_editor(self.store.get_item(i + delta))
 
     # -- the next photos, rendered ahead --------------------------------
     _edit_count = 0
@@ -1720,7 +1716,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         return render_cache.disk_budget(os.path.dirname(cache.path) if cache is not None else render_cache.default_dir())
 
     def _position(self, photo):
-        return next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
+        found, i = self.store.find(photo)       # looked for in C: a Python loop over thousands was felt
+        return i if found else None
 
     def _picture_cache(self):
         if not hasattr(self, "_pre_cache"):
@@ -2103,17 +2100,35 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 self._seen_thumbs.move_to_end(old.imgid)
         while len(self._seen_thumbs) > self._SEEN_THUMBS:
             self._seen_thumbs.popitem(last=False)
+        # a photo already listed keeps its object: making thousands again, and splicing them in, froze the window on
+        # every refresh of a big library
+        listed = {}
+        for i in range(self.store.get_n_items()):
+            old = self.store.get_item(i)
+            listed[old.imgid] = old
         photos = []
         for place, im in enumerate(images):
-            p = Photo(im["imgid"], im["path"], im.get("rating", 0), im.get("color_labels", []),
-                      bool(im.get("rejected")), bool(im.get("flagged")))
+            rating, labels = im.get("rating", 0), im.get("color_labels", [])
+            rejected, flagged = bool(im.get("rejected")), bool(im.get("flagged"))
+            p = listed.get(im["imgid"])
+            if p is None or p.path != im["path"]:
+                p = Photo(im["imgid"], im["path"], rating, labels, rejected, flagged)
+                p.texture = self._seen_thumbs.get(p.imgid)
+            else:
+                for name, value in (("rating", rating), ("labels", labels), ("rejected", rejected), ("flagged", flagged),
+                                    ("failed", False)):
+                    if getattr(p, name) != value:
+                        setattr(p, name, value)     # only a change tells the cell to draw again
             p.taken, p.place = im.get("taken", 0), place
-            p.texture = self._seen_thumbs.get(p.imgid)
             p.stale = p.texture is not None
             photos.append(p)
         if self.editor is not None:
             photos.sort(key=filters.strip_key)      # the grid is the filmstrip just now
-        self.store.splice(0, self.store.get_n_items(), photos)
+        same = len(photos) == self.store.get_n_items() and all(self.store.get_item(i) is p for i, p in enumerate(photos))
+        if same:
+            self._schedule_visible()        # the cells stay: have the pictures on screen checked again
+        else:
+            self.store.splice(0, self.store.get_n_items(), photos)
         n = len(images)
         self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
                                                     " (filtered)" if self.filter.active else ""))
