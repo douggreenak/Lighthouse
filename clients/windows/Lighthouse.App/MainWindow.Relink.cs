@@ -144,6 +144,42 @@ public sealed partial class MainWindow
         if (done.Count > 0) { await RefreshAsync(); await CheckMissingRollsAsync(); }
     }
 
+    // collections are tags under "Collections|", so they travel with a photo like any keyword
+    private const string CollectionPrefix = "Collections|";
+    private const string QuickCollection = "Collections|Quick Collection";
+
+    private async void OnAddToCollection(object sender, RoutedEventArgs e) => await AskCollectionAsync();
+
+    private async Task AskCollectionAsync()
+    {
+        if (SelectedPhotos().Count == 0) { ShowToast("Select the photos to add.", InfoBarSeverity.Informational); return; }
+        var box = new TextBox { PlaceholderText = "Name of the collection" };
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(new TextBlock { Text = "A new name makes a new collection." });
+        body.Children.Add(box);
+        var dlg = new ContentDialog { Title = "Add to collection", XamlRoot = Content.XamlRoot, PrimaryButtonText = "Add", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = body };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        // "|" would make it a nested one
+        var name = string.Join(' ', box.Text.Replace('|', '/').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (name.Length > 0) await CollectAsync(CollectionPrefix + name);
+    }
+
+    private async Task CollectAsync(string tag, bool remove = false)
+    {
+        var photos = SelectedPhotos();
+        if (_engine is null || photos.Count == 0) return;
+        var ids = new JsonArray();
+        foreach (var p in photos) ids.Add(p.ImgId);
+        try
+        {
+            var r = await _engine.CallAsync("tag_images", new JsonObject { ["imgids"] = ids, ["tags"] = new JsonArray(tag), ["remove"] = remove });
+            if (r.IsError) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            await RefreshAsync();
+            ShowToast($"{(remove ? "Removed from" : "Added to")} {tag[CollectionPrefix.Length..]}", InfoBarSeverity.Success);
+        }
+        catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
+    }
+
     private async void OnRemovePhotos(object sender, RoutedEventArgs e) => await RemoveSelectedAsync();
 
     /// <summary>Take the selected photos out of the library; their files stay unless the Recycle Bin is asked for.</summary>

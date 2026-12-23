@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
+from . import albums
 from .app_text import describe_photo, rating_text  # noqa: E402
 from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import cards, filters, render_cache  # noqa: E402
@@ -57,7 +58,7 @@ CSS = b"""
 SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"),
+    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("B", "Add to the Quick Collection"),
                  ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
@@ -348,6 +349,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
         photo_menu.append("Map…", "win.map")
         photo_menu.append("Print…", "win.print")
+        photo_menu.append("Add to collection\u2026", "win.add-to-collection")
         photo_menu.append("Reset edits", "win.reset-edits")
         photo_menu.append("Remove or move to trash\u2026", "win.remove-photos")
         photo_menu.append("iPad and tablet companion…", "win.companion")
@@ -380,6 +382,9 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
                               ("remove-photos", lambda *_a: self.remove_selected()),
+                              ("add-to-collection", lambda *_a: self.ask_collection()),
+                              ("quick-collection", lambda *_a: self.add_to_collection(albums.QUICK)),
+                              ("remove-from-collection", lambda *_a: self.remove_from_collection()),
                               ("restore-library", lambda *_a: self.restore_library()),
                               ("check-updates", lambda *_a: self.check_updates()),
                               ("check-library", lambda *_a: self.check_library())):
@@ -701,6 +706,49 @@ class LibraryWindow(Adw.ApplicationWindow):
             fut.add_done_callback(done)
         dlg.connect("response", answered)
         dlg.present(self)
+
+    def ask_collection(self):
+        """Put the selected photos in a collection, new or already there."""
+        if not self.picked_photos():
+            self.toast("Select the photos to add")
+            return
+        entry = Gtk.Entry(placeholder_text="Name of the collection", activates_default=True)
+        dlg = Adw.AlertDialog(heading="Add to collection", body="A new name makes a new collection.", extra_child=entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("add", "Add")
+        dlg.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("add")
+        dlg.connect("response", lambda _d, r: r == "add" and albums.tag_name(entry.get_text())
+                    and self.add_to_collection(albums.tag_name(entry.get_text())))
+        dlg.present(self)
+
+    def add_to_collection(self, tag):
+        self._collection_call(tag, False, "Added to %s" % tag[len(albums.PREFIX):])
+
+    def remove_from_collection(self):
+        tag = getattr(self, "_tag", None) or ""
+        if tag.startswith(albums.PREFIX):
+            self._collection_call(tag, True, "Removed from %s" % tag[len(albums.PREFIX):])
+
+    def _collection_call(self, tag, remove, said):
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select the photos first")
+            return
+        fut = self.engine.call("tag_images", imgids=[p.imgid for p in photos], tags=[tag], remove=remove)
+
+        def done(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
+            GLib.idle_add(self.toast, res.text if res.is_error else said)
+            if not res.is_error:
+                GLib.idle_add(self.refresh)
+                if remove:
+                    GLib.idle_add(self.reload)
+        fut.add_done_callback(done)
 
     def remove_selected(self):
         """Take the selected photos out of the library; their files stay unless the trash is asked for."""
@@ -1265,6 +1313,9 @@ class LibraryWindow(Adw.ApplicationWindow):
         if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and self.editor is None:
             self.remove_selected()
             return True
+        if keyval in (Gdk.KEY_b, Gdk.KEY_B) and not state & Gdk.ModifierType.CONTROL_MASK and self.editor is None:
+            self.add_to_collection(albums.QUICK)
+            return True
         if keyval in (Gdk.KEY_i, Gdk.KEY_I) and state & Gdk.ModifierType.CONTROL_MASK:
             self.invert_selection()
             return True
@@ -1449,6 +1500,11 @@ class LibraryWindow(Adw.ApplicationWindow):
         menu.append("Export…", "win.export-selected")
         menu.append("Show in folder", "win.show-in-folder")
         menu.append("Copy file path", "win.copy-path")
+        menu.append("Add to collection\u2026", "win.add-to-collection")
+        menu.append("Add to Quick Collection (B)", "win.quick-collection")
+        if (getattr(self, "_tag", None) or "").startswith(albums.PREFIX):
+            menu.append("Remove from this collection", "win.remove-from-collection")
+        menu.append("Remove or move to trash\u2026", "win.remove-photos")
         pop = Gtk.PopoverMenu(menu_model=menu, has_arrow=False)
         # parented to the scrolled window, whose origin does not move: the grid's own can sit scrolled off
         got = self.grid.translate_coordinates(self.scroll, x, y)

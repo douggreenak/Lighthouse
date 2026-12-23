@@ -254,6 +254,10 @@ public sealed partial class MainWindow
         menu.Items.Add(Item("Export…", () => ExportAsync(targets)));
         menu.Items.Add(Item("Show in Explorer", () => { ShowInExplorer(targets); return Task.CompletedTask; }));
         menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item("Add to collection…", AskCollectionAsync));
+        menu.Items.Add(Item("Add to Quick Collection (B)", () => CollectAsync(QuickCollection)));
+        if (_tag is { } tag && tag.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+            menu.Items.Add(Item("Remove from this collection", () => CollectAsync(tag, true)));
         menu.Items.Add(Item("Remove or move to the Recycle Bin…", RemoveSelectedAsync));
         menu.ShowAt((FrameworkElement)e.OriginalSource, e.GetPosition((FrameworkElement)e.OriginalSource));
         e.Handled = true;

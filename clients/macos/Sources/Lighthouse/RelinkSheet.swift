@@ -117,6 +117,35 @@ extension LibraryModel {
 }
 
 extension LibraryModel {
+    // collections are tags under "Collections|", so they travel with a photo like any keyword
+    static let collectionPrefix = "Collections|"
+    static let quickCollection = "Collections|Quick Collection"
+
+    func askCollection(for photos: [Photo]) async {
+        guard !photos.isEmpty else { message = "Select the photos to add"; return }
+        let alert = NSAlert()
+        alert.messageText = "Add to collection"
+        alert.informativeText = "A new name makes a new collection."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Name of the collection"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // "|" would make it a nested one
+        let name = field.stringValue.replacingOccurrences(of: "|", with: "/").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if !name.isEmpty { await collect(photos, Self.collectionPrefix + name) }
+    }
+
+    func collect(_ photos: [Photo], _ tag: String, remove: Bool = false) async {
+        guard !photos.isEmpty, let engine else { message = "Select the photos first"; return }
+        guard let r = try? await engine.call("tag_images", ["imgids": photos.map(\.id), "tags": [tag], "remove": remove]) else { return }
+        if r.isError { message = r.text; return }
+        await reload()
+        message = "\(remove ? "Removed from" : "Added to") \(tag.dropFirst(Self.collectionPrefix.count))"
+    }
+
     /// Take photos out of the library; their files stay unless the Trash is asked for.
     func removePhotos(_ photos: [Photo]) async {
         guard !photos.isEmpty else { message = "Select the photos to remove"; return }

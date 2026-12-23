@@ -92,6 +92,7 @@
                                 <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />
                                 <MenuFlyoutSubItem x:Name="PasteOnlyMenu" Text="Paste only…" />
                                 <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
+                                <MenuFlyoutItem Text="Add to collection…" Click="OnAddToCollection" />
                                 <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
                                 <MenuFlyoutItem Text="Photos not found…" Click="OnPhotosNotFound" />
                                 <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />

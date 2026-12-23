@@ -330,6 +330,10 @@ struct ContentView: View {
         if press.modifiers == .command, press.characters == "z" { library.undoCull(); return .handled }
         if press.modifiers == .command, press.characters == "i" { library.invertSelection(); return .handled }
         guard press.modifiers.isEmpty else { return .ignored }
+        if press.characters == "b", !library.selectedPhotos.isEmpty {
+            Task { await library.collect(library.selectedPhotos, LibraryModel.quickCollection) }
+            return .handled
+        }
         if press.characters == "e", let p = library.selectedPhotos.first { library.opened = p; return .handled }
         if press.characters == "n", library.selectedPhotos.count > 1 { library.survey = Array(library.selectedPhotos.prefix(8)); return .handled }
         return library.handleRatingKey(press.characters, for: library.selectedPhotos) ? .handled : .ignored
@@ -360,6 +364,11 @@ struct ContentView: View {
         Button("Export…") { exportRequest = ExportRequest(photos: t) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(t.map(\.url)) }
         Divider()
+        Button("Add to Collection…") { Task { await library.askCollection(for: t) } }
+        Button("Add to Quick Collection") { Task { await library.collect(t, LibraryModel.quickCollection) } }
+        if let tag = library.selectedTag, tag.hasPrefix(LibraryModel.collectionPrefix) {
+            Button("Remove from This Collection") { Task { await library.collect(t, tag, remove: true) } }
+        }
         Button("Remove or Move to Trash…", role: .destructive) { Task { await library.removePhotos(t) } }
     }
 
