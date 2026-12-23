@@ -627,7 +627,9 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    needs: [AppImage, Windows, macOS, WindowsClient]
+    # not the Mac job: its disk image is attached afterwards (mac-universal.yml), and GitHub sometimes has no Apple
+    # Silicon runner to give, which must not keep the Linux and Windows packages from being published
+    needs: [AppImage, Windows, WindowsClient]
     steps:
       - name: Release notes
         uses: actions/checkout@v7
