@@ -1,0 +1,222 @@
+"""Turning and mirroring, Previous and Sync, export again, auto advance and lights out, for the library window."""
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+from . import prefs  # noqa: E402
+from .engine import EngineError  # noqa: E402
+from .export import export_arguments  # noqa: E402
+from .settings import stack_from_history  # noqa: E402
+
+TRANSFORMS = (("rotate-left", "rotate_left", "Rotate left (Ctrl+[)"),
+              ("rotate-right", "rotate_right", "Rotate right (Ctrl+])"),
+              ("flip-horizontal", "flip_horizontal", "Flip horizontally"),
+              ("flip-vertical", "flip_vertical", "Flip vertically"))
+
+
+def transform_menu():
+    menu = Gio.Menu()
+    for name, _op, label in TRANSFORMS:
+        menu.append(label, "win." + name)
+    return menu
+
+
+class MoreActions:
+    previous_photo = None       # the photo the editor showed before this one
+
+    def setup_more_actions(self):
+        for name, op, _label in TRANSFORMS:
+            act = Gio.SimpleAction.new(name, None)
+            act.connect("activate", lambda _a, _p, op=op: self.transform(op))
+            self.add_action(act)
+        for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
+                              ("sync-settings", self.sync_settings), ("lights-out", self.lights_out)):
+            act = Gio.SimpleAction.new(name, None)
+            act.connect("activate", lambda _a, _p, h=handler: h())
+            self.add_action(act)
+        advance = Gio.SimpleAction.new_stateful("auto-advance", None,
+                                                GLib.Variant.new_boolean(bool(prefs.get("auto_advance"))))
+
+        def toggle(act, _param):
+            on = not act.get_state().get_boolean()
+            act.set_state(GLib.Variant.new_boolean(on))
+            prefs.put("auto_advance", on)
+            self.toast("Auto advance is %s" % ("on" if on else "off"))
+
+        advance.connect("activate", toggle)
+        self.add_action(advance)
+
+    def advance_after(self, photos, caps=False):
+        """Auto advance (the menu's switch, or Caps Lock): after marking one photo, on to the next."""
+        if not (caps or prefs.get("auto_advance")) or len(photos) != 1 or self.filter.unrated:
+            return
+        if self.editor is not None:
+            self.open_neighbor(self.editor.photo, 1)
+            return
+        for i in range(self.store.get_n_items() - 1):
+            if self.store.get_item(i) is photos[0]:
+                self.selection.select_item(i + 1, True)
+                self.grid.scroll_to(i + 1, Gtk.ListScrollFlags.FOCUS, None)
+                return
+
+    def _targets(self):
+        if self.editor is not None:
+            return [self.editor.photo]
+        return self.picked_photos()
+
+    def _after_edit(self, photos):
+        """Edits were changed behind the editor's back: new thumbnails, and the open photo is read again."""
+        for p in photos:
+            self.photo_edited(p)
+        if self.editor is not None and any(p.imgid == self.editor.photo.imgid for p in photos):
+            self.open_editor(self.editor.photo)
+        return GLib.SOURCE_REMOVE
+
+    def transform(self, op):
+        photos = self._targets()
+        if not photos:
+            self.toast("Select photos first")
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+        fut = self.busy_for(self.engine.call("transform_images", imgids=[p.imgid for p in photos], op=op))
+
+        def done(f):
+            try:
+                res = f.result()
+                failed = None if res.is_error else res.json["failed"]
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(self.toast, "Could not turn the photo: %s" % e)
+                return
+            if res.is_error or failed:
+                GLib.idle_add(self.toast, "Could not turn the photo: %s" % (res.text if res.is_error else failed[0]["error"]))
+            GLib.idle_add(self._after_edit, photos)
+
+        fut.add_done_callback(done)
+
+    def _copy_from(self, source, targets, what):
+        """Put all the settings of `source` onto `targets`."""
+        def read(f):
+            try:
+                stack = stack_from_history(f.result().json)
+            except (EngineError, ValueError) as e:
+                GLib.idle_add(self.toast, "Could not read the edits: %s" % e)
+                return
+            if not stack:
+                GLib.idle_add(self.toast, "That photo has no edits to copy")
+                return
+            done = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack) for p in targets]
+
+            def finished(_f):
+                bad = [d for d in done if d.exception() is not None or d.result().is_error]
+                GLib.idle_add(self.toast, "Could not apply the settings" if bad else
+                              "%s onto %d photo%s" % (what, len(targets), "" if len(targets) == 1 else "s"))
+                GLib.idle_add(self._after_edit, targets)
+
+            done[-1].add_done_callback(finished)
+
+        self.busy_for(self.engine.call("get_history", imgid=source.imgid)).add_done_callback(read)
+
+    def apply_previous(self):
+        previous = self.previous_photo
+        targets = self._targets()
+        if previous is None or not targets:
+            self.toast("Open another photo first: Previous copies from the last one you edited")
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+        self._copy_from(previous, [p for p in targets if p.imgid != previous.imgid] or targets,
+                        "Applied the previous photo's settings")
+
+    def sync_settings(self):
+        """The open (or first selected) photo's settings onto the rest of the selection."""
+        picked = self.picked_photos()
+        source = self.editor.photo if self.editor is not None else (picked[0] if picked else None)
+        targets = [p for p in picked if source is not None and p.imgid != source.imgid]
+        if not targets:
+            self.toast("Select the photos to sync to (Ctrl+click or Shift+click)")
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+        self._copy_from(source, targets, "Synced the settings")
+
+    def export_again(self):
+        photos = self._targets()
+        last = prefs.get("export") or {}
+        if not photos:
+            self.toast("Select photos first")
+            return
+        if not last.get("folder") or not last.get("format"):
+            self.export(photos)
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+        lossy = last["format"] in ("jpeg", "webp", "jxl")
+        args = export_arguments([p.imgid for p in photos], last["folder"], last["format"],
+                                last.get("quality", 92) if lossy else None, last.get("size", 0))
+        self.export_photos(args, last["folder"])
+
+    def lights_out(self):
+        """Nothing but the photo on black; L or Escape comes back, the arrows go on to the neighbors."""
+        photo = self.editor.photo if self.editor is not None else (self.picked_photos() or [None])[0]
+        if photo is None:
+            self.toast("Select a photo first")
+            return
+        LightsOut(self, photo).present()
+
+
+class LightsOut(Gtk.Window):
+    def __init__(self, window, photo):
+        super().__init__(transient_for=window, modal=True, title="Lights out", decorated=False)
+        self.window, self.photo = window, photo
+        self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, hexpand=True, vexpand=True)
+        self.picture.update_property([Gtk.AccessibleProperty.LABEL], ["The photo on black"])
+        css = Gtk.CssProvider()
+        css.load_from_string("window.lights-out { background: black; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.add_css_class("lights-out")
+        self.set_child(self.picture)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._key)
+        self.add_controller(keys)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_a: self.close())
+        self.add_controller(click)
+        self.fullscreen()
+        self._load()
+
+    def _load(self):
+        photo = self.photo
+        if photo.texture is not None:
+            self.picture.set_paintable(photo.texture)
+
+        def done(f):
+            try:
+                data = f.result().image_bytes
+            except EngineError:
+                return
+            if data:
+                GLib.idle_add(self._show, photo, data)
+
+        self.window.engine.call("preview", imgid=photo.imgid, size=2048, format="jpeg").add_done_callback(done)
+
+    def _show(self, photo, data):
+        if photo is self.photo:
+            self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
+        return GLib.SOURCE_REMOVE
+
+    def _key(self, _ctl, keyval, _code, _state):
+        if keyval in (Gdk.KEY_Escape, Gdk.KEY_l, Gdk.KEY_L):
+            self.close()
+            return True
+        step = {Gdk.KEY_Left: -1, Gdk.KEY_Right: 1}.get(keyval)
+        if step is None:
+            return False
+        store = self.window.store
+        for i in range(store.get_n_items()):
+            if store.get_item(i).imgid == self.photo.imgid and 0 <= i + step < store.get_n_items():
+                self.photo = store.get_item(i + step)
+                self._load()
+                break
+        return True

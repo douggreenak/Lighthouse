@@ -156,3 +156,43 @@ def crop_hit(f, p, slop):
     if l < p[0] < r and t < p[1] < b:
         return "move"
     return None
+
+
+# -- guides inside the frame (O goes round them) and turning the frame ----------------------------------------------------
+OVERLAYS = ("thirds", "golden", "diagonal", "grid", "none")
+
+
+def overlay_lines(kind, x, y, w, h):
+    """The lines of a guide inside the box, as (x1, y1, x2, y2)."""
+    if kind in ("thirds", "golden"):
+        cuts = (1 / 3, 2 / 3) if kind == "thirds" else (0.382, 0.618)
+        return ([(x + w * c, y, x + w * c, y + h) for c in cuts]
+                + [(x, y + h * c, x + w, y + h * c) for c in cuts])
+    if kind == "diagonal":
+        d = min(w, h)      # 45 degrees from every corner
+        return [(x, y, x + d, y + d), (x + w, y, x + w - d, y + d),
+                (x, y + h, x + d, y + h - d), (x + w, y + h, x + w - d, y + h - d)]
+    if kind == "grid":
+        cell = max(w, h) / 8
+        return ([(x + i * cell, y, x + i * cell, y + h) for i in range(1, 8) if i * cell < w - 0.5]
+                + [(x, y + i * cell, x + w, y + i * cell) for i in range(1, 8) if i * cell < h - 0.5])
+    return []
+
+
+def swap_frame(rect, width, height):
+    """The frame turned from landscape to portrait or back about its middle, as large as still fits the picture."""
+    l, t, r, b = rect
+    w, h = (b - t) * height, (r - l) * width          # the new size in pixels: the old one turned
+    scale = min(1.0, width / w, height / h) if w > 0 and h > 0 else 1.0
+    w, h = w * scale / width, h * scale / height
+    cx = min(max((l + r) / 2, w / 2), 1 - w / 2)
+    cy = min(max((t + b) / 2, h / 2), 1 - h / 2)
+    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+
+def trimmed_size(width, height, degrees):
+    """The size left of a picture turned by `degrees` and trimmed to its own shape (what the engine does)."""
+    import math
+    c, s = abs(math.cos(math.radians(degrees))), abs(math.sin(math.radians(degrees)))
+    k = min(width / (width * c + height * s), height / (width * s + height * c))
+    return width * k, height * k

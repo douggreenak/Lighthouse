@@ -274,6 +274,15 @@ Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. lis
 | `tags` | array of string | yes | tag names |
 | `remove` | boolean | no | detach instead of attach |
 
+### `transform_images`
+
+Rotate photos 90 degrees or mirror them, as they are shown. The change is saved in each photo's edits and a crop turns with the photo.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `op` | string | yes |  |
+
 ### `remove_images`
 
 Take photos out of the library. The files on disk are left alone unless `trash` is true, which moves them (and their .xmp sidecars) to the system trash; nothing is ever deleted outright. A file is kept while another version of it stays in the library. A photo whose file cannot be trashed stays and is listed under `failed`.

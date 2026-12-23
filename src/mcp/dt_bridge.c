@@ -5926,6 +5926,118 @@ char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *sta
                          (int)(round(1e6 / (base + best[0]) / 50.0) * 50.0), (int)round(best[1]));
 }
 
+// the crop box of an image as saved, FALSE when it has none
+static gboolean _saved_crop(const int imgid, double box[4])
+{
+  char *err = NULL;
+  char *json = dt_bridge_get_history_json(imgid, &err);
+  g_free(err);
+  if(!json) return FALSE;
+  gboolean found = FALSE;
+  JsonNode *root = json_from_string(json, NULL);
+  g_free(json);
+  if(root && JSON_NODE_HOLDS_ARRAY(root))
+  {
+    JsonArray *h = json_node_get_array(root);
+    for(guint i = 0; i < json_array_get_length(h); i++)
+    {
+      JsonObject *o = json_array_get_object_element(h, i);
+      if(g_strcmp0(json_object_get_string_member_with_default(o, "operation", ""), "crop")
+         || json_object_get_int_member_with_default(o, "multi_priority", 0) != 0)
+        continue;
+      JsonObject *f = json_object_has_member(o, "fields") ? json_object_get_object_member(o, "fields") : NULL;
+      // the last entry of a module wins
+      found = f && json_object_get_boolean_member_with_default(o, "enabled", FALSE);
+      if(found)
+      {
+        box[0] = json_object_get_double_member_with_default(f, "cx", 0.0);
+        box[1] = json_object_get_double_member_with_default(f, "cy", 0.0);
+        box[2] = json_object_get_double_member_with_default(f, "cw", 1.0);
+        box[3] = json_object_get_double_member_with_default(f, "ch", 1.0);
+      }
+    }
+  }
+  if(root) json_node_unref(root);
+  return found;
+}
+
+char *dt_bridge_transform_images_json(JsonArray *ids, const char *op, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot turn photos");
+    return NULL;
+  }
+  const char *ops[] = { "rotate_left", "rotate_right", "flip_horizontal", "flip_vertical" };
+  int which = -1;
+  for(int i = 0; op && i < 4; i++)
+    if(!strcmp(op, ops[i])) which = i;
+  if(which < 0)
+  {
+    _seterr(err, "op must be rotate_left, rotate_right, flip_horizontal or flip_vertical");
+    return NULL;
+  }
+  GList *imgs = _imgids_from_json(ids, err);
+  if(!imgs) return NULL;
+
+  JsonArray *changed = json_array_new(), *failed = json_array_new();
+  for(const GList *l = imgs; l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    // the flags act before the axes are swapped, so what is mirrored on screen depends on the swap
+    int o = dt_image_get_orientation(id);
+    const int across = (o & ORIENTATION_SWAP_XY) ? ORIENTATION_FLIP_Y : ORIENTATION_FLIP_X;
+    const int down = (o & ORIENTATION_SWAP_XY) ? ORIENTATION_FLIP_X : ORIENTATION_FLIP_Y;
+    if(which == 0) o = (o ^ across) ^ ORIENTATION_SWAP_XY;
+    else if(which == 1) o = (o ^ down) ^ ORIENTATION_SWAP_XY;
+    else o ^= (which == 2) ? across : down;
+
+    JsonArray *stack = json_array_new();
+    JsonObject *params = json_object_new(), *entry = json_object_new();
+    json_object_set_int_member(params, "orientation", o);
+    json_object_set_string_member(entry, "operation", "flip");
+    json_object_set_object_member(entry, "params", params);
+    json_array_add_object_element(stack, entry);
+
+    double b[4];
+    if(_saved_crop(id, b))
+    {
+      const double l0 = b[0], t = b[1], r = b[2], d = b[3];
+      const double turned[4][4] = { { t, 1 - r, d, 1 - l0 }, { 1 - d, l0, 1 - t, r },
+                                    { 1 - r, t, 1 - l0, d }, { l0, 1 - d, r, 1 - t } };
+      JsonObject *cp = json_object_new(), *ce = json_object_new();
+      const char *names[4] = { "cx", "cy", "cw", "ch" };
+      for(int k = 0; k < 4; k++) json_object_set_double_member(cp, names[k], turned[which][k]);
+      json_object_set_string_member(ce, "operation", "crop");
+      json_object_set_object_member(ce, "params", cp);
+      json_array_add_object_element(stack, ce);
+    }
+
+    char *why = NULL;
+    if(dt_bridge_commit_edit(id, stack, &why))
+      json_array_add_int_element(changed, id);
+    else
+    {
+      JsonObject *f = json_object_new();
+      json_object_set_int_member(f, "imgid", id);
+      json_object_set_string_member(f, "error", why ? why : "could not turn it");
+      json_array_add_object_element(failed, f);
+    }
+    g_free(why);
+    json_array_unref(stack);
+  }
+  g_list_free(imgs);
+
+  JsonObject *o = json_object_new();
+  json_object_set_array_member(o, "changed", changed);
+  json_object_set_array_member(o, "failed", failed);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  char *out = json_to_string(n, FALSE);
+  json_node_unref(n);
+  return out;
+}
+
 // the photos that have a position, for a map; film_roll 0 means every roll
 char *dt_bridge_list_locations_json(int film_roll)
 {

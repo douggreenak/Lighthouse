@@ -100,6 +100,11 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
     shown; nothing is saved. NULL with `err` set for a point too dark or blown out to tell */
 char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *stack_jsonarray, char **err);
 
+/** turn or mirror photos as they are shown: op is rotate_left, rotate_right, flip_horizontal or flip_vertical.
+    A crop turns with the photo. Returns {"changed":[ids],"failed":[{imgid,error}]} */
+struct _JsonArray;
+char *dt_bridge_transform_images_json(struct _JsonArray *imgids, const char *op, char **err);
+
 /** a number that changes whenever another connection or process writes the library
     database (sqlite's data_version); 0 if it cannot be read. writes made through this
     engine do not change it, so a change between two calls is somebody else's edit */

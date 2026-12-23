@@ -6,7 +6,8 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import local_overlay as geo  # noqa: E402
-from .cropmath import MIN_SIDE, crop_drag, crop_hit  # noqa: E402
+from . import prefs  # noqa: E402
+from .cropmath import MIN_SIDE, OVERLAYS, crop_drag, crop_hit, overlay_lines  # noqa: E402
 
 GRAB = 12      # pixels within which a press takes a handle
 GUIDES = 14    # squares along the longer side while the photo is being straightened
@@ -23,12 +24,19 @@ class CropOverlay(Gtk.DrawingArea):
         self.get_shape, self.begin, self.end = get_shape, begin, end
         self.over_controls = over_controls     # a press on the tool's own buttons is theirs, not a drag of the frame
         self._held = None
+        self.guide = prefs.get("crop_guide") if prefs.get("crop_guide") in OVERLAYS else OVERLAYS[0]
         self.straightening = 0                 # the timer that takes the guide lines away again
         self.set_draw_func(self._draw)
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
         self.gesture.connect("drag-update", self._update)
         self.gesture.connect("drag-end", self._end)
+
+    def next_guide(self):
+        self.guide = OVERLAYS[(OVERLAYS.index(self.guide) + 1) % len(OVERLAYS)]
+        prefs.put("crop_guide", self.guide)
+        self.queue_draw()
+        return self.guide
 
     def straighten(self):
         """Show a grid to level the horizon against, until the angle has been left alone for a moment."""
@@ -121,11 +129,9 @@ class CropOverlay(Gtk.DrawingArea):
             self._guides(cr, fx, fy, fw, fh)
         cr.set_source_rgba(1, 1, 1, 0.45)
         cr.set_line_width(0.75)
-        for i in (1, 2):
-            cr.move_to(fx + fw * i / 3, fy)
-            cr.line_to(fx + fw * i / 3, fy + fh)
-            cr.move_to(fx, fy + fh * i / 3)
-            cr.line_to(fx + fw, fy + fh * i / 3)
+        for x1, y1, x2, y2 in overlay_lines(self.guide, fx, fy, fw, fh):
+            cr.move_to(x1, y1)
+            cr.line_to(x2, y2)
         cr.stroke()
         points = [(fx, fy, 11), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),
                   (fx + fw, fy + fh, 11), (fx + fw / 2, fy + fh, 8), (fx, fy + fh, 11), (fx, fy + fh / 2, 8)]

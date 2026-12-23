@@ -668,6 +668,34 @@
     }
   },
   {
+    "name": "transform_images",
+    "description": "Rotate photos 90 degrees or mirror them, as they are shown. The change is saved in each photo's edits and a crop turns with the photo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "rotate_left",
+            "rotate_right",
+            "flip_horizontal",
+            "flip_vertical"
+          ]
+        }
+      },
+      "required": [
+        "imgids",
+        "op"
+      ]
+    }
+  },
+  {
     "name": "remove_images",
     "description": "Take photos out of the library. The files on disk are left alone unless `trash` is true, which moves them (and their .xmp sidecars) to the system trash; nothing is ever deleted outright. A file is kept while another version of it stays in the library. A photo whose file cannot be trashed stays and is listed under `failed`.",
     "inputSchema": {

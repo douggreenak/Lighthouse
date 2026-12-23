@@ -27,6 +27,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
+from . import more  # noqa: E402
 from . import prefs, projects, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
@@ -58,11 +59,13 @@ CSS = b"""
 SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("B", "Add to the Quick Collection"),
+    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
+                 ("L", "Lights out"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
                  ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
-                ("Z", "Fit or 100%"), ("C", "Crop"), ("W", "White balance eyedropper"), ("J", "Show clipping"), ("\\", "Before and after"),
+                ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"),
+                ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("J", "Show clipping"), ("\\", "Before and after"),
                 ("I", "Photo information"), ("Tab or F8", "Hide or show the edit panel"), ("Ctrl+U", "Auto tone")]),
 ]
 
@@ -237,7 +240,7 @@ class ThumbBuilder:
 _DEATHS = []          # when the engine stopped on its own, this run (see LibraryWindow._try_auto_restart)
 
 
-class LibraryWindow(Adw.ApplicationWindow):
+class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
     def __init__(self, app, engine, project=None):
         win = prefs.get("window") or {}
         super().__init__(application=app, title=project.name if project else "Lighthouse",
@@ -334,6 +337,12 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Photos not found\u2026", "win.relink")
         photo_menu.append("Write XMP files for selected photos", "win.write-xmp")
         photo_menu.append("Close project…", "win.close-project")
+        photo_menu.append_submenu("Rotate and flip", more.transform_menu())
+        photo_menu.append("Apply previous settings (Ctrl+Alt+V)", "win.previous-settings")
+        photo_menu.append("Sync settings to the selection (Ctrl+Shift+S)", "win.sync-settings")
+        photo_menu.append("Export again (Ctrl+Shift+E)", "win.export-again")
+        photo_menu.append("Lights out (L)", "win.lights-out")
+        photo_menu.append("Auto advance after marking", "win.auto-advance")
         photo_menu.append("Copy settings", "win.copy-settings")
         photo_menu.append("Paste settings", "win.paste-settings")
         photo_menu.append("Auto sync the selected photos", "win.auto-sync")
@@ -391,6 +400,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
             self.add_action(act)
+        self.setup_more_actions()
         self.sync_group = []
         sync = Gio.SimpleAction.new_stateful("auto-sync", None, GLib.Variant.new_boolean(False))
         sync.connect("activate", lambda act, _p: self.toggle_auto_sync(act))
@@ -1325,6 +1335,19 @@ class LibraryWindow(Adw.ApplicationWindow):
         if keyval in (Gdk.KEY_n, Gdk.KEY_N) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.survey()
             return True
+        chords = {Gdk.KEY_bracketleft: "rotate-left", Gdk.KEY_bracketright: "rotate-right"}
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval in chords and self.editor is None:
+            self.activate_action("win." + chords[keyval], None)
+            return True
+        if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_e, Gdk.KEY_E):
+            self.export_again()
+            return True
+        if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_s, Gdk.KEY_S):
+            self.sync_settings()
+            return True
+        if keyval in (Gdk.KEY_l, Gdk.KEY_L) and not state & Gdk.ModifierType.CONTROL_MASK and self.editor is None:
+            self.lights_out()
+            return True
         if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_C, Gdk.KEY_c, Gdk.KEY_V, Gdk.KEY_v):
             (self.copy_settings if keyval in (Gdk.KEY_C, Gdk.KEY_c) else self.paste_settings)()
             return True
@@ -1337,6 +1360,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photos = self.picked_photos()
         if photos:
             self.cull(photos, action)
+            self.advance_after(photos, caps=bool(state & Gdk.ModifierType.LOCK_MASK))
         else:
             self.toast("Select photos first")
         return True
@@ -1494,6 +1518,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             return
         menu = Gio.Menu()
         menu.append("Open", "win.open-selected")
+        menu.append_submenu("Rotate and flip", more.transform_menu())
         menu.append("Copy settings", "win.copy-settings")
         menu.append("Paste settings", "win.paste-settings")
         menu.append("Reset edits", "win.reset-edits")
@@ -1617,6 +1642,8 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def open_editor(self, photo):
         if self.editor is not None:
+            if self.editor.photo.imgid != photo.imgid:
+                self.previous_photo = self.editor.photo
             self.editor.close()
         self.editor = EditorPage(self, photo)
         self.editor_slot.set_child(self.editor)
@@ -1657,6 +1684,7 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def close_editor(self):
         if self.editor is not None:
+            self.previous_photo = self.editor.photo
             self.editor.close()
             self.editor = None
         self.editor_slot.set_child(None)

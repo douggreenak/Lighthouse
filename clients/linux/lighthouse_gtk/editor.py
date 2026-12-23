@@ -26,6 +26,8 @@ from .develop import (COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutr
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
+from .cropmath import swap_frame, trimmed_size  # noqa: E402
+from .more import transform_menu  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
@@ -180,6 +182,13 @@ class EditorPage(Gtk.Box):
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
         tools.pack_start(self.before_btn)
+        turn = Gtk.MenuButton(icon_name="object-rotate-right-symbolic", menu_model=transform_menu(),
+                              tooltip_text="Rotate and flip")
+        turn.update_property([Gtk.AccessibleProperty.LABEL], ["Rotate and flip"])
+        tools.pack_start(turn)
+        for label, action, tip in (("Previous", "win.previous-settings", "Apply the settings of the photo you edited before this one (Ctrl+Alt+V)"),
+                                   ("Sync", "win.sync-settings", "Put this photo's settings on the other selected photos (Ctrl+Shift+S)")):
+            tools.pack_start(Gtk.Button(label=label, action_name=action, tooltip_text=tip))
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
         tools.pack_start(self.clip_btn)
@@ -249,7 +258,6 @@ class EditorPage(Gtk.Box):
         overlay.add_controller(pick)
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
-        overlay.add_overlay(self._build_crop_bar())
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released,
                                      self._brush_resized)
         self._mattes = {}
@@ -278,6 +286,7 @@ class EditorPage(Gtk.Box):
         view = Adw.ToolbarView(content=split)
         view.add_top_bar(header)
         view.add_top_bar(tools)
+        view.add_top_bar(self._build_crop_bar())
         view.set_vexpand(True)
         self.append(view)
         keys = Gtk.EventControllerKey()
@@ -309,6 +318,10 @@ class EditorPage(Gtk.Box):
         self.hist_area = Gtk.DrawingArea(content_height=96, hexpand=True, css_classes=["card"])
         self.hist_area.set_draw_func(self._draw_histogram)
         self.hist_area.update_property([Gtk.AccessibleProperty.LABEL], ["Histogram of the photo"])
+        self.hist_area.set_cursor_from_name("pointer")
+        hist_click = Gtk.GestureClick()
+        hist_click.connect("released", lambda *_a: self.clip_btn.set_active(not self.clip_btn.get_active()))
+        self.hist_area.add_controller(hist_click)
         box.append(self.hist_area)
         reset = Gtk.Button(label="Reset all", tooltip_text="Put every setting of this photo back to its default",
                            halign=Gtk.Align.END)
@@ -438,9 +451,22 @@ class EditorPage(Gtk.Box):
         head.append(Gtk.Image(icon_name=sec.icon))
         head.append(Gtk.Label(label=sec.title, css_classes=["title-4"]))
         head.append(dot)
+        reset = Gtk.Button(icon_name="edit-undo-symbolic", css_classes=["flat", "circular"],
+                           tooltip_text="Put every %s setting back to its default" % sec.title)
+        reset.update_property([Gtk.AccessibleProperty.LABEL], ["Reset " + sec.title])
+        reset.connect("clicked", lambda _b: self.reset_section(sec))
+        head.append(reset)
         if not expander:
             return inner
         return Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
+
+    def reset_section(self, sec):
+        """One section's sliders back to their defaults, as one undo step."""
+        if self._loading:
+            return
+        self._checkpoint()
+        for s in sec.sliders:
+            self._scales[s.key][0].set_value(s.neutral)
 
     def _slider_row(self, s):
         row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -1380,7 +1406,10 @@ class EditorPage(Gtk.Box):
         done.connect("clicked", lambda _b: self.crop_btn.set_active(False))
         self.crop_bar = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=12, visible=False,
                                 css_classes=["osd", "toolbar"])
-        for w in (self.crop_shape_btn, swap, Gtk.Label(label="Angle"), self.crop_angle, reset, done):
+        self.crop_size = Gtk.Label(css_classes=["dim-label", "numeric"], tooltip_text="The size of the cropped photo in pixels")
+        guide = Gtk.Button(label="Guides", tooltip_text="Thirds, golden ratio, diagonals, grid or nothing (O)")
+        guide.connect("clicked", lambda _b: self._next_guide())
+        for w in (self.crop_shape_btn, swap, guide, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
             self.crop_bar.append(w)
         return self.crop_bar
 
@@ -1395,6 +1424,7 @@ class EditorPage(Gtk.Box):
             self.crop_angle.set_value(self.values.get("ashift.rotation", 0.0))
             self._syncing = False
         self.crop_bar.set_visible(on)
+        self._show_crop_size()
         self.crop_view.queue_draw()
         self.mask_view.queue_draw()
         self._request_preview()          # the whole frame while the crop is being set, the cropped photo after
@@ -1440,6 +1470,7 @@ class EditorPage(Gtk.Box):
         self._update_dots()
         self._schedule_commit()
         self.crop_view.queue_draw()
+        self._show_crop_size()
 
     def _crop_released(self):
         self.crop_view.queue_draw()
@@ -1453,12 +1484,37 @@ class EditorPage(Gtk.Box):
         if shape:
             self._crop_set(crop_fit(shape, self._crop_get()))
 
+    def _frame_pixels(self):
+        """Width and height of the whole picture as the crop tool shows it: turned upright, and trimmed by the angle."""
+        if not (self.img_w and self.img_h):
+            return None
+        big, small = max(self.img_w, self.img_h), min(self.img_w, self.img_h)
+        w, h = (big, small) if self._picture_ratio() >= 1 else (small, big)
+        return trimmed_size(w, h, self.values.get("ashift.rotation", 0.0))
+
+    def _show_crop_size(self):
+        size = self._frame_pixels()
+        l, t, r, b = self._crop_get()
+        self.crop_size.set_text("%d \u00d7 %d" % (round(size[0] * (r - l)), round(size[1] * (b - t))) if size else "")
+
     def _swap_shape(self):
-        if not self.crop_aspect:
+        """Landscape to portrait and back (X while cropping)."""
+        size = self._frame_pixels()
+        if not size:
             return
         self._checkpoint()
-        self.crop_aspect = 1 / self.crop_aspect
-        self._crop_set(crop_fit(self._crop_shape(), self._crop_get()))
+        if self.crop_aspect:
+            self.crop_aspect = 1 / self.crop_aspect
+        self._crop_set(swap_frame(self._crop_get(), *size))
+        self._crop_released()
+        self.crop_view.queue_draw()
+
+    def _next_guide(self):
+        self.status.set_text("Crop guide: %s" % self.crop_view.next_guide())
+
+    def save_now(self):
+        """Save what is still waiting for its delay, before something else changes the photo."""
+        self._flush_commit()
 
     def _crop_angle_changed(self, scale):
         if self._syncing:
@@ -1466,6 +1522,7 @@ class EditorPage(Gtk.Box):
         key = "ashift.rotation"
         if key in self._scales:
             self._scales[key][0].set_value(scale.get_value())
+        self._show_crop_size()
 
     def _crop_reset(self):
         self._checkpoint()
@@ -1568,11 +1625,43 @@ class EditorPage(Gtk.Box):
         if self.cropping and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
             self.crop_btn.set_active(False)
             return True
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        alt = bool(state & Gdk.ModifierType.ALT_MASK)
+        shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+        plain = not (ctrl or alt)
+        if self.cropping and plain and keyval in (Gdk.KEY_x, Gdk.KEY_X):     # X is Reject everywhere else
+            self._swap_shape()
+            return True
+        if self.cropping and plain and keyval in (Gdk.KEY_o, Gdk.KEY_O):
+            self._next_guide()
+            return True
+        chord = None
+        if ctrl and keyval == Gdk.KEY_bracketleft:
+            chord = "rotate-left"
+        elif ctrl and keyval == Gdk.KEY_bracketright:
+            chord = "rotate-right"
+        elif ctrl and alt and keyval in (Gdk.KEY_v, Gdk.KEY_V):
+            chord = "previous-settings"
+        elif ctrl and shift and keyval in (Gdk.KEY_s, Gdk.KEY_S):
+            chord = "sync-settings"
+        elif ctrl and shift and keyval in (Gdk.KEY_e, Gdk.KEY_E):
+            chord = "export-again"
+        elif plain and keyval in (Gdk.KEY_l, Gdk.KEY_L):
+            chord = "lights-out"
+        if chord:
+            self.window.activate_action("win." + chord, None)
+            return True
+        if plain and keyval in (Gdk.KEY_Home, Gdk.KEY_End, Gdk.KEY_KP_Home, Gdk.KEY_KP_End):
+            n = self.window.store.get_n_items()
+            if n:
+                self.window.open_editor(self.window.store.get_item(0 if keyval in (Gdk.KEY_Home, Gdk.KEY_KP_Home) else n - 1))
+            return True
         # rating keys work with a slider focused too: it keeps the focus after a drag
         if not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
             action = action_for(chr(keyval)) if 0 < keyval < 128 else None
             if action:
                 self.window.cull([self.photo], action)
+                self.window.advance_after([self.photo], caps=bool(state & Gdk.ModifierType.LOCK_MASK))
                 return True
         # Alt and the arrows move the selected local mask; with Shift they turn and size it (Ctrl for fine steps)
         arrows = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
@@ -1602,7 +1691,7 @@ class EditorPage(Gtk.Box):
             self.zoom_btn.set_active(not self.zoomed)
         elif keyval in (Gdk.KEY_w, Gdk.KEY_W) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.wb_btn.set_active(not self.wb_btn.get_active())
-        elif keyval in (Gdk.KEY_c, Gdk.KEY_C):
+        elif keyval in (Gdk.KEY_c, Gdk.KEY_C, Gdk.KEY_r, Gdk.KEY_R) and not state & Gdk.ModifierType.CONTROL_MASK:
             self.crop_btn.set_active(not self.crop_btn.get_active())
         elif keyval in (Gdk.KEY_j, Gdk.KEY_J):
             self.clip_btn.set_active(not self.clip_btn.get_active())
