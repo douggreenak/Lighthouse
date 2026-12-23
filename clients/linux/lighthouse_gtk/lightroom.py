@@ -227,6 +227,9 @@ def to_values(crs, table):
             elif n is not None:
                 unmapped.append(name)            # a relative value on a non-raw photo
             continue
+        if name == "Tint" and n is not None and (_number(crs.get("Temperature")) or 0) >= 2000:
+            values["channelmixerrgb.rel_tint"] = max(-150.0, min(150.0, n))     # goes with the absolute Kelvin
+            continue
         if name in MAP and n is not None:
             key, scale = MAP[name]
             s = table.get(key)

@@ -86,6 +86,7 @@ public enum Develop {
     }
 
     private static let hints: [String: String] = [
+        "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
         "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
         "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
@@ -105,6 +106,7 @@ public enum Develop {
             DevGroup("White balance", [
                 P("Temp", "channelmixerrgb", "rel_temperature", 2000, 11000, step: 50, neutral: 6500,
                   unit: " K", signed: false),
+                P("Tint", "channelmixerrgb", "rel_tint", -150, 150),
             ]),
             DevGroup("Tone", [
                 P("Exposure", "exposure", "exposure", -5, 5, step: 0.05, unit: " EV", decimals: 2),
@@ -304,12 +306,12 @@ public enum Develop {
                 stack.append(["operation": op, "enabled": false])
             }
         }
-        if let t = values[absTemperature],
-           !stack.contains(where: { $0["operation"] as? String == "channelmixerrgb" && ($0["enabled"] as? Bool ?? true) }) {
+        if let t = values[absTemperature], (values["channelmixerrgb.rel_temperature"] ?? 6500) == 6500 {
             stack.removeAll { $0["operation"] as? String == "channelmixerrgb" }
             var params: [String: Any] = [:]
             for (k, v) in fixed["channelmixerrgb"] ?? [:] { params[k] = v }
             params["temperature"] = t
+            if let tint = values["channelmixerrgb.rel_tint"], tint != 0 { params["rel_tint"] = tint }
             stack.append(["operation": "channelmixerrgb", "params": params])
         }
         return stack

@@ -283,6 +283,11 @@ public static partial class Lightroom
                 else if (n is not null) unmapped.Add(name);                                                                           // a relative value on a non-raw photo
                 continue;
             }
+            if (name == "Tint" && n is { } tint && crs.TryGetValue("Temperature", out var temperature) && Number(temperature) >= 2000)
+            {
+                values["channelmixerrgb.rel_tint"] = Math.Max(-150, Math.Min(150, tint));   // goes with the absolute Kelvin
+                continue;
+            }
             if (Map.TryGetValue(name, out var target) && n is { } num)
             {
                 if (!table.TryGetValue(target.Key, out var slider)) { unmapped.Add(name); continue; }

@@ -63,7 +63,8 @@ SECTIONS = (
     Section("basic", "Basic", "preferences-system-symbolic", (
         _g("White balance",
            S("Temp", "channelmixerrgb", "rel_temperature", 2000, 11000, 50, 6500,
-             unit=" K", signed=False)),
+             unit=" K", signed=False),
+           S("Tint", "channelmixerrgb", "rel_tint", -150, 150)),
         _g("Tone",
            S("Exposure", "exposure", "exposure", -5, 5, 0.05, unit=" EV", decimals=2),
            S("Contrast", "colorbalancergb", "contrast", -100, 100, factor=0.01),
@@ -267,10 +268,13 @@ def stack_for(values, active_ops=()):
         elif op in active_ops:
             stack.append({"operation": op, "enabled": False})
     t = values.get(ABS_TEMPERATURE)
-    if t is not None and not any(e["operation"] == "channelmixerrgb" and e.get("enabled", True) for e in stack):
+    rel = values.get("channelmixerrgb.rel_temperature", 6500)
+    if t is not None and rel == 6500:
         stack = [e for e in stack if e["operation"] != "channelmixerrgb"]
-        stack.append({"operation": "channelmixerrgb",
-                      "params": dict(FIXED["channelmixerrgb"], temperature=float(t))})
+        params = dict(FIXED["channelmixerrgb"], temperature=float(t))
+        if values.get("channelmixerrgb.rel_tint"):
+            params["rel_tint"] = values["channelmixerrgb.rel_tint"]
+        stack.append({"operation": "channelmixerrgb", "params": params})
     return stack
 
 
@@ -285,6 +289,7 @@ def ops_in_stack(stack):
 # what a slider does, in a sentence: the tool-tip. The same words as the macOS table
 HINTS = {
     "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
+    "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
     "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
     "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
     "shadhi.highlights": "The bright parts and the white point together: negative recovers detail, positive brightens",

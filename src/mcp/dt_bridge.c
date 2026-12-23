@@ -496,6 +496,62 @@ static double _abs_to_rel_temperature(const double abs_k, const float as_shot)
   return CLAMP(mired > 0.0 ? 1e6 / mired : 25000.0, 100.0, 100000.0);
 }
 
+// the clients' tint slider is a step off the daylight line, across it: positive says the light was greener, so the
+// correction turns the picture towards magenta. 3000 steps are one unit of CIE 1960 (u, v), the scale Adobe's tint uses
+#define TINT_PER_DUV 3000.0
+#define TINT_LIMIT 150.0
+
+// the daylight white at `t` K in CIE 1960 (u, v), with the black body one below the daylight range
+static void _locus_uv(const float t, double *u, double *v)
+{
+  float x = 0.f, y = 0.f;
+  CCT_to_xy_daylight(t, &x, &y);
+  if(x == 0.f || y == 0.f) CCT_to_xy_blackbody(t, &x, &y);
+  const double d = -2.0 * x + 12.0 * y + 3.0;
+  *u = 4.0 * x / d;
+  *v = 6.0 * y / d;
+}
+
+// the daylight point at `t` and the unit vector across the line there, towards green
+static void _locus_frame(const float t, double *u, double *v, double *nu, double *nv)
+{
+  // step inwards from the top end, and stay on one side of 4000 K where the two curves meet
+  const float step = (t > 24000.f || (t < 4000.f && t > 3960.f)) ? -20.f : 20.f;
+  double u1, v1;
+  _locus_uv(t, u, v);
+  _locus_uv(t + step, &u1, &v1);
+  const double du = (u1 - *u) * (step > 0 ? 1 : -1), dv = (v1 - *v) * (step > 0 ? 1 : -1);
+  const double len = hypot(du, dv);
+  // u falls as the temperature rises, so (dv, -du) points up in v
+  *nu = len > 0.0 ? dv / len : 0.0;
+  *nv = len > 0.0 ? -du / len : 1.0;
+  if(*nv < 0.0) { *nu = -*nu; *nv = -*nv; }
+}
+
+static void _tinted_white(const float t, const double tint, float *x, float *y)
+{
+  double u, v, nu, nv;
+  _locus_frame(t, &u, &v, &nu, &nv);
+  u += nu * tint / TINT_PER_DUV;
+  v += nv * tint / TINT_PER_DUV;
+  const double d = 2.0 * u - 8.0 * v + 4.0;
+  *x = 3.0 * u / d;
+  *y = 2.0 * v / d;
+}
+
+// the tint of a custom white that _tinted_white() made for `t`; FALSE for any other white
+static gboolean _tint_of_white(const float t, const float x, const float y, double *tint)
+{
+  const double d = -2.0 * x + 12.0 * y + 3.0;
+  if(t < 1667.f || t > 25000.f || d <= 0.0) return FALSE;
+  double u, v, nu, nv;
+  _locus_frame(t, &u, &v, &nu, &nv);
+  const double du = 4.0 * x / d - u, dv = 6.0 * y / d - v;
+  const double across = du * nu + dv * nv, along = dv * nu - du * nv;
+  *tint = round(across * TINT_PER_DUV * 100.0) / 100.0;
+  return fabs(along) < 3e-4 && fabs(*tint) <= TINT_LIMIT + 1.0;
+}
+
 // with `as_shot` (> 0, see _as_shot_cct), a color calibration set to a daylight temperature also reports that temperature as "rel_temperature"
 static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
                                  JsonBuilder *b, const _slider_ctx_t *ctx)
@@ -525,8 +581,21 @@ static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
   {
     const int *illuminant = so->get_p((void *)blob, "illuminant");
     const float *temperature = so->get_p((void *)blob, "temperature");
-    if(illuminant && temperature && *illuminant == DT_ILLUMINANT_D && *temperature > 0.f)
+    const float *x = so->get_p((void *)blob, "x");
+    const float *y = so->get_p((void *)blob, "y");
+    double tint = 0.0;
+    const gboolean tinted = illuminant && temperature && x && y && *illuminant == DT_ILLUMINANT_CUSTOM
+                            && _tint_of_white(*temperature, *x, *y, &tint);
+    if(tinted)
     {
+      // a tinted daylight is stored as a custom white; to the clients it is still their daylight one
+      json_builder_set_member_name(b, "illuminant");
+      json_builder_add_string_value(b, "DT_ILLUMINANT_D");
+    }
+    if(illuminant && temperature && (tinted || *illuminant == DT_ILLUMINANT_D) && *temperature > 0.f)
+    {
+      json_builder_set_member_name(b, "rel_tint");
+      json_builder_add_double_value(b, tint);
       json_builder_set_member_name(b, "rel_temperature");
       json_builder_add_double_value(b, _abs_to_rel_temperature(*temperature, ctx->as_shot));
     }
@@ -1922,6 +1991,23 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
       json_object_set_double_member(fields, "temperature",
                                     _rel_to_abs_temperature(rel > 0.0 ? rel : REL_TEMPERATURE_NEUTRAL,
                                                             _as_shot_cct(&dev->image_storage)));
+    }
+    if(fields && !g_strcmp0(op, "channelmixerrgb") && json_object_has_member(fields, "rel_tint"))
+    {
+      const double tint = CLAMP(json_object_get_double_member(fields, "rel_tint"), -TINT_LIMIT, TINT_LIMIT);
+      json_object_remove_member(fields, "rel_tint");
+      if(fabs(tint) > 0.005)
+      {
+        const float *now = mod->so->get_p(mod->params, "temperature");
+        const float t = json_object_has_member(fields, "temperature")
+          ? json_object_get_double_member(fields, "temperature") : (now ? *now : 5003.f);
+        float x = 0.f, y = 0.f;
+        _tinted_white(t, tint, &x, &y);
+        json_object_set_string_member(fields, "illuminant", "DT_ILLUMINANT_CUSTOM");
+        json_object_set_double_member(fields, "temperature", t);
+        json_object_set_double_member(fields, "x", x);
+        json_object_set_double_member(fields, "y", y);
+      }
     }
     // exposure is given relative to the picture's own default (see _default_exposure)
     if(fields && !g_strcmp0(op, "exposure") && json_object_has_member(fields, "exposure"))

@@ -65,7 +65,7 @@ public class LightroomTests
         Assert.Equal(5200, v["channelmixerrgb.temperature"]);
         Assert.Equal(15, v["grain.scale"], 9);                 // Lightroom's 0-100 size is scaled to 1-30
         Assert.DoesNotContain("toneequal.whites", v.Keys);     // a neutral setting is no edit
-        Assert.Contains("Tint", un);
+        Assert.DoesNotContain("Tint", un);
         Assert.Equal(10, v["colorequal.hue_red"]);
         Assert.DoesNotContain("ProcessVersion", un);
     }

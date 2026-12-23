@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.60
 
+- A Tint slider next to Temp on all platforms and the tablet page; Lightroom imports carry Tint over.
 - A B&W button in the editor on all platforms; the HSL Luminance sliders are the black and white mix.
 
 ## 1.0.59

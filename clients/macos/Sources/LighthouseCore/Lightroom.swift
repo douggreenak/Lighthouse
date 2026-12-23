@@ -275,6 +275,10 @@ public enum Lightroom {
                 else if n != nil { unmapped.insert(name) }                                                    // a relative value on a non-raw photo
                 continue
             }
+            if name == "Tint", let tint = n, let temperature = crs["Temperature"], (number(temperature) ?? 0) >= 2000 {
+                values["channelmixerrgb.rel_tint"] = max(-150, min(150, tint))   // goes with the absolute Kelvin
+                continue
+            }
             if let target = map[name], let num = n {
                 guard let slider = Develop.param(target.key) else { unmapped.insert(name); continue }
                 let v = max(slider.lo, min(slider.hi, num * target.scale))

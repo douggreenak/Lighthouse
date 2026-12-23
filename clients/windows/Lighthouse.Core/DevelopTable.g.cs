@@ -13,6 +13,7 @@ public static partial class DevelopTable
             new("White balance", new DevParam[]
             {
                 new("Temp", "channelmixerrgb", "rel_temperature", 2000.0, 11000.0, 50.0, 6500.0, 1.0, " K", 0, false, 0.0),
+                new("Tint", "channelmixerrgb", "rel_tint", -150.0, 150.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
             }),
             new("Tone", new DevParam[]
             {
@@ -200,6 +201,7 @@ public static partial class DevelopTable
     public static readonly Dictionary<string, string> Hints = new()
     {
         ["channelmixerrgb.rel_temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
+        ["channelmixerrgb.rel_tint"] = "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
         ["exposure.exposure"] = "The overall brightness, in stops: +1 makes everything twice as bright",
         ["colorbalancergb.contrast"] = "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
         ["shadhi.highlights"] = "The bright parts and the white point together: negative recovers detail, positive brightens",

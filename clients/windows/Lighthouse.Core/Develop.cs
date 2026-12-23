@@ -123,7 +123,7 @@ public static partial class DevelopTable
             }
         }
         if (values.TryGetValue(AbsTemperature, out var abs)
-            && !stack.Any(e => e!["operation"]!.GetValue<string>() == "channelmixerrgb" && (e["enabled"]?.GetValue<bool>() ?? true)))
+            && values.GetValueOrDefault("channelmixerrgb.rel_temperature", 6500) == 6500)
         {
             for (var i = stack.Count - 1; i >= 0; i--)
                 if (stack[i]!["operation"]!.GetValue<string>() == "channelmixerrgb") stack.RemoveAt(i);
@@ -131,6 +131,7 @@ public static partial class DevelopTable
             if (Fixed.TryGetValue("channelmixerrgb", out var fixedFields))
                 foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
             ps["temperature"] = abs;
+            if (values.GetValueOrDefault("channelmixerrgb.rel_tint") is var tint && tint != 0) ps["rel_tint"] = tint;
             stack.Add(new JsonObject { ["operation"] = "channelmixerrgb", ["params"] = ps });
         }
         return stack;

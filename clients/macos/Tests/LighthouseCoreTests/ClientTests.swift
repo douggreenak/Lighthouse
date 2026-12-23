@@ -169,7 +169,8 @@ final class LightroomTests: XCTestCase {
         XCTAssertEqual(v["grain.scale"]!, 15, accuracy: 1e-9)       // 0-100 scaled to 1-30
         XCTAssertNil(v["toneequal.whites"])                          // neutral is no edit
         XCTAssertEqual(v["colorequal.hue_red"], 10)                  // HSL carries over
-        XCTAssertTrue(un.contains("Tint") && un.contains("ToneCurvePV2012Red"))
+        XCTAssertEqual(v["channelmixerrgb.rel_tint"], 4)
+        XCTAssertTrue(!un.contains("Tint") && un.contains("ToneCurvePV2012Red"))
         XCTAssertFalse(un.contains("ProcessVersion"))
     }
 

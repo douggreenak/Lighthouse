@@ -38,7 +38,9 @@ def main():
     assert v["channelmixerrgb.rel_temperature"] == 6500 and stack_for(v) == []
     v["channelmixerrgb.rel_temperature"] = 5000
     p = stack_for(v)[0]["params"]
-    assert p == {"illuminant": "DT_ILLUMINANT_D", "rel_temperature": 5000}, p
+    assert p == {"illuminant": "DT_ILLUMINANT_D", "rel_temperature": 5000, "rel_tint": 0}, p
+    v["channelmixerrgb.rel_tint"] = 20
+    assert stack_for(v)[0]["params"]["rel_tint"] == 20
     # Lightroom's absolute temperature is set as given, and a slider move takes over from it
     v = neutral_values()
     v["channelmixerrgb.temperature"] = 5200
