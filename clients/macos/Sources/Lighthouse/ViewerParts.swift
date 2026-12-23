@@ -249,6 +249,17 @@ struct MaskOverlay: View {
                     }
                     .accessibilityLabel("Click the subject")
             }
+            if model.straightening, rect.width > 0 {      // the panel's Angle, with the crop tool shut
+                Canvas { ctx, _ in drawStraightenGuides(ctx, rect) }.allowsHitTesting(false)
+            }
+            if model.pickingWhite, rect.width > 0 {
+                Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .onTapGesture(coordinateSpace: .local) { p in
+                        Task { await model.pickWhiteBalance(Double(p.x / rect.width), Double(p.y / rect.height)) }
+                    }
+                    .accessibilityLabel("Click something grey or white")
+            }
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
                     Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)

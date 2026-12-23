@@ -5801,6 +5801,131 @@ gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
   return TRUE;
 }
 
+// the edit `stack` with its white balance replaced by the two slider values
+static JsonArray *_stack_with_white_balance(JsonArray *stack, const double temperature, const double tint)
+{
+  JsonArray *out = json_array_new();
+  for(guint i = 0; stack && i < json_array_get_length(stack); i++)
+  {
+    JsonNode *n = json_array_get_element(stack, i);
+    if(JSON_NODE_HOLDS_OBJECT(n)
+       && !g_strcmp0(json_object_get_string_member_with_default(json_node_get_object(n), "operation", ""),
+                     "channelmixerrgb"))
+      continue;
+    json_array_add_element(out, json_node_copy(n));
+  }
+  JsonObject *params = json_object_new();
+  json_object_set_string_member(params, "illuminant", "DT_ILLUMINANT_D");
+  json_object_set_double_member(params, "rel_temperature", temperature);
+  json_object_set_double_member(params, "rel_tint", tint);
+  JsonObject *entry = json_object_new();
+  json_object_set_string_member(entry, "operation", "channelmixerrgb");
+  json_object_set_object_member(entry, "params", params);
+  json_array_add_object_element(out, entry);
+  return out;
+}
+
+// how far from grey the point comes out with these two settings: log(r/g) and log(b/g) of a small patch
+static gboolean _cast_at(const int imgid, const double x, const double y, JsonArray *stack, const double temperature,
+                         const double tint, double cast[2], char **err)
+{
+  JsonArray *with = _stack_with_white_balance(stack, temperature, tint);
+  uint8_t *png = NULL;
+  size_t len = 0;
+  const gboolean ok = dt_bridge_preview_png(imgid, 512, with, FALSE, &png, &len, err);
+  json_array_unref(with);
+  if(!ok) return FALSE;
+
+  png_image image = { 0 };
+  image.version = PNG_IMAGE_VERSION;
+  uint8_t *pixels = NULL;
+  if(png_image_begin_read_from_memory(&image, png, len))
+  {
+    image.format = PNG_FORMAT_RGB;
+    pixels = g_try_malloc(PNG_IMAGE_SIZE(image));
+    if(pixels && !png_image_finish_read(&image, NULL, pixels, 0, NULL)) { g_free(pixels); pixels = NULL; }
+  }
+  g_free(png);
+  if(!pixels)
+  {
+    png_image_free(&image);
+    _seterr(err, "could not read the picture");
+    return FALSE;
+  }
+
+  const int w = image.width, h = image.height;
+  const int cx = CLAMP((int)(x * w), 0, w - 1), cy = CLAMP((int)(y * h), 0, h - 1);
+  double sum[3] = { 0.0, 0.0, 0.0 };
+  int n = 0;
+  for(int j = MAX(cy - 3, 0); j <= MIN(cy + 3, h - 1); j++)
+    for(int i = MAX(cx - 3, 0); i <= MIN(cx + 3, w - 1); i++, n++)
+      for(int c = 0; c < 3; c++)
+      {
+        const double v = pixels[3 * ((size_t)j * w + i) + c] / 255.0;
+        sum[c] += v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+      }
+  g_free(pixels);
+  const double r = sum[0] / n, g = sum[1] / n, b = sum[2] / n;
+  if(MAX(r, MAX(g, b)) < 0.01 || MIN(r, MIN(g, b)) > 0.95)
+  {
+    _seterr(err, "that spot is too dark or blown out: pick something that should be grey or white");
+    return FALSE;
+  }
+  cast[0] = log((r + 1e-4) / (g + 1e-4));
+  cast[1] = log((b + 1e-4) / (g + 1e-4));
+  return TRUE;
+}
+
+char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *stack_jsonarray, char **err)
+{
+  // solve for the two settings: in mired (the even scale of color temperature) and tint, where a step does about the
+  // same everywhere. The slopes are measured once and then corrected by each step taken (Broyden)
+  JsonArray *stack = (JsonArray *)stack_jsonarray;
+  const double base = 1e6 / REL_TEMPERATURE_NEUTRAL;
+  const double warmest = 1e6 / 11000.0 - base, coolest = 1e6 / 2000.0 - base;
+  double at[2] = { 0.0, 0.0 };      // mired off neutral, tint
+  double cast[2], probe[2], slope[2][2];
+  const double step[2] = { 25.0, 25.0 };
+  if(!_cast_at(imgid, x, y, stack, REL_TEMPERATURE_NEUTRAL, 0.0, cast, err)) return NULL;
+  for(int k = 0; k < 2; k++)
+  {
+    if(!_cast_at(imgid, x, y, stack, 1e6 / (base + (k == 0 ? step[0] : 0.0)), k == 1 ? step[1] : 0.0, probe, err))
+      return NULL;
+    for(int c = 0; c < 2; c++) slope[c][k] = (probe[c] - cast[c]) / step[k];
+  }
+
+  double best[2] = { at[0], at[1] }, best_off = hypot(cast[0], cast[1]);
+  for(int round_ = 0; round_ < 6 && best_off > 0.012; round_++)
+  {
+    const double det = slope[0][0] * slope[1][1] - slope[0][1] * slope[1][0];
+    if(fabs(det) < 1e-12) break;
+    double next[2] = { at[0] - (slope[1][1] * cast[0] - slope[0][1] * cast[1]) / det,
+                       at[1] - (slope[0][0] * cast[1] - slope[1][0] * cast[0]) / det };
+    next[0] = CLAMP(next[0], warmest, coolest);
+    next[1] = CLAMP(next[1], -TINT_LIMIT, TINT_LIMIT);
+    const double move[2] = { next[0] - at[0], next[1] - at[1] };
+    const double moved = move[0] * move[0] + move[1] * move[1];
+    if(moved < 0.25) break;
+    double got[2];
+    if(!_cast_at(imgid, x, y, stack, 1e6 / (base + next[0]), next[1], got, err)) return NULL;
+    for(int c = 0; c < 2; c++)
+    {
+      const double miss = got[c] - cast[c] - (slope[c][0] * move[0] + slope[c][1] * move[1]);
+      for(int k = 0; k < 2; k++) slope[c][k] += miss * move[k] / moved;
+      cast[c] = got[c];
+      at[c] = next[c];
+    }
+    if(hypot(cast[0], cast[1]) < best_off)
+    {
+      best_off = hypot(cast[0], cast[1]);
+      best[0] = at[0];
+      best[1] = at[1];
+    }
+  }
+  return g_strdup_printf("{\"rel_temperature\":%d,\"rel_tint\":%d}",
+                         (int)(round(1e6 / (base + best[0]) / 50.0) * 50.0), (int)round(best[1]));
+}
+
 // the photos that have a position, for a map; film_roll 0 means every roll
 char *dt_bridge_list_locations_json(int film_roll)
 {

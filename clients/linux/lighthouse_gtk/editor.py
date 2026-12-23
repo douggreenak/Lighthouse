@@ -18,10 +18,14 @@ from .app_text import info_lines, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
 from .crop_overlay import CropOverlay  # noqa: E402
+gi.require_version("Graphene", "1.0")
+from gi.repository import Graphene  # noqa: E402
+
 from .develop import (COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
+from . import wheel  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
@@ -156,6 +160,11 @@ class EditorPage(Gtk.Box):
         bw.update_property([Gtk.AccessibleProperty.LABEL], ["Black and white"])
         bw.connect("clicked", lambda _b: self.toggle_bw())
         tools.pack_start(bw)
+        self.wb_btn = Gtk.ToggleButton(icon_name="color-select-symbolic",
+                                       tooltip_text="White balance eyedropper (W): click something that should be grey or white")
+        self.wb_btn.update_property([Gtk.AccessibleProperty.LABEL], ["White balance eyedropper"])
+        self.wb_btn.connect("toggled", self._wb_toggled)
+        tools.pack_start(self.wb_btn)
         # merge the photos selected in the filmstrip below (Ctrl+click each, or Shift+click a range)
         for label, mode, tip in (("HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
                                                 "(Ctrl+click each bracketed shot below, then press this)"),
@@ -235,6 +244,9 @@ class EditorPage(Gtk.Box):
         middle.connect("pressed", lambda g, *_a: (g.set_state(Gtk.EventSequenceState.CLAIMED),
                                                   self.window.cull([self.photo], ("flag",))))
         overlay.add_controller(middle)
+        pick = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        pick.connect("pressed", self._wb_click)
+        overlay.add_controller(pick)
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
         overlay.add_overlay(self._build_crop_bar())
@@ -450,6 +462,10 @@ class EditorPage(Gtk.Box):
         scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
         scalekeys.attach(scale)
+        if s.key == "ashift.rotation":
+            wheel.turns(scale)
+        else:
+            wheel.ignore(scale)
         scale.connect("value-changed", self._on_slider, s, value, reset)
         reset.connect("clicked", lambda _b, sc=scale, s=s: self._reset_slider(sc, s))
         scale.set_tooltip_text(hint(s))
@@ -905,7 +921,7 @@ class EditorPage(Gtk.Box):
     def _on_slider(self, scale, s, label, reset=None):
         v = scale.get_value()
         # a small magnet: dragging near the default lands on it (not for the keys, whose steps are small)
-        if (scale.get_state_flags() & Gtk.StateFlags.ACTIVE and v != s.neutral
+        if (scale.get_state_flags() & Gtk.StateFlags.ACTIVE and v != s.neutral and s.key != "ashift.rotation"
                 and abs(v - s.neutral) < (s.hi - s.lo) * 0.012):
             scale.set_value(s.neutral)
             return
@@ -916,6 +932,8 @@ class EditorPage(Gtk.Box):
             reset.set_sensitive(edited)
         if self._loading:
             return
+        if s.key == "ashift.rotation":
+            self.crop_view.straighten()      # lines to level the horizon against, while the photo turns
         self._checkpoint()
         old, self.values[s.key] = self.values[s.key], v
         if old != v:
@@ -1195,8 +1213,7 @@ class EditorPage(Gtk.Box):
             size = self.full_size()   # a smaller picture would shrink the view under the reader
         self._seq += 1
         seq = self._seq
-        stack = (self._curve_stack() + stack_for(self._render_values(), self.active_ops) + local_adj.stack(self.local_panel.adjustments)
-                 + self.spot_panel.spots.entries())
+        stack = self._shown_stack()
         if self._last_png is None:
             self.spinner.set_visible(True)     # only for the first picture; a wheel over the photo while you work is a distraction
             if not self.zoomed and not self._shown and self._interim < 2:
@@ -1209,6 +1226,49 @@ class EditorPage(Gtk.Box):
         fmt = "png" if self.clip_btn.get_active() else "jpeg"
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
+
+    def _shown_stack(self):
+        """The whole edit as the preview draws it."""
+        return (self._curve_stack() + stack_for(self._render_values(), self.active_ops)
+                + local_adj.stack(self.local_panel.adjustments) + self.spot_panel.spots.entries())
+
+    # -- white balance eyedropper ---------------------------------------
+    def _wb_toggled(self, btn):
+        self.picture.set_cursor_from_name("crosshair" if btn.get_active() else None)
+        if btn.get_active():
+            self.status.set_text("Click something in the photo that should be grey or white")
+
+    def _wb_click(self, gesture, _n, x, y):
+        if not self.wb_btn.get_active():
+            return
+        rx, ry, rw, rh = self.mask_view._rect()
+        ok, point = self._overlay_box.compute_point(self.mask_view, Graphene.Point().init(x, y))
+        if not ok or rw <= 0 or rh <= 0 or not (rx <= point.x <= rx + rw and ry <= point.y <= ry + rh):
+            return
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        self.pick_white_balance((point.x - rx) / rw, (point.y - ry) / rh)
+
+    def pick_white_balance(self, x, y):
+        """Set Temp and Tint so that the point at these fractions of the picture comes out grey."""
+        self.wb_btn.set_active(False)
+        fut = self.window.busy_for(self.engine.call("pick_white_balance", imgid=self.photo.imgid, x=x, y=y,
+                                                    stack=self._shown_stack()))
+        fut.add_done_callback(lambda f: GLib.idle_add(self._wb_done, f))
+
+    def _wb_done(self, fut):
+        try:
+            res = fut.result()
+            if res.is_error:
+                self.status.set_text(res.text)
+                return GLib.SOURCE_REMOVE
+            values = res.json
+        except Exception:
+            self.status.set_text("Could not read the white balance there")
+            return GLib.SOURCE_REMOVE
+        self._checkpoint()     # one undo step for the two sliders
+        for name, v in values.items():
+            self._scales["channelmixerrgb." + name][0].set_value(v)
+        return GLib.SOURCE_REMOVE
 
     def _preview_done(self, seq, fut):
         try:
@@ -1304,11 +1364,14 @@ class EditorPage(Gtk.Box):
             shapes.append(b)
         swap = Gtk.Button(icon_name="object-rotate-right-symbolic", tooltip_text="Turn the crop from landscape to portrait and back")
         swap.connect("clicked", lambda _b: self._swap_shape())
-        self.crop_angle = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=True, digits=1, value_pos=Gtk.PositionType.RIGHT,
-                                    adjustment=Gtk.Adjustment(value=0, lower=-45, upper=45, step_increment=0.1, page_increment=1),
-                                    width_request=220, tooltip_text="Straighten: turn the photo to level the horizon")
+        self.crop_angle = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=True, digits=2, value_pos=Gtk.PositionType.RIGHT,
+                                    adjustment=Gtk.Adjustment(value=0, lower=-45, upper=45, step_increment=0.05, page_increment=1),
+                                    width_request=200,
+                                    tooltip_text="Straighten: turn the photo to level the horizon. The wheel turns it finely, "
+                                                 "with Shift faster")
         self.crop_angle.add_mark(0, Gtk.PositionType.BOTTOM, None)
         scalekeys.attach(self.crop_angle)
+        wheel.turns(self.crop_angle)
         self.crop_angle.update_property([Gtk.AccessibleProperty.LABEL], ["Angle"])
         self.crop_angle.connect("value-changed", self._crop_angle_changed)
         reset = Gtk.Button(label="Reset", tooltip_text="Put the whole photo back and straighten it")
@@ -1537,6 +1600,8 @@ class EditorPage(Gtk.Box):
             self.zoom_by(-1)
         elif keyval in (Gdk.KEY_z, Gdk.KEY_Z):
             self.zoom_btn.set_active(not self.zoomed)
+        elif keyval in (Gdk.KEY_w, Gdk.KEY_W) and not state & Gdk.ModifierType.CONTROL_MASK:
+            self.wb_btn.set_active(not self.wb_btn.get_active())
         elif keyval in (Gdk.KEY_c, Gdk.KEY_C):
             self.crop_btn.set_active(not self.crop_btn.get_active())
         elif keyval in (Gdk.KEY_j, Gdk.KEY_J):

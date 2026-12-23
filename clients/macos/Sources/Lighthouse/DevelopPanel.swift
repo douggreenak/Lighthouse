@@ -226,7 +226,9 @@ struct DevSlider: View {
                          onBegin: { dragging = true; model.checkpoint() },
                          onChange: { v in live = v; model.setWhileDragging(param.key, to: v) },
                          onEnd: { dragging = false; model.finishDragging(); live = nil },
-                         onStep: { v in model.checkpoint(); model.set(param.key, to: v) })
+                         onStep: { v in model.checkpoint(); model.set(param.key, to: v) },
+                         magnet: param.key != "ashift.rotation")     // fine angles near level must stay reachable
+                .background { if param.key == "ashift.rotation" { AngleWheel { turn($0) } } }
                 .help(Develop.hint(param))
                 .accessibilityLabel(param.label)
                 .accessibilityValue(param.show(value))
@@ -234,6 +236,14 @@ struct DevSlider: View {
     }
 
     private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral, reset: true) }
+
+    private func turn(_ degrees: Double) {
+        let now = model.cell(param.key).value
+        let next = min(max(((now + degrees) * 1000).rounded() / 1000, param.lo), param.hi)
+        guard next != now else { return }
+        model.checkpoint()
+        model.set(param.key, to: next)
+    }
 }
 
 /// A slider that shows where "no change" is: a tick at the default, a fill that runs from the default to the thumb (so a
@@ -247,6 +257,7 @@ struct CenterSlider: View {
     let onChange: (Double) -> Void
     let onEnd: () -> Void
     let onStep: (Double) -> Void
+    var magnet = true
     @State private var active = false
     @GestureState private var held = false      // resets by itself when the drag is cancelled, which `onEnded` never hears of
 
@@ -273,7 +284,7 @@ struct CenterSlider: View {
                     if !active { active = true; onBegin() }
                     var v = range.lowerBound + Double((g.location.x - thumb / 2) / (w - thumb)) * span
                     v = min(max(v, range.lowerBound), range.upperBound)
-                    if abs(v - neutral) < span * 0.012 { v = neutral }          // the magnet
+                    if magnet && abs(v - neutral) < span * 0.012 { v = neutral }          // the magnet
                     else if step > 0 { v = (v / step).rounded() * step }
                     if v != value { onChange(min(max(v, range.lowerBound), range.upperBound)) }
                 }

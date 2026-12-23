@@ -21,6 +21,7 @@ struct CropOverlay: View {
                         shade.addRect(f)
                         ctx.fill(shade, with: .color(.black.opacity(0.55)), style: FillStyle(eoFill: true))
                         ctx.stroke(Path(f), with: .color(.white), lineWidth: 1.5)
+                        if model.straightening { drawStraightenGuides(ctx, f) }
                         var grid = Path()
                         for i in 1...2 {
                             let x = f.minX + f.width * CGFloat(i) / 3, y = f.minY + f.height * CGFloat(i) / 3

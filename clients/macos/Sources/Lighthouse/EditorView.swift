@@ -141,6 +141,7 @@ struct EditorView: View {
         case "j", "J": model.showClipping.toggle(); return .handled
         case "z", "Z": model.zoom100.toggle(); return .handled
         case "c", "C": model.cropping.toggle(); return .handled
+        case "w", "W": model.pickingWhite.toggle(); return .handled
         case "+", "=": model.zoomBy(1); return .handled
         case "-": model.zoomBy(-1); return .handled
         default: return library.handleRatingKey(press.characters, for: [photo]) ? .handled : .ignored
@@ -186,6 +187,8 @@ struct EditorView: View {
         ToolbarItemGroup {
             Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
                 .help("Crop and straighten (C)")
+            Toggle(isOn: $model.pickingWhite) { Label("White Balance Eyedropper", systemImage: "eyedropper") }
+                .help("Click something that should be grey or white (W)")
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)

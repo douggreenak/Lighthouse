@@ -236,7 +236,7 @@ public enum Develop {
                 P("Bottom", "crop", "ch", 0, 100, neutral: 100, factor: 0.01, signed: false),
             ]),
             DevGroup("Straighten", [
-                P("Angle", "ashift", "rotation", -45, 45, step: 0.1, unit: "°", decimals: 1),
+                P("Angle", "ashift", "rotation", -45, 45, step: 0.05, unit: "°", decimals: 2),
                 P("Vertical", "ashift", "lensshift_v", -100, 100, factor: 0.01),
                 P("Horizontal", "ashift", "lensshift_h", -100, 100, factor: 0.01),
             ]),

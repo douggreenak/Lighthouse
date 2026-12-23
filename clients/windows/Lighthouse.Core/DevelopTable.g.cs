@@ -169,7 +169,7 @@ public static partial class DevelopTable
             }),
             new("Straighten", new DevParam[]
             {
-                new("Angle", "ashift", "rotation", -45.0, 45.0, 0.1, 0.0, 1.0, "\u00b0", 1, true, 0.0),
+                new("Angle", "ashift", "rotation", -45.0, 45.0, 0.05, 0.0, 1.0, "\u00b0", 2, true, 0.0),
                 new("Vertical", "ashift", "lensshift_v", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
                 new("Horizontal", "ashift", "lensshift_h", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
             }),

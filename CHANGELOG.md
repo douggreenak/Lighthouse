@@ -4,6 +4,11 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.60
 
+- Windows: opening a photo no longer closes the app (broken in 1.0.59).
+- Cropping and straightening: turning a photo no longer leaves black corners (it is trimmed to the largest area of the
+  same shape), the mouse wheel over Angle turns it in fine steps (no other slider takes the wheel), and lines appear over
+  the photo to level the horizon against.
+- A white balance eyedropper (W): click something grey or white and Temp and Tint are set for it.
 - A Tint slider next to Temp on all platforms and the tablet page; Lightroom imports carry Tint over.
 - A B&W button in the editor on all platforms; the HSL Luminance sliders are the black and white mix.
 

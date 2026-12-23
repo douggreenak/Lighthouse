@@ -308,8 +308,22 @@ final class EditorModel {
         set(key, to: values[key] == -100 ? 0 : -100)
     }
 
+    /// The photo is being turned: the picture shows lines to level the horizon against until the angle is left alone.
+    private(set) var straightening = false
+    @ObservationIgnored private var straightenTask: Task<Void, Never>?
+
+    private func straighten() {
+        straightening = true
+        straightenTask?.cancel()
+        straightenTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { self?.straightening = false }
+        }
+    }
+
     func set(_ key: String, to value: Double, reset: Bool = false) {
         let old = values[key] ?? Develop.param(key)?.neutral ?? 0
+        if key == "ashift.rotation" && old != value && loaded { straighten() }
         // a slider echoing its own value back must not move the partner; a reset puts it back even from the middle
         if old != value || reset, let found = Develop.follow(key, from: old, to: value, in: values) {
             values[found.key] = found.value
@@ -327,6 +341,7 @@ final class EditorModel {
     @ObservationIgnored private var coolDown: Task<Void, Never>?
 
     func setWhileDragging(_ key: String, to value: Double) {
+        if key == "ashift.rotation" && loaded { straighten() }
         if coolDown == nil { set(key, to: value); startCoolDown() } else { heldValues[key] = value }
     }
 
@@ -376,6 +391,38 @@ final class EditorModel {
         for (k, v) in vals {
             values[k] = v
             dirtyOps.insert(String(k.prefix { $0 != "." }))
+        }
+        changed()
+    }
+
+    // the next click on the photo sets the white balance so that the spot comes out grey
+    var pickingWhite = false {
+        didSet {
+            guard pickingWhite, !oldValue else { return }
+            cropping = false
+            zoom100 = false
+            status = "Click something in the photo that should be grey or white"
+        }
+    }
+
+    func pickWhiteBalance(_ x: Double, _ y: Double) async {
+        pickingWhite = false
+        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        working += 1
+        defer { working -= 1 }
+        guard let r = try? await engine.call("pick_white_balance", ["imgid": photo.id, "x": x, "y": y, "stack": stack]) else {
+            status = "Could not read the white balance there"
+            return
+        }
+        guard !r.isError, let found = try? r.decodeJSON() as? [String: Any] else {
+            status = r.text
+            return
+        }
+        checkpoint()     // one undo step for the two sliders
+        for (name, v) in found {
+            guard let number = v as? NSNumber else { continue }
+            values["channelmixerrgb." + name] = number.doubleValue
+            dirtyOps.insert("channelmixerrgb")
         }
         changed()
     }

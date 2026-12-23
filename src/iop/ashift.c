@@ -441,6 +441,7 @@ typedef struct dt_iop_ashift_data_t
   float cr;
   float ct;
   float cb;
+  gboolean autofit;   // no screen chose the box: it is worked out here from the picture's size
 } dt_iop_ashift_data_t;
 
 typedef struct dt_iop_ashift_global_data_t
@@ -1032,6 +1033,72 @@ static void _homography(float *homograph,
 #undef MAT3SWAP
 
 
+// the largest box of the picture's own shape that lies wholly on the transformed picture, as fractions of
+// the bounding box of the result. The picture becomes a convex four-sided figure; each of its sides bounds the
+// box's centre and size linearly, so the largest size is where three sides are touched at once
+static void _autofit_box(const float *const homograph,
+                         const int width,
+                         const int height,
+                         dt_iop_ashift_data_t *const d)
+{
+  const float in[4][2] = { { 0, 0 }, { width - 1, 0 }, { width - 1, height - 1 }, { 0, height - 1 } };
+  double q[4][2], W = 0.0, H = 0.0, mx = 0.0, my = 0.0;
+  for(int k = 0; k < 4; k++)
+  {
+    float DT_ALIGNED_PIXEL pi[3] = { in[k][0], in[k][1], 1.0f };
+    float DT_ALIGNED_PIXEL po[3];
+    mat3mulv(po, homograph, pi);
+    q[k][0] = po[0] / po[2];
+    q[k][1] = po[1] / po[2];
+    W = MAX(W, q[k][0]);
+    H = MAX(H, q[k][1]);
+    mx += 0.25 * q[k][0];
+    my += 0.25 * q[k][1];
+  }
+
+  // side k: a*x + b*y + c*s <= e, for the box of size (s*width, s*height) centred at (x, y)
+  double a[4], b[4], c[4], e[4];
+  for(int k = 0; k < 4; k++)
+  {
+    const double dx = q[(k + 1) % 4][0] - q[k][0], dy = q[(k + 1) % 4][1] - q[k][1];
+    const double len = hypot(dx, dy);
+    if(!(len > 0.0)) return;
+    a[k] = dy / len;
+    b[k] = -dx / len;
+    if(a[k] * (mx - q[k][0]) + b[k] * (my - q[k][1]) > 0.0) { a[k] = -a[k]; b[k] = -b[k]; }
+    c[k] = 0.5 * (fabs(a[k]) * width + fabs(b[k]) * height);
+    e[k] = a[k] * q[k][0] + b[k] * q[k][1];
+  }
+
+  double best = 0.0, bx = mx, by = my;
+  for(int skip = 0; skip < 4; skip++)
+  {
+    const int i = (skip + 1) % 4, j = (skip + 2) % 4, k = (skip + 3) % 4;
+    const double det = a[i] * (b[j] * c[k] - c[j] * b[k]) - b[i] * (a[j] * c[k] - c[j] * a[k])
+                       + c[i] * (a[j] * b[k] - b[j] * a[k]);
+    if(fabs(det) < 1e-9) continue;
+    const double x = (e[i] * (b[j] * c[k] - c[j] * b[k]) - b[i] * (e[j] * c[k] - c[j] * e[k])
+                      + c[i] * (e[j] * b[k] - b[j] * e[k])) / det;
+    const double y = (a[i] * (e[j] * c[k] - c[j] * e[k]) - e[i] * (a[j] * c[k] - c[j] * a[k])
+                      + c[i] * (a[j] * e[k] - e[j] * a[k])) / det;
+    const double size = (a[i] * (b[j] * e[k] - e[j] * b[k]) - b[i] * (a[j] * e[k] - e[j] * a[k])
+                         + e[i] * (a[j] * b[k] - b[j] * a[k])) / det;
+    gboolean inside = size > best;
+    for(int m = 0; inside && m < 4; m++)
+      if(a[m] * x + b[m] * y + c[m] * size > e[m] + 1e-3) inside = FALSE;
+    if(inside) { best = size; bx = x; by = y; }
+  }
+  if(!(best > 0.05) || !(W > 0.0) || !(H > 0.0)) return;
+
+  // a pixel inside, so that interpolation at the edge never reads past the picture
+  best = MAX(best - 2.0 / MIN(width, height), 0.05);
+  d->cl = CLAMP((bx - 0.5 * best * width) / W, 0.0, 1.0);
+  d->cr = CLAMP((bx + 0.5 * best * width) / W, 0.0, 1.0);
+  d->ct = CLAMP((by - 0.5 * best * height) / H, 0.0, 1.0);
+  d->cb = CLAMP((by + 0.5 * best * height) / H, 0.0, 1.0);
+}
+
+
 // check if module parameters are set to all neutral values in which case the module's
 // output is identical to its input
 static inline gboolean _isneutral(const dt_iop_ashift_data_t *data)
@@ -1207,6 +1274,9 @@ void modify_roi_out(dt_iop_module_t *self,
               data->shear, data->f_length_kb,
               data->orthocorr, data->aspect,
               piece->buf_in.width, piece->buf_in.height, ASHIFT_HOMOGRAPH_FORWARD);
+
+  if(data->autofit)
+    _autofit_box((float *)homograph, piece->buf_in.width, piece->buf_in.height, piece->data);
 
   float xm = FLT_MAX, xM = -FLT_MAX, ym = FLT_MAX, yM = -FLT_MAX;
 
@@ -5703,6 +5773,11 @@ void commit_params(dt_iop_module_t *self,
     d->ct = p->ct;
     d->cb = p->cb;
   }
+
+  // without a screen nobody has worked out the trim for a turned or keystoned picture: do it here, so that
+  // no empty corners show. A box somebody did choose is left as it is
+  d->autofit = !darktable.gui && p->cropmode != ASHIFT_CROP_OFF
+               && d->cl == 0.0f && d->cr == 1.0f && d->ct == 0.0f && d->cb == 1.0f;
 }
 
 void init_pipe(dt_iop_module_t *self,

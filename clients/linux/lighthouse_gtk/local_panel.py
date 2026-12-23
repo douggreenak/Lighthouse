@@ -6,6 +6,7 @@ from gi.repository import Gtk  # noqa: E402
 
 from . import local  # noqa: E402
 from . import scalekeys  # noqa: E402
+from . import wheel  # noqa: E402
 
 
 def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
@@ -19,6 +20,7 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True)
     scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
     scalekeys.attach(scale)
+    wheel.ignore(scale)
 
     def moved(s):
         if getattr(box, "quiet", False):

@@ -642,7 +642,7 @@ jobs:
       - name: Write the release body
         run: |
           v="${GITHUB_REF_NAME#v}"
-          printf "## What's new\n\n" > body.md
+          printf "What's new\n\n" > body.md      # the update window shows this as plain text
           if [ -f "doc/release-notes/$v.md" ]; then cat "doc/release-notes/$v.md" >> body.md
           else
             # no hand-written notes for this version: use its section of the changelog

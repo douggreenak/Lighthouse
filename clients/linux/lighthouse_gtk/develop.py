@@ -178,7 +178,7 @@ SECTIONS = (
            S("Right", "crop", "cw", 0, 100, neutral=100, factor=0.01, signed=False),
            S("Bottom", "crop", "ch", 0, 100, neutral=100, factor=0.01, signed=False)),
         _g("Straighten",
-           S("Angle", "ashift", "rotation", -45, 45, 0.1, unit="\u00b0", decimals=1),
+           S("Angle", "ashift", "rotation", -45, 45, 0.05, unit="\u00b0", decimals=2),
            S("Vertical", "ashift", "lensshift_v", -100, 100, factor=0.01),
            S("Horizontal", "ashift", "lensshift_h", -100, 100, factor=0.01)),
     )),

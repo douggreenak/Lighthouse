@@ -66,6 +66,10 @@
                 </Button>
                 <Button x:Name="BwButton" Content="B&amp;W" Click="OnBlackAndWhite"
                         ToolTipService.ToolTip="Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out" />
+                <ToggleButton x:Name="WbButton" Content="Pick WB" Click="OnPickWhiteBalance"
+                              ToolTipService.ToolTip="White balance eyedropper (W): click something that should be grey or white">
+                    <ToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="W" /></ToggleButton.KeyboardAccelerators>
+                </ToggleButton>
                 <Button x:Name="HdrButton" Content="HDR" Click="OnMergeHdr"
                         ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
                 <Button x:Name="PanoButton" Content="Pano" Click="OnMergePano"
@@ -103,13 +107,13 @@
                 <ColumnDefinition x:Name="PanelColumn" Width="340" />
             </Grid.ColumnDefinitions>
 
-            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
+            <Grid x:Name="Stage" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
                 <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
                               DoubleTapped="OnDoubleTap">
-                    <Image x:Name="Picture" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
+                    <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
                            VerticalAlignment="Center" />
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
@@ -148,10 +152,10 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Angle" VerticalAlignment="Center" />
-                        <Slider x:Name="CropAngle" Grid.Column="1" Minimum="-45" Maximum="45" StepFrequency="0.1" IsThumbToolTipEnabled="False"
+                        <Slider x:Name="CropAngle" Grid.Column="1" Minimum="-45" Maximum="45" StepFrequency="0.05" IsThumbToolTipEnabled="False"
                                 ValueChanged="OnCropAngle" AutomationProperties.Name="Angle"
-                                ToolTipService.ToolTip="Straighten: turn the photo to level the horizon" />
-                        <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.0°" Width="44" VerticalAlignment="Center" TextAlignment="Right" />
+                                ToolTipService.ToolTip="Straighten: turn the photo to level the horizon. The wheel turns it finely, with Shift faster" />
+                        <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.00°" Width="52" VerticalAlignment="Center" TextAlignment="Right" />
                     </Grid>
                 </Grid>
                 <Border x:Name="ToolPopout" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"

@@ -832,7 +832,7 @@ public sealed partial class MainWindow : Window
     [
         ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
         ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo")]),
-        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("\\", "Before and after")]),
+        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("W", "White balance eyedropper"), ("\\", "Before and after")]),
     ];
 
     /// <summary>Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo.</summary>

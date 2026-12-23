@@ -3,12 +3,14 @@ move it, or drag outside to draw a new one. The part outside is dimmed and a rul
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import local_overlay as geo  # noqa: E402
 from .cropmath import MIN_SIDE, crop_drag, crop_hit  # noqa: E402
 
 GRAB = 12      # pixels within which a press takes a handle
+GUIDES = 14    # squares along the longer side while the photo is being straightened
+GUIDE_MS = 1500
 
 
 class CropOverlay(Gtk.DrawingArea):
@@ -21,11 +23,40 @@ class CropOverlay(Gtk.DrawingArea):
         self.get_shape, self.begin, self.end = get_shape, begin, end
         self.over_controls = over_controls     # a press on the tool's own buttons is theirs, not a drag of the frame
         self._held = None
+        self.straightening = 0                 # the timer that takes the guide lines away again
         self.set_draw_func(self._draw)
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
         self.gesture.connect("drag-update", self._update)
         self.gesture.connect("drag-end", self._end)
+
+    def straighten(self):
+        """Show a grid to level the horizon against, until the angle has been left alone for a moment."""
+        if self.straightening:
+            GLib.source_remove(self.straightening)
+        self.straightening = GLib.timeout_add(GUIDE_MS, self._straightened)
+        self.queue_draw()
+
+    def _straightened(self):
+        self.straightening = 0
+        self.queue_draw()
+        return GLib.SOURCE_REMOVE
+
+    def _guides(self, cr, x, y, w, h):
+        """Square cells across the box, centred, each line light on dark so that it shows on any sky."""
+        cell = max(w, h) / GUIDES
+        xs = [x + w / 2 + i * cell for i in range(-GUIDES, GUIDES + 1) if abs(i * cell) < w / 2]
+        ys = [y + h / 2 + i * cell for i in range(-GUIDES, GUIDES + 1) if abs(i * cell) < h / 2]
+        for width, rgba in ((2.0, (0, 0, 0, 0.35)), (0.8, (1, 1, 1, 0.75))):
+            cr.set_line_width(width)
+            cr.set_source_rgba(*rgba)
+            for gx in xs:
+                cr.move_to(gx, y)
+                cr.line_to(gx, y + h)
+            for gy in ys:
+                cr.move_to(x, gy)
+                cr.line_to(x + w, gy)
+            cr.stroke()
 
     def _image_rect(self):
         p = self.picture.get_paintable()
@@ -66,10 +97,12 @@ class CropOverlay(Gtk.DrawingArea):
             self.end()
 
     def _draw(self, _area, cr, width, height):
-        if not self.active():
-            return
         rect = self._image_rect()
         if rect[2] <= 0:
+            return
+        if not self.active():
+            if self.straightening:      # the panel's Angle, with the crop tool shut
+                self._guides(cr, *rect)
             return
         l, t, r, b = self.get_rect()
         fx, fy = rect[0] + l * rect[2], rect[1] + t * rect[3]
@@ -84,6 +117,8 @@ class CropOverlay(Gtk.DrawingArea):
         cr.set_line_width(1.5)
         cr.rectangle(fx, fy, fw, fh)
         cr.stroke()
+        if self.straightening:
+            self._guides(cr, fx, fy, fw, fh)
         cr.set_source_rgba(1, 1, 1, 0.45)
         cr.set_line_width(0.75)
         for i in (1, 2):

@@ -357,6 +357,21 @@ static JsonNode *_tool_preview(JsonObject *args)
   return r;
 }
 
+static JsonNode *_json_text_or_err(char *json, char *err);
+
+static JsonNode *_tool_pick_white_balance(JsonObject *args)
+{
+  const int imgid = _arg_int(args, "imgid", 0);
+  if(imgid <= 0 || !args || !json_object_has_member(args, "x") || !json_object_has_member(args, "y"))
+    return _text_result("pick_white_balance: imgid, x and y are required", TRUE);
+  const double x = json_object_get_double_member(args, "x"), y = json_object_get_double_member(args, "y");
+  if(!(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0))
+    return _text_result("pick_white_balance: x and y are fractions of the picture, 0 to 1", TRUE);
+  char *err = NULL;
+  char *json = dt_bridge_pick_white_balance_json(imgid, x, y, _arg_array(args, "stack"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_image_stats(JsonObject *args)
 {
   const char *path; int imgid, w, h, he; gboolean dtm; JsonArray *stack;
@@ -881,6 +896,7 @@ static const mcp_handler_t _handlers[] = {
   { "commit_edit",      _tool_commit_edit },
   { "auto_settings",    _tool_auto_settings },
   { "preview",          _tool_preview },
+  { "pick_white_balance", _tool_pick_white_balance },
   { "image_stats",      _tool_image_stats },
   { "list_images",      _tool_list_images },
   { "get_history",      _tool_get_history },
@@ -1071,7 +1087,7 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
       // must see the library as it really is
       // (these never list the library, so they leave the preview's pipeline alone: a thumbnail, a history read or the
       // save that follows a slider move would otherwise cost the next move a rebuild)
-      if(g_strcmp0(name, "preview") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "auto_settings") && g_strcmp0(name, "get_history")
+      if(g_strcmp0(name, "preview") && g_strcmp0(name, "pick_white_balance") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "auto_settings") && g_strcmp0(name, "get_history")
          && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
         dt_bridge_preview_release();
       JsonNode *answer = _handlers[i].fn(arguments);

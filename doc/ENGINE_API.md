@@ -113,6 +113,17 @@ A small PNG of a library image for grids and lists. Cached on disk by image, siz
 | `size` | integer | no | longest side in pixels, 16 to 1024, default 256 (with quick: 64 to 2048, default 1600) |
 | `quick` | boolean | no | answer with the preview the camera stored in the file, unedited and up to 2048 px, whatever the photo's edits: a quick stand-in to show while a render is made. Not cached by the tool; darktable keeps it |
 
+### `pick_white_balance`
+
+The white balance that turns one point of a photo grey (an eyedropper): returns rel_temperature and rel_tint for channelmixerrgb. x and y are fractions of the previewed picture's width and height; stack is the edit as previewed. Nothing is saved.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `stack` | array of object | no |  |
+
 ### `preview`
 
 Render a library image with a stack of edits applied on top of its current history, without keeping anything: the stack goes to a throwaway duplicate, so the image, its history and its sidecar are untouched. Built for slider dragging. If newer preview requests for the same image are already queued, this one is skipped and answered with `cancelled: true`, so a client can send every slider tick and only the newest is rendered. Use render to commit an edit.

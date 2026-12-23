@@ -10,7 +10,7 @@ struct ShortcutsSheet: View {
         ("Library", [("⌘A", "Select all"), ("⇧⌘A", "Select none"), ("⌘I", "Invert the selection"), ("⌫", "Remove, or move to the Trash"), ("B", "Add to the Quick Collection"),
                      ("N", "Survey the selected photos"), ("⇧⌘C / ⇧⌘V", "Copy / paste settings"), ("⌃⌘F", "Full screen")]),
         ("Editor", [("Esc", "Back to the library"), ("← →", "Previous / next photo"), ("Scroll", "Zoom in and out"),
-                    ("⌘Z / ⇧⌘Z", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("J", "Show clipping"),
+                    ("⌘Z / ⇧⌘Z", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("W", "White balance eyedropper"), ("J", "Show clipping"),
                     ("\\", "Before and after"), ("I", "Photo information"), ("⌘U", "Auto tone")]),
     ]
 

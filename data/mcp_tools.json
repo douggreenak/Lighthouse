@@ -241,6 +241,35 @@
     }
   },
   {
+    "name": "pick_white_balance",
+    "description": "The white balance that turns one point of a photo grey (an eyedropper): returns rel_temperature and rel_tint for channelmixerrgb. x and y are fractions of the previewed picture's width and height; stack is the edit as previewed. Nothing is saved.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "stack": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "imgid",
+        "x",
+        "y"
+      ]
+    }
+  },
+  {
     "name": "preview",
     "description": "Render a library image with a stack of edits applied on top of its current history, without keeping anything: the stack goes to a throwaway duplicate, so the image, its history and its sidecar are untouched. Built for slider dragging. If newer preview requests for the same image are already queued, this one is skipped and answered with `cancelled: true`, so a client can send every slider tick and only the newest is rendered. Use render to commit an edit.",
     "inputSchema": {

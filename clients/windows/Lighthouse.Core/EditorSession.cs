@@ -306,6 +306,21 @@ public sealed class EditorSession
     }
 
     /// <summary>Set several sliders at once (the Auto button); one undo step.</summary>
+    /// <summary>Set Temp and Tint so that the point at these fractions of the picture comes out grey.</summary>
+    public async Task PickWhiteBalanceAsync(double x, double y)
+    {
+        try
+        {
+            var r = await _engine.CallAsync("pick_white_balance",
+                new JsonObject { ["imgid"] = ImgId, ["x"] = x, ["y"] = y, ["stack"] = FullStack() });
+            if (r.IsError || r.Json is not JsonObject found) { Status?.Invoke(r.IsError ? r.Text : "Could not read the white balance there"); return; }
+            var set = new Dictionary<string, double>();
+            foreach (var kv in found) if (kv.Value is not null) set["channelmixerrgb." + kv.Key] = kv.Value.GetValue<double>();
+            ApplyValues(set);
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); }
+    }
+
     public void ApplyValues(IReadOnlyDictionary<string, double> values)
     {
         Checkpoint();

@@ -43,8 +43,9 @@ public sealed partial class EditorView : UserControl
     public EditorView(MainWindow host, EngineClient engine, PhotoItem photo)
     {
         InitializeComponent();
+        TurnsWithWheel(CropAngle);
         // on the picture's container, so that it works with the crop, mask or spot tool lying over the photo
-        ((FrameworkElement)Scroller.Parent).AddHandler(PointerPressedEvent, new PointerEventHandler(OnMiddlePress), true);
+        Stage.AddHandler(PointerPressedEvent, new PointerEventHandler(OnMiddlePress), true);
         _host = host;
         _engine = engine;
         Photo = photo;
@@ -790,15 +791,17 @@ public sealed partial class EditorView : UserControl
         slider.ValueChanged += (_, e) =>
         {
             // a small magnet: dragging near the default lands on it (not for the keys, whose steps are small)
-            if (held && e.NewValue != p.Neutral && Math.Abs(e.NewValue - p.Neutral) < (p.Hi - p.Lo) * 0.012) { slider.Value = p.Neutral; return; }
+            if (held && p.Key != "ashift.rotation" && e.NewValue != p.Neutral && Math.Abs(e.NewValue - p.Neutral) < (p.Hi - p.Lo) * 0.012) { slider.Value = p.Neutral; return; }
             value.Text = p.Show(e.NewValue);
             var edited = !p.IsNeutral(e.NewValue);
             reset.Opacity = edited ? 1 : 0;
             reset.IsEnabled = edited;
             if (!_applying) _session.SetValue(p.Key, e.NewValue);
+            if (!_applying && p.Key == "ashift.rotation") Straighten();
             UpdateDots();
         };
         name.DoubleTapped += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
+        if (p.Key == "ashift.rotation") TurnsWithWheel(slider);
         // a slider keeps the focus after a drag, which would take the arrow keys from picture navigation
         slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => Focus(FocusState.Programmatic)), true);
         _sliders[p.Key] = (slider, value, p);
@@ -872,6 +875,23 @@ public sealed partial class EditorView : UserControl
         const string key = "colorbalancergb.saturation_global";
         var now = _session.Values.TryGetValue(key, out var v) ? v : 0;
         _session.ApplyValues(new Dictionary<string, double> { [key] = now == -100 ? 0 : -100 });
+    }
+
+    private void OnPickWhiteBalance(object sender, RoutedEventArgs e)
+    {
+        if (WbButton.IsChecked != true) return;
+        if (_session.CropActive) SetCropping(false);
+        StatusText.Text = "Click something in the photo that should be grey or white";
+    }
+
+    private async void OnPicturePressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (WbButton.IsChecked != true || Picture.ActualWidth <= 0 || Picture.ActualHeight <= 0) return;
+        // the image element is exactly as large as the picture shown in it
+        var p = e.GetCurrentPoint(Picture).Position;
+        e.Handled = true;
+        WbButton.IsChecked = false;
+        await _session.PickWhiteBalanceAsync(Math.Clamp(p.X / Picture.ActualWidth, 0, 1), Math.Clamp(p.Y / Picture.ActualHeight, 0, 1));
     }
 
     private async void OnMergeSettings(object sender, RoutedEventArgs e) => await _host.EditMergeAsync(Photo);
@@ -1101,6 +1121,11 @@ public sealed partial class EditorView : UserControl
         MaskCanvas.Children.Clear();
         MaskCanvas.Width = Scroller.ActualWidth;
         MaskCanvas.Height = Scroller.ActualHeight;
+        if (_straightening && !_session.CropActive && !_session.Zoomed && _pixelWidth > 0)     // the panel's Angle
+        {
+            var whole = MaskRect();
+            DrawGuides(MaskCanvas, whole.X, whole.Y, whole.W, whole.H);
+        }
         if (!_session.Zoomed && _pixelWidth > 0) DrawSpots(MaskRect());
         if (ShownMask is not { } a || _pixelWidth <= 0) return;
         var r = MaskRect();
@@ -1438,17 +1463,66 @@ public sealed partial class EditorView : UserControl
         {
             _cropSync = true;
             CropAngle.Value = _session.Values.GetValueOrDefault("ashift.rotation");
-            CropAngleText.Text = $"{CropAngle.Value:F1}°";
+            CropAngleText.Text = $"{CropAngle.Value:F2}°";
             _cropSync = false;
         }
         DrawMask();
+    }
+
+    // the mouse wheel moves one slider only, the Angle: up raises it, a notch is 0.05 degrees (0.5 with Shift)
+    private void TurnsWithWheel(Slider slider)
+    {
+        slider.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+        {
+            var notches = e.GetCurrentPoint(slider).Properties.MouseWheelDelta / 120.0;
+            if (notches == 0) return;
+            var step = (e.KeyModifiers & Windows.System.VirtualKeyModifiers.Shift) != 0 ? 0.5 : 0.05;
+            slider.Value = Math.Clamp(Math.Round(slider.Value + notches * step, 3), slider.Minimum, slider.Maximum);
+            e.Handled = true;      // the panel must not scroll as well
+        }), true);
+    }
+
+    // lines to level the horizon against, while the photo turns and for a moment after
+    private bool _straightening;
+    private DispatcherTimer? _straightenTimer;
+
+    private void Straighten()
+    {
+        if (_straightenTimer is null)
+        {
+            _straightenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            _straightenTimer.Tick += (_, _) => { _straightenTimer.Stop(); _straightening = false; DrawMask(); };
+        }
+        _straightening = true;
+        _straightenTimer.Stop();
+        _straightenTimer.Start();
+        DrawMask();
+    }
+
+    // square cells across the box, centred, each line light on dark so that it shows on any sky
+    private static void DrawGuides(Canvas canvas, double x, double y, double w, double h)
+    {
+        var cell = Math.Max(w, h) / 14;
+        if (cell <= 1) return;
+        foreach (var (width, color) in new[] { (2.0, Color.FromArgb(90, 0, 0, 0)), (0.8, Color.FromArgb(190, 255, 255, 255)) })
+        {
+            var brush = new SolidColorBrush(color);
+            void Line(double x1, double y1, double x2, double y2) => canvas.Children.Add(
+                new Microsoft.UI.Xaml.Shapes.Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = brush, StrokeThickness = width, IsHitTestVisible = false });
+            for (var i = -14; i <= 14; i++)
+            {
+                double gx = x + w / 2 + i * cell, gy = y + h / 2 + i * cell;
+                if (gx > x && gx < x + w) Line(gx, y, gx, y + h);
+                if (gy > y && gy < y + h) Line(x, gy, x + w, gy);
+            }
+        }
     }
 
     private void OnCropDone(object sender, RoutedEventArgs e) => SetCropping(false);
 
     private void OnCropAngle(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        CropAngleText.Text = $"{e.NewValue:F1}°";
+        CropAngleText.Text = $"{e.NewValue:F2}°";
         if (!_cropSync && _sliders.TryGetValue("ashift.rotation", out var s)) s.Slider.Value = e.NewValue;
     }
 
@@ -1538,6 +1612,7 @@ public sealed partial class EditorView : UserControl
         var border = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = fw, Height = fh, Stroke = white, StrokeThickness = 1.5, IsHitTestVisible = false };
         Canvas.SetLeft(border, fx); Canvas.SetTop(border, fy);
         CropCanvas.Children.Add(border);
+        if (_straightening) DrawGuides(CropCanvas, fx, fy, fw, fh);
         for (var i = 1; i <= 2; i++)
         {
             CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = fx + fw * i / 3, Y1 = fy, X2 = fx + fw * i / 3, Y2 = fy + fh, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });

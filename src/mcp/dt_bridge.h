@@ -95,6 +95,11 @@ void dt_bridge_preview_set_jpeg_quality(int q);
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);
 
+/** the white balance that turns the point (x, y) of the preview, as fractions of its width and height, grey:
+    {"rel_temperature":K,"rel_tint":t}, the values of the clients' two sliders. `stack` is the edit as it is
+    shown; nothing is saved. NULL with `err` set for a point too dark or blown out to tell */
+char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *stack_jsonarray, char **err);
+
 /** a number that changes whenever another connection or process writes the library
     database (sqlite's data_version); 0 if it cannot be read. writes made through this
     engine do not change it, so a change between two calls is somebody else's edit */
