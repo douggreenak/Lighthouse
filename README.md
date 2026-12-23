@@ -2,6 +2,8 @@
 
 # Lighthouse
 
+[![CI](https://github.com/douggreenak/Lighthouse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/douggreenak/Lighthouse/actions/workflows/ci.yml)
+
 Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-destructive raw editor, aimed at people who want a Lightroom Classic style workflow without a subscription. It is licensed under the GPLv3 and is not affiliated with, or endorsed by, Adobe.
 
 ![Lighthouse for macOS, editing](doc/screenshots/mac_native_editor.jpg)
