@@ -101,12 +101,14 @@ final class LibraryModel {
     @ObservationIgnored weak var activeEditor: EditorModel?
     var opened: Photo? {                 // the photo in the viewer, if any
         didSet {
+            if let old = oldValue, old.id != opened?.id { previousPhoto = old }
             // the builder only runs while no photo is open: the engine does one thing at a time, and a slider matters more
             if opened == nil { startViewBuild() } else { buildTask?.cancel() }
         }
     }
     /// Auto sync: edits to any photo of this group are applied to the others.
     var syncGroup: [Photo] = []
+    var previousPhoto: Photo?            // the photo the viewer showed before this one
     var survey: [Photo]?                 // the photos being compared, if any
     var showMap = false                  // the map sheet
     var showCompanion = false            // the tablet companion sheet
@@ -1166,6 +1168,7 @@ final class LibraryModel {
 
     /// Start an export and return at once: the window stays usable while it runs.
     func startExport(_ photos: [Photo], options: ExportOptions) {
+        rememberExport(options)
         Task { await export(photos, options: options) }
     }
 

@@ -116,3 +116,46 @@ public enum CropMath {
         return nil
     }
 }
+
+/// The guides inside the crop frame (O goes round them), and the frame turned from landscape to portrait.
+public enum CropGuides {
+    public static let names = ["thirds", "golden", "diagonal", "grid", "none"]
+
+    /// The lines of a guide inside a box, as (x1, y1, x2, y2).
+    public static func lines(_ kind: String, x: Double, y: Double, width w: Double, height h: Double) -> [(Double, Double, Double, Double)] {
+        switch kind {
+        case "thirds", "golden":
+            let cuts = kind == "thirds" ? [1.0 / 3, 2.0 / 3] : [0.382, 0.618]
+            return cuts.map { (x + w * $0, y, x + w * $0, y + h) } + cuts.map { (x, y + h * $0, x + w, y + h * $0) }
+        case "diagonal":
+            let d = min(w, h)
+            return [(x, y, x + d, y + d), (x + w, y, x + w - d, y + d), (x, y + h, x + d, y + h - d), (x + w, y + h, x + w - d, y + h - d)]
+        case "grid":
+            let cell = max(w, h) / 8
+            var out: [(Double, Double, Double, Double)] = []
+            for i in 1..<8 where Double(i) * cell < w - 0.5 { out.append((x + Double(i) * cell, y, x + Double(i) * cell, y + h)) }
+            for i in 1..<8 where Double(i) * cell < h - 0.5 { out.append((x, y + Double(i) * cell, x + w, y + Double(i) * cell)) }
+            return out
+        default:
+            return []
+        }
+    }
+
+    /// The frame turned about its middle, as large as still fits a picture of `width` x `height` pixels.
+    public static func turned(_ c: CropRect, width: Double, height: Double) -> CropRect {
+        var w = (c.b - c.t) * height, h = (c.r - c.l) * width
+        guard w > 0, h > 0 else { return c }
+        let scale = min(1, width / w, height / h)
+        w = w * scale / width
+        h = h * scale / height
+        let cx = min(max((c.l + c.r) / 2, w / 2), 1 - w / 2), cy = min(max((c.t + c.b) / 2, h / 2), 1 - h / 2)
+        return CropRect(l: cx - w / 2, t: cy - h / 2, r: cx + w / 2, b: cy + h / 2)
+    }
+
+    /// The size left of a picture turned by `degrees` and trimmed to its own shape (what the engine does).
+    public static func trimmed(width: Double, height: Double, degrees: Double) -> (width: Double, height: Double) {
+        let c = abs(cos(degrees * .pi / 180)), s = abs(sin(degrees * .pi / 180))
+        let k = min(width / (width * c + height * s), height / (width * s + height * c))
+        return (width * k, height * k)
+    }
+}

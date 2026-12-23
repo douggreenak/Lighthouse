@@ -767,10 +767,33 @@ final class EditorModel {
 
     /// Landscape becomes portrait and the other way round.
     func swapCropShape() {
-        guard let a = cropAspect else { return }
+        guard let size = framePixels else { return }
         checkpoint()
-        cropAspect = 1 / a
-        if let n = cropShape { setCrop(CropMath.fit(aspect: n, around: cropRect)) }
+        if let a = cropAspect { cropAspect = 1 / a }
+        setCrop(CropGuides.turned(cropRect, width: size.width, height: size.height))
+    }
+
+    /// The whole picture as the crop tool shows it: turned upright, and trimmed by the angle.
+    var framePixels: (width: Double, height: Double)? {
+        guard let i = info, i.width > 0, i.height > 0, displayedAspect.height > 0 else { return nil }
+        let big = Double(max(i.width, i.height)), small = Double(min(i.width, i.height))
+        let wide = displayedAspect.width >= displayedAspect.height
+        return CropGuides.trimmed(width: wide ? big : small, height: wide ? small : big, degrees: cell("ashift.rotation").value)
+    }
+
+    var cropSizeText: String {
+        guard let s = framePixels else { return "" }
+        return "\(Int((s.width * cropRect.width).rounded())) × \(Int((s.height * cropRect.height).rounded()))"
+    }
+
+    var cropGuide = UserDefaults.standard.string(forKey: "cropGuide") ?? CropGuides.names[0] {
+        didSet { UserDefaults.standard.set(cropGuide, forKey: "cropGuide") }
+    }
+
+    func nextCropGuide() {
+        let i = CropGuides.names.firstIndex(of: cropGuide) ?? 0
+        cropGuide = CropGuides.names[(i + 1) % CropGuides.names.count]
+        status = "Crop guide: \(cropGuide)"
     }
 
     func resetCrop() {

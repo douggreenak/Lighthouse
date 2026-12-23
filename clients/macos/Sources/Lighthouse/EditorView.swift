@@ -40,6 +40,7 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if model.cropping { CropBar(model: model).padding(.vertical, 8) }     // above the photo, not over it
             ZStack(alignment: .bottom) {
                 canvas
                 if let tool {
@@ -48,8 +49,7 @@ struct EditorView: View {
                         .padding(14)
                         .transition(.opacity)
                 }
-                if model.cropping { CropBar(model: model).frame(maxHeight: .infinity, alignment: .top).padding(.top, 12) }
-                else { RatingBar(photo: photo).padding(.bottom, 14) }
+                if !model.cropping { RatingBar(photo: photo).padding(.bottom, 14) }
             }
             Filmstrip(current: photo, onOpen: onOpen)
         }
@@ -133,18 +133,34 @@ struct EditorView: View {
             return .handled
         case .leftArrow, .upArrow: stepPhoto(-1, repeating: press.phase == .repeat); return .handled
         case .rightArrow, .downArrow: stepPhoto(1, repeating: press.phase == .repeat); return .handled
+        case .home, .end:
+            let strip = library.filmstrip
+            if let p = press.key == .home ? strip.first : strip.last { onOpen(p) }
+            return .handled
         default: break
         }
-        guard press.modifiers.isEmpty else { return .ignored }
+        // Caps Lock turns on auto advance, so it must not stop the keys from working
+        guard press.modifiers.subtracting([.capsLock, .numericPad]).isEmpty else { return .ignored }
+        if model.cropping {          // X is Reject everywhere else
+            switch press.characters.lowercased() {
+            case "x": model.swapCropShape(); return .handled
+            case "o": model.nextCropGuide(); return .handled
+            default: break
+            }
+        }
         switch press.characters {
         case "\\": model.showBefore.toggle(); return .handled
         case "j", "J": model.showClipping.toggle(); return .handled
         case "z", "Z": model.zoom100.toggle(); return .handled
-        case "c", "C": model.cropping.toggle(); return .handled
+        case "c", "C", "r", "R": model.cropping.toggle(); return .handled
+        case "l", "L": library.lightsOut(); return .handled
         case "w", "W": model.pickingWhite.toggle(); return .handled
         case "+", "=": model.zoomBy(1); return .handled
         case "-": model.zoomBy(-1); return .handled
-        default: return library.handleRatingKey(press.characters, for: [photo]) ? .handled : .ignored
+        default:
+            guard library.handleRatingKey(press.characters, for: [photo]) else { return .ignored }
+            library.advance(after: [photo])
+            return .handled
         }
     }
 
@@ -183,6 +199,18 @@ struct EditorView: View {
                 }
                 .help(t.title)
             }
+        }
+        ToolbarItemGroup {
+            Menu {
+                ForEach(LibraryModel.transforms, id: \.op) { t in
+                    Button(t.title) { Task { await library.transform(t.op, [model.photo]) } }
+                }
+            } label: { Label("Rotate and Flip", systemImage: "rotate.right") }
+                .help("Rotate and flip")
+            Button("Previous") { Task { await library.applyPrevious() } }
+                .help("Apply the settings of the photo you edited before this one (⌥⌘V)")
+            Button("Sync") { Task { await library.syncSettings() } }
+                .help("Put this photo's settings on the other selected photos (⇧⌘S)")
         }
         ToolbarItemGroup {
             Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }

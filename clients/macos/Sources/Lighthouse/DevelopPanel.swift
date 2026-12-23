@@ -93,6 +93,9 @@ struct DevelopPanel: View {
             VStack(alignment: .leading, spacing: 0) {
                 HistogramHost(model: model)
                     .frame(height: 96)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.showClipping.toggle() }
+                    .help("Click to show or hide clipping")
                     .padding(.horizontal, 16).padding(.top, 12)
                 InfoHost(model: model)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)

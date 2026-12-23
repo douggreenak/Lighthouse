@@ -258,3 +258,22 @@ public enum Updater {
         return p.terminationStatus
     }
 }
+
+/// Release notes for the update window: markdown made readable, and cut where the install steps start (the user is
+/// already running the app).
+public func plainNotes(_ text: String, limit: Int = 900) -> String {
+    var out: [String] = []
+    for line in text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+        var s = line.trimmingCharacters(in: .whitespaces)
+        if s.range(of: #"^#{1,6}\s*(install|how to install)"#, options: [.regularExpression, .caseInsensitive]) != nil { break }
+        s = s.replacingOccurrences(of: #"^#{1,6}\s*"#, with: "", options: .regularExpression)
+        if s.lowercased() == "what's new" { continue }
+        s = s.replacingOccurrences(of: #"^[-*]\s+"#, with: "\u{2022} ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\*\*([^*]+)\*\*"#, with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
+        if s.isEmpty && (out.last?.isEmpty ?? true) { continue }
+        out.append(s)
+    }
+    let joined = out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    return joined.count > limit ? String(joined.prefix(limit)) + "…" : joined
+}

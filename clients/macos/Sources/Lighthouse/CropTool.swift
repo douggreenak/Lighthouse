@@ -23,10 +23,8 @@ struct CropOverlay: View {
                         ctx.stroke(Path(f), with: .color(.white), lineWidth: 1.5)
                         if model.straightening { drawStraightenGuides(ctx, f) }
                         var grid = Path()
-                        for i in 1...2 {
-                            let x = f.minX + f.width * CGFloat(i) / 3, y = f.minY + f.height * CGFloat(i) / 3
-                            grid.move(to: CGPoint(x: x, y: f.minY)); grid.addLine(to: CGPoint(x: x, y: f.maxY))
-                            grid.move(to: CGPoint(x: f.minX, y: y)); grid.addLine(to: CGPoint(x: f.maxX, y: y))
+                        for l in CropGuides.lines(model.cropGuide, x: f.minX, y: f.minY, width: f.width, height: f.height) {
+                            grid.move(to: CGPoint(x: l.0, y: l.1)); grid.addLine(to: CGPoint(x: l.2, y: l.3))
                         }
                         ctx.stroke(grid, with: .color(.white.opacity(0.45)), lineWidth: 0.75)
                         for (hx, hy, big) in handles(f) {
@@ -92,10 +90,15 @@ struct CropBar: View {
                 .menuStyle(.borderlessButton).fixedSize()
                 .help("The shape the crop keeps while you drag it")
             Button { model.swapCropShape() } label: { Image(systemName: "rectangle.portrait.rotate") }
-                .buttonStyle(.borderless).disabled(model.cropAspect == nil)
-                .help("Turn the crop from landscape to portrait and back")
+                .buttonStyle(.borderless)
+                .help("Turn the crop from landscape to portrait and back (X)")
+            Button { model.nextCropGuide() } label: { Image(systemName: "grid") }
+                .buttonStyle(.borderless).help("Thirds, golden ratio, diagonals, grid or nothing (O)")
+                .accessibilityLabel("Crop guides")
             Divider().frame(height: 22)
             DevSlider(param: angle, model: model).frame(width: 230)
+            Text(model.cropSizeText).monospacedDigit().foregroundStyle(.secondary)
+                .help("The size of the cropped photo in pixels")
             Divider().frame(height: 22)
             Button("Reset") { model.resetCrop() }.buttonStyle(.borderless)
                 .help("Put the whole photo back and straighten it")

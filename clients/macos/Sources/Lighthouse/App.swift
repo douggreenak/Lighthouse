@@ -149,6 +149,22 @@ struct LighthouseApp: App {
                     Button("None") { lib.clearLabels(for: lib.contextPhotos) }
                 }
                 Divider()
+                Button("Rotate Left") { Task { await lib.transform("rotate_left", lib.contextPhotos) } }
+                    .keyboardShortcut("[", modifiers: .command)
+                Button("Rotate Right") { Task { await lib.transform("rotate_right", lib.contextPhotos) } }
+                    .keyboardShortcut("]", modifiers: .command)
+                Button("Flip Horizontally") { Task { await lib.transform("flip_horizontal", lib.contextPhotos) } }
+                Button("Flip Vertically") { Task { await lib.transform("flip_vertical", lib.contextPhotos) } }
+                Divider()
+                Button("Apply Previous Settings") { Task { await lib.applyPrevious() } }
+                    .keyboardShortcut("v", modifiers: [.command, .option])
+                Button("Sync Settings to Selection") { Task { await lib.syncSettings() } }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Export Again") { lib.exportAgain() }
+                    .keyboardShortcut("e", modifiers: [.command, .option])
+                Button("Lights Out (L)") { lib.lightsOut() }
+                Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
+                Divider()
                 Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }

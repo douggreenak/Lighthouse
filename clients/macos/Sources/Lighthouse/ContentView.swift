@@ -329,19 +329,28 @@ struct ContentView: View {
         }
         if press.modifiers == .command, press.characters == "z" { library.undoCull(); return .handled }
         if press.modifiers == .command, press.characters == "i" { library.invertSelection(); return .handled }
-        guard press.modifiers.isEmpty else { return .ignored }
+        guard press.modifiers.subtracting([.capsLock, .numericPad]).isEmpty else { return .ignored }
+        if press.characters.lowercased() == "l", !library.selectedPhotos.isEmpty { library.lightsOut(); return .handled }
         if press.characters == "b", !library.selectedPhotos.isEmpty {
             Task { await library.collect(library.selectedPhotos, LibraryModel.quickCollection) }
             return .handled
         }
         if press.characters == "e", let p = library.selectedPhotos.first { library.opened = p; return .handled }
         if press.characters == "n", library.selectedPhotos.count > 1 { library.survey = Array(library.selectedPhotos.prefix(8)); return .handled }
-        return library.handleRatingKey(press.characters, for: library.selectedPhotos) ? .handled : .ignored
+        let marked = library.selectedPhotos
+        guard library.handleRatingKey(press.characters, for: marked) else { return .ignored }
+        library.advance(after: marked)
+        return .handled
     }
 
     @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
         let t = targets(for: photo)
         Button("Open") { library.opened = photo }
+        Menu("Rotate and Flip") {
+            ForEach(LibraryModel.transforms, id: \.op) { tr in
+                Button(tr.title) { Task { await library.transform(tr.op, t) } }
+            }
+        }
         Divider()
         Menu("Rating") {
             ForEach(0...5, id: \.self) { n in
