@@ -10,6 +10,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))

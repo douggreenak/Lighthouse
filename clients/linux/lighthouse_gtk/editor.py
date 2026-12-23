@@ -1,6 +1,7 @@
 """Single-image viewer with the develop panels."""
 import copy
 import io
+import math
 import os
 import threading
 import time
@@ -63,6 +64,19 @@ POPOUT_SECTIONS = {"hsl": ("Color mixer", "color-select-symbolic"),
                    "grading": ("Color grading", "applications-graphics-symbolic")}
 
 
+def _tool_row():
+    """A row of buttons that wraps onto more lines in a narrow window; `pack_start` adds one, as on a title bar."""
+    if hasattr(Adw, "WrapBox"):
+        row = Adw.WrapBox(child_spacing=6, line_spacing=6)
+    else:
+        row = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=6, row_spacing=6, max_children_per_line=40)
+    for side in ("start", "end"):
+        getattr(row, "set_margin_" + side)(8)
+    row.set_margin_bottom(6)
+    row.pack_start = row.append
+    return row
+
+
 class EditorPage(Gtk.Box):
     def __init__(self, window, photo):
         name = photo.path.rsplit("/", 1)[-1]
@@ -118,11 +132,13 @@ class EditorPage(Gtk.Box):
         header.pack_start(back)
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
+        # the tools have a row of their own that wraps: in the title bar they made the window wider than a laptop's screen
+        tools = _tool_row()
         self.reset_btn = Gtk.Button(label="Reset", tooltip_text="Put every setting of this photo back to its default (can be undone)")
         self.reset_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Reset photo"])
         self.reset_btn.connect("clicked", lambda _b: self.reset_photo())
-        header.pack_start(self.reset_btn)
-        header.pack_start(companion.qr_button(window))
+        tools.pack_start(self.reset_btn)
+        tools.pack_start(companion.qr_button(window))
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
         scalekeys.handler = self.step_photo
@@ -132,10 +148,10 @@ class EditorPage(Gtk.Box):
         self._zoom_tick = 0
         self.img_w = self.img_h = 0
         self.long_edge = 0              # the photo's own long edge, once known
-        self._build_presets(header)
+        self._build_presets(tools)
         self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
         self.auto_btn.connect("clicked", lambda _b: self._auto())
-        header.pack_start(self.auto_btn)
+        tools.pack_start(self.auto_btn)
         # merge the photos selected in the filmstrip below (Ctrl+click each, or Shift+click a range)
         for label, mode, tip in (("HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
                                                 "(Ctrl+click each bracketed shot below, then press this)"),
@@ -143,20 +159,20 @@ class EditorPage(Gtk.Box):
                                                       "(Ctrl+click each one below, in order, then press this)")):
             b = Gtk.Button(label=label, tooltip_text=tip)
             b.connect("clicked", lambda _b, m=mode: self.window.merge_selected(m))
-            header.pack_start(b)
+            tools.pack_start(b)
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
-        header.pack_start(self.zoom_btn)
+        tools.pack_start(self.zoom_btn)
         self._last_png = self._before_png = None
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
-        header.pack_start(self.before_btn)
+        tools.pack_start(self.before_btn)
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
-        header.pack_start(self.clip_btn)
+        tools.pack_start(self.clip_btn)
         self.crop_btn = Gtk.ToggleButton(label="Crop", tooltip_text="Crop and straighten on the picture (C)")
         self.crop_btn.connect("toggled", lambda b: self._set_cropping(b.get_active()))
-        header.pack_start(self.crop_btn)
+        tools.pack_start(self.crop_btn)
         crop_pop = Gtk.Popover()
         crop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         for name, ratio in ASPECTS:
@@ -164,7 +180,7 @@ class EditorPage(Gtk.Box):
             b.connect("clicked", lambda _b, r=ratio, p=crop_pop: (p.popdown(), self.crop_to(r)))
             crop_box.append(b)
         crop_pop.set_child(crop_box)
-        header.pack_start(Gtk.MenuButton(label="Crop shape", popover=crop_pop, tooltip_text="Crop to a shape, centered"))
+        tools.pack_start(Gtk.MenuButton(label="Crop shape", popover=crop_pop, tooltip_text="Crop to a shape, centered"))
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
@@ -240,11 +256,12 @@ class EditorPage(Gtk.Box):
         self.side.add_named(self._build_panel(), "edit")
         self.side.add_named(self._build_mask_side(), "mask")
         split.set_sidebar(self.side)
-        self._tool_buttons(header)
+        self._tool_buttons(tools)
         panel_btn.bind_property("active", split, "show-sidebar",
                                 GObject.BindingFlags.BIDIRECTIONAL)
         view = Adw.ToolbarView(content=split)
         view.add_top_bar(header)
+        view.add_top_bar(tools)
         view.set_vexpand(True)
         self.append(view)
         keys = Gtk.EventControllerKey()
@@ -1434,6 +1451,13 @@ class EditorPage(Gtk.Box):
         # a spike in the first or last bin (pure black or white) would flatten
         # everything else, so scale to the tallest of the rest
         peak = max(max(c[1:255]) for c in (hist.red, hist.green, hist.blue)) or hist.max_count
+        # a dark ground of its own: on the light theme's white card the overlaps, which add up to white, vanished
+        r = 9
+        for x, y, start in ((width - r, r, -math.pi / 2), (width - r, height - r, 0), (r, height - r, math.pi / 2), (r, r, math.pi)):
+            cr.arc(x, y, r, start, start + math.pi / 2)
+        cr.close_path()
+        cr.set_source_rgb(0.13, 0.13, 0.14)
+        cr.fill()
         cr.set_operator(cairo.OPERATOR_ADD)    # overlaps add up toward white, as in other editors
         for counts, rgb in ((hist.red, (0.95, 0.2, 0.2)), (hist.green, (0.2, 0.8, 0.3)),
                             (hist.blue, (0.25, 0.4, 1.0))):

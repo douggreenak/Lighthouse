@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 import urllib.error
 import urllib.request
 

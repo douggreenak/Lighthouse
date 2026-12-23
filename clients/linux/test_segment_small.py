@@ -7,6 +7,7 @@ usage: test_segment_small.py ENGINE_BINARY
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cairo  # noqa: E402

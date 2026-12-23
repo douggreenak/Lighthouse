@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk import projects as P  # noqa: E402

@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

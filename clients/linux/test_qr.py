@@ -8,6 +8,7 @@ usage: test_qr.py ENGINE_BINARY [IMAGE]
 import os
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.engine import Engine  # noqa: E402

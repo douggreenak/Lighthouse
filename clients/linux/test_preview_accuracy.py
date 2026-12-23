@@ -2,6 +2,7 @@
 identical pixel for pixel, and the JPEG preview (what the editor shows) must stay within JPEG rounding of it.
 Usage: test_preview_accuracy.py ENGINE IMAGE"""
 import os, shutil, sys, tempfile
+import tmpclean  # noqa: F401
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
 from lighthouse_gtk.engine import Engine
