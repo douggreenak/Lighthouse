@@ -491,7 +491,7 @@ public sealed partial class EditorView : UserControl
                     Content = new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
-                        Text = "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs a model file (a few hundred MB) downloaded once from GitHub.",
+                        Text = "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.",
                     },
                 };
                 if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
@@ -514,10 +514,13 @@ public sealed partial class EditorView : UserControl
         var args = new JsonObject { ["imgid"] = Photo.ImgId };
         if (mode == "sky") args["target"] = "sky";
         else args["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy });
+        if (mode == "remove") args["target"] = "outline";       // cloning over something works from its outline
         var r = await Working(() => _engine.CallAsync("segment", args));
         if (r.IsError) { StatusText.Text = $"Could not select the {mode}: " + r.Text; return; }
         if (mode == "remove") { await RemoveObjectAsync(JsonNode.Parse(r.Text)?["shape"]); return; }
-        if (LocalAdjustment.Subject(JsonNode.Parse(r.Text)?["shape"], _session.Locals) is not { } a)
+        var found = JsonNode.Parse(r.Text);
+        var shape = found?["matte"]?.GetValue<string>() is { } matte ? new JsonObject { ["type"] = "raster", ["matte"] = matte } : found?["shape"];
+        if (LocalAdjustment.Subject(shape, _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
         a.Invert = mode == "background";
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
@@ -666,7 +669,7 @@ public sealed partial class EditorView : UserControl
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
-        var title = (a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var title = (a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
@@ -674,7 +677,15 @@ public sealed partial class EditorView : UserControl
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
         head.Children.Add(remove);
         card.Children.Add(head);
-        if (a.Path)
+        if (a.Raster)
+        {
+            card.Children.Add(new TextBlock
+            {
+                Text = "What was selected, down to the pixel. Red on the photo until you move a slider, then only a line around it. Invert adjusts everything else.",
+                TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        }
+        else if (a.Path)
         {
             card.Children.Add(new TextBlock
             {
@@ -710,7 +721,7 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Width", 1, 100, 1, a.RadiusX * 100, v => a.RadiusX = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Height", 1, 100, 1, a.RadiusY * 100, v => a.RadiusY = v / 100, 0, "%"));
         }
-        if (!a.Brush && !a.Path)
+        if (!a.Brush && !a.Path && !a.Raster)
         {
             var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
@@ -1049,6 +1060,26 @@ public sealed partial class EditorView : UserControl
 
     private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
 
+    /// <summary>Precise selections as pictures to lay over the photo, each asked of the engine once.</summary>
+    private readonly Dictionary<(int Photo, string Matte, bool Invert, bool Edge), BitmapImage?> _mattes = new();
+
+    private async Task LoadMatteAsync((int Photo, string Matte, bool Invert, bool Edge) key)
+    {
+        _mattes[key] = null;
+        var res = await _engine.CallAsync("matte_preview", new JsonObject
+        {
+            ["imgid"] = key.Photo, ["matte"] = key.Matte, ["invert"] = key.Invert, ["edge"] = key.Edge, ["size"] = 1600,
+        });
+        if (res.IsError || res.ImageBytes is not { } png) return;
+        var picture = new BitmapImage();
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await stream.WriteAsync(png.AsBuffer());
+        stream.Seek(0);
+        await picture.SetSourceAsync(stream);
+        _mattes[key] = picture;
+        DrawMask();
+    }
+
     private void DrawMask()
     {
         DrawCrop();
@@ -1060,6 +1091,19 @@ public sealed partial class EditorView : UserControl
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
         var white = new SolidColorBrush(Colors.White);
+        if (a.Raster)
+        {
+            // red over what is selected while nothing is changed through it yet, afterwards only the line around it
+            var edge = a.Values.Any(kv => !DevelopTable.All.First(p => p.Key == kv.Key).IsNeutral(kv.Value));
+            var key = (Photo.ImgId, a.Matte, a.Invert, edge);
+            if (!_mattes.TryGetValue(key, out var picture)) { _ = LoadMatteAsync(key); return; }
+            if (picture is null) return;            // still on its way
+            var wash = new Microsoft.UI.Xaml.Controls.Image { Source = picture, Width = r.W, Height = r.H, Stretch = Stretch.Fill, Opacity = edge ? 0.9 : 0.45, IsHitTestVisible = false };
+            Canvas.SetLeft(wash, r.X);
+            Canvas.SetTop(wash, r.Y);
+            MaskCanvas.Children.Add(wash);
+            return;
+        }
         if (a.Path)
         {
             if (a.Nodes.Count < 3) return;
@@ -1365,6 +1409,7 @@ public sealed partial class EditorView : UserControl
         if (on && _session.Zoomed) SetZoom(false);
         CropButton.IsChecked = on;
         _session.SetCropActive(on);
+        _mattes.Clear();                        // drawn for the crop as it was
         CropCanvas.Visibility = CropBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (on)
         {

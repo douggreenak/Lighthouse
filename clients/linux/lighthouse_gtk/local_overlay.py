@@ -42,7 +42,7 @@ def ellipse_axes(rotation):
 
 def handles(shape, rect):
     """{name: (px, py)} for the points a user can grab."""
-    if shape["type"] in ("brush", "path"):
+    if shape["type"] in ("brush", "path", "raster"):
         return {}
     if shape["type"] == "gradient":
         ax, ay = _px(rect, *shape["anchor"])
@@ -104,7 +104,7 @@ def nudge(shape, dx, dy, resize=False, fine=False):
     and up and down grow or shrink it (a radial mask's radii; a gradient has no size, so up and down do nothing)."""
     out = {k: (list(v) if isinstance(v, list) else v) for k, v in shape.items()}
     kind = shape["type"]
-    if kind in ("brush", "path"):
+    if kind in ("brush", "path", "raster"):
         return out
     key = "anchor" if kind == "gradient" else "center"
     if resize:

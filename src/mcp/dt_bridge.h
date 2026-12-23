@@ -184,6 +184,11 @@ char *dt_bridge_list_locations_json(int film_roll);
 // local AI (dt_bridge_ai.c); each returns NULL with *err set when it cannot
 char *dt_bridge_ai_models_json(char **err);
 char *dt_bridge_ai_download_json(const char *model_id, char **err);
+/** the matte named `file` as it lies on the picture as edited, a see-through PNG of long edge `size` to draw over it */
+gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size, const gboolean invert,
+                                     const gboolean edge, uint8_t **png_out, size_t *png_len, char **err);
+/** a point of the view, as fractions of the sensor's picture */
+void dt_bridge_view_to_sensor(const int imgid, double *x, double *y);
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err);
 gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
                                 gboolean clear, char **err);

@@ -497,6 +497,23 @@ static JsonNode *_tool_segment(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_matte_preview(JsonObject *args)
+{
+  uint8_t *png = NULL;
+  size_t len = 0;
+  char *err = NULL;
+  if(!dt_bridge_matte_preview_png(_arg_int(args, "imgid", 0), _arg_string(args, "matte"), _arg_int(args, "size", 1024),
+                                  _arg_bool(args, "invert", FALSE), _arg_bool(args, "edge", FALSE), &png, &len, &err))
+  {
+    JsonNode *r = _text_result(err ? err : "matte_preview failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  JsonNode *r = _image_result(png, len, "image/png");
+  g_free(png);
+  return r;
+}
+
 static JsonNode *_tool_set_color_label(JsonObject *args)
 {
   char *err = NULL;
@@ -840,6 +857,7 @@ static const mcp_handler_t _handlers[] = {
   { "encode_params",    _tool_encode_params },
   { "render",           _tool_render },
   { "thumbnail",        _tool_thumbnail },
+  { "matte_preview",    _tool_matte_preview },
   { "view",             _tool_view },
   { "commit_edit",      _tool_commit_edit },
   { "auto_settings",    _tool_auto_settings },

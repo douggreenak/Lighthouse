@@ -1,5 +1,6 @@
 """Single-image viewer with the develop panels."""
 import copy
+import io
 import os
 import threading
 
@@ -213,6 +214,8 @@ class EditorPage(Gtk.Box):
         overlay.add_overlay(self._build_crop_bar())
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released,
                                      self._brush_resized)
+        self._mattes = {}
+        self.mask_view.matte = self._matte_picture
         overlay.add_overlay(self.mask_view)
         overlay.add_controller(self.mask_view.gesture)
         overlay.add_controller(self.mask_view.motion)
@@ -333,6 +336,7 @@ class EditorPage(Gtk.Box):
         if on and not self.masking:
             self._mask_start = (self._extras(), len(self._undo))      # what Cancel goes back to
         self.masking = on
+        self._mattes = {}                       # the crop may have changed since they were drawn
         self.side.set_visible_child_name("mask" if on else "edit")
         if on:
             self.panel_btn.set_active(True)
@@ -1591,6 +1595,26 @@ class EditorPage(Gtk.Box):
     def _spot_tool_toggled(self):
         self.mask_view.queue_draw()
         self.spot_view.queue_draw()
+
+    def _matte_picture(self, a, edge):
+        """A precise selection as a surface to lay over the photo, asked of the engine once; None until it is here."""
+        key = (self.photo.imgid, a.shape["matte"], a.invert, edge)
+        if key in self._mattes:
+            return self._mattes[key]
+        self._mattes[key] = None
+        fut = self.engine.call("matte_preview", imgid=key[0], matte=key[1], invert=key[2], edge=edge, size=1600)
+
+        def arrived(f):
+            try:
+                res = f.result()
+                if not res.is_error:
+                    self._mattes[key] = cairo.ImageSurface.create_from_png(io.BytesIO(res.image_bytes))
+                    self.mask_view.queue_draw()
+            except (EngineError, ValueError, TypeError, cairo.Error):
+                pass
+            return False
+        fut.add_done_callback(lambda f: GLib.idle_add(arrived, f))
+        return None
 
     def local_panel_adjustment(self):
         """The mask to draw on the picture while Masking is open: the selected local adjustment, zoomed or not."""

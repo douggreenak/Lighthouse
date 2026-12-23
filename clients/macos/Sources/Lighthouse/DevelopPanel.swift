@@ -432,13 +432,16 @@ struct LocalCard: View {
         if let a {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
+                    Text(a.kind == .raster ? "Selection \(k)" : a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
                     Spacer()
                     Button { model.removeLocal(k) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless).help("Remove this adjustment")
-                        .accessibilityLabel("Remove \(a.kind == .path ? "subject" : a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
+                        .accessibilityLabel("Remove \(a.kind == .raster ? "selection" : a.kind == .path ? "subject" : a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
                 }
-                if a.kind == .path {
+                if a.kind == .raster {
+                    Text("What was selected, down to the pixel. Red on the photo until you move a slider, then only a line around it. Invert adjusts everything else.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if a.kind == .path {
                     Text("The outline of the subject you clicked. Mask strength softens it; Invert adjusts everything else.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else if a.kind == .brush {

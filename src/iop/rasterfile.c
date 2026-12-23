@@ -34,6 +34,7 @@
 #include "common/interpolation.h"
 #include "common/fast_guided_filter.h"
 #include "common/dtdata.h"
+#include "common/file_location.h"
 #include "common/pfm.h"
 #include "common/ras2vect.h"
 #include "common/utility.h"
@@ -753,6 +754,14 @@ void commit_params(dt_iop_module_t *self,
   gchar *path = g_strndup(p->path, sizeof(p->path));
   gchar *file = g_strndup(p->file, sizeof(p->file));
   gchar *fullpath = g_build_filename(path, file, NULL);
+  if(path[0] && !g_path_is_absolute(path))
+  {
+    // relative to the configuration folder, so a library that moves keeps its mattes
+    char config[PATH_MAX] = { 0 };
+    dt_loc_get_user_config_dir(config, sizeof(config));
+    g_free(fullpath);
+    fullpath = g_build_filename(config, path, file, NULL);
+  }
   dt_strlcpy_to_fixed(d->filepath, fullpath, sizeof(d->filepath));
   g_free(fullpath);
   g_free(file);

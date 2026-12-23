@@ -24,6 +24,7 @@
 #include <png.h>
 #include <setjmp.h>
 #include "mcp/dt_bridge.h"
+#include "mcp/dt_bridge_matte.h"
 #include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
@@ -1359,6 +1360,42 @@ static float _feather_px(const dt_develop_t *dev)
   return _FEATHER_MAX * (float)MAX(MAX(w, h), 1000);
 }
 
+// the matte file a mask entry's shape names, or NULL; a bare name only, never a path
+static const char *_matte_name(JsonObject *s)
+{
+  const char *type = s && json_object_has_member(s, "type") ? json_object_get_string_member(s, "type") : NULL;
+  if(g_strcmp0(type, "raster") || !json_object_has_member(s, "matte")) return NULL;
+  const char *name = json_object_get_string_member(s, "matte");
+  return name && name[0] && name[0] != '.' && !strchr(name, '/') && !strchr(name, '\\') ? name : NULL;
+}
+
+// the "external raster masks" instance of `dev` that reads the matte `file`, made when there is none yet
+static dt_iop_module_t *_matte_instance(dt_develop_t *dev, const char *file)
+{
+  dt_iop_module_t *base = NULL, *unused = NULL;
+  for(GList *l = dev->iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *m = l->data;
+    if(!dt_iop_module_is(m, "rasterfile")) continue;
+    const char *have = m->get_p(m->params, "file");
+    if(!have) return NULL;
+    if(!strcmp(have, file) && m->enabled) return m;
+    if(m->multi_priority == 0) base = m;
+    if(!have[0]) unused = m;
+  }
+  dt_iop_module_t *mod = unused ? unused : (base ? dt_dev_module_duplicate(dev, base) : NULL);
+  if(!mod) return NULL;
+  dt_iop_reload_defaults(mod);
+  memcpy(mod->params, mod->default_params, mod->params_size);
+  char *path = mod->get_p(mod->params, "path"), *name = mod->get_p(mod->params, "file");
+  if(!path || !name) return NULL;
+  g_strlcpy(path, DT_MATTE_DIR, 2048);
+  g_strlcpy(name, file, 2048);
+  mod->enabled = TRUE;
+  dt_dev_add_history_item_ext(dev, mod, TRUE, TRUE);
+  return mod;
+}
+
 // give `mod` a drawn mask: {"shapes":[{"type":"gradient"|"ellipse",...}], "opacity":0-100, "invert":bool}
 // coordinates are fractions of the image (0..1)
 // `member` (a shape, or a group when `is_group`) joins `owner`'s list; the owner's marker folds it in with the others
@@ -1509,9 +1546,25 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
         form->points = g_list_append(form->points, pp);
       }
     }
+    else if(type && !strcmp(type, "raster"))
+    {
+      // a precise selection (from `segment`): the matte named here, through an "external raster masks" instance
+      const char *file = _matte_name(s);
+      char *full = file ? dt_matte_path(file) : NULL;
+      const gboolean there = full && g_file_test(full, G_FILE_TEST_EXISTS);
+      g_free(full);
+      dt_iop_module_t *source = there ? _matte_instance(dev, file) : NULL;
+      if(!source) { _seterr(err, "mask shape %u: the matte is not in this library", i); return FALSE; }
+      dt_masks_point_raster_t *rp = calloc(1, sizeof(*rp));
+      g_strlcpy(rp->source, "rasterfile", sizeof(rp->source));
+      rp->instance = source->multi_priority;
+      rp->id = BLEND_RASTER_ID;
+      form = dt_masks_create(DT_MASKS_RASTER);
+      form->points = g_list_append(NULL, rp);
+    }
     else
     {
-      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse', 'brush' or 'path'", i);
+      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse', 'brush', 'path' or 'raster'", i);
       return FALSE;
     }
     dt_masks_assign_unique_name(dev, form);
@@ -2699,6 +2752,16 @@ static void _instances_of(JsonArray *stack, char *out, const size_t len)
     JsonNode *en = json_array_get_element(stack, i);
     if(!JSON_NODE_HOLDS_OBJECT(en)) continue;
     JsonObject *o = json_node_get_object(en);
+    JsonObject *mask = json_object_has_member(o, "mask") ? json_object_get_object_member(o, "mask") : NULL;
+    JsonArray *shapes = mask && json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
+    for(guint k = 0; shapes && k < json_array_get_length(shapes); k++)
+    {
+      const char *file = _matte_name(json_array_get_object_element(shapes, k));
+      if(!file) continue;
+      char *name = g_strdup_printf("%.16s;", file);
+      if(g_list_find_custom(names, name, _by_name)) g_free(name);
+      else names = g_list_insert_sorted(names, name, _by_name);
+    }
     const int mp = json_object_has_member(o, "multi_priority") ? (int)json_object_get_int_member(o, "multi_priority") : 0;
     if(mp == 0 || !json_object_has_member(o, "operation")) continue;
     char *name = g_strdup_printf("%s:%d;", json_object_get_string_member(o, "operation"), mp);
@@ -2723,6 +2786,13 @@ static void _live_add_instances(JsonArray *stack)
     JsonNode *en = json_array_get_element(stack, i);
     if(!JSON_NODE_HOLDS_OBJECT(en)) continue;
     JsonObject *o = json_node_get_object(en);
+    JsonObject *mask = json_object_has_member(o, "mask") ? json_object_get_object_member(o, "mask") : NULL;
+    JsonArray *shapes = mask && json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
+    for(guint k = 0; shapes && k < json_array_get_length(shapes); k++)
+    {
+      const char *file = _matte_name(json_array_get_object_element(shapes, k));
+      if(file) _matte_instance(dev, file);
+    }
     const int mp = json_object_has_member(o, "multi_priority") ? (int)json_object_get_int_member(o, "multi_priority") : 0;
     if(mp <= 0 || !json_object_has_member(o, "operation")) continue;
     const char *op = json_object_get_string_member(o, "operation");
@@ -4690,6 +4760,24 @@ static void _collect_shapes(const GArray *rows, const int gid, const gboolean su
   }
 }
 
+// the matte file that instance `mp` of the raster file module read as of history step `num`
+static void _history_matte(sqlite3 *db, const int imgid, const int num, const int mp, char *out, const size_t len)
+{
+  out[0] = '\0';
+  sqlite3_stmt *st = NULL;
+  const char *q = "SELECT op_params FROM main.history WHERE imgid = ?1 AND num <= ?2 AND multi_priority = ?3"
+                  " AND operation = 'rasterfile' ORDER BY num DESC LIMIT 1";
+  if(sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK) return;
+  sqlite3_bind_int(st, 1, imgid);
+  sqlite3_bind_int(st, 2, num);
+  sqlite3_bind_int(st, 3, mp);
+  // the parameters start with the mode, then the folder and the file name (src/iop/rasterfile.c)
+  const size_t at = sizeof(int) + 2048;
+  if(sqlite3_step(st) == SQLITE_ROW && (size_t)sqlite3_column_bytes(st, 0) >= at + 2048)
+    g_strlcpy(out, (const char *)sqlite3_column_blob(st, 0) + at, len);
+  sqlite3_finalize(st);
+}
+
 // the drawn mask of a history step, as the shapes a stack entry's "mask" takes: the module's group from
 // its blend parameters, then each member shape from the step's saved forms. Only gradient and ellipse
 // shapes are described, which are the ones this API writes
@@ -4732,7 +4820,10 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       const gboolean ell = (r->type & DT_MASKS_ELLIPSE) && len >= sizeof(dt_masks_point_ellipse_t);
       const gboolean brush = (r->type & DT_MASKS_BRUSH) && len >= sizeof(dt_masks_point_brush_t);
       const gboolean path = (r->type & DT_MASKS_PATH) && len >= sizeof(dt_masks_point_path_t);
-      if(!grad && !ell && !brush && !path) continue;
+      char matte[256] = "";
+      if((r->type & DT_MASKS_RASTER) && len >= sizeof(dt_masks_point_raster_t))
+        _history_matte(db, imgid, num, ((const dt_masks_point_raster_t *)p)->instance, matte, sizeof(matte));
+      if(!grad && !ell && !brush && !path && !matte[0]) continue;
       if(!opened)
       {
         json_builder_set_member_name(b, "mask");
@@ -4754,7 +4845,13 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       }
       json_builder_begin_object(b);
       json_builder_set_member_name(b, "type");
-      if(grad)
+      if(matte[0])
+      {
+        json_builder_add_string_value(b, "raster");
+        json_builder_set_member_name(b, "matte");
+        json_builder_add_string_value(b, matte);
+      }
+      else if(grad)
       {
         dt_masks_point_gradient_t gv = *(const dt_masks_point_gradient_t *)p;
         if(conv) _frame_gradient(FALSE, gv.anchor, &gv.rotation);
@@ -4927,6 +5024,108 @@ static void _history_spots_json(sqlite3 *db, const int imgid, const int num, con
     sqlite3_finalize(st);
   }
   if(opened) json_builder_end_array(b);
+}
+
+// the matte as it lies on the picture as edited now (cropped, turned), for a client to draw over its view: red, as
+// solid as the selection is there, or with `edge` only the line around it
+gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size, const gboolean invert,
+                                     const gboolean edge, uint8_t **png_out, size_t *png_len, char **err)
+{
+  if(!_require_image(imgid, "matte_preview", err)) return FALSE;
+  if(!file || !file[0] || file[0] == '.' || strchr(file, '/') || strchr(file, '\\'))
+  {
+    _seterr(err, "matte_preview: give the matte's name");
+    return FALSE;
+  }
+  char *path = dt_matte_path(file);
+  cairo_surface_t *in = cairo_image_surface_create_from_png(path);
+  g_free(path);
+  if(cairo_surface_status(in) != CAIRO_STATUS_SUCCESS)
+  {
+    cairo_surface_destroy(in);
+    _seterr(err, "matte_preview: the matte is not in this library");
+    return FALSE;
+  }
+  const int iw = cairo_image_surface_get_width(in), ih = cairo_image_surface_get_height(in);
+  size = CLAMP(size, 64, 2048);
+  const gboolean conv = _frame_for_image(imgid);
+  const float vw = _frame.vw > 0 ? _frame.vw : iw, vh = _frame.vh > 0 ? _frame.vh : ih;
+  const int w = vw >= vh ? size : MAX(1, (int)(size * vw / vh)), h = vw >= vh ? MAX(1, (int)(size * vh / vw)) : size;
+  // where each point of a coarse grid on the view lies on the sensor's picture, and straight lines between
+  enum { GRID = 48 };
+  float grid[GRID + 1][GRID + 1][2];
+  for(int j = 0; j <= GRID; j++)
+    for(int i = 0; i <= GRID; i++)
+    {
+      float xy[2] = { (float)i / GRID, (float)j / GRID };
+      if(conv) _frame_pt(TRUE, xy);
+      grid[j][i][0] = xy[0];
+      grid[j][i][1] = xy[1];
+    }
+  cairo_surface_flush(in);
+  const unsigned char *src = cairo_image_surface_get_data(in);
+  const int sstride = cairo_image_surface_get_stride(in);
+  uint8_t *value = g_try_malloc((size_t)w * h);
+  if(!value)
+  {
+    cairo_surface_destroy(in);
+    _seterr(err, "matte_preview: out of memory");
+    return FALSE;
+  }
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const float gx = (x + 0.5f) / w * GRID, gy = (y + 0.5f) / h * GRID;
+      const int i = MIN((int)gx, GRID - 1), j = MIN((int)gy, GRID - 1);
+      const float ax = gx - i, ay = gy - j;
+      float at[2];
+      for(int c = 0; c < 2; c++)
+        at[c] = (1 - ay) * ((1 - ax) * grid[j][i][c] + ax * grid[j][i + 1][c])
+                + ay * ((1 - ax) * grid[j + 1][i][c] + ax * grid[j + 1][i + 1][c]);
+      const int sx = (int)(at[0] * iw), sy = (int)(at[1] * ih);
+      const uint32_t v = sx >= 0 && sy >= 0 && sx < iw && sy < ih ? ((const uint32_t *)(src + (size_t)sy * sstride))[sx] : 0;
+      const gboolean inside = sx >= 0 && sy >= 0 && sx < iw && sy < ih;
+      value[(size_t)y * w + x] = inside ? (invert ? 255 - (v & 0xff) : v & 0xff) : 0;
+    }
+  cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  const int dstride = cairo_image_surface_get_stride(out);
+  cairo_surface_flush(out);
+  unsigned char *dst = cairo_image_surface_get_data(out);
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      uint32_t a = value[(size_t)y * w + x];
+      if(edge)
+      {
+        // on the line: inside the selection with something outside it two pixels away
+        const gboolean on = a > 127
+                            && ((x >= 2 && value[(size_t)y * w + x - 2] <= 127) || (x + 2 < w && value[(size_t)y * w + x + 2] <= 127)
+                                || (y >= 2 && value[(size_t)(y - 2) * w + x] <= 127)
+                                || (y + 2 < h && value[(size_t)(y + 2) * w + x] <= 127));
+        a = on ? 255 : 0;
+      }
+      ((uint32_t *)(dst + (size_t)y * dstride))[x] = a << 24 | a << 16 | (a / 5) << 8 | a / 5;     // premultiplied red
+    }
+  g_free(value);
+  cairo_surface_mark_dirty(out);
+  GByteArray *buf = g_byte_array_new();
+  const gboolean ok = cairo_surface_write_to_png_stream(out, _png_writer, buf) == CAIRO_STATUS_SUCCESS;
+  cairo_surface_destroy(out);
+  cairo_surface_destroy(in);
+  if(!ok) { g_byte_array_free(buf, TRUE); _seterr(err, "PNG encoding failed"); return FALSE; }
+  *png_len = buf->len;
+  *png_out = g_byte_array_free(buf, FALSE);
+  return TRUE;
+}
+
+// a point given on the view, as fractions of the sensor's picture
+void dt_bridge_view_to_sensor(const int imgid, double *x, double *y)
+{
+  if(!_frame_for_image(imgid)) return;
+  float xy[2] = { (float)*x, (float)*y };
+  _frame_pt(TRUE, xy);
+  *x = xy[0];
+  *y = xy[1];
 }
 
 char *dt_bridge_get_history_json(int imgid, char **err)

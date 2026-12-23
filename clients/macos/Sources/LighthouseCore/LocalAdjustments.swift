@@ -4,7 +4,7 @@ import Foundation
 /// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
 /// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
 public struct LocalAdjustment: Identifiable, Equatable {
-    public enum Kind: String { case gradient, ellipse, brush, path }
+    public enum Kind: String { case gradient, ellipse, brush, path, raster }
 
     public static let maxCount = 6
     public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
@@ -66,6 +66,8 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public mutating func clearStrokes() { points = []; breaks = []; cfg = [] }
     /// A subject outlined by the AI: closed Bezier nodes [x, y, c1x, c1y, c2x, c2y], fractions of the image.
     public var nodes: [[Double]] = []
+    /// A precise selection: the matte the engine keeps, by name.
+    public var matte = ""
     public var pathBorder = 0.003
     public var opacity = 100.0
     public var invert = false
@@ -88,7 +90,9 @@ public struct LocalAdjustment: Identifiable, Equatable {
 
     public func mask() -> [String: Any] {
         var shape: [String: Any]
-        if kind == .path {
+        if kind == .raster {
+            shape = ["type": "raster", "matte": matte]
+        } else if kind == .path {
             shape = ["type": "path", "nodes": nodes, "border": pathBorder]
         } else if kind == .brush {
             let shapes: [[String: Any]] = strokes.enumerated().map { i, pts in
@@ -146,8 +150,13 @@ public struct LocalAdjustment: Identifiable, Equatable {
         return LocalAdjustment(k: k, kind: kind)
     }
 
-    /// A subject: the `shape` a `segment` answer carries, as a new adjustment. Nil when all are used or the shape is no outline.
+    /// A subject: the matte or the outline a `segment` answer carries, as a new adjustment. Nil when all are used or it is neither.
     public static func subject(_ shape: [String: Any], among existing: [LocalAdjustment]) -> LocalAdjustment? {
+        if shape["type"] as? String == "raster" {
+            guard let name = shape["matte"] as? String, !name.isEmpty, var a = new(.raster, among: existing) else { return nil }
+            a.matte = name
+            return a
+        }
         guard shape["type"] as? String == "path",
               let raw = shape["nodes"] as? [[NSNumber]], raw.count >= 3, raw.allSatisfy({ $0.count == 6 }),
               var a = new(.path, among: existing) else { return nil }
@@ -179,6 +188,7 @@ public struct LocalAdjustment: Identifiable, Equatable {
                     a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
                     a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
                     a.invert = m["invert"] as? Bool ?? false
+                    if a.kind == .raster { a.matte = s["matte"] as? String ?? "" }
                     if a.kind == .path {
                         a.nodes = (s["nodes"] as? [[NSNumber]])?.filter { $0.count == 6 }.map { $0.map(\.doubleValue) } ?? []
                         a.pathBorder = (s["border"] as? NSNumber)?.doubleValue ?? a.pathBorder

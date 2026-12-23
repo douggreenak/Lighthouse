@@ -110,7 +110,7 @@ class LocalPanel(Gtk.Box):
     def add_subject(self, shape, invert=False):
         """A subject, sky or background outlined by the AI becomes a new adjustment (the background is the subject's
         outline, inverted). False when all six are used."""
-        return self._add("path", shape, invert)
+        return self._add(shape["type"], shape, invert)
 
     def _add(self, kind, shape=None, invert=False):
         self.on_added()          # before anything changes: Cancel in the masking panel goes back to this
@@ -163,7 +163,7 @@ class LocalPanel(Gtk.Box):
         pick.connect("pressed", lambda *_a: self.select(a))
         card.add_controller(pick)
         head = Gtk.Box(spacing=8)
-        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d"}[a.kind] % a.k
+        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d", "raster": "Selection %d"}[a.kind] % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
         rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
         rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
@@ -203,6 +203,10 @@ class LocalPanel(Gtk.Box):
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
             clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), a.shape.pop("cfg", None), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)
+        elif a.kind == "raster":
+            inner.append(Gtk.Label(label="What was selected, down to the pixel. Red on the photo until you move a slider, "
+                                         "then only a line around it. Invert adjusts everything else.",
+                                   xalign=0, wrap=True, css_classes=["dim-label"]))
         elif a.kind == "path":
             inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "
                                          "adjusts everything else.", xalign=0, wrap=True, css_classes=["dim-label"]))

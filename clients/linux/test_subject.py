@@ -24,6 +24,15 @@ assert ov.handles(shape, (0, 0, 100, 100)) == {} and ov.hit(shape, (0, 0, 100, 1
 assert ov.nudge(shape, 1, 0) == shape, "an outline does not move"
 six = [local.Adjustment(k) for k in range(1, 7)]
 assert local.new_adjustment(six, "path", shape) is None, "all six used"
+
+# a precise selection is a matte kept by the engine: nothing to drag, sent as it is and read back
+raster = {"type": "raster", "matte": "abc.png"}
+r = local.new_adjustment([], "raster", raster)
+r.values["exposure.exposure"] = 1.0
+assert r.entries()[0]["mask"]["shapes"] == [raster] and not r.empty()
+assert ov.handles(raster, (0, 0, 100, 100)) == {} and ov.nudge(raster, 1, 0) == raster
+assert local.from_history([{"operation": "exposure", "multi_priority": 1, "enabled": True, "fields": {"exposure": 1.0},
+                            "mask": {"shapes": [raster]}}])[0].shape == raster
 back = local.from_history([{"operation": "exposure", "multi_priority": 1, "enabled": True, "fields": {"exposure": 1.0},
                             "mask": {"shapes": [shape], "opacity": 80, "invert": True}}])
 assert len(back) == 1 and back[0].kind == "path" and back[0].opacity == 80 and back[0].invert

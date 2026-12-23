@@ -251,6 +251,15 @@ struct MaskOverlay: View {
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {
                     Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
+                    if a.kind == .raster {
+                        let key = model.matteKey(a)
+                        Color.clear.frame(width: 1, height: 1).task(id: key) { await model.loadMatte(key) }
+                        if let img = model.mattes[key] {
+                            Image(nsImage: img).resizable().frame(width: rect.width, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                                .opacity(key.hasSuffix("|1") ? 0.9 : 0.45).allowsHitTesting(false)
+                        }
+                    }
                     if a.kind == .brush {
                         // a press and drag on the photo paints the stroke
                         Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
@@ -300,6 +309,7 @@ struct MaskOverlay: View {
     private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: inout GraphicsContext) {
         let hs = MaskGeometry.handles(a, in: r)
         var path = Path()
+        if a.kind == .raster { return }      // drawn as a picture above
         if a.kind == .path {
             guard a.nodes.count >= 3 else { return }
             func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: Double(r.minX) + x * Double(r.width), y: Double(r.minY) + y * Double(r.height)) }

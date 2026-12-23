@@ -2,6 +2,14 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.59
+
+- Precise selections: Select sky, subject and background now follow the edges
+  in the picture down to the pixel (branches, fence posts, ridgelines) instead
+  of drawing a rough outline around them. Night skies are found, and sky that
+  runs off the frame is selected to the edge. The selection shows in red on the
+  photo until you move a slider. Two more model files are downloaded once.
+
 ## 1.0.58
 
 - **Filmstrip by date taken (all platforms).** The filmstrip, and stepping to the previous or next photo, run from the oldest picture to the newest. The grid keeps the order you chose; photos without a capture date come last.

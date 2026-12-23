@@ -55,6 +55,7 @@ class MaskOverlay(Gtk.DrawingArea):
         self._start = (0.0, 0.0)
         self.pick = None          # while choosing a subject: called with the clicked point (fractions of the image)
         self.set_draw_func(self._draw)
+        self.matte = lambda a, edge: None     # the editor's: a selection as a picture to lay over the photo
         # on the container above, so a press that misses every handle falls through to the picture
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
@@ -453,6 +454,18 @@ class MaskOverlay(Gtk.DrawingArea):
         cr.clip()
         if shape["type"] == "brush":
             self._draw_brush(cr, a, shape, rect)
+            return
+        if shape["type"] == "raster":
+            # washed red while nothing is changed through it yet, afterwards just the line around it
+            edge = any(abs(v - local.neutral(k)) > 1e-9 for k, v in a.values.items())
+            surface = self.matte(a, edge)
+            if surface is not None:
+                cr.save()
+                cr.translate(rect[0], rect[1])
+                cr.scale(rect[2] / surface.get_width(), rect[3] / surface.get_height())
+                cr.set_source_surface(surface, 0, 0)
+                cr.paint_with_alpha(0.9 if edge else 0.45)
+                cr.restore()
             return
         if shape["type"] == "path":
             nodes = shape["nodes"]

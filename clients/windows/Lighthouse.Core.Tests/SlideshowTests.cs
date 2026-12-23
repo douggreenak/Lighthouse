@@ -178,6 +178,17 @@ public class SubjectTests
         Assert.Empty(MaskGeometry.Handles(a, new MaskGeometry.Rect(0, 0, 100, 100)));
         Assert.False(MaskGeometry.Nudge(a, 1, 0));
         Assert.Null(LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse("""{"type":"brush"}"""), []));
+
+        // a precise selection: a matte kept by the engine, sent as it is and read back
+        var m = LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse("""{"type":"raster","matte":"abc.png"}"""), [])!;
+        Assert.True(m.Raster);
+        Assert.Equal("abc.png", m.Mask()["shapes"]![0]!["matte"]!.GetValue<string>());
+        var history = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+        {
+            ["operation"] = "exposure", ["multi_priority"] = 1, ["enabled"] = true, ["mask"] = m.Mask(),
+            ["fields"] = new System.Text.Json.Nodes.JsonObject { ["exposure"] = 1.0 },
+        });
+        Assert.Equal("abc.png", LocalAdjustment.FromHistory(history)[0].Matte);
         var six = Enumerable.Range(1, 6).Select(k => new LocalAdjustment(k, false)).ToList();
         Assert.Null(LocalAdjustment.Subject(System.Text.Json.Nodes.JsonNode.Parse(Outline), six));
     }

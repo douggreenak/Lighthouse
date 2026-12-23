@@ -68,7 +68,7 @@ struct EditorView: View {
             Button("Download") { model.downloadSubjectModel() }
             Button("Not now", role: .cancel) { model.subjectOffer = nil }
         } message: {
-            Text("Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs a model file (a few hundred MB) downloaded once from GitHub.")
+            Text("Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
         }
         // The viewer stays on screen while the photos change under it: building its panels and sliders again for each
         // photo cost about half a second of main-thread layout. A new photo gets a new model, the views stay.

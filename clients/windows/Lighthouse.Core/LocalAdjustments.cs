@@ -34,6 +34,9 @@ public sealed class LocalAdjustment
     public bool Path { get; set; }
     public List<double[]> Nodes { get; } = [];
     public double PathBorder { get; set; } = 0.003;
+    /// <summary>A precise selection: the matte the engine keeps, by name.</summary>
+    public bool Raster { get; set; }
+    public string Matte { get; set; } = "";
     public double BrushSize { get; set; } = 0.05;
     public double Hardness { get; set; } = 0.5;
     public double Flow { get; set; } = 1.0;
@@ -110,6 +113,12 @@ public sealed class LocalAdjustment
 
     public JsonObject Mask()
     {
+        if (Raster)
+            return new JsonObject
+            {
+                ["shapes"] = new JsonArray(new JsonObject { ["type"] = "raster", ["matte"] = Matte }),
+                ["opacity"] = Opacity, ["invert"] = Invert,
+            }.WithFeather(Feather);
         if (Path)
         {
             var nodes = new JsonArray();
@@ -198,9 +207,16 @@ public sealed class LocalAdjustment
         return null;
     }
 
-    /// <summary>A subject: the shape a segment answer carries, as a new adjustment. Null when all are used or the shape is no outline.</summary>
+    /// <summary>A subject: the matte or outline a segment answer carries, as a new adjustment. Null when all are used or it is neither.</summary>
     public static LocalAdjustment? Subject(JsonNode? shape, IEnumerable<LocalAdjustment> existing)
     {
+        if (shape?["type"]?.GetValue<string>() == "raster")
+        {
+            if (shape["matte"]?.GetValue<string>() is not { Length: > 0 } matte || New(false, existing) is not { } r) return null;
+            r.Raster = true;
+            r.Matte = matte;
+            return r;
+        }
         if (shape?["type"]?.GetValue<string>() != "path" || shape["nodes"] is not JsonArray raw || raw.Count < 3) return null;
         var nodes = new List<double[]>();
         foreach (var n in raw)
@@ -246,6 +262,8 @@ public sealed class LocalAdjustment
                 a.Feather = item["mask"]!["feather"]?.GetValue<double>() ?? 0;
                 a.Strengthen = item["mask"]!["strengthen"]?.GetValue<bool>() ?? false;
                 a.Path = s["type"]?.GetValue<string>() == "path";
+                a.Raster = s["type"]?.GetValue<string>() == "raster";
+                if (a.Raster) a.Matte = s["matte"]?.GetValue<string>() ?? "";
                 if (a.Path)
                 {
                     a.Nodes.Clear();

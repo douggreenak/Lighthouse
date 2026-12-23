@@ -19,6 +19,11 @@ LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast
 _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
 
+def neutral(key):
+    """The value at which the slider `key` changes nothing."""
+    return _BY_KEY[key].neutral
+
+
 def mask_model(models):
     """The model to use for subject selection from a list_ai_models answer: the default one for the task, or
     the first. None when the engine has none."""

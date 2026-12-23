@@ -421,8 +421,23 @@
     }
   },
   {
+    "name": "matte_preview",
+    "description": "A precise selection (the `matte` that segment returns, used by a mask shape {type: raster, matte}) as it lies on the picture as edited: a see-through PNG to draw over a view, red where selected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {"type": "integer"},
+        "matte": {"type": "string"},
+        "size": {"type": "integer", "default": 1024, "description": "long edge in pixels"},
+        "invert": {"type": "boolean", "default": false, "description": "show what is not selected"},
+        "edge": {"type": "boolean", "default": false, "description": "only a white line around the selection"}
+      },
+      "required": ["imgid", "matte"]
+    }
+  },
+  {
     "name": "segment",
-    "description": "Select a subject: click on it (and, to refine, click what to leave out) and get back its outline as a mask `shape` of type `path`, ready to use in a local adjustment's mask `shapes`. Runs a local model on the photo as developed (about a second or two; the first call also loads the model). Needs download_ai_model first. For the sky, pass target `sky` instead of clicking: the engine finds the smooth blue or overcast area that reaches the top of the photo and outlines it (night skies are not found). For the background, outline the subject and set `invert` on the local adjustment.",
+    "description": "Select the sky, or a subject by clicking on it (label 0 clicks say what to leave out). Returns `matte`, a pixel-precise selection to use in a local adjustment's mask `shapes` as {type: raster, matte}, and `shape`, a traced `path` outline of it. Runs local models on the photo (a few seconds). Needs download_ai_model first. For the sky pass target `sky`: no points are needed. For the background, select the subject and set `invert` on the local adjustment.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -468,7 +483,7 @@
             "subject",
             "sky"
           ],
-          "description": "subject (default) outlines what the points mark and needs points; sky needs no points and returns the sky outline, or an error when the photo has none"
+          "description": "subject (default) selects what the points mark and needs points; sky needs no points and errors when the photo has none; outline traces what the points mark without making a matte"
         }
       },
       "required": [

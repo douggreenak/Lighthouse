@@ -179,16 +179,28 @@ Download an AI model (from the project's GitHub release assets) so it can be use
 |---|---|---|---|
 | `model` | string | yes | an id from list_ai_models, such as mask-object-sam21-small |
 
+### `matte_preview`
+
+A precise selection (the `matte` that segment returns, used by a mask shape {type: raster, matte}) as it lies on the picture as edited: a see-through PNG to draw over a view, red where selected.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `matte` | string | yes |  |
+| `size` | integer | no | long edge in pixels |
+| `invert` | boolean | no | show what is not selected |
+| `edge` | boolean | no | only a white line around the selection |
+
 ### `segment`
 
-Select a subject: click on it (and, to refine, click what to leave out) and get back its outline as a mask `shape` of type `path`, ready to use in a local adjustment's mask `shapes`. Runs a local model on the photo as developed (about a second or two; the first call also loads the model). Needs download_ai_model first. For the sky, pass target `sky` instead of clicking: the engine finds the smooth blue or overcast area that reaches the top of the photo and outlines it (night skies are not found). For the background, outline the subject and set `invert` on the local adjustment.
+Select the sky, or a subject by clicking on it (label 0 clicks say what to leave out). Returns `matte`, a pixel-precise selection to use in a local adjustment's mask `shapes` as {type: raster, matte}, and `shape`, a traced `path` outline of it. Runs local models on the photo (a few seconds). Needs download_ai_model first. For the sky pass target `sky`: no points are needed. For the background, select the subject and set `invert` on the local adjustment.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `imgid` | integer | yes | the photo |
 | `points` | array of object | no | what you clicked: x and y as fractions of the image (0..1, y down); label 1 for the subject (default), 0 for what to leave out |
 | `model` | string | no | a mask model id; the active one when omitted |
-| `target` | string | no | subject (default) outlines what the points mark and needs points; sky needs no points and returns the sky outline, or an error when the photo has none |
+| `target` | string | no | subject (default) selects what the points mark and needs points; sky needs no points and errors when the photo has none; outline traces what the points mark without making a matte |
 
 ### `list_film_rolls`
 

@@ -829,6 +829,18 @@ final class SubjectTests: XCTestCase {
         XCTAssertNil(LocalAdjustment.maskModel([list[0]]))
     }
 
+    func testSelectionMatteRoundTrips() {
+        guard var a = LocalAdjustment.subject(["type": "raster", "matte": "abc.png"], among: []) else { return XCTFail("no adjustment") }
+        XCTAssertEqual(a.kind, .raster)
+        a.values["exposure.exposure"] = 1
+        let shapes = a.mask()["shapes"] as? [[String: Any]]
+        XCTAssertEqual(shapes?.first?["matte"] as? String, "abc.png")
+        XCTAssertTrue(MaskGeometry.handles(a, in: CGRect(x: 0, y: 0, width: 100, height: 100)).isEmpty)
+        let back = LocalAdjustment.from(history: [["operation": "exposure", "multi_priority": 1, "enabled": true,
+                                                   "fields": ["exposure": 1.0], "mask": a.mask()]])
+        XCTAssertEqual(back.first?.matte, "abc.png")
+    }
+
     func testSubjectBecomesAdjustment() {
         guard var a = LocalAdjustment.subject(outline, among: []) else { return XCTFail("no adjustment") }
         XCTAssertEqual(a.kind, .path)

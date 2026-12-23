@@ -52,7 +52,7 @@ class SubjectFlow:
         dlg = Adw.AlertDialog(
             heading="Download the subject selection model?",
             body="Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. "
-                 "It needs a model file (a few hundred MB) downloaded once from GitHub.")
+                 "It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
         dlg.add_response("cancel", "Not now")
         dlg.add_response("download", "Download")
         dlg.set_response_appearance("download", Adw.ResponseAppearance.SUGGESTED)
@@ -115,6 +115,8 @@ class SubjectFlow:
         self.toast({"sky": "Finding the sky…", "remove": "Finding the object…"}.get(self.mode, "Finding the subject…"))
         win = self.editor.get_root()
         args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
+        if self.mode == "remove":
+            args["target"] = "outline"        # cloning over something works from its outline
         fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, **args)
         if hasattr(win, "busy_for"):
             win.busy_for(fut)
@@ -126,7 +128,8 @@ class SubjectFlow:
             res = fut.result()
             if res.is_error:
                 raise EngineError(res.text)
-            shape = res.json["shape"]
+            matte = res.json.get("matte")
+            shape = {"type": "raster", "matte": matte} if matte else res.json["shape"]
         except (EngineError, ValueError, KeyError) as e:
             self.toast("Could not find the object: %s" % e if self.mode == "remove" else "Could not select the %s: %s" % (self.mode, e))
             return

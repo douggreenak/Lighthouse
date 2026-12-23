@@ -495,10 +495,12 @@ final class EditorModel {
         working += 1
         Task {
             defer { working -= 1 }
-            let args: [String: Any] = mode == "sky" ? ["imgid": photo.id, "target": "sky"]
+            var args: [String: Any] = mode == "sky" ? ["imgid": photo.id, "target": "sky"]
                                                     : ["imgid": photo.id, "points": [["x": fx, "y": fy]]]
+            if mode == "remove" { args["target"] = "outline" }     // cloning over something works from its outline
             let r = try? await engine.call("segment", args)
-            guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any], let shape = obj["shape"] as? [String: Any] else {
+            guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any],
+                  let shape = (obj["matte"] as? String).map({ ["type": "raster", "matte": $0] }) ?? (obj["shape"] as? [String: Any]) else {
                 status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
             }
             if mode == "remove" { removeObject(shape); status = ""; return }
@@ -544,6 +546,28 @@ final class EditorModel {
         editSpots { $0.spots += found.prefix(room) }
         status = "Removed it with \(min(found.count, room)) heal spot\(found.count == 1 ? "" : "s"). Open Spot Removal to adjust them."
     }
+
+    /// Precise selections as pictures to lay over the photo, each asked of the engine once.
+    var mattes: [String: NSImage] = [:]
+    @ObservationIgnored private var mattesAsked: Set<String> = []
+
+    /// Red over what is selected while nothing is changed through it yet, afterwards only the line around it.
+    func matteKey(_ a: LocalAdjustment) -> String {
+        let edge = a.values.contains { key, v in Develop.param(key).map { !$0.isNeutral(v) } ?? false }
+        return "\(a.matte)|\(a.invert ? 1 : 0)|\(edge ? 1 : 0)"
+    }
+
+    func loadMatte(_ key: String) async {
+        let part = key.split(separator: "|").map(String.init)
+        guard part.count == 3, mattes[key] == nil, mattesAsked.insert(key).inserted else { return }
+        let r = try? await engine.call("matte_preview", ["imgid": photo.id, "matte": part[0], "invert": part[1] == "1",
+                                                        "edge": part[2] == "1", "size": 1600])
+        if let r, !r.isError, let data = r.imageData, let img = NSImage(data: data) { mattes[key] = img }
+        else { mattesAsked.remove(key) }
+    }
+
+    /// The crop may have changed: ask for the selections' pictures again.
+    func forgetMattes() { mattes = [:]; mattesAsked = [] }
 
     func removeLocal(_ k: Int) {
         if let i = locals.firstIndex(where: { $0.k == k }) { locals[i].removed = true }
@@ -643,6 +667,7 @@ final class EditorModel {
         didSet {
             guard cropping != oldValue else { return }
             if cropping { zoom100 = false }
+            forgetMattes()                 // drawn for the crop as it was
             requestPreview()
         }
     }

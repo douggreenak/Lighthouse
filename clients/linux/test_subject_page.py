@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select subject, sky and background end to end: click the subject, get an outline, it becomes a local adjustment that
+"""Select subject, sky and background end to end: click the subject, get a selection, it becomes a local adjustment that
 edits only that subject (the sky is found with no click; the background is the subject inverted) (needs a display and an engine built with AI and the model downloaded).
 
 usage: test_subject_page.py ENGINE_BINARY IMAGE [SCREENSHOT.png]
@@ -67,7 +67,7 @@ class App(Adw.Application):
         pick(0.5, 0.35)                                    # the mountain
         pump(15000)
         adj = ed.local_panel.adjustments
-        assert len(adj) == 1 and adj[0].kind == "path" and len(adj[0].shape["nodes"]) >= 3, adj
+        assert len(adj) == 1 and adj[0].kind == "raster" and adj[0].shape["matte"], adj
         adj[0].values["exposure.exposure"] = 1.5
         ed._local_changed()
         pump(4000)
@@ -78,7 +78,7 @@ class App(Adw.Application):
         ed.subject.start("sky")
         pump(15000)
         adj = ed.local_panel.adjustments
-        assert len(adj) == 2 and adj[1].kind == "path" and not adj[1].invert and len(adj[1].shape["nodes"]) >= 3, adj
+        assert len(adj) == 2 and adj[1].kind == "raster" and not adj[1].invert, adj
         # the background: click the subject, and the adjustment is that outline inverted
         ed.subject.start("background")
         pump(3000)
@@ -88,7 +88,9 @@ class App(Adw.Application):
         pump(15000)
         adj = ed.local_panel.adjustments
         assert len(adj) == 3 and adj[2].invert, adj
-        print("subject page ok", len(adj[0].shape["nodes"]), "nodes; sky", len(adj[1].shape["nodes"]), "nodes; background inverted")
+        key = next(k for k in ed._mattes if k[1] == adj[2].shape["matte"] and k[2])
+        assert ed._mattes[key] is not None, "the selection is drawn on the photo"
+        print("subject page ok; subject, sky and background inverted")
         self.quit()
 
 

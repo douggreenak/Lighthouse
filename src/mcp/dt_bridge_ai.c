@@ -4,6 +4,7 @@
 */
 #include "mcp/mcp_jsonrpc.h"
 #include "dt_bridge.h"
+#include "dt_bridge_matte.h"
 
 #include <json-glib/json-glib.h>
 #include <math.h>
@@ -18,6 +19,7 @@
 #include "common/ai/segmentation.h"
 #include "common/ai_models.h"
 #include "common/image.h"
+#include "common/image_cache.h"
 #include "common/ras2vect.h"
 #include "develop/masks.h"
 
@@ -76,7 +78,10 @@ char *dt_bridge_ai_models_json(char **err)
     json_builder_set_member_name(b, "task");
     json_builder_add_string_value(b, m->task ? m->task : "");
     json_builder_set_member_name(b, "status");
-    json_builder_add_string_value(b, _status_name(m->status));
+    // selecting needs all three: the click model is not "downloaded" until the other two are there as well
+    const gboolean partial = !g_strcmp0(m->task, "mask") && m->status == DT_AI_MODEL_DOWNLOADED
+                             && !(dt_matte_have_model("lighthouse-sky") && dt_matte_have_model("lighthouse-subject"));
+    json_builder_add_string_value(b, partial ? "not_downloaded" : _status_name(m->status));
     json_builder_set_member_name(b, "default");
     json_builder_add_boolean_value(b, m->is_default);
     json_builder_end_object(b);
@@ -114,6 +119,7 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err)
   dt_ai_model_t *m = dt_ai_models_get_by_id(model_id);
   if(!m) { _err(err, "no such model: %s", model_id); return NULL; }
   const gboolean have = m->status == DT_AI_MODEL_DOWNLOADED;
+  const gboolean selects = !g_strcmp0(m->task, "mask");
   dt_ai_model_free(m);
   if(!have)
   {
@@ -122,6 +128,17 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err)
     {
       _err(err, "could not download %s: %s", model_id, e);
       g_free(e);
+      return NULL;
+    }
+  }
+  if(selects)
+  {
+    char *why = NULL;
+    if(!dt_matte_download("lighthouse-sky", _download_progress, &why)
+       || !dt_matte_download("lighthouse-subject", _download_progress, &why))
+    {
+      _err(err, "%s", why);
+      g_free(why);
       return NULL;
     }
   }
@@ -142,84 +159,6 @@ static double _area(const GList *pts)
   return fabs(a) / 2;
 }
 
-
-// Sky has no single place to click, so find it from the pixels: smooth areas in the upper part of the
-// picture that are blue, or bright and nearly colorless (overcast). A few spread-out seed points from
-// those areas go to the model as positives; a couple near the bottom, if they are clearly not sky, as negatives.
-static gboolean _sky_candidate(const uint8_t *rgb, const int w, const int h, const int x, const int y)
-{
-  const uint8_t *p = rgb + 3 * ((size_t)y * w + x);
-  const int r = p[0], g = p[1], b = p[2];
-  const int lum = (2126 * r + 7152 * g + 722 * b) / 10000;
-  const int hi = MAX(r, MAX(g, b)), lo = MIN(r, MIN(g, b));
-  const gboolean blue = b >= r + 15 && b >= g && lum > 70;
-  const gboolean overcast = hi - lo < 28 && lum > 165;
-  if(!blue && !overcast) return FALSE;
-  // smooth: little change to the next pixel across and down
-  const uint8_t *q = p + (x + 1 < w ? 3 : -3), *d = p + (y + 1 < h ? 3 * w : -3 * (ptrdiff_t)w);
-  const int gx = abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]);
-  const int gy = abs(p[0] - d[0]) + abs(p[1] - d[1]) + abs(p[2] - d[2]);
-  return gx + gy < 40;
-}
-
-#define SKY_COLS 4
-#define SKY_ROWS 3
-
-// fills `out` with up to 10 points and returns how many, 0 when the picture has no sky.
-// Sky reaches the top edge: a cell only counts when the cells above it in its column count too, which keeps
-// bright snow, ice and haze lower in the picture (or an aerial view with no sky at all) from being picked.
-static int _sky_points(const uint8_t *rgb, const int w, const int h, dt_seg_point_t *out)
-{
-  const int top = (int)(h * 0.65);
-  const int cw = w / SKY_COLS, ch = MAX(1, top / SKY_ROWS);
-  double fx[SKY_ROWS][SKY_COLS], fy[SKY_ROWS][SKY_COLS];
-  gboolean ok[SKY_ROWS][SKY_COLS];
-  int ntop = 0;
-  for(int cy = 0; cy < SKY_ROWS; cy++)
-    for(int cx = 0; cx < SKY_COLS; cx++)
-    {
-      size_t hit = 0, all = 0;
-      double sx = 0, sy = 0;
-      for(int y = cy * ch; y < (cy + 1) * ch && y < top; y += 3)
-        for(int x = cx * cw; x < (cx + 1) * cw; x += 3)
-        {
-          all++;
-          if(_sky_candidate(rgb, w, h, x, y)) { hit++; sx += x; sy += y; }
-        }
-      // a cell counts when most of it looks like sky
-      ok[cy][cx] = all && hit * 10 >= all * 6 && (cy == 0 || ok[cy - 1][cx]);
-      fx[cy][cx] = hit ? sx / hit : 0;
-      fy[cy][cx] = hit ? sy / hit : 0;
-      if(cy == 0 && ok[cy][cx]) ntop++;
-    }
-  if(ntop < 2) return 0;
-  int n = 0;
-  for(int cy = 0; cy < SKY_ROWS; cy++)
-    for(int cx = 0; cx < SKY_COLS; cx++)
-      if(ok[cy][cx] && n < 8)
-      {
-        out[n].x = (float)fx[cy][cx];
-        out[n].y = (float)fy[cy][cx];
-        out[n].label = 1;
-        n++;
-      }
-  // two negatives low in the picture, only where the pixels are clearly not sky
-  const int xs[2] = { w * 3 / 10, w * 7 / 10 };
-  for(int i = 0; i < 2; i++)
-  {
-    gboolean skyish = FALSE;
-    for(int dy = 0; dy < 12 && !skyish; dy += 3)
-      skyish = _sky_candidate(rgb, w, h, xs[i], h - 1 - dy);
-    if(!skyish)
-    {
-      out[n].x = (float)xs[i];
-      out[n].y = (float)(h - 1 - 6);
-      out[n].label = 0;
-      n++;
-    }
-  }
-  return n;
-}
 
 // outline the mask (high inside the subject) as a `path` shape in fractions of the whole picture. The mask covers the
 // part of the picture that starts at (ox, oy) and is fw x fh of it. NULL when there is no outline; `mask` is freed
@@ -305,6 +244,86 @@ static gboolean _mask_box(const float *mask, const int mw, const int mh, int *x0
   return *x1 >= 0;
 }
 
+#define MATTE_TARGET 2048
+
+// the picture as imported (upright, uncropped), as floats 0..1
+static float *_matte_render(const int imgid, int *w, int *h)
+{
+  int width = 0, height = 0;
+  dt_masks_pixel_render_t *render = dt_masks_pixel_render_init(imgid, 0, &width, &height);
+  if(!render) return NULL;
+  const double scale = fmin(1.0, (double)MATTE_TARGET / MAX(width, height));
+  *w = (int)(scale * width);
+  *h = (int)(scale * height);
+  uint8_t *rgb = dt_masks_pixel_render(render, *w, *h, (float)scale);
+  dt_masks_pixel_render_cleanup(render);
+  if(!rgb) return NULL;
+  float *out = g_try_malloc(sizeof(float) * 3 * *w * *h);
+  for(size_t k = 0; out && k < (size_t)3 * *w * *h; k++) out[k] = rgb[k] / 255.0f;
+  g_free(rgb);
+  return out;
+}
+
+// save an upright matte the way the raster mask module wants it, in the sensor's orientation, under a name made
+// from what is in it. The name, or NULL
+static char *_matte_save(const int imgid, const float *mask, const int w, const int h)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) return NULL;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  dt_image_cache_read_release(img);
+  const int sw = o & ORIENTATION_SWAP_XY ? h : w, sh = o & ORIENTATION_SWAP_XY ? w : h;
+  float *sensor = g_try_malloc(sizeof(float) * sw * sh);
+  if(!sensor) return NULL;
+  for(int y = 0; y < sh; y++)
+    for(int x = 0; x < sw; x++)
+    {
+      const int fx = o & ORIENTATION_FLIP_X ? sw - 1 - x : x, fy = o & ORIENTATION_FLIP_Y ? sh - 1 - y : y;
+      const int ux = o & ORIENTATION_SWAP_XY ? fy : fx, uy = o & ORIENTATION_SWAP_XY ? fx : fy;
+      sensor[(size_t)y * sw + x] = mask[(size_t)uy * w + ux];
+    }
+  char *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA1, (const guchar *)sensor, sizeof(float) * sw * sh);
+  char *name = g_strdup_printf("%.24s.png", sum);
+  g_free(sum);
+  if(!dt_matte_write(sensor, sw, sh, name)) { g_free(name); name = NULL; }
+  g_free(sensor);
+  return name;
+}
+
+// a point on the picture as edited now (cropped, turned), as a point on the upright picture as imported
+static void _to_upright(const int imgid, double *x, double *y)
+{
+  dt_bridge_view_to_sensor(imgid, x, y);
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) return;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  dt_image_cache_read_release(img);
+  const double fx = o & ORIENTATION_FLIP_X ? 1.0 - *x : *x, fy = o & ORIENTATION_FLIP_Y ? 1.0 - *y : *y;
+  *x = CLAMP(o & ORIENTATION_SWAP_XY ? fy : fx, 0.0, 1.0);
+  *y = CLAMP(o & ORIENTATION_SWAP_XY ? fx : fy, 0.0, 1.0);
+}
+
+// {"matte": name, "area": share, "shape": a traced outline, for what still wants one}
+static char *_matte_answer(const int imgid, float *mask, const int w, const int h, char **err)
+{
+  size_t n = 0;
+  for(size_t k = 0; k < (size_t)w * h; k++) n += mask[k] > 0.5f;
+  char *name = n ? _matte_save(imgid, mask, w, h) : NULL;
+  if(!name)
+  {
+    g_free(mask);
+    _err(err, n ? "could not save the selection" : "found nothing there");
+    return NULL;
+  }
+  double area = 0;
+  char *shape = _trace(mask, w, h, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.001, &area);    // frees `mask`
+  char *out = g_strdup_printf("{\"matte\":\"%s\",\"area\":%.4f%s%s}", name, (double)n / ((size_t)w * h),
+                              shape ? ",\"shape\":" : "", shape ? shape : "");
+  g_free(shape);
+  g_free(name);
+  return out;
+}
+
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err)
 {
   const gboolean sky = target && !g_strcmp0(target, "sky");
@@ -312,6 +331,25 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   const guint np = pts ? json_array_get_length(pts) : 0;
   if(!sky && (np < 1 || np > 32)) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
   if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
+
+  if(sky)
+  {
+    if(!dt_matte_have_model("lighthouse-sky"))
+    {
+      _err(err, "the sky model is not downloaded: call download_ai_model first");
+      return NULL;
+    }
+    int w = 0, h = 0;
+    float *rgbf = _matte_render(imgid, &w, &h);
+    if(!rgbf) { _err(err, "could not render image %d", imgid); return NULL; }
+    char *why = NULL;
+    float *matte = dt_matte_sky(rgbf, w, h, &why);
+    g_free(rgbf);
+    if(!matte) { _err(err, "%s", why ? why : "no sky found in this photo"); g_free(why); return NULL; }
+    return _matte_answer(imgid, matte, w, h, err);
+  }
+  // the "remove" tool clones over an outline and passes this: it wants the outline alone
+  const gboolean outline = target && !g_strcmp0(target, "outline");
 
   char *model = model_id && model_id[0] ? g_strdup(model_id) : dt_ai_models_get_active_for_task("mask");
   if(!model || !model[0])
@@ -358,16 +396,11 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     _err(err, "the model could not read the image");
     goto done;
   }
-  dt_seg_point_t *prompts = g_new0(dt_seg_point_t, sky ? 12 : np);
+  dt_seg_point_t *prompts = g_new0(dt_seg_point_t, np);
   int nprompt = (int)np;
   double prompts_frac[64] = { 0 };       // the points as fractions of the picture, for the closer look
   int prompts_label[32] = { 0 };
-  if(sky)
-  {
-    nprompt = _sky_points(rgb, rw, rh, prompts);
-    if(nprompt < 1) { _err(err, "no sky found in this photo"); g_free(prompts); goto done; }
-  }
-  for(guint i = 0; i < (sky ? 0 : np); i++)
+  for(guint i = 0; i < np; i++)
   {
     JsonObject *o = json_array_get_object_element(pts, i);
     if(!o || !json_object_has_member(o, "x") || !json_object_has_member(o, "y"))
@@ -376,11 +409,14 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
       g_free(prompts);
       goto done;
     }
-    prompts[i].x = (float)(CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0) * rw);
-    prompts[i].y = (float)(CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0) * rh);
+    double px = CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0);
+    double py = CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0);
+    _to_upright(imgid, &px, &py);
+    prompts[i].x = (float)(px * rw);
+    prompts[i].y = (float)(py * rh);
     prompts[i].label = json_object_has_member(o, "label") && json_object_get_int_member(o, "label") == 0 ? 0 : 1;
-    prompts_frac[2 * i] = CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0);
-    prompts_frac[2 * i + 1] = CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0);
+    prompts_frac[2 * i] = px;
+    prompts_frac[2 * i + 1] = py;
     prompts_label[i] = prompts[i].label;
   }
   int mw = 0, mh = 0;
@@ -407,8 +443,11 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   // Look again at just that part of the picture, at a size it can use, and outline it from there.
   double area = 0;
   char *shape = NULL;
+  float *closer = NULL;       // the closer look's mask, and the part of the picture it covers
+  int closer_w = 0, closer_h = 0;
+  double closer_at[4] = { 0 };
   const double bw = (bx1 - bx0 + 1.0) / mw, bh = (by1 - by0 + 1.0) / mh;     // fractions of the picture
-  if(!sky && fmax(bw, bh) < 0.3 && scale < 0.999)
+  if(fmax(bw, bh) < 0.3 && scale < 0.999)
   {
     const double side = CLAMP(fmax(bw, bh) * 2.2 + 0.01, 0.06, 0.6);          // fraction of the long edge
     const double longe = MAX(width, height);
@@ -458,6 +497,16 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
                                   && (ax1 - ax0 + 1.0) / m2w < 0.9 && (ay1 - ay0 + 1.0) / m2h < 0.9
                                   && (ax1 - ax0 + 1.0) * cw_frac / m2w > bw * 0.3;
               dt_print(DT_DEBUG_AI, "[segment] closer look: crop %dx%d at %d,%d of %dx%d, mask box %d,%d..%d,%d of %dx%d, %d points", ccw, cch, cx0, cy0, fw2, fh2, ax0, ay0, ax1, ay1, m2w, m2h, n2);
+              if(ok && !closer && (closer = g_try_malloc(sizeof(float) * m2w * m2h)))
+              {
+                memcpy(closer, mask2, sizeof(float) * m2w * m2h);
+                closer_w = m2w;
+                closer_h = m2h;
+                closer_at[0] = ox;
+                closer_at[1] = oy;
+                closer_at[2] = cw_frac;
+                closer_at[3] = ch_frac;
+              }
               if(ok)
                 shape = _trace(mask2, m2w, m2h, ox, oy, cw_frac, ch_frac, 3, 0.7, 0.0015, &area);
               else
@@ -473,6 +522,45 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
       }
     }
   }
+  if(!outline)
+  {
+    int w = 0, h = 0, k0 = -1;
+    for(guint i = 0; i < np && k0 < 0; i++)
+      if(prompts_label[i]) k0 = (int)i;
+    float *rgbf = k0 >= 0 ? _matte_render(imgid, &w, &h) : NULL;
+    float *pointed = rgbf ? g_try_malloc0(sizeof(float) * w * h) : NULL;
+    if(pointed)
+    {
+      if(closer)
+      {
+        const int x0 = (int)(closer_at[0] * w), y0 = (int)(closer_at[1] * h);
+        const int cw = MIN(w - x0, (int)(closer_at[2] * w)), ch = MIN(h - y0, (int)(closer_at[3] * h));
+        float *part = g_try_malloc(sizeof(float) * cw * ch);
+        if(part)
+        {
+          dt_matte_resize(closer, closer_w, closer_h, part, cw, ch, 1);
+          for(int y = 0; y < ch; y++) memcpy(pointed + (size_t)(y0 + y) * w + x0, part + (size_t)y * cw, sizeof(float) * cw);
+          g_free(part);
+        }
+      }
+      else
+        dt_matte_resize(mask, mw, mh, pointed, w, h, 1);
+      char *why = NULL;
+      float *matte = dt_matte_subject(rgbf, w, h, pointed, MIN(w - 1, (int)(prompts_frac[2 * k0] * w)),
+                                      MIN(h - 1, (int)(prompts_frac[2 * k0 + 1] * h)), &why);
+      if(matte) out = _matte_answer(imgid, matte, w, h, err);
+      else _err(err, "%s", why ? why : "found nothing at that point");
+      g_free(why);
+      g_free(pointed);
+      g_free(rgbf);
+      g_free(closer);
+      g_free(mask);
+      g_free(shape);
+      goto done;
+    }
+    g_free(rgbf);
+  }
+  g_free(closer);
   if(!shape) shape = _trace(mask, mw, mh, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.003, &area);
   else g_free(mask);
   if(!shape)
@@ -499,6 +587,73 @@ static char *_no_ai(char **err)
 
 char *dt_bridge_ai_models_json(char **err) { return _no_ai(err); }
 char *dt_bridge_ai_download_json(const char *model_id, char **err) { return _no_ai(err); }
+#define MATTE_TARGET 2048
+
+// the picture as imported (upright, uncropped), as floats 0..1
+static float *_matte_render(const int imgid, int *w, int *h)
+{
+  int width = 0, height = 0;
+  dt_masks_pixel_render_t *render = dt_masks_pixel_render_init(imgid, 0, &width, &height);
+  if(!render) return NULL;
+  const double scale = fmin(1.0, (double)MATTE_TARGET / MAX(width, height));
+  *w = (int)(scale * width);
+  *h = (int)(scale * height);
+  uint8_t *rgb = dt_masks_pixel_render(render, *w, *h, (float)scale);
+  dt_masks_pixel_render_cleanup(render);
+  if(!rgb) return NULL;
+  float *out = g_try_malloc(sizeof(float) * 3 * *w * *h);
+  for(size_t k = 0; out && k < (size_t)3 * *w * *h; k++) out[k] = rgb[k] / 255.0f;
+  g_free(rgb);
+  return out;
+}
+
+// save an upright matte the way the raster mask module wants it, in the sensor's orientation, under a name made
+// from what is in it. The name, or NULL
+static char *_matte_save(const int imgid, const float *mask, const int w, const int h)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) return NULL;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  dt_image_cache_read_release(img);
+  const int sw = o & ORIENTATION_SWAP_XY ? h : w, sh = o & ORIENTATION_SWAP_XY ? w : h;
+  float *sensor = g_try_malloc(sizeof(float) * sw * sh);
+  if(!sensor) return NULL;
+  for(int y = 0; y < sh; y++)
+    for(int x = 0; x < sw; x++)
+    {
+      const int fx = o & ORIENTATION_FLIP_X ? sw - 1 - x : x, fy = o & ORIENTATION_FLIP_Y ? sh - 1 - y : y;
+      const int ux = o & ORIENTATION_SWAP_XY ? fy : fx, uy = o & ORIENTATION_SWAP_XY ? fx : fy;
+      sensor[(size_t)y * sw + x] = mask[(size_t)uy * w + ux];
+    }
+  char *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA1, (const guchar *)sensor, sizeof(float) * sw * sh);
+  char *name = g_strdup_printf("%.24s.png", sum);
+  g_free(sum);
+  if(!dt_matte_write(sensor, sw, sh, name)) { g_free(name); name = NULL; }
+  g_free(sensor);
+  return name;
+}
+
+// {"matte": name, "area": share, "shape": a traced outline, for what still wants one}
+static char *_matte_answer(const int imgid, float *mask, const int w, const int h, char **err)
+{
+  size_t n = 0;
+  for(size_t k = 0; k < (size_t)w * h; k++) n += mask[k] > 0.5f;
+  char *name = n ? _matte_save(imgid, mask, w, h) : NULL;
+  if(!name)
+  {
+    g_free(mask);
+    _err(err, n ? "could not save the selection" : "found nothing there");
+    return NULL;
+  }
+  double area = 0;
+  char *shape = _trace(mask, w, h, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.001, &area);    // frees `mask`
+  char *out = g_strdup_printf("{\"matte\":\"%s\",\"area\":%.4f%s%s}", name, (double)n / ((size_t)w * h),
+                              shape ? ",\"shape\":" : "", shape ? shape : "");
+  g_free(shape);
+  g_free(name);
+  return out;
+}
+
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err) { return _no_ai(err); }
 
 #endif
