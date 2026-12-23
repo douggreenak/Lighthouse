@@ -322,6 +322,10 @@ def plain_notes(text, limit=900):
                 out.append("")
             blank = True
             continue
+        # an indented line is the rest of the item above
+        if line.startswith(" ") and not blank and not s.startswith("\u2022"):
+            out[-1] += " " + s
+            continue
         out.append(s)
         blank = False
     r = "\n".join(out).strip()

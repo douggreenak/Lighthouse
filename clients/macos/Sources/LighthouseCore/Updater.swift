@@ -272,6 +272,8 @@ public func plainNotes(_ text: String, limit: Int = 900) -> String {
         s = s.replacingOccurrences(of: #"\*\*([^*]+)\*\*"#, with: "$1", options: .regularExpression)
         s = s.replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
         if s.isEmpty && (out.last?.isEmpty ?? true) { continue }
+        // an indented line is the rest of the item above
+        if !s.isEmpty, line.hasPrefix(" "), let last = out.last, !last.isEmpty, !s.hasPrefix("\u{2022}") { out[out.count - 1] += " " + s; continue }
         out.append(s)
     }
     let joined = out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)

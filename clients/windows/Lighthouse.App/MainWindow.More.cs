@@ -33,7 +33,10 @@ public sealed partial class MainWindow
         var reopen = open is not null && photos.Any(p => p.ImgId == open.ImgId);
         if (reopen) CloseEditor();            // it keeps its picture as it closes, which PhotoEdited then drops
         foreach (var p in photos) PhotoEdited(p);
-        if (reopen) OpenEditor(open!);
+        if (!reopen) return;
+        OpenEditor(open!);
+        // a menu closing puts the focus back on a button that is gone by now
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _editor?.Focus(FocusState.Programmatic));
     }
 
     public async Task TransformAsync(string op, IReadOnlyList<PhotoItem>? photos = null)

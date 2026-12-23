@@ -9,6 +9,6 @@ final class MoreTests: XCTestCase {
     }
 
     func testPlainNotes() {
-        XCTAssertEqual(plainNotes("## What's new\n\n- **Bold** and `code`\n\n## Install\nsteps"), "\u{2022} Bold and code")
+        XCTAssertEqual(plainNotes("## What's new\n\n- **Bold** and `code`\n  wrapped\n\n## Install\nsteps"), "\u{2022} Bold and code wrapped")
     }
 }

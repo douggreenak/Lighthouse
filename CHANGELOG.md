@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.63
+
+- Windows: in a narrower window the Masks, Curve, Heal, Color and Grading buttons move to a second row instead of
+  going off the edge (broken in 1.0.62).
+- Windows: keyboard shortcuts work again after clicking the photo.
+- The update window joins wrapped lines of the release notes.
+
 ## 1.0.62
 
 - Rotate left or right (Ctrl+[ and Ctrl+]) and flip photos; a crop turns with them.

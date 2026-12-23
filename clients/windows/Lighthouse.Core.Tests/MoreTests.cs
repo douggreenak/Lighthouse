@@ -15,5 +15,5 @@ public class MoreTests
 
     [Fact]
     public void ReleaseNotesArePlain() =>
-        Assert.Equal("\u2022 Bold and code", ReleaseNotes.Plain("## What's new\n\n- **Bold** and `code`\n\n## Install\nsteps"));
+        Assert.Equal("\u2022 Bold and code wrapped", ReleaseNotes.Plain("## What's new\n\n- **Bold** and `code`\n  wrapped\n\n## Install\nsteps"));
 }

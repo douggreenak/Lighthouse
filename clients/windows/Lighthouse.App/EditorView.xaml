@@ -10,12 +10,18 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid Margin="16,10,16,6">
+        <Grid x:Name="Header" Margin="16,10,16,6" RowSpacing="6" SizeChanged="OnHeaderSize">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!-- scrolls sideways in a window too narrow even for the buttons alone -->
+            <ScrollViewer x:Name="LeftScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
             <Border CornerRadius="10" Padding="3" HorizontalAlignment="Left"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -101,9 +107,10 @@
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
             </Border>
+            </ScrollViewer>
             <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <StackPanel x:Name="RightBar" Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" SizeChanged="OnHeaderSize">
                 <StackPanel x:Name="ToolButtons" Orientation="Horizontal" Spacing="2" />
                 <TextBlock x:Name="RatingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            ToolTipService.ToolTip="Keys 0-5 rate, X rejects, 6-9 label" />

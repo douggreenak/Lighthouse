@@ -46,6 +46,11 @@ public sealed partial class EditorView : UserControl
         TurnsWithWheel(CropAngle);
         // on the picture's container, so that it works with the crop, mask or spot tool lying over the photo
         Stage.AddHandler(PointerPressedEvent, new PointerEventHandler(OnMiddlePress), true);
+        // a click on the photo gives the keys back; the scroller takes the focus for itself on release, so this comes after
+        Stage.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is not (TextBox or Slider)) Focus(FocusState.Programmatic);
+        })), true);
         _host = host;
         _engine = engine;
         Photo = photo;
@@ -79,6 +84,23 @@ public sealed partial class EditorView : UserControl
     }
 
     public PhotoItem Photo { get; }
+
+    // the tool buttons drop to a second row when they do not fit beside the others, rather than off the window
+    private void OnHeaderSize(object sender, SizeChangedEventArgs e)
+    {
+        var fits = ToolBarPanel.ActualWidth + RightBar.ActualWidth + 40 <= Header.ActualWidth;
+        Grid.SetColumnSpan(LeftScroll, fits ? 1 : 3);
+        Grid.SetRow(RightBar, fits ? 0 : 1);
+        Grid.SetColumn(RightBar, fits ? 2 : 0);
+        Grid.SetColumnSpan(RightBar, fits ? 1 : 3);
+        RightBar.HorizontalAlignment = HorizontalAlignment.Right;
+        // the status line goes down with them, else it lies over the buttons
+        Grid.SetRow(StatusText, fits ? 0 : 1);
+        Grid.SetColumn(StatusText, fits ? 1 : 0);
+        Grid.SetColumnSpan(StatusText, fits ? 1 : 3);
+        StatusText.MaxWidth = fits ? double.PositiveInfinity : Math.Max(Header.ActualWidth - RightBar.ActualWidth - 36, 0);
+        StatusText.HorizontalAlignment = fits ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+    }
 
     public Task SaveNowAsync() => _session.FlushCommitAsync();
 

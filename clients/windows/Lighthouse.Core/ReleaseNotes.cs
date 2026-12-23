@@ -19,6 +19,8 @@ public static class ReleaseNotes
             s = Regex.Replace(s, @"\*\*([^*]+)\*\*", "$1");
             s = Regex.Replace(s, "`([^`]*)`", "$1");
             if (s.Length == 0 && (lines.Count == 0 || lines[^1].Length == 0)) continue;
+            // an indented line is the rest of the item above
+            if (s.Length > 0 && line.StartsWith(' ') && lines.Count > 0 && lines[^1].Length > 0 && !s.StartsWith('\u2022')) { lines[^1] += " " + s; continue; }
             lines.Add(s);
         }
         var joined = string.Join("\n", lines).Trim();
