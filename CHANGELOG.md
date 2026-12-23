@@ -2,6 +2,18 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.62
+
+- Rotate left or right (Ctrl+[ and Ctrl+]) and flip photos; a crop turns with them.
+- Crop: guides to choose from (O: thirds, golden ratio, diagonals, grid, none), X turns the crop between portrait and
+  landscape, R also opens it, the size in pixels is shown, and the crop bar sits above the photo instead of on it.
+- Previous (Ctrl+Alt+V) applies the last edited photo's settings; Sync (Ctrl+Shift+S) puts this photo's settings on the
+  other selected photos.
+- Reset buttons on the edit sections; click the histogram to show clipping; Home and End go to the first and last photo.
+- Lights out (L), Export again with the last settings (Ctrl+Shift+E, on Mac Option+Command+E), and auto advance after
+  rating (menu switch or Caps Lock).
+- The update window shows the notes without formatting marks.
+
 ## 1.0.61
 
 - The Angle slider no longer snaps to level when it is dragged close to it.
