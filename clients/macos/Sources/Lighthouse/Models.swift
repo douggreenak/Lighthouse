@@ -132,6 +132,29 @@ final class LibraryModel {
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     @ObservationIgnored private var viewsBuilt = Set<Int>()    // photos whose screen-sized picture is on disk and current
 
+    @ObservationIgnored private var thumbTask: Task<Void, Never>?
+    @ObservationIgnored private var thumbsBuilt = Set<Int>()   // photos whose thumbnail is on disk and current
+
+    /// Make the thumbnail of every photo in the library ahead of time, one at a time and only while nothing else is
+    /// wanted, so that scrolling anywhere finds them ready. An edited photo's is made again (see `photoEdited`).
+    func startThumbBuild() {
+        thumbTask?.cancel()
+        let waiting = allPhotos.map(\.id).filter { !thumbsBuilt.contains($0) }
+        guard !waiting.isEmpty else { return }
+        thumbTask = Task { [weak self] in
+            for id in waiting {
+                while let self, !Task.isCancelled, self.loader.isBusy || self.editor.map({ !$0.isIdle }) == true {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
+                guard let self, !Task.isCancelled, let engine = self.engine else { return }
+                // one that cannot be made is not tried over and over
+                if (try? await engine.call("thumbnail", ["imgid": id, "size": 400, "build": true])) != nil, !Task.isCancelled {
+                    self.thumbsBuilt.insert(id)
+                }
+            }
+        }
+    }
+
     /// Build the screen-sized picture of every photo in the background, so opening or flipping to any of them, edited
     /// or not, is a file read. A picture is built again after its photo is edited (see `photoEdited`). It runs only
     /// with the grid showing, one photo at a time, and stops the moment a photo is opened.
@@ -285,6 +308,8 @@ final class LibraryModel {
         engine = nil
         allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
         seenThumbnails.removeAllObjects(); seenPictures.removeAllObjects()      // another project numbers its photos from 1 too
+        buildTask?.cancel(); thumbTask?.cancel()
+        viewsBuilt = []; thumbsBuilt = []
         project = nil
         projectProblem = nil
         showWelcome = true
@@ -674,7 +699,7 @@ final class LibraryModel {
             let l = try await engine.call("list_images", args)
             // a big library is a big JSON document: parse it off the main thread, build the cells here
             let rows = await Task.detached { LibraryModel.photoRows(l) }.value
-            defer { startViewBuild() }
+            defer { startViewBuild(); startThumbBuild() }
             if let rows {
                 // thumbnails already seen are shown again at once; marked stale, each is checked against the engine behind it
                 for p in allPhotos { if let t = p.thumbnail { seenThumbnails.setObject(t, forKey: p.id as NSNumber) } }
@@ -758,6 +783,8 @@ final class LibraryModel {
         // keep showing the old picture until the new one arrives: a blank cell while an edited
         // photo re-renders looked like a thumbnail that never loads
         viewsBuilt.remove(photo.id)
+        thumbsBuilt.remove(photo.id)
+        startThumbBuild()                  // it waits for the editing to pause
         photo.thumbnailStale = true
         photo.thumbnailFailed = false
         photo.thumbnailTries = 0

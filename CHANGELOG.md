@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.59
 
+- Thumbnails for the whole library are made in the background when a project
+  opens, and made again after an edit, instead of only as you scroll to them.
 - Precise selections: Select sky, subject and background now follow the edges
   in the picture down to the pixel (branches, fence posts, ridgelines) instead
   of drawing a rough outline around them. Night skies are found, and sky that

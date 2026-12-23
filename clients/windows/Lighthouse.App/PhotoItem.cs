@@ -12,7 +12,7 @@ namespace Lighthouse;
 /// <summary>One photo in the grid: what the engine knows about it, and its thumbnail once loaded.</summary>
 public sealed class PhotoItem : INotifyPropertyChanged
 {
-    private const int ThumbSize = 256;
+    internal const int ThumbSize = 256;
 
     private static readonly Dictionary<string, Windows.UI.Color> LabelColors = new()
     {

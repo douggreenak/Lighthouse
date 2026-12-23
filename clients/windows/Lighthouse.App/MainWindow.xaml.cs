@@ -358,6 +358,7 @@ public sealed partial class MainWindow : Window
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             FilterButton.Label = _filter.Active ? "Filter •" : "Filter";
+            _ = QueueLibraryThumbsAsync();
         }
         catch (EngineException e)
         {
@@ -923,6 +924,45 @@ public sealed partial class MainWindow : Window
         OpenEditor(_photos[i]);
     }
 
+    // the whole library's thumbnails are made ahead of time, one at a time and only while nothing else is wanted, so
+    // that scrolling anywhere finds them ready
+    private readonly LinkedList<int> _thumbTodo = new();
+    private readonly HashSet<int> _thumbsDone = [];
+    private bool _thumbBuilding;
+    private DateTime _lastEdit = DateTime.MinValue;
+
+    private async Task QueueLibraryThumbsAsync()
+    {
+        if (_engine is not { } engine) return;
+        try
+        {
+            var result = await engine.CallAsync("list_images");
+            var waiting = _thumbTodo.ToHashSet();
+            foreach (var im in result.Json as JsonArray ?? [])
+                if (im?["imgid"]?.GetValue<int>() is { } id && !_thumbsDone.Contains(id) && !waiting.Contains(id)) _thumbTodo.AddLast(id);
+        }
+        catch (EngineException) { return; }
+        await BuildThumbsAsync();
+    }
+
+    private async Task BuildThumbsAsync()
+    {
+        if (_thumbBuilding) return;
+        _thumbBuilding = true;
+        try
+        {
+            while (_engine is { } engine && _thumbTodo.First is { } next)
+            {
+                if (DateTime.UtcNow - _lastEdit < TimeSpan.FromSeconds(2)) { await Task.Delay(400); continue; }
+                _thumbTodo.RemoveFirst();
+                _thumbsDone.Add(next.Value);        // one that cannot be made is not tried over and over
+                try { await engine.CallAsync("thumbnail", new JsonObject { ["imgid"] = next.Value, ["size"] = PhotoItem.ThumbSize, ["build"] = true }); }
+                catch (EngineException) { _thumbsDone.Remove(next.Value); break; }     // the engine stopped: the next listing asks again
+            }
+        }
+        finally { _thumbBuilding = false; }
+    }
+
     /// <summary>An edit was saved: the cached thumbnail is out of date.</summary>
     public void PhotoEdited(PhotoItem photo, bool ownPicture = false)
     {
@@ -930,6 +970,11 @@ public sealed partial class MainWindow : Window
         if (!ownPicture) ForgetPicture(photo.ImgId);
         photo.Invalidate();
         if (_engine is not null) _ = photo.LoadThumbnailAsync(_engine);
+        _lastEdit = DateTime.UtcNow;
+        _thumbsDone.Remove(photo.ImgId);
+        _thumbTodo.Remove(photo.ImgId);
+        _thumbTodo.AddFirst(photo.ImgId);
+        _ = BuildThumbsAsync();
         RefreshEditedCount();
     }
 

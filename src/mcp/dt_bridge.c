@@ -2579,6 +2579,23 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   return TRUE;
 }
 
+// make the thumbnail if it is not made yet, without reading one that is: for building the whole library's
+gboolean dt_bridge_thumbnail_build(int imgid, int size, gboolean *cached, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "thumbnail: imgid is required"); return FALSE; }
+  size = CLAMP(size, 16, 1024);
+  char *file = _thumbnail_cache_file(imgid, size);
+  GStatBuf st;
+  *cached = g_stat(file, &st) == 0 && st.st_size > 0;
+  g_free(file);
+  if(*cached) return TRUE;
+  uint8_t *png = NULL;
+  size_t len = 0;
+  const gboolean ok = dt_bridge_thumbnail_png(imgid, size, &png, &len, cached, err);
+  g_free(png);
+  return ok;
+}
+
 // the picture a viewer shows when a photo is opened or flipped to: the photo as saved, screen sized, as a JPEG kept
 // on disk under the same history checksum as the thumbnails, so an edit makes the old file unreachable. it goes
 // through the plain render path, never the preview's scratch duplicate, so asking for a neighbour in the background

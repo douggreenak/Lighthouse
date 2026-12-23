@@ -259,6 +259,16 @@ static JsonNode *_tool_thumbnail(JsonObject *args)
   size_t len = 0;
   gboolean cached = FALSE;
   char *err = NULL;
+  if(_arg_bool(args, "build", FALSE))
+  {
+    if(!dt_bridge_thumbnail_build(imgid, CLAMP(_arg_int(args, "size", 256), 16, 4096), &cached, &err))
+    {
+      JsonNode *r = _text_result(err ? err : "thumbnail failed", TRUE);
+      g_free(err);
+      return r;
+    }
+    return _text_result(cached ? "{\"ok\":true,\"cached\":true}" : "{\"ok\":true,\"cached\":false}", FALSE);
+  }
   if(_arg_bool(args, "quick", FALSE))
   {
     if(!dt_bridge_quick_look_png(imgid, _arg_int(args, "size", 1600), &png, &len, &err))

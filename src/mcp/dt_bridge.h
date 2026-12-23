@@ -52,6 +52,8 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 /** a small PNG of a library image, cached on disk under the user cache dir.
     the cache key is imgid, size and the image's current history hash, so an
     edit makes the next call re-render; `cached` reports whether it was a hit */
+/** make the thumbnail if it is not made yet; `cached` says it already was */
+gboolean dt_bridge_thumbnail_build(int imgid, int size, gboolean *cached, char **err);
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
                                  size_t *png_len, gboolean *cached, char **err);
 

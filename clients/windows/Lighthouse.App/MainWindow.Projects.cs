@@ -192,6 +192,7 @@ public sealed partial class MainWindow
         await PushToShareAsync();
         _photos.Clear();
         _seenThumbs.Clear(); _seenPictures.Clear();      // another project numbers its photos from 1 too
+        _thumbTodo.Clear(); _thumbsDone.Clear();
         Nav.MenuItems.Clear();
         _projectOpen = false;
         _roll = null; _tag = null;

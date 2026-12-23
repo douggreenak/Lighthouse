@@ -1,5 +1,6 @@
 """Lighthouse for GNOME: library window."""
 import collections
+import concurrent.futures
 import os
 import sys
 import threading
@@ -118,6 +119,11 @@ class ThumbLoader:
     def unwant(self, photo):
         photo.wanted = False
 
+    def pending(self):
+        """True while a picture someone is looking at is still to be fetched."""
+        with self._cv:
+            return bool(self._stack)
+
     def stop(self):
         with self._cv:
             self._stop = True
@@ -164,6 +170,69 @@ class ThumbLoader:
         return GLib.SOURCE_REMOVE
 
 
+class ThumbBuilder:
+    """Makes the thumbnail of every photo in the library ahead of time, one at a time and only while nothing else is
+    wanted, so that scrolling anywhere finds them ready. An edit puts its photo back at the head of the line."""
+
+    def __init__(self, engine, busy):
+        self.engine = engine
+        self.busy = busy          # true while the person is waiting for something or working
+        self._todo = collections.OrderedDict()
+        self._done = set()
+        self._cv = threading.Condition()
+        self._stop = False
+        self.working = False
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def add(self, imgids):
+        with self._cv:
+            for i in imgids:
+                if i not in self._done:
+                    self._todo[i] = None
+            self._cv.notify()
+
+    def redo(self, imgid):
+        with self._cv:
+            self._done.discard(imgid)
+            self._todo[imgid] = None
+            self._todo.move_to_end(imgid, last=False)
+            self._cv.notify()
+
+    def left(self):
+        with self._cv:
+            return len(self._todo) + (1 if self.working else 0)
+
+    def stop(self):
+        with self._cv:
+            self._stop = True
+            self._cv.notify_all()
+
+    def _run(self):
+        while True:
+            with self._cv:
+                while not self._todo and not self._stop:
+                    self._cv.wait()
+                if self._stop:
+                    return
+            if self.busy():
+                time.sleep(0.3)
+                continue
+            with self._cv:
+                if not self._todo:
+                    continue
+                imgid = self._todo.popitem(last=False)[0]
+                self.working = True
+                self._done.add(imgid)         # one that cannot be made is not tried over and over
+            try:
+                self.engine.call("thumbnail", imgid=imgid, size=THUMB, build=True).result(300)
+            except (EngineError, TimeoutError, concurrent.futures.TimeoutError):
+                with self._cv:
+                    self._done.discard(imgid)     # the engine stopped: the next listing asks again
+                time.sleep(1.0)
+            finally:
+                self.working = False
+
+
 _DEATHS = []          # when the engine stopped on its own, this run (see LibraryWindow._try_auto_restart)
 
 
@@ -189,6 +258,8 @@ class LibraryWindow(Adw.ApplicationWindow):
             self._cards = None
         self.loader = ThumbLoader(engine)
         self._seen_thumbs = collections.OrderedDict()     # imgid -> texture, the most recent last
+        self._last_activity = 0.0
+        self.builder = ThumbBuilder(engine, lambda: self.loader.pending() or time.monotonic() - self._last_activity < 2.0)
         self.rolls = []
         self.filter = LibraryFilter()
         self._roll = None             # film roll shown, None for all
@@ -953,6 +1024,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             if response != "restore":
                 return
             self.loader.stop()
+            self.builder.stop()
             self.engine.close()
             try:
                 kept = restore(library, backup)
@@ -1582,6 +1654,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         """An edit was saved: the cached thumbnail is out of date. `own`: the editor saved what it is showing, so the
         picture it kept is still the right one."""
         self._edit_count += 1
+        self._last_activity = time.monotonic()
+        self.builder.redo(photo.imgid)
         if not own:
             self.drop_cached_preview(photo)
         photo.failed = False
@@ -1650,6 +1724,10 @@ class LibraryWindow(Adw.ApplicationWindow):
             except EngineError as e:
                 GLib.idle_add(self._error, str(e))
                 return
+            try:
+                self.builder.add([im["imgid"] for im in futs[1].result(60).json])
+            except (EngineError, ValueError, TypeError, KeyError):
+                pass
             try:
                 counts = filters.view_counts(futs[1].result(60).json)
             except EngineError:
@@ -2285,6 +2363,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         if self.editor is not None:
             self.editor.close()
         self.loader.stop()
+        self.builder.stop()
         if getattr(self, "_pre_cache", None) is not None:
             self._pre_cache.close()     # a temporary cache: gone with the window
         if self._cards is not None:

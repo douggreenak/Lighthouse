@@ -220,6 +220,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "build": {"type": "boolean", "default": false, "description": "only make and keep the thumbnail if it is not made yet, and send no picture: for preparing a whole library in the background"},
         "imgid": {
           "type": "integer",
           "description": "library image id"

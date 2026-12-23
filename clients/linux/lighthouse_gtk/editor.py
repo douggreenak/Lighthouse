@@ -3,6 +3,7 @@ import copy
 import io
 import os
 import threading
+import time
 
 import cairo
 import gi
@@ -1134,6 +1135,8 @@ class EditorPage(Gtk.Box):
         threading.Thread(target=work, daemon=True).start()
 
     def _request_preview(self, size=None):
+        if self.window is not None:
+            self.window._last_activity = time.monotonic()
         if size is None:
             size = self.fit_size()
         if self.zoomed:
