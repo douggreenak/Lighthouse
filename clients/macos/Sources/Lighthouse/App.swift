@@ -165,6 +165,9 @@ struct LighthouseApp: App {
                 Button("Lights Out (L)") { lib.lightsOut() }
                 Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
                 Divider()
+                Button("Rename Files…") { lib.askRename() }
+                Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
+                Divider()
                 Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }

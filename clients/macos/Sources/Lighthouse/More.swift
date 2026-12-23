@@ -103,6 +103,57 @@ extension LibraryModel {
         }
     }
 
+    private func ask(_ title: String, _ info: String, _ text: String, ok: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.stringValue = text
+        alert.accessoryView = field
+        alert.addButton(withTitle: ok)
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue.trimmingCharacters(in: .whitespaces) : nil
+    }
+
+    /// Rename or re-date: then the library is read again, names and order included.
+    private func changeFiles(_ tool: String, _ photos: [Photo], _ extra: [String: Any]) async {
+        guard let engine else { return }
+        await activeEditor?.commit()
+        opened = nil                       // the viewer holds the old name
+        busyCount += 1
+        defer { busyCount -= 1 }
+        var args = extra
+        args["imgids"] = photos.map(\.id)
+        let r = try? await engine.call(tool, args)
+        if r == nil || r!.isError { alert = r?.text ?? "That did not work" }
+        await reload()
+    }
+
+    func askRename() {
+        let photos = contextPhotos
+        guard let first = photos.first else { message = "Select photos first"; return }
+        let start = photos.count > 1 ? "{date}_{seq}" : (first.name as NSString).deletingPathExtension
+        guard let pattern = ask("Rename \(photos.count) photo\(photos.count == 1 ? "" : "s")",
+                                "The files themselves are renamed, with their sidecars. Use {name} {seq} {date} {year} {month} {day}; the date is the capture date and the extension is kept.",
+                                start, ok: "Rename"), !pattern.isEmpty else { return }
+        Task { await changeFiles("rename_images", photos, ["pattern": pattern]) }
+    }
+
+    func askCaptureTime() async {
+        let photos = contextPhotos
+        guard let engine, let first = photos.first else { message = "Select photos first"; return }
+        var taken = ""
+        if let r = try? await engine.call("get_metadata", ["imgid": first.id]), let json = try? r.decodeJSON() as? [String: Any],
+           let exif = json["exif"] as? [String: Any], let t = exif["datetime_taken"] as? String, t.count >= 19 {
+            taken = t.prefix(10).replacingOccurrences(of: ":", with: "-") + t.dropFirst(10).prefix(9)
+        }
+        let others = photos.count > 1 ? "; the other \(photos.count - 1) move by the same amount" : ""
+        guard let to = ask("Change capture time", "The new time of \(first.name)\(others).",
+                           taken.isEmpty ? "2025-01-01 12:00:00" : taken, ok: "Change") else { return }
+        await changeFiles("set_capture_time", photos, ["to": to])
+    }
+
     func lightsOut() {
         guard let photo = opened ?? selectedPhotos.first else { message = "Select a photo first"; return }
         LightsOut.show(self, photo)

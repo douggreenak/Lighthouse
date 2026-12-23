@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.64
+
+- Rename the files of imported photos (with their sidecars) from a pattern, and correct capture times.
+
 ## 1.0.63
 
 - Windows: in a narrower window the Masks, Curve, Heal, Color and Grading buttons move to a second row instead of

@@ -346,6 +346,8 @@ struct ContentView: View {
     @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
         let t = targets(for: photo)
         Button("Open") { library.opened = photo }
+        Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
+        Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
         Menu("Rotate and Flip") {
             ForEach(LibraryModel.transforms, id: \.op) { tr in
                 Button(tr.title) { Task { await library.transform(tr.op, t) } }

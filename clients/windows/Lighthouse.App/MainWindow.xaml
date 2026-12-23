@@ -95,6 +95,8 @@
                                 <MenuFlyoutItem Text="Sync settings to the selection (Ctrl+Shift+S)" Click="OnSyncMenu" />
                                 <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />
                                 <MenuFlyoutItem Text="Lights out (L)" Click="OnLightsOutMenu" />
+                                <MenuFlyoutItem Text="Rename files…" Click="OnRenameFilesMenu" />
+                                <MenuFlyoutItem Text="Change capture time…" Click="OnCaptureTimeMenu" />
                                 <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />

@@ -151,6 +151,69 @@ public sealed partial class MainWindow
         OpenEditor(photo);
     }
 
+    private async Task<string?> AskTextAsync(string title, string info, string text, string ok)
+    {
+        var box = new TextBox { Text = text };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, title);
+        var body = new StackPanel { Spacing = 8, Width = 380 };
+        body.Children.Add(new TextBlock { Text = info, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(box);
+        var dlg = new ContentDialog { Title = title, Content = body, PrimaryButtonText = ok, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot };
+        return await dlg.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
+    }
+
+    /// <summary>Rename or re-date: then the list is read again, names and order included.</summary>
+    private async Task ChangeFilesAsync(string tool, IReadOnlyList<PhotoItem> photos, string key, string value)
+    {
+        if (_engine is null) return;
+        if (_editor is not null)
+        {
+            await _editor.SaveNowAsync();
+            CloseEditor();                 // it holds the old name
+        }
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync(tool, new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()), [key] = value });
+            if (r.IsError) ShowToast(r.Text, InfoBarSeverity.Error);
+            await LoadPhotosAsync();
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task RenameFilesAsync(IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        var pattern = await AskTextAsync($"Rename {photos.Count} photo{(photos.Count == 1 ? "" : "s")}",
+            "The files themselves are renamed, with their sidecars. Use {name} {seq} {date} {year} {month} {day}; the date is the capture date and the extension is kept.",
+            photos.Count > 1 ? "{date}_{seq}" : Path.GetFileNameWithoutExtension(photos[0].Name), "Rename");
+        if (!string.IsNullOrEmpty(pattern)) await ChangeFilesAsync("rename_images", photos, "pattern", pattern);
+    }
+
+    private async Task ChangeCaptureTimeAsync(IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (_engine is null || photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        var taken = "";
+        try
+        {
+            var r = await _engine.CallAsync("get_metadata", new JsonObject { ["imgid"] = photos[0].ImgId });
+            if (r.Json?["exif"]?["datetime_taken"]?.GetValue<string>() is { Length: >= 19 } t)
+                taken = t[..10].Replace(':', '-') + t[10..19];
+        }
+        catch (EngineException) { /* the box starts with a made-up time */ }
+        var others = photos.Count > 1 ? $"; the other {photos.Count - 1} move by the same amount" : "";
+        var to = await AskTextAsync("Change capture time", $"The new time of {photos[0].Name}{others}.",
+            taken.Length > 0 ? taken : "2025-01-01 12:00:00", "Change");
+        if (!string.IsNullOrEmpty(to)) await ChangeFilesAsync("set_capture_time", photos, "to", to);
+    }
+
+    private async void OnRenameFilesMenu(object sender, RoutedEventArgs e) => await RenameFilesAsync();
+
+    private async void OnCaptureTimeMenu(object sender, RoutedEventArgs e) => await ChangeCaptureTimeAsync();
+
     private async void OnTransformMenu(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string op }) await TransformAsync(op);
