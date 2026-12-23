@@ -17,7 +17,7 @@ from .app_text import info_lines, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
 from .crop_overlay import CropOverlay  # noqa: E402
-from .develop import (SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
+from .develop import (COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
@@ -394,7 +394,9 @@ class EditorPage(Gtk.Box):
                 inner.append(Gtk.Label(label=group.title, xalign=0,
                                        css_classes=["heading", "dim-label"]))
             for s in group.sliders:
-                inner.append(self._slider_row(s))
+                row = self._slider_row(s)          # a partner's is made and not shown: it is set like any other
+                if s.key not in HIDDEN:
+                    inner.append(row)
         dot = Gtk.Label(label="\u25cf", css_classes=["accent"], visible=False,
                         tooltip_text="This section has edits")
         dot.update_property([Gtk.AccessibleProperty.LABEL], ["This section has edits"])
@@ -428,7 +430,7 @@ class EditorPage(Gtk.Box):
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
         scalekeys.attach(scale)
         scale.connect("value-changed", self._on_slider, s, value, reset)
-        reset.connect("clicked", lambda _b, sc=scale, s=s: sc.set_value(s.neutral))
+        reset.connect("clicked", lambda _b, sc=scale, s=s: self._reset_slider(sc, s))
         scale.set_tooltip_text(hint(s))
         click = Gtk.GestureClick()
         click.connect("pressed", self._on_label_click, scale, s)
@@ -441,7 +443,28 @@ class EditorPage(Gtk.Box):
 
     def _on_label_click(self, gesture, n_press, _x, _y, scale, s):
         if n_press == 2:
+            self._reset_slider(scale, s)
+
+    def _reset_slider(self, scale, s):
+        if scale.get_value() != s.neutral or s.key not in COMBINED:
             scale.set_value(s.neutral)
+            return
+        # already in the middle, but its partner is not (an older edit set only that): put that back
+        self._checkpoint()
+        self._move_partner(s, s.neutral, s.neutral)
+        self._on_slider(scale, s, self._scales[s.key][1])
+
+    def _move_partner(self, s, old, new):
+        found = follow(s.key, old, new, self.values)
+        if not found:
+            return
+        key, value = found
+        partner_scale, _label, partner = self._scales[key]
+        self.values[key] = value
+        was, self._loading = self._loading, True
+        partner_scale.set_value(value)
+        self._loading = was
+        self._dirty_ops.add(partner.op)
 
     # -- zoom -----------------------------------------------------------
     def _build_zoom_input(self):
@@ -873,7 +896,9 @@ class EditorPage(Gtk.Box):
         if self._loading:
             return
         self._checkpoint()
-        self.values[s.key] = v
+        old, self.values[s.key] = self.values[s.key], v
+        if old != v:
+            self._move_partner(s, old, v)
         self._dirty_ops.add(s.op)
         self._update_dots()
         self._drag_preview()

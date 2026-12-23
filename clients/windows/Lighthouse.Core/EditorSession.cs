@@ -240,8 +240,31 @@ public sealed class EditorSession
     {
         if (_loading || (Values.TryGetValue(key, out var current) && current == value)) return;   // a slider echoing a value back
         Checkpoint();
+        var old = Values.TryGetValue(key, out var had) ? had : DevelopTable.All.First(p => p.Key == key).Neutral;
+        MovePartner(key, old, value);
         Values[key] = value;
         _dirtyOps.Add(key.Split('.')[0]);
+        DragPreview();
+        ScheduleSettle();
+        ScheduleCommit();
+    }
+
+    private void MovePartner(string key, double old, double value)
+    {
+        if (DevelopTable.Follow(key, old, value, Values) is not { } found) return;
+        Values[found.Key] = found.Value;
+        _dirtyOps.Add(found.Key.Split('.')[0]);
+    }
+
+    /// <summary>A combined slider reset while already in the middle: an older edit may have set only its partner.</summary>
+    public void ResetPartner(string key)
+    {
+        if (_loading || !DevelopTable.Combined.TryGetValue(key, out var pair)) return;
+        var partner = DevelopTable.All.First(p => p.Key == pair.Partner);
+        if (partner.IsNeutral(Values.GetValueOrDefault(partner.Key, partner.Neutral))) return;
+        Checkpoint();
+        Values[partner.Key] = partner.Neutral;
+        _dirtyOps.Add(partner.Op);
         DragPreview();
         ScheduleSettle();
         ScheduleCommit();

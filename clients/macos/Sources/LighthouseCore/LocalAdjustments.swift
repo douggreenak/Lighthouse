@@ -8,9 +8,12 @@ public struct LocalAdjustment: Identifiable, Equatable {
 
     public static let maxCount = 6
     public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
-                              "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine"]
-    public static let labels = ["exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights",
-                                "shadhi.shadows": "Shadows", "colorbalancergb.saturation_global": "Saturation",
+                              "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
+                              "toneequal.whites", "exposure.black", "colorbalancergb.vibrance"]
+    /// Set through another's row (see `Develop.localCombined`).
+    public static let partners = Set(Develop.localCombined.values.map(\.partner))
+    public static let labels = ["exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights / Whites",
+                                "shadhi.shadows": "Shadows / Blacks", "colorbalancergb.saturation_global": "Saturation / Vibrance",
                                 "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture"]
     public static var sliders: [DevParam] { keys.compactMap(Develop.param) }
     private static var ops: [String] { var seen = Set<String>(); return sliders.compactMap { seen.insert($0.op).inserted ? $0.op : nil } }
@@ -83,6 +86,14 @@ public struct LocalAdjustment: Identifiable, Equatable {
         softness = kind == .ellipse ? 0.1 : 0.3
     }
 
+    /// A slider of the masking panel moved: its partner goes with it.
+    public mutating func set(_ key: String, to v: Double) {
+        let old = value(key)
+        guard v != old else { return }
+        if let found = Develop.follow(key, from: old, to: v, in: values, table: Develop.localCombined) { values[found.key] = found.value }
+        values[key] = v
+    }
+
     public func value(_ key: String) -> Double { values[key] ?? Develop.param(key)?.neutral ?? 0 }
 
     /// A brush with nothing painted has no mask to send.
@@ -124,6 +135,7 @@ public struct LocalAdjustment: Identifiable, Equatable {
             if on {
                 var params: [String: Any] = [:]
                 for (k, v) in Develop.fixed[op] ?? [:] { params[k] = v }
+                for (k, v) in Develop.extra[op] ?? [:] { params[k] = v }
                 for p in mine { params[p.field] = value(p.key) * p.factor + p.offset }
                 out.append(["operation": op, "multi_priority": k, "create": true, "params": params, "mask": mask()])
             } else if activeOps.contains(op) {

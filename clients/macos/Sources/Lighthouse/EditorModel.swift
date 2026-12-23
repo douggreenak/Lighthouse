@@ -302,7 +302,13 @@ final class EditorModel {
 
     private func sync() { undoCount = undoStack.count; redoCount = redoStack.count }
 
-    func set(_ key: String, to value: Double) {
+    func set(_ key: String, to value: Double, reset: Bool = false) {
+        let old = values[key] ?? Develop.param(key)?.neutral ?? 0
+        // a slider echoing its own value back must not move the partner; a reset puts it back even from the middle
+        if old != value || reset, let found = Develop.follow(key, from: old, to: value, in: values) {
+            values[found.key] = found.value
+            if loaded { dirtyOps.insert(String(found.key.prefix { $0 != "." })) }
+        }
         values[key] = value
         if loaded { dirtyOps.insert(String(key.prefix { $0 != "." })) }
         guard loaded else { return }

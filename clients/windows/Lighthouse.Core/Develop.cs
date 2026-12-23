@@ -38,6 +38,22 @@ public sealed record DevSection(string Id, string Title, DevGroup[] Groups)
 
 public static partial class DevelopTable
 {
+    /// <summary>Sliders that have no row: another one moves them (see `Combined`).</summary>
+    public static HashSet<string> Hidden => Combined.Values.Select(c => c.Partner).ToHashSet();
+
+    /// <summary>The partner of slider `key` and its new value when the slider goes from `old` to `value`, or null. Moving a
+    /// combined slider moves its partner by a share of the movement; putting it in the middle puts the partner back too.</summary>
+    public static (string Key, double Value)? Follow(string key, double old, double value, IReadOnlyDictionary<string, double> values,
+                                                     IReadOnlyDictionary<string, (string Partner, double Share)>? table = null)
+    {
+        if (!(table ?? Combined).TryGetValue(key, out var pair)) return null;
+        var mine = All.First(p => p.Key == key);
+        var other = All.First(p => p.Key == pair.Partner);
+        if (mine.IsNeutral(value)) return (pair.Partner, other.Neutral);
+        var have = values.TryGetValue(pair.Partner, out var v) ? v : other.Neutral;
+        return (pair.Partner, Math.Clamp(have + (value - old) * pair.Share, other.Lo, other.Hi));
+    }
+
     // not field initializers: Sections is in the generated half of this class, and the
     // order in which the two halves' initializers run is undefined
     private static DevParam[]? _all;

@@ -160,7 +160,7 @@ struct SectionView: View {
                             Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         if group.title == "Crop" { CropControls(model: model) }
-                        ForEach(group.params) { DevSlider(param: $0, model: model) }
+                        ForEach(group.params.filter { !Develop.hidden.contains($0.key) }) { DevSlider(param: $0, model: model) }
                     }
                 }
             }
@@ -233,7 +233,7 @@ struct DevSlider: View {
         }
     }
 
-    private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral) }
+    private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral, reset: true) }
 }
 
 /// A slider that shows where "no change" is: a tick at the default, a fill that runs from the default to the thumb (so a
@@ -469,8 +469,8 @@ struct LocalCard: View {
                 Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))
                     .font(.callout)
                 Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(LocalAdjustment.sliders) { p in
-                    slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.values[p.key] = $1 },
+                ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
+                    slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
                            in: p.lo...p.hi, step: p.step, decimals: p.decimals)
                 }
             }

@@ -5,16 +5,19 @@ sharing one mask. Free of GTK so it can be tested without a display. Coordinates
 """
 from dataclasses import dataclass, field
 
-from .develop import ALL, FIXED, neutral_values
+from .develop import ALL, EXTRA, FIXED, LOCAL_COMBINED, follow, neutral_values
 
 MAX_ADJUSTMENTS = 6
 KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brush"))
 KEYS = ("exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
-        "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine")
+        "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
+        "toneequal.whites", "exposure.black", "colorbalancergb.vibrance")
+PARTNERS = frozenset(partner for partner, _share in LOCAL_COMBINED.values())    # set through another's row
 _BY_KEY = {s.key: s for s in ALL}
 SLIDERS = tuple(_BY_KEY[k] for k in KEYS)
-LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights",
-          "shadhi.shadows": "Shadows", "colorbalancergb.saturation_global": "Saturation",
+LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast",
+          "shadhi.highlights": "Highlights / Whites", "shadhi.shadows": "Shadows / Blacks",
+          "colorbalancergb.saturation_global": "Saturation / Vibrance",
           "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture"}
 _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
@@ -102,6 +105,13 @@ class Adjustment:
     def value(self, key):
         return self.values.get(key, _BY_KEY[key].neutral)
 
+    def set(self, key, value):
+        """A slider of the masking panel moved: its partner goes with it."""
+        found = follow(key, self.value(key), value, self.values, LOCAL_COMBINED)
+        self.values[key] = value
+        if found:
+            self.values[found[0]] = found[1]
+
     def empty(self):
         """A brush with nothing painted yet (or only erased) has no mask to send."""
         if self.shape["type"] != "brush":
@@ -134,7 +144,7 @@ class Adjustment:
             mine = [s for s in SLIDERS if s.op == op]
             on = not self.removed and not self.empty() and any(not s.is_neutral(self.value(s.key)) for s in mine)
             if on:
-                params = dict(FIXED.get(op, {}))
+                params = dict(FIXED.get(op, {}), **EXTRA.get(op, {}))
                 # a module's other fields stay at their defaults; only the sliders we own are set
                 for s in mine:
                     params[s.field] = self.value(s.key) * s.factor + s.offset

@@ -201,7 +201,12 @@ public sealed partial class EditorView : UserControl
                         Text = group.Title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                     });
-                foreach (var p in group.Params) inner.Children.Add(SliderRow(p));
+                foreach (var p in group.Params)
+                {
+                    var control = SliderRow(p);         // a partner's is made and not shown: it is set like any other
+                    if (DevelopTable.Hidden.Contains(p.Key)) control.Visibility = Visibility.Collapsed;
+                    inner.Children.Add(control);
+                }
             }
             var dot = new TextBlock
             {
@@ -736,9 +741,9 @@ public sealed partial class EditorView : UserControl
         card.Children.Add(invert);
         card.Children.Add(new TextBlock { Text = "Adjust", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                                           Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-        foreach (var p in LocalAdjustment.Sliders)
+        foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
             card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
-                                       v => a.Values[p.Key] = v, p.Decimals, p.Unit));
+                                       v => a.Set(p.Key, v), p.Decimals, p.Unit));
         return new Border
         {
             Child = card, CornerRadius = new CornerRadius(8),
@@ -776,7 +781,7 @@ public sealed partial class EditorView : UserControl
             IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
-        reset.Click += (_, _) => slider.Value = p.Neutral;
+        reset.Click += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
         ToolTipService.SetToolTip(slider, p.Hint);
         var held = false;
         slider.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => held = true), true);
@@ -793,7 +798,7 @@ public sealed partial class EditorView : UserControl
             if (!_applying) _session.SetValue(p.Key, e.NewValue);
             UpdateDots();
         };
-        name.DoubleTapped += (_, _) => slider.Value = p.Neutral;
+        name.DoubleTapped += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
         // a slider keeps the focus after a drag, which would take the arrow keys from picture navigation
         slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => Focus(FocusState.Programmatic)), true);
         _sliders[p.Key] = (slider, value, p);

@@ -14,11 +14,25 @@ public sealed class LocalAdjustment
     {
         "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
         "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
+        "toneequal.whites", "exposure.black", "colorbalancergb.vibrance",
     };
+    /// <summary>The masking panel has one row for saturation and vibrance as well as the two of the main panel.</summary>
+    public static readonly Dictionary<string, (string Partner, double Share)> CombinedRows =
+        new(DevelopTable.Combined) { ["colorbalancergb.saturation_global"] = ("colorbalancergb.vibrance", 0.5) };
+    public static HashSet<string> Partners => CombinedRows.Values.Select(c => c.Partner).ToHashSet();
+
+    /// <summary>A slider of the masking panel moved: its partner goes with it.</summary>
+    public void Set(string key, double value)
+    {
+        var old = Value(key);
+        if (old == value) return;
+        if (DevelopTable.Follow(key, old, value, Values, CombinedRows) is { } found) Values[found.Key] = found.Value;
+        Values[key] = value;
+    }
     public static readonly Dictionary<string, string> Labels = new()
     {
-        ["exposure.exposure"] = "Exposure", ["colorbalancergb.contrast"] = "Contrast", ["shadhi.highlights"] = "Highlights",
-        ["shadhi.shadows"] = "Shadows", ["colorbalancergb.saturation_global"] = "Saturation",
+        ["exposure.exposure"] = "Exposure", ["colorbalancergb.contrast"] = "Contrast", ["shadhi.highlights"] = "Highlights / Whites",
+        ["shadhi.shadows"] = "Shadows / Blacks", ["colorbalancergb.saturation_global"] = "Saturation / Vibrance",
         ["contrastntexture.gain_coarse"] = "Clarity", ["contrastntexture.gain_fine"] = "Texture",
     };
 
@@ -173,6 +187,8 @@ public sealed class LocalAdjustment
                 var ps = new JsonObject();
                 if (DevelopTable.Fixed.TryGetValue(op, out var fixedFields))
                     foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
+                if (DevelopTable.Extra.TryGetValue(op, out var extraFields))
+                    foreach (var kv in extraFields) ps[kv.Key] = kv.Value;
                 foreach (var p in mine) ps[p.Field] = Value(p.Key) * p.Factor + p.Offset;
                 list.Add(new JsonObject
                 {

@@ -60,6 +60,24 @@ public struct DevGroup: Identifiable, Sendable {
 public enum Develop {
     private typealias P = DevParam
 
+    /// Sliders that carry a second setting along: moving one moves its partner by that share of the movement, and putting
+    /// it back to the middle puts the partner back too. The partner has no row; its value is its own, so an edit, an
+    /// import or Auto that sets the two differently keeps both until the slider is moved.
+    public static let combined: [String: (partner: String, share: Double)] = [
+        "shadhi.highlights": ("toneequal.whites", 0.3), "shadhi.shadows": ("exposure.black", 0.2),
+    ]
+    /// The masking panel has one row for saturation and vibrance as well.
+    public static let localCombined = combined.merging(["colorbalancergb.saturation_global": ("colorbalancergb.vibrance", 0.5)]) { a, _ in a }
+    public static let hidden = Set(combined.values.map(\.partner))
+
+    /// The partner of slider `key` and its new value when the slider goes from `old` to `new`, or nil.
+    public static func follow(_ key: String, from old: Double, to new: Double, in values: [String: Double],
+                              table: [String: (partner: String, share: Double)] = combined) -> (key: String, value: Double)? {
+        guard let pair = table[key], let mine = param(key), let other = param(pair.partner) else { return nil }
+        if mine.isNeutral(new) { return (pair.partner, other.neutral) }
+        return (pair.partner, min(max((values[pair.partner] ?? other.neutral) + (new - old) * pair.share, other.lo), other.hi))
+    }
+
     /// What a slider does, in a sentence: the tool-tip, and what a screen reader says.
     public static func hint(_ p: DevParam) -> String {
         let name = hints["\(p.op).\(p.field)"] ?? ""
@@ -71,8 +89,8 @@ public enum Develop {
         "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
         "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
-        "shadhi.highlights": "Negative recovers detail in the brightest areas, positive brightens them",
-        "shadhi.shadows": "Positive opens up detail in the darkest areas, negative deepens them",
+        "shadhi.highlights": "The bright parts and the white point together: negative recovers detail, positive brightens",
+        "shadhi.shadows": "The dark parts and the black point together: positive opens them up, negative deepens them",
         "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
         "exposure.black": "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
         "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
@@ -91,8 +109,8 @@ public enum Develop {
             DevGroup("Tone", [
                 P("Exposure", "exposure", "exposure", -5, 5, step: 0.05, unit: " EV", decimals: 2),
                 P("Contrast", "colorbalancergb", "contrast", -100, 100, factor: 0.01),
-                P("Highlights", "shadhi", "highlights", -100, 100),
-                P("Shadows", "shadhi", "shadows", -100, 100),
+                P("Highlights / Whites", "shadhi", "highlights", -100, 100),
+                P("Shadows / Blacks", "shadhi", "shadows", -100, 100),
                 P("Whites", "toneequal", "whites", -100, 100, factor: 0.02),
                 P("Blacks", "exposure", "black", -100, 100, factor: -0.001),
             ]),

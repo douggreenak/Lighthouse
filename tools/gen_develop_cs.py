@@ -72,6 +72,12 @@ def generate():
         inner = ", ".join("[%s] = %s" % (string(k), num(v)) for k, v in fields.items())
         out.append("        [%s] = new() { %s }," % (string(op), inner))
     out += ["    };", "",
+            "    // sliders that carry a second setting along: its key, and the share of the movement it gets",
+            "    public static readonly Dictionary<string, (string Partner, double Share)> Combined = new()",
+            "    {"]
+    for k, (partner, share) in d.COMBINED.items():
+        out.append("        [%s] = (%s, %s)," % (string(k), string(partner), num(share)))
+    out += ["    };", "",
             "    // what a slider does, in a sentence, by its key (the tool-tip)",
             "    public static readonly Dictionary<string, string> Hints = new()", "    {"]
     for k, v in d.HINTS.items():

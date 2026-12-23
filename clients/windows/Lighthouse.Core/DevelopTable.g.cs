@@ -18,8 +18,8 @@ public static partial class DevelopTable
             {
                 new("Exposure", "exposure", "exposure", -5.0, 5.0, 0.05, 0.0, 1.0, " EV", 2, true, 0.0),
                 new("Contrast", "colorbalancergb", "contrast", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 0.0),
-                new("Highlights", "shadhi", "highlights", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
-                new("Shadows", "shadhi", "shadows", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
+                new("Highlights / Whites", "shadhi", "highlights", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
+                new("Shadows / Blacks", "shadhi", "shadows", -100.0, 100.0, 1.0, 0.0, 1.0, "", 0, true, 0.0),
                 new("Whites", "toneequal", "whites", -100.0, 100.0, 1.0, 0.0, 0.02, "", 0, true, 0.0),
                 new("Blacks", "exposure", "black", -100.0, 100.0, 1.0, 0.0, -0.001, "", 0, true, 0.0),
             }),
@@ -189,14 +189,21 @@ public static partial class DevelopTable
         ["toneequal"] = new() { ["smoothing"] = 0.6 },
     };
 
+    // sliders that carry a second setting along: its key, and the share of the movement it gets
+    public static readonly Dictionary<string, (string Partner, double Share)> Combined = new()
+    {
+        ["shadhi.highlights"] = ("toneequal.whites", 0.3),
+        ["shadhi.shadows"] = ("exposure.black", 0.2),
+    };
+
     // what a slider does, in a sentence, by its key (the tool-tip)
     public static readonly Dictionary<string, string> Hints = new()
     {
         ["channelmixerrgb.rel_temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         ["exposure.exposure"] = "The overall brightness, in stops: +1 makes everything twice as bright",
         ["colorbalancergb.contrast"] = "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
-        ["shadhi.highlights"] = "Negative recovers detail in the brightest areas, positive brightens them",
-        ["shadhi.shadows"] = "Positive opens up detail in the darkest areas, negative deepens them",
+        ["shadhi.highlights"] = "The bright parts and the white point together: negative recovers detail, positive brightens",
+        ["shadhi.shadows"] = "The dark parts and the black point together: positive opens them up, negative deepens them",
         ["toneequal.whites"] = "The very brightest tones: positive lifts them toward white, negative pulls them down",
         ["exposure.black"] = "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
         ["contrastntexture.gain_fine"] = "Fine detail and surface texture: positive sharpens it, negative smooths it",

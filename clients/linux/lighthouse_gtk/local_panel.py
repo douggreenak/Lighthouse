@@ -231,8 +231,10 @@ class LocalPanel(Gtk.Box):
         inner.append(flip)
         inner.append(Gtk.Label(label="Adjust", xalign=0, css_classes=["heading", "dim-label"]))
         for s in local.SLIDERS:
+            if s.key in local.PARTNERS:
+                continue
             def set_value(v, key=s.key):
-                a.values[key] = v
+                a.set(key, v)
                 self.changed()
             inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
                               s.unit))

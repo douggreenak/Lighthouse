@@ -32,6 +32,7 @@ def build():
     text = "// made by tools/gen_remote_sliders.py from clients/linux/lighthouse_gtk/develop.py: do not edit\n"
     text += "var LH_SECTIONS = " + json.dumps(sections, ensure_ascii=True, separators=(",", ":")) + ";\n"
     text += "var LH_FIXED = " + json.dumps(mod.FIXED, separators=(",", ":")) + ";\n"
+    text += "var LH_COMBINED = " + json.dumps(mod.COMBINED, separators=(",", ":")) + ";\n"
     text += "var LH_EXTRA = " + json.dumps(mod.EXTRA, separators=(",", ":")) + ";\n"
     return text
 
