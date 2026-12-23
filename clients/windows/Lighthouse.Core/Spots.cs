@@ -13,6 +13,8 @@ public sealed class Spot
     public double Radius { get; set; } = SpotSet.DefaultRadius;
     public string Algo { get; set; } = "heal";
 
+    public Spot Clone() => (Spot)MemberwiseClone();
+
     public JsonObject ToJson() => new()
     {
         ["target"] = new JsonArray(TX, TY), ["source"] = new JsonArray(SX, SY), ["radius"] = Radius, ["feather"] = 0.02,

@@ -123,6 +123,25 @@ public sealed class LocalAdjustment
         Softness = ellipse ? 0.1 : 0.3;
     }
 
+    /// <summary>A copy that shares nothing with this one.</summary>
+    public LocalAdjustment Clone()
+    {
+        var c = new LocalAdjustment(K, Ellipse, Brush)
+        {
+            Path = Path, PathBorder = PathBorder, Raster = Raster, Matte = Matte, BrushSize = BrushSize, Hardness = Hardness,
+            Flow = Flow, Strengthen = Strengthen, Feather = Feather, Gap = Gap, X = X, Y = Y, Rotation = Rotation,
+            Softness = Softness, RadiusX = RadiusX, RadiusY = RadiusY, Curvature = Curvature, Opacity = Opacity,
+            Invert = Invert, Removed = Removed,
+        };
+        c.Points.AddRange(Points);
+        c.Nodes.AddRange(Nodes.Select(n => (double[])n.Clone()));
+        c.Breaks.AddRange(Breaks);
+        c.Cfg.AddRange(Cfg);
+        foreach (var kv in Values) c.Values[kv.Key] = kv.Value;
+        c.ActiveOps.UnionWith(ActiveOps);
+        return c;
+    }
+
     public double Value(string key) => Values.TryGetValue(key, out var v) ? v : DevelopTable.All.First(p => p.Key == key).Neutral;
 
     public JsonObject Mask()

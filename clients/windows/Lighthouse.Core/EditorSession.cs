@@ -4,7 +4,13 @@ namespace Lighthouse.Core;
 
 /// <summary>One undo step: the slider values before it, and for a preset the history length before it.</summary>
 public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset,
-                              (int Id, int HistoryEnd)? Reset = null);
+                              (int Id, int HistoryEnd)? Reset = null, Extras? Extras = null);
+
+/// <summary>The edits that are not sliders (masks, spots, the tone curves), copied, so an undo step can put them back.</summary>
+public sealed record Extras(List<LocalAdjustment> Locals, List<Spot> Spots, List<(List<(double X, double Y)> Nodes, string Kind)> Curves, string Signature);
+
+/// <summary>Where the masks stood at one moment, for Cancel.</summary>
+public sealed record ExtrasMark(Extras Extras, int Steps);
 
 /// <summary>
 /// The state of one open photo in the viewer: slider values, undo, live preview, saving. No UI in
@@ -110,6 +116,7 @@ public sealed class EditorSession
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
     public void LocalsChanged()
     {
+        if (!_maskDragging) RecordExtras();
         if (_maskDragging)
         {
             // small quick pictures while the button is down; a full render or a save would hold up the ones that follow
@@ -133,7 +140,10 @@ public sealed class EditorSession
         {
             if (_maskDragging == value) return;
             _maskDragging = value;
+            _extrasUntil = 0;       // every stroke and drag is a step of its own
             if (value) return;
+            RecordExtras();
+            _extrasUntil = 0;
             ScheduleSettle();
             ScheduleCommit();
         }
@@ -185,6 +195,8 @@ public sealed class EditorSession
     public event Action<byte[]>? PreviewReady;
     /// <summary>The values changed from outside the sliders (load, undo, reset): move the sliders to them.</summary>
     public event Action? ValuesReset;
+    /// <summary>Undo, redo or Cancel put masks, spots and curves back: draw their panels again.</summary>
+    public event Action? ExtrasRestored;
     public event Action<string>? Status;
     public event Action? UndoChanged;
     public event Action? Busy;
@@ -231,6 +243,8 @@ public sealed class EditorSession
             .Where(i => (i["enabled"]?.GetValue<bool>() ?? false) && (i["multi_priority"]?.GetValue<int>() ?? 0) == 0)
             .Select(i => i["operation"]!.GetValue<string>()).ToHashSet();
         _loading = false;
+        _extrasBase = TakeExtras();
+        _extrasUntil = 0;
         ValuesReset?.Invoke();
         RequestPreview();
     }
@@ -372,6 +386,85 @@ public sealed class EditorSession
         Edited?.Invoke();
     }
 
+    // -- undo of what is not a slider -------------------------------------
+    private Extras? _extrasBase;         // as they were after the last change
+    private long _extrasUntil;           // changes before this moment join the step already made
+
+    private Extras TakeExtras()
+    {
+        var locals = Locals.Where(a => !a.Removed).Select(a => a.Clone()).ToList();
+        var spots = Spots.Spots.Select(s => s.Clone()).ToList();
+        var curves = Curves.Select(c => (c.Nodes.ToList(), c.Kind)).ToList();
+        var sig = new System.Text.StringBuilder();
+        foreach (var a in locals)
+        {
+            sig.Append(a.K).Append(a.Mask().ToJsonString()).Append(a.Brush && a.Empty ? a.Points.Count : 0);
+            foreach (var kv in a.Values.OrderBy(kv => kv.Key, StringComparer.Ordinal)) sig.Append(kv.Key).Append(kv.Value.ToString("R"));
+        }
+        foreach (var s in spots) sig.Append(s.ToJson().ToJsonString());
+        foreach (var (nodes, kind) in curves) sig.Append('|').Append(kind).Append(string.Join(';', nodes));
+        return new Extras(locals, spots, curves, sig.ToString());
+    }
+
+    private void RecordExtras()
+    {
+        if (_loading || _extrasBase is null) return;
+        var now = TakeExtras();
+        if (now.Signature == _extrasBase.Signature) return;
+        var tick = Environment.TickCount64;
+        if (tick >= _extrasUntil || _undo.Count == 0 || _undo[^1].Extras is null)
+        {
+            _group?.Cancel();
+            _group = null;
+            _undo.Add(new UndoStep(new(Values), null, Extras: _extrasBase));
+            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            UndoChanged?.Invoke();
+        }
+        _redo.Clear();
+        _extrasUntil = tick + _groupMs;
+        _extrasBase = now;
+    }
+
+    private void PutExtras(Extras e)
+    {
+        var active = Locals.ToDictionary(a => a.K, a => a.ActiveOps);
+        var back = e.Locals.Select(a => a.Clone()).ToList();
+        foreach (var a in back) if (active.TryGetValue(a.K, out var ops)) a.ActiveOps.UnionWith(ops);    // so it can be switched off
+        var kept = back.Select(a => a.K).ToHashSet();
+        foreach (var a in Locals.Where(a => !kept.Contains(a.K)))
+        {
+            var gone = a.Clone();
+            gone.Removed = true;            // saved as switched off, then dropped
+            back.Add(gone);
+        }
+        Locals = back;
+        Spots.Spots = e.Spots.Select(s => s.Clone()).ToList();
+        for (var i = 0; i < Curves.Length && i < e.Curves.Count; i++)
+        {
+            Curves[i].SetNodes(e.Curves[i].Nodes);
+            Curves[i].Kind = e.Curves[i].Kind;
+        }
+        _extrasBase = TakeExtras();
+        _extrasUntil = 0;
+        ExtrasRestored?.Invoke();
+    }
+
+    /// <summary>Where the masks, spots and curves stand now.</summary>
+    public ExtrasMark MarkExtras() => new(TakeExtras(), _undo.Count);
+
+    /// <summary>Back to a mark, the undo steps made since included.</summary>
+    public void CancelTo(ExtrasMark mark)
+    {
+        _group?.Cancel();
+        _group = null;
+        if (_undo.Count > mark.Steps) _undo.RemoveRange(mark.Steps, _undo.Count - mark.Steps);
+        _redo.Clear();
+        PutExtras(mark.Extras);
+        UndoChanged?.Invoke();
+        RequestPreview();
+        ScheduleCommit();
+    }
+
     // -- undo -----------------------------------------------------------
     /// <summary>Remember the values as they are, unless this change joins an open step.</summary>
     private void Checkpoint()
@@ -409,7 +502,7 @@ public sealed class EditorSession
     {
         if (_undo.Count == 0) return Task.CompletedTask;
         var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset));
+        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras()));
         return RestoreAsync(step, again: false);
     }
 
@@ -418,7 +511,7 @@ public sealed class EditorSession
         if (_redo.Count == 0) return Task.CompletedTask;
         var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
         if (step.Reset is not null) return ResetAsync(redoing: true);
-        _undo.Add(new UndoStep(new(Values), step.Preset));
+        _undo.Add(new UndoStep(new(Values), step.Preset, Extras: step.Extras is null ? null : TakeExtras()));
         return RestoreAsync(step, again: true);
     }
 
@@ -429,6 +522,7 @@ public sealed class EditorSession
         _loading = true;
         Values = new(step.Values);
         _loading = false;
+        if (step.Extras is { } extras) PutExtras(extras);
         ValuesReset?.Invoke();
         UndoChanged?.Invoke();
         if (step.Reset is { } snapshot) { await RestoreResetAsync(snapshot); return; }

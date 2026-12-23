@@ -193,4 +193,32 @@ public class EditorSessionTests
         Assert.Equal(3, e.Count("reset_history"));
         Assert.True(s.CanUndo);
     }
+
+    [Fact]
+    public async Task UndoTakesBackMasksAndSpotsAndCancelGoesToTheMark()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        await s.LoadAsync();
+
+        s.Locals.Add(new LocalAdjustment(1, false));
+        s.LocalsChanged();
+        await Task.Delay(100);
+        s.Spots.Spots.Add(new Spot { TX = 0.5, TY = 0.5, SX = 0.6, SY = 0.5 });
+        s.LocalsChanged();
+        await s.UndoAsync();
+        Assert.Empty(s.Spots.Spots);
+        Assert.Single(s.Locals, a => !a.Removed);
+        await s.UndoAsync();
+        Assert.DoesNotContain(s.Locals, a => !a.Removed);
+        await s.RedoAsync();
+        Assert.Single(s.Locals, a => !a.Removed);
+
+        await Task.Delay(100);
+        var mark = s.MarkExtras();
+        s.Locals.Add(new LocalAdjustment(2, true));
+        s.LocalsChanged();
+        s.CancelTo(mark);
+        Assert.Equal([1], s.Locals.Where(a => !a.Removed).Select(a => a.K).ToArray());
+    }
 }

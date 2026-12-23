@@ -70,6 +70,14 @@ public sealed partial class EditorView : UserControl
             if (_lastPng is null) Picture.Source = bmp;
         };
         _session.ValuesReset += OnValuesReset;
+        _session.ExtrasRestored += () =>
+        {
+            _applying = true;
+            if (_curveKind is not null) _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
+            _applying = false;
+            RebuildLocals();
+            DrawCurve();
+        };
         _session.Status += t => StatusText.Text = t;
         _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
         _session.Busy += () => { _previewBusy = true; UpdateSpinner(); };
@@ -359,8 +367,11 @@ public sealed partial class EditorView : UserControl
     private string? _tool;
 
     /// <summary>Open one tool's panel over the photo (it stays open while you click the photo), or put it away with null.</summary>
+    private ExtrasMark? _maskMark;      // what Cancel in Masking goes back to
+
     private void ShowTool(string? title)
     {
+        if (title == "Masking" && _tool != title) _maskMark = _session.MarkExtras();
         _tool = title;
         foreach (var b in _toolButtons) b.IsChecked = (string?)b.Tag == title;
         ToolScroll.Content = null;
@@ -466,9 +477,9 @@ public sealed partial class EditorView : UserControl
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(_curveChannel);
         row.Children.Add(_curveKind);
-        row.Children.Add(reset);
         inner.Children.Add(_curveCanvas);
         inner.Children.Add(row);
+        inner.Children.Add(reset);          // beside the two lists it is wider than the panel
         AddTool("Tone curve", inner);
         DrawCurve();
     }
@@ -553,6 +564,16 @@ public sealed partial class EditorView : UserControl
         background.Click += async (_, _) => await StartSubject("background");
         add.Children.Add(background);
         _localCards = new StackPanel { Spacing = 10 };
+        var cancel = new Button { Content = "Cancel" };
+        ToolTipService.SetToolTip(cancel, "Throw away the mask changes made since Masking was opened");
+        cancel.Click += (_, _) => { if (_maskMark is { } mark) _session.CancelTo(mark); ShowTool(null); };
+        var done = new Button { Content = "Done", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        ToolTipService.SetToolTip(done, "Keep the masks and close Masking");
+        done.Click += (_, _) => ShowTool(null);
+        var endRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        endRow.Children.Add(cancel);
+        endRow.Children.Add(done);
+        inner.Children.Add(endRow);
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
         AddTool("Masking", inner);
