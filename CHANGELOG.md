@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.59
 
+- Rating, labelling and tagging thousands of photos at once is faster.
+- Linux: the histogram can be seen on the light theme for black and white photos.
 - Collections: add photos to one of your own, or to the Quick Collection with B, and take them out again.
 - Remove photos from the library, or move them and their sidecars to the trash (Delete key, or the Photo menu), on all platforms.
 - Companion: a second tablet now gets pictures too; Reset and presets can no longer be undone by a save still on its way; edits made on the computer show on the tablet; previous/next keep their place after rating; wrong PINs lock out only the address that typed them.

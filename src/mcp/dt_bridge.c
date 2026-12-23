@@ -4323,6 +4323,7 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
   GList *ids = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
   if(!ids) return NULL;
   int changed = 0;
+  dt_database_start_transaction(darktable.db);
   for(guint k = 0; k < json_array_get_length(tags); k++)
   {
     const char *name = json_array_get_string_element(tags, k);
@@ -4347,6 +4348,7 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
       }
     }
   }
+  dt_database_release_transaction(darktable.db);
   g_list_free(ids);
   return g_strdup_printf("{\"changed\":%d}", changed);
 }
@@ -5702,7 +5704,10 @@ gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
 
   if(todo)
   {
+    // one transaction for the lot: a commit per photo made thousands take seconds
+    dt_database_start_transaction(darktable.db);
     dt_ratings_apply_on_list(todo, target, FALSE);
+    dt_database_release_transaction(darktable.db);
     for(GList *i = todo; i; i = g_list_next(i))
       dt_image_write_sidecar_file(GPOINTER_TO_INT(i->data));
     g_list_free(todo);
@@ -5792,10 +5797,12 @@ gboolean dt_bridge_set_color_label(void *imgids_jsonarray, const char *color,
 
   // the two take the color differently: toggle wants the index and shifts it
   // itself, set wants a ready-made bitmask
+  dt_database_start_transaction(darktable.db);
   if(toggle)
     dt_colorlabels_toggle_label_on_list(l, idx, FALSE);
   else
     dt_colorlabels_set_labels(l, 1 << idx, FALSE, FALSE);
+  dt_database_release_transaction(darktable.db);
 
   for(GList *i = l; i; i = g_list_next(i))
     dt_image_write_sidecar_file(GPOINTER_TO_INT(i->data));
