@@ -474,6 +474,7 @@ void dt_matte_resize(const float *in, const int iw, const int ih, float *out, co
 
 #include "common/darktable.h"
 #include "common/file_location.h"
+#include "common/math.h"
 
 char *dt_matte_path(const char *file)
 {
