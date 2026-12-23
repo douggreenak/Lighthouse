@@ -5926,6 +5926,183 @@ char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *sta
                          (int)(round(1e6 / (base + best[0]) / 50.0) * 50.0), (int)round(best[1]));
 }
 
+// the new file name of a photo, without its folder; NULL when the pattern leaves nothing usable
+static gchar *_renamed(const char *pattern, const dt_imgid_t id, const int seq)
+{
+  const dt_image_t *img = dt_image_cache_get(id, 'r');
+  if(!img) return NULL;
+  gchar *file = g_strdup(img->filename);
+  char taken[DT_DATETIME_LENGTH] = { 0 };
+  const gboolean dated = img->exif_datetime_taken
+                         && dt_datetime_gtimespan_to_exif(taken, sizeof(taken), img->exif_datetime_taken);
+  dt_image_cache_read_release(img);
+
+  const char *dot = strrchr(file, '.');
+  gchar *stem = dot ? g_strndup(file, dot - file) : g_strdup(file);
+  // "YYYY:MM:DD HH:MM:SS"; a photo without a capture time gets zeros rather than a made-up day
+  gchar *year = dated ? g_strndup(taken, 4) : g_strdup("0000");
+  gchar *month = dated ? g_strndup(taken + 5, 2) : g_strdup("00");
+  gchar *day = dated ? g_strndup(taken + 8, 2) : g_strdup("00");
+  gchar *date = g_strdup_printf("%s-%s-%s", year, month, day);
+  gchar *number = g_strdup_printf("%04d", seq);
+  const char *keys[] = { "{name}", "{seq}", "{date}", "{year}", "{month}", "{day}" };
+  const char *vals[] = { stem, number, date, year, month, day };
+  GString *out = g_string_new(NULL);
+  for(const char *p = pattern; *p;)
+  {
+    gboolean hit = FALSE;
+    for(int k = 0; k < 6 && !hit; k++)
+      if(g_str_has_prefix(p, keys[k]))
+      {
+        g_string_append(out, vals[k]);
+        p += strlen(keys[k]);
+        hit = TRUE;
+      }
+    if(!hit) g_string_append_c(out, *p++);
+  }
+  const gboolean usable = out->len && out->str[0] != '.';
+  if(dot) g_string_append(out, dot);      // the format is what it is, whatever the pattern says
+  g_free(file); g_free(stem); g_free(year); g_free(month); g_free(day); g_free(date); g_free(number);
+  return g_string_free(out, !usable);
+}
+
+static char *_ids_reply(const char *key, JsonArray *ids)
+{
+  JsonObject *o = json_object_new();
+  json_object_set_array_member(o, key, ids);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  char *out = json_to_string(n, FALSE);
+  json_node_unref(n);
+  return out;
+}
+
+char *dt_bridge_rename_images_json(JsonArray *ids, const char *pattern, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot rename");
+    return NULL;
+  }
+  // characters no file name may hold on one of the systems a library moves between
+  if(!pattern || !*pattern || strpbrk(pattern, "/\\:*?\"<>|"))
+  {
+    _seterr(err, "rename_images: the pattern must be a file name without / \\ : * ? \" < > |");
+    return NULL;
+  }
+  GList *imgs = _imgids_from_json(ids, err);
+  if(!imgs) return NULL;
+
+  // every name is checked before the first file is touched
+  GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+  GHashTable *files = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  GHashTable *targets = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  int seq = 0;
+  gboolean bad = FALSE;
+  for(const GList *l = imgs; l && !bad; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    gchar path[PATH_MAX] = { 0 };
+    dt_image_full_path(id, path, sizeof(path), NULL);
+    gchar *name = NULL;
+    // another version of a file already listed moves with it
+    if(!g_hash_table_contains(files, path))
+    {
+      g_hash_table_add(files, g_strdup(path));
+      name = _renamed(pattern, id, ++seq);
+      gchar *dir = g_path_get_dirname(path);
+      gchar *to = name ? g_build_filename(dir, name, NULL) : NULL;
+      gchar *lower = to ? g_utf8_strdown(to, -1) : NULL;
+      if(!to || strlen(name) >= DT_MAX_FILENAME_LEN)
+        _seterr(err, "rename_images: the pattern gives no usable file name"), bad = TRUE;
+      else if(!g_file_test(path, G_FILE_TEST_EXISTS))
+        _seterr(err, "rename_images: %s cannot be found", path), bad = TRUE;
+      else if(strcmp(path, to) && g_file_test(to, G_FILE_TEST_EXISTS))
+        _seterr(err, "rename_images: %s already exists, nothing was renamed", name), bad = TRUE;
+      else if(g_hash_table_contains(targets, lower))
+        _seterr(err, "rename_images: two photos would both be called %s; add {seq}", name), bad = TRUE;
+      else
+        g_hash_table_add(targets, g_strdup(lower));
+      if(!bad && !strcmp(path, to)) g_clear_pointer(&name, g_free);   // already called that
+      g_free(dir);
+      g_free(to);
+      g_free(lower);
+    }
+    g_ptr_array_add(names, name);
+  }
+
+  JsonArray *renamed = json_array_new();
+  int i = 0;
+  for(const GList *l = imgs; l && !bad; l = g_list_next(l), i++)
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    const char *name = g_ptr_array_index(names, i);
+    if(!name) continue;
+    const dt_image_t *img = dt_image_cache_get(id, 'r');
+    if(!img) continue;
+    const dt_filmid_t film = img->film_id;
+    dt_image_cache_read_release(img);
+    if(dt_image_rename(id, film, name))
+      _seterr(err, "rename_images: could not rename to %s after %u photos", name, json_array_get_length(renamed)), bad = TRUE;
+    else
+      json_array_add_int_element(renamed, id);
+  }
+  g_list_free(imgs);
+  g_ptr_array_free(names, TRUE);
+  g_hash_table_destroy(files);
+  g_hash_table_destroy(targets);
+  if(bad)
+  {
+    json_array_unref(renamed);
+    return NULL;
+  }
+  return _ids_reply("renamed", renamed);
+}
+
+char *dt_bridge_set_capture_time_json(JsonArray *ids, const char *to, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot change capture times");
+    return NULL;
+  }
+  int y, mo, d, h, mi, sec;
+  GDateTime *check = to && sscanf(to, "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &sec) == 6
+                       ? g_date_time_new_utc(y, mo, d, h, mi, sec) : NULL;
+  if(!check || y < 1800)
+  {
+    if(check) g_date_time_unref(check);
+    _seterr(err, "set_capture_time: 'to' must be a date and time like 2024-05-31 14:05:00");
+    return NULL;
+  }
+  g_date_time_unref(check);
+  GList *imgs = _imgids_from_json(ids, err);
+  if(!imgs) return NULL;
+
+  char exif[DT_DATETIME_LENGTH] = { 0 };
+  snprintf(exif, sizeof(exif), "%04d:%02d:%02d %02d:%02d:%02d", y, mo, d, h, mi, sec);
+  const GTimeSpan target = dt_datetime_exif_to_gtimespan(exif);
+  GTimeSpan shift = 0;
+  gboolean have_shift = FALSE;
+  JsonArray *changed = json_array_new();
+  for(const GList *l = imgs; l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    dt_image_t *img = dt_image_cache_get(id, 'w');
+    if(!img) continue;
+    if(!have_shift && img->exif_datetime_taken)
+    {
+      shift = target - img->exif_datetime_taken;
+      have_shift = TRUE;
+    }
+    img->exif_datetime_taken = img->exif_datetime_taken ? img->exif_datetime_taken + shift : target;
+    dt_image_cache_write_release_info(img, DT_IMAGE_CACHE_SAFE, "set_capture_time");
+    json_array_add_int_element(changed, id);
+  }
+  g_list_free(imgs);
+  return _ids_reply("changed", changed);
+}
+
 // the crop box of an image as saved, FALSE when it has none
 static gboolean _saved_crop(const int imgid, double box[4])
 {

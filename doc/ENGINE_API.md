@@ -283,6 +283,24 @@ Rotate photos 90 degrees or mirror them, as they are shown. The change is saved 
 | `imgids` | array of integer | yes |  |
 | `op` | string | yes |  |
 
+### `rename_images`
+
+Rename photo files and their sidecars. `pattern` is a file name without extension using {name} {seq} {date} {year} {month} {day} (date is the capture date; {seq} counts from 1 in the order given). The extension is kept. Nothing is renamed if any new name is already taken.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `pattern` | string | yes |  |
+
+### `set_capture_time`
+
+Correct capture times: the first photo gets `to` (YYYY-MM-DD HH:MM:SS) and the others move by the same amount.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `to` | string | yes |  |
+
 ### `remove_images`
 
 Take photos out of the library. The files on disk are left alone unless `trash` is true, which moves them (and their .xmp sidecars) to the system trash; nothing is ever deleted outright. A file is kept while another version of it stays in the library. A photo whose file cannot be trashed stays and is listed under `failed`.

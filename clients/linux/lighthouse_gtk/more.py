@@ -1,8 +1,11 @@
 """Turning and mirroring, Previous and Sync, export again, auto advance and lights out, for the library window."""
+import os
+
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import prefs  # noqa: E402
 from .engine import EngineError  # noqa: E402
@@ -31,7 +34,8 @@ class MoreActions:
             act.connect("activate", lambda _a, _p, op=op: self.transform(op))
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
-                              ("sync-settings", self.sync_settings), ("lights-out", self.lights_out)):
+                              ("sync-settings", self.sync_settings), ("lights-out", self.lights_out),
+                              ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -156,6 +160,69 @@ class MoreActions:
         args = export_arguments([p.imgid for p in photos], last["folder"], last["format"],
                                 last.get("quality", 92) if lossy else None, last.get("size", 0))
         self.export_photos(args, last["folder"])
+
+    def _ask(self, title, body, label, text, ok, apply):
+        entry = Gtk.Entry(text=text, activates_default=True, width_chars=32)
+        entry.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        dlg = Adw.AlertDialog(heading=title, body=body, extra_child=entry, default_response="ok", close_response="cancel")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("ok", ok)
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, r: r == "ok" and apply(entry.get_text().strip()))
+        dlg.present(self)
+        return dlg
+
+    def _change_files(self, tool, photos, what, **args):
+        """Rename or re-date: then the list is read again, names and order included."""
+        if self.editor is not None:
+            self.close_editor()         # it saves first, and holds the old name
+        fut = self.busy_for(self.engine.call(tool, imgids=[p.imgid for p in photos], **args))
+
+        def done(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, "Could not %s: %s" % (what, e))
+                return
+            if res.is_error:
+                GLib.idle_add(self.toast, res.text)
+            GLib.idle_add(lambda: self.reload() or GLib.SOURCE_REMOVE)
+
+        fut.add_done_callback(done)
+
+    def ask_rename(self):
+        photos = self._targets()
+        if not photos:
+            self.toast("Select photos first")
+            return None
+        return self._ask("Rename %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"),
+                         "The files themselves are renamed, with their sidecars. Use {name} {seq} {date} {year} {month} {day}; "
+                         "the date is the capture date and the extension is kept.",
+                         "New file name", "{date}_{seq}" if len(photos) > 1 else
+                         os.path.splitext(os.path.basename(photos[0].path))[0], "Rename",
+                         lambda pattern: self._change_files("rename_images", photos, "rename", pattern=pattern))
+
+    def ask_capture_time(self):
+        photos = self._targets()
+        if not photos:
+            self.toast("Select photos first")
+            return None
+
+        def show(f):
+            try:
+                taken = f.result().json["exif"].get("datetime_taken", "")[:19]
+            except (EngineError, ValueError, KeyError):
+                taken = ""
+            date = taken[:10].replace(":", "-") + taken[10:]
+            GLib.idle_add(lambda: self._ask(
+                "Change capture time",
+                "The new time of %s%s." % (os.path.basename(photos[0].path),
+                                           "; the other %d move by the same amount" % (len(photos) - 1) if len(photos) > 1 else ""),
+                "Date and time", date or "2025-01-01 12:00:00", "Change",
+                lambda to: self._change_files("set_capture_time", photos, "change the time", to=to)) and False)
+
+        self.engine.call("get_metadata", imgid=photos[0].imgid).add_done_callback(show)
+        return None
 
     def lights_out(self):
         """Nothing but the photo on black; L or Escape comes back, the arrows go on to the neighbors."""

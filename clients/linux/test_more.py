@@ -138,6 +138,18 @@ class App(Adw.Application):
             key(Gdk.KEY_e, ctrl | shift)
             pump(8000)
             assert os.listdir(tmp + "/out"), "export again wrote nothing"
+            win.close_editor()
+            pump(1500)
+            win.selection.select_all()
+            dlg = win.ask_rename()
+            pump(800)
+            dlg.get_extra_child().set_text("trip_{seq}")
+            dlg.emit("response", "ok")
+            dlg.force_close()
+            pump(4000)
+            names = sorted(os.path.basename(win.store.get_item(i).path) for i in range(win.store.get_n_items()))
+            assert names == ["trip_0001.jpg", "trip_0002.jpg", "trip_0003.jpg"], names
+            assert sorted(n for n in os.listdir(tmp + "/p") if n.endswith(".jpg")) == names
             print("more ok")
         except BaseException as e:      # noqa: BLE001 - quit instead of hanging
             failed.append(e)

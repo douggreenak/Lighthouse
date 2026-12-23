@@ -602,6 +602,22 @@ static JsonNode *_tool_transform_images(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_rename_images(JsonObject *args)
+{
+  char *err = NULL;
+  const char *pattern = args && json_object_has_member(args, "pattern") ? json_object_get_string_member(args, "pattern") : NULL;
+  char *json = dt_bridge_rename_images_json(_arg_array(args, "imgids"), pattern, &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_set_capture_time(JsonObject *args)
+{
+  char *err = NULL;
+  const char *to = args && json_object_has_member(args, "to") ? json_object_get_string_member(args, "to") : NULL;
+  char *json = dt_bridge_set_capture_time_json(_arg_array(args, "imgids"), to, &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_remove_images(JsonObject *args)
 {
   JsonNode *ids = args ? json_object_get_member(args, "imgids") : NULL;
@@ -923,6 +939,8 @@ static const mcp_handler_t _handlers[] = {
   { "duplicate_image",  _tool_duplicate_image },
   { "remove_images",    _tool_remove_images },
   { "transform_images", _tool_transform_images },
+  { "rename_images",    _tool_rename_images },
+  { "set_capture_time", _tool_set_capture_time },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },
@@ -1023,6 +1041,8 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "duplicate_image",  "images" },
   { "remove_images",    "images,rolls,tags" },
   { "transform_images", "history" },
+  { "rename_images",    "images" },
+  { "set_capture_time", "images" },
   { "tag_images",       "tags" },
   { "set_rating",       "ratings" },
   { "set_location",     "images" },
