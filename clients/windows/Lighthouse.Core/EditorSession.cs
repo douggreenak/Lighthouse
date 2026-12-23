@@ -550,6 +550,17 @@ public sealed class EditorSession
     }
 
     // -- presets --------------------------------------------------------
+    /// <summary>Add a preset from a style file; the engine's words when it cannot.</summary>
+    public async Task<string?> ImportPresetAsync(string path)
+    {
+        try
+        {
+            var r = await _engine.CallAsync("import_style", new() { ["path"] = path });
+            return r.IsError ? "Could not import that preset: " + r.Text : null;
+        }
+        catch (EngineException e) { return e.Message; }
+    }
+
     public async Task ApplyPresetAsync(Preset preset)
     {
         await FlushCommitAsync();

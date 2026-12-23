@@ -61,11 +61,12 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         PhotoGrid.ItemsSource = _photos;
+        ((FrameworkElement)Content).PreviewKeyDown += OnWindowKey;
         // a tile takes the press for its own selection, so ask to hear of handled ones too
         PhotoGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnGridMiddlePress), true);
         BuildFilterControls();
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
-        AppWindow.Resize(_windowSize ?? new Windows.Graphics.SizeInt32(1280, 800));
+        RestoreWindow();
         // a picture of the content has no Mica behind it, so give it a plain background of the theme's own
         // the picture is of the content at the size asked for, which may be bigger than the screen the app is on
         if (_screenshot is not null && _windowSize is { } big && Content is Grid sized) { sized.Width = big.Width; sized.Height = big.Height; }
@@ -83,6 +84,7 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            RememberWindow();
             // off the UI thread and waited for: the process is about to end, and the copy back to a share must finish first
             var engine = _engine; var project = _project;
             Task.Run(async () =>
@@ -251,8 +253,12 @@ public sealed partial class MainWindow : Window
 
     // -- library ---------------------------------------------------------
     /// <summary>Reload the film rolls and select "All photos".</summary>
-    private async Task RefreshAsync()
+    private bool _rebuildingNav;
+
+    /// <summary>The sidebar, read again. <paramref name="keepPlace"/>: stay on the folder or filter being looked at.</summary>
+    private async Task RefreshAsync(bool keepPlace = false)
     {
+        var here = (Nav.SelectedItem as NavigationViewItem)?.Tag;
         var rolls = (await _engine!.CallAsync("list_film_rolls")).Json as JsonArray ?? new JsonArray();
         Nav.MenuItems.Clear();
         var total = rolls.Sum(r => r?["images"]?.GetValue<int>() ?? 0);
@@ -278,7 +284,12 @@ public sealed partial class MainWindow : Window
                 });
             }
         }
-        Nav.SelectedItem = Nav.MenuItems[0];
+        var same = keepPlace ? Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => Equals(i.Tag, here)) : null;
+        if (same is null) { Nav.SelectedItem = Nav.MenuItems[0]; return; }
+        _rebuildingNav = true;
+        Nav.SelectedItem = same;
+        _rebuildingNav = false;
+        await LoadPhotosAsync();
     }
 
     private static NavigationViewItem RollItem(string name, int? roll, int count) => new()
@@ -291,7 +302,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnRollSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.SelectedItem is not NavigationViewItem item) return;
+        if (_rebuildingNav || args.SelectedItem is not NavigationViewItem item) return;
         _roll = item.Tag as int?;
         _view = item.Tag as string is { } t && t.StartsWith("view:") ? t[5..] : null;
         _tag = _view is null ? item.Tag as string : null;
@@ -311,7 +322,7 @@ public sealed partial class MainWindow : Window
         {
             _externalTimer?.Stop();
             var ids = SelectedPhotos().Select(p => p.ImgId).ToHashSet();
-            await LoadPhotosAsync();
+            await RefreshAsync(keepPlace: true);
             foreach (var p in _photos.Where(p => ids.Contains(p.ImgId))) PhotoGrid.SelectedItems.Add(p);
         };
         _externalTimer.Start();
@@ -675,6 +686,12 @@ public sealed partial class MainWindow : Window
         if (_editor is not null) return;
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && shift && e.Key == VirtualKey.A)
+        {
+            e.Handled = true;
+            PhotoGrid.SelectedItems.Clear();
+            return;
+        }
         if (!ctrl && e.Key == VirtualKey.Delete)
         {
             e.Handled = true;
@@ -857,8 +874,8 @@ public sealed partial class MainWindow : Window
     private static readonly (string, (string, string)[])[] Shortcuts =
     [
         ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Caps Lock", "Go to the next photo after marking"), ("Ctrl+Z", "Undo the last rating change")]),
-        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
-        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"), ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("\\", "Before and after")]),
+        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
+        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"), ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("\\", "Before and after"), ("J", "Show clipping"), ("I", "Photo information"), ("Ctrl+U", "Auto tone"), ("Tab or F8", "Hide or show the edit panel")]),
     ];
 
     /// <summary>Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo.</summary>
@@ -897,9 +914,17 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
-        GridRow.Height = new GridLength(178);              // a strip tile is about 145 high, plus the grid's padding and scroll bar
+        FitStrip();
+        StripGrip.Visibility = Visibility.Visible;
         SetFilmstrip(true);
         PageHeader.Visibility = Visibility.Collapsed;      // the editor has its own toolbar; the room goes to the photo
+        // the strip marks the photo on screen, however it was reached; several picked for a merge stay picked
+        if (!PhotoGrid.SelectedItems.Contains(photo))
+        {
+            PhotoGrid.SelectedItems.Clear();
+            PhotoGrid.SelectedItems.Add(photo);
+        }
+        PhotoGrid.ScrollIntoView(photo);
         _editor.Focus(FocusState.Programmatic);
     }
 
@@ -966,6 +991,7 @@ public sealed partial class MainWindow : Window
         EditorHost.Content = null;
         EditorRow.Height = new GridLength(0);
         GridRow.Height = new GridLength(1, GridUnitType.Star);
+        StripGrip.Visibility = Visibility.Collapsed;
         SetFilmstrip(false);
         if (_view == "edited") _ = LoadPhotosAsync();           // a photo reset while open no longer belongs here
         PageHeader.Visibility = Visibility.Visible;
@@ -1369,17 +1395,23 @@ public sealed partial class MainWindow : Window
     }
 
     // -- messages --------------------------------------------------------
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _toastTimer;
+
     private void ShowToast(string message, InfoBarSeverity severity)
     {
         Toast.ActionButton = null;      // the card toast's Import button belongs to that toast only
         Toast.Message = message;
         Toast.Severity = severity;
         Toast.IsOpen = true;
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(5);
-        timer.IsRepeating = false;
-        timer.Tick += (_, _) => Toast.IsOpen = false;
-        timer.Start();
+        if (_toastTimer is null)
+        {
+            _toastTimer = DispatcherQueue.CreateTimer();        // kept: a timer nobody holds can be collected before it fires
+            _toastTimer.Interval = TimeSpan.FromSeconds(5);
+            _toastTimer.IsRepeating = false;
+            _toastTimer.Tick += (_, _) => Toast.IsOpen = false;
+        }
+        _toastTimer.Stop();
+        _toastTimer.Start();
     }
 
     // -- camera cards: a removable drive that appears with a DCIM folder of pictures is offered for import

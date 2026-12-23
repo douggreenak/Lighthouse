@@ -1014,6 +1014,14 @@ public sealed partial class EditorView : UserControl
     private async void OnMergeHdr(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("hdr");
     private async void OnMergePano(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("panorama");
 
+    public void TogglePanel()
+    {
+        PanelButton.IsChecked = PanelButton.IsChecked != true;
+        OnPanelToggle(this, new RoutedEventArgs());
+    }
+
+    public Task StepAsync(int by) => StepPhotoAsync(by);
+
     private void OnPanelToggle(object sender, RoutedEventArgs e)
     {
         PanelColumn.Width = PanelButton.IsChecked == true ? new GridLength(340) : new GridLength(0);
@@ -1056,6 +1064,14 @@ public sealed partial class EditorView : UserControl
     }
 
     private void OnPresetSearch(object sender, TextChangedEventArgs e) => FillPresets();
+
+    private async void OnImportPreset(object sender, RoutedEventArgs e)
+    {
+        PresetsButton.Flyout.Hide();
+        if (await _host.PickPresetFileAsync() is not { } path) return;
+        StatusText.Text = await _session.ImportPresetAsync(path) ?? $"Imported {System.IO.Path.GetFileName(path)}";
+        _presets = null;        // read again the next time the list is opened
+    }
 
     private void FillPresets()
     {

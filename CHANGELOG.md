@@ -5,6 +5,12 @@ The notes for each release also appear on its [GitHub release page](https://gith
 ## 1.0.64
 
 - Rename the files of imported photos (with their sidecars) from a pattern, and correct capture times.
+- Windows: Undo now takes back masks, spots and the tone curve, not only sliders, and Masking has Cancel and Done.
+- Windows: the whole library toolbar fits the window, the Photo menu is grouped into submenus, and sidebar counts are quiet numbers.
+- Windows: the filmstrip can be dragged bigger or smaller and marks the photo on screen; the window remembers its size.
+- Windows: Tab, F8, F11, F1 and Ctrl+Shift+A work as on Linux; arrows change the photo right after using a slider.
+- Windows: copy a photo's file path, import a preset file, and an Import button in an empty library.
+- Windows: the message bar closes by itself again, and counts and folders follow changes made from outside.
 
 ## 1.0.63
 

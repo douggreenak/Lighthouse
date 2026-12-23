@@ -18,6 +18,11 @@
         <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="260"
                         IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
                         SelectionChanged="OnRollSelected">
+            <NavigationView.Resources>
+                <!-- quiet numbers, not notification bubbles -->
+                <SolidColorBrush x:Key="InfoBadgeBackground" Color="Transparent" />
+                <StaticResource x:Key="InfoBadgeForeground" ResourceKey="TextFillColorSecondaryBrush" />
+            </NavigationView.Resources>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -37,15 +42,15 @@
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                        <TextBox x:Name="SearchBox" Width="200" PlaceholderText="Search file names"
+                        <TextBox x:Name="SearchBox" Width="150" PlaceholderText="Search file names"
                                  AutomationProperties.Name="Search file names" TextChanged="OnSearchChanged" />
-                        <Slider x:Name="SizeSlider" Width="110" Minimum="120" Maximum="320" Value="210" StepFrequency="10"
+                        <Slider x:Name="SizeSlider" Width="90" Minimum="120" Maximum="320" Value="210" StepFrequency="10"
                                 AutomationProperties.Name="Thumbnail size" ToolTipService.ToolTip="Thumbnail size"
                                 ValueChanged="OnThumbSize" />
                     </StackPanel>
                 <CommandBar Grid.Column="2" DefaultLabelPosition="Right" HorizontalAlignment="Right"
                             Background="Transparent" IsOpen="False">
-                    <AppBarButton Icon="Home" Label="Projects" Click="OnCloseProject"
+                    <AppBarButton Icon="Home" Label="Projects" LabelPosition="Collapsed" Click="OnCloseProject"
                                   ToolTipService.ToolTip="Close this project and go back to the list of projects" />
                     <AppBarButton Icon="Add" Label="Import" Click="OnImport" />
                     <AppBarButton x:Name="FilterButton" Icon="Filter" Label="Filter">
@@ -68,54 +73,68 @@
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton Icon="Share" Label="Export" Click="OnExportSelection" />
-                    <AppBarButton Label="QR code" Click="OnQrCode" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone">
+                    <AppBarButton Label="QR code" LabelPosition="Collapsed" Click="OnQrCode" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone">
                         <AppBarButton.Icon><FontIcon Glyph="&#xED14;" /></AppBarButton.Icon>
                     </AppBarButton>
                     <AppBarButton Icon="Edit" Label="Photo">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
-                                <MenuFlyoutItem Text="Merge selected to HDR" Click="OnMergeHdr" />
-                                <MenuFlyoutItem Text="Stitch selected into a panorama" Click="OnMergePano" />
                                 <MenuFlyoutItem Text="Invert selection" Click="OnInvertSelection" />
                                 <MenuFlyoutItem Text="Undo rating change" Click="OnUndoCull" />
-                                <MenuFlyoutItem Text="Keyboard shortcuts…" Click="OnShortcuts" />
-                                <MenuFlyoutItem Text="Merge settings…" Click="OnMergeSettings" />
-                                <MenuFlyoutItem Text="Map…" Click="OnMap" />
-                                <MenuFlyoutItem Text="iPad and tablet companion…" Click="OnCompanion" />
-                                <MenuFlyoutItem Text="Print…" Click="OnPrint" />
-                                <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />
-                                <MenuFlyoutItem Text="Shuffled slideshow" Click="OnSlideshowShuffle" />
-                                <MenuFlyoutItem Text="Close project…" Click="OnCloseProject" />
-                                <MenuFlyoutItem Text="Rotate left (Ctrl+[)" Tag="rotate_left" Click="OnTransformMenu" />
-                                <MenuFlyoutItem Text="Rotate right (Ctrl+])" Tag="rotate_right" Click="OnTransformMenu" />
-                                <MenuFlyoutItem Text="Flip horizontally" Tag="flip_horizontal" Click="OnTransformMenu" />
-                                <MenuFlyoutItem Text="Flip vertically" Tag="flip_vertical" Click="OnTransformMenu" />
-                                <MenuFlyoutItem Text="Apply previous settings (Ctrl+Alt+V)" Click="OnPreviousMenu" />
-                                <MenuFlyoutItem Text="Sync settings to the selection (Ctrl+Shift+S)" Click="OnSyncMenu" />
-                                <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />
-                                <MenuFlyoutItem Text="Lights out (L)" Click="OnLightsOutMenu" />
+                                <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutSubItem Text="Edit settings">
+                                    <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
+                                    <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
+                                    <MenuFlyoutSubItem x:Name="PasteOnlyMenu" Text="Paste only…" />
+                                    <MenuFlyoutItem Text="Apply previous settings (Ctrl+Alt+V)" Click="OnPreviousMenu" />
+                                    <MenuFlyoutItem Text="Sync settings to the selection (Ctrl+Shift+S)" Click="OnSyncMenu" />
+                                    <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />
+                                    <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
+                                    <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSubItem Text="Rotate and flip">
+                                    <MenuFlyoutItem Text="Rotate left (Ctrl+[)" Click="OnTransformMenu" Tag="rotate_left" />
+                                    <MenuFlyoutItem Text="Rotate right (Ctrl+])" Click="OnTransformMenu" Tag="rotate_right" />
+                                    <MenuFlyoutItem Text="Flip horizontally" Click="OnTransformMenu" Tag="flip_horizontal" />
+                                    <MenuFlyoutItem Text="Flip vertically" Click="OnTransformMenu" Tag="flip_vertical" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSubItem Text="Merge">
+                                    <MenuFlyoutItem Text="Merge selected to HDR" Click="OnMergeHdr" />
+                                    <MenuFlyoutItem Text="Stitch selected into a panorama" Click="OnMergePano" />
+                                    <MenuFlyoutItem Text="Merge settings…" Click="OnMergeSettings" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Add to collection…" Click="OnAddToCollection" />
                                 <MenuFlyoutItem Text="Rename files…" Click="OnRenameFilesMenu" />
                                 <MenuFlyoutItem Text="Change capture time…" Click="OnCaptureTimeMenu" />
-                                <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />
-                                <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
-                                <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
-                                <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />
-                                <MenuFlyoutSubItem x:Name="PasteOnlyMenu" Text="Paste only…" />
-                                <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
-                                <MenuFlyoutItem Text="Add to collection…" Click="OnAddToCollection" />
-                                <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />
-                                <MenuFlyoutItem Text="Photos not found…" Click="OnPhotosNotFound" />
-                                <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
                                 <MenuFlyoutItem Text="Write XMP files for selected photos…" Click="OnWriteXmp" />
                                 <MenuFlyoutItem Text="Remove or move to the Recycle Bin… (Delete)" Click="OnRemovePhotos" />
-                                <MenuFlyoutItem Text="Restore library from a backup…" Click="OnRestoreLibrary" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />
+                                <MenuFlyoutItem Text="Print…" Click="OnPrint" />
+                                <MenuFlyoutSubItem Text="View">
+                                    <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />
+                                    <MenuFlyoutItem Text="Shuffled slideshow" Click="OnSlideshowShuffle" />
+                                    <MenuFlyoutItem Text="Map…" Click="OnMap" />
+                                    <MenuFlyoutItem Text="Lights out (L)" Click="OnLightsOutMenu" />
+                                    <MenuFlyoutItem Text="Full screen (F11)" Click="OnFullScreenMenu" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutItem Text="iPad and tablet companion…" Click="OnCompanion" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutSubItem Text="Library">
+                                    <MenuFlyoutItem Text="Photos not found…" Click="OnPhotosNotFound" />
+                                    <MenuFlyoutItem Text="Check library for missing photos…" Click="OnCheckLibrary" />
+                                    <MenuFlyoutItem Text="Restore library from a backup…" Click="OnRestoreLibrary" />
+                                    <MenuFlyoutItem Text="Close project…" Click="OnCloseProject" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutItem Text="Check for updates…" Click="OnCheckUpdates" />
+                                <MenuFlyoutItem Text="Keyboard shortcuts… (F1)" Click="OnShortcuts" />
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>
-                    <AppBarButton Icon="Sync" Label="Updates" Click="OnCheckUpdates"
-                                  ToolTipService.ToolTip="Check GitHub for a newer Lighthouse and install it" />
-                    <AppBarButton Icon="Download" Label="Lightroom">
+                    <AppBarButton Icon="Download" Label="Lightroom" LabelPosition="Collapsed" ToolTipService.ToolTip="Import with options, and Lightroom edits">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Import pictures…" Click="OnImportPictures" />
@@ -169,12 +188,21 @@
                     </GridView.ItemTemplate>
                 </GridView>
 
+                <local:Grip x:Name="StripGrip" Grid.Row="2" Height="8" VerticalAlignment="Top" Visibility="Collapsed"
+                            Background="Transparent" ToolTipService.ToolTip="Drag to make the thumbnails bigger or smaller"
+                            PointerPressed="OnStripGripPressed" PointerMoved="OnStripGripMoved" PointerReleased="OnStripGripReleased"
+                            PointerCaptureLost="OnStripGripReleased">
+                    <Border Width="48" Height="3" CornerRadius="2" VerticalAlignment="Center"
+                            Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                </local:Grip>
+
                 <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
                     <TextBlock Text="No photos yet" Style="{StaticResource SubtitleTextBlockStyle}"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="Import a folder to get started."
+                    <TextBlock Text="Import a folder to get started." HorizontalAlignment="Center"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Import…" HorizontalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
                 </StackPanel>
 
                 <ProgressRing x:Name="Busy" Grid.Row="2" IsActive="False" Width="48" Height="48"

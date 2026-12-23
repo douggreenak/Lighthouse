@@ -184,7 +184,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The width of a tile in the editor's filmstrip: small, so the photo keeps the room.</summary>
-    private const double StripTileWidth = 150;
+    private double StripTileWidth = 150;
     private bool _stripTiles;
 
     private void SizeTile(DependencyObject container)
@@ -259,6 +259,14 @@ public sealed partial class MainWindow
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item("Export…", () => ExportAsync(targets)));
         menu.Items.Add(Item("Show in Explorer", () => { ShowInExplorer(targets); return Task.CompletedTask; }));
+        menu.Items.Add(Item("Copy file path", () =>
+        {
+            var text = new DataPackage();
+            text.SetText(string.Join("\r\n", targets.Select(t => t.Path)));
+            Clipboard.SetContent(text);
+            ShowToast(targets.Count == 1 ? "File path copied." : $"{targets.Count} file paths copied.", InfoBarSeverity.Success);
+            return Task.CompletedTask;
+        }));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item("Add to collection…", AskCollectionAsync));
         menu.Items.Add(Item("Add to Quick Collection (B)", () => CollectAsync(QuickCollection)));

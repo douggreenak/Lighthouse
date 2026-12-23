@@ -53,6 +53,8 @@
                                 <ScrollViewer Height="320">
                                     <StackPanel x:Name="PresetList" />
                                 </ScrollViewer>
+                                <Button Content="Import preset file…" Click="OnImportPreset"
+                                        ToolTipService.ToolTip="Add a preset from a darktable style file (.dtstyle)" />
                                 <Grid ColumnSpacing="6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
