@@ -74,6 +74,7 @@ class App(Adw.Application):
         # a later session: the kept picture is shown too
         marks.clear()
         w.close_editor() if hasattr(w, "close_editor") else ed.set_zoom(False)
+        w.drop_cached_preview()         # what a later session starts with: only the picture on disk
         w.open_editor(photo)
         pump(10000, lambda: w.editor._shown)
         assert ("interim", 2) in marks, ("the kept picture was shown", marks)

@@ -15,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib  # noqa: E402
 
-from lighthouse_gtk import app as A  # noqa: E402
+from lighthouse_gtk import app as A, filters  # noqa: E402
 from lighthouse_gtk.culling import action_for  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
@@ -43,7 +43,8 @@ class App(Adw.Application):
         w._set_filter(unrated=True)
         pump(1500)
         assert w.store.get_n_items() == 3, "nothing decided yet"
-        first = w.store.get_item(0)
+        # the left end of the filmstrip (by date taken), so that there is always a next photo to move on to
+        first = min((w.store.get_item(i) for i in range(3)), key=filters.strip_key)
         w.open_editor(first)
         pump(1500)
         w.cull([first], action_for("4"))                    # rate it: it leaves the list, the editor moves on

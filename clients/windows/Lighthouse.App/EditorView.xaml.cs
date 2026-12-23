@@ -51,6 +51,7 @@ public sealed partial class EditorView : UserControl
         BuildAspectMenu();
         if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
 
+        if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); }     // back again: no waiting
         _session.PreviewReady += OnPreview;
         _session.MetaReady += meta => { InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
@@ -65,7 +66,7 @@ public sealed partial class EditorView : UserControl
         _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
         _session.Busy += () => { _previewBusy = true; UpdateSpinner(); };
         _session.Idle += () => { _previewBusy = false; UpdateSpinner(); };
-        _session.Edited += () => host.PhotoEdited(photo);
+        _session.Edited += () => host.PhotoEdited(photo, ownPicture: true);
         _session.SyncTargets = () => host.SyncTargetsFor(photo);
         _session.SyncedTo = host.PhotoSynced;
         photo.PropertyChanged += (_, _) => ShowRating();
@@ -1236,6 +1237,8 @@ public sealed partial class EditorView : UserControl
 
     // -- preview and histogram ------------------------------------------
     private byte[]? _lastPng, _beforePng;
+    /// <summary>The picture on screen, for the window to keep when the viewer goes.</summary>
+    public byte[]? LastPicture => _lastPng;
 
     private async void OnPreview(byte[] png)
     {

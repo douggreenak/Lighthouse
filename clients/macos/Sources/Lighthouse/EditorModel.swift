@@ -192,7 +192,12 @@ final class EditorModel {
         self.photo = photo
         self.engine = engine
         self.library = library
-        self.image = photo.thumbnail
+        if let seen = library.seenPictures.object(forKey: photo.id as NSNumber) {
+            self.image = seen
+            sharpShown = true
+        } else {
+            self.image = photo.thumbnail
+        }
     }
 
     /// What the viewer shows: the edit, or the original while comparing.
@@ -225,7 +230,8 @@ final class EditorModel {
         defer { _ = t0 }
         // the saved picture first: it is a file read when this photo has been seen (or fetched as a neighbour) before
         let viewStart = ContinuousClock.now
-        let viewResult = try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize])
+        // (not asked for when this photo's picture is already on screen from the last visit)
+        let viewResult = sharpShown ? nil : try? await engine.call("view", ["imgid": photo.id, "size": Self.viewSize])
         viewCallMs = ms(ContinuousClock.now - viewStart)
         if let r = viewResult, let data = r.imageData,
            shown == 0, let img = await Task.detached(operation: { EditorModel.decode(data) }).value, shown == 0 {
@@ -384,7 +390,7 @@ final class EditorModel {
         var call = Preset.revertCall(nBefore: nBefore, stack: Develop.stack(for: values, activeOps: activeOps))
         if call.tool == "render" { call.arguments["input"] = ["imgid": photo.id] } else { call.arguments["imgid"] = photo.id }
         _ = try? await engine.call(call.tool, call.arguments)
-        library.photoEdited(photo)
+        library.photoEdited(photo, ownPicture: true)
         await reloadFromHistory()
     }
 
@@ -785,6 +791,7 @@ final class EditorModel {
                 if !status.isEmpty { status = "" }
                 lastData = data
                 if draft { return }              // the histogram and clipping wait for the full-size picture
+                library.seenPictures.setObject(img, forKey: photo.id as NSNumber)
                 histogram = await Task.detached { Histogram.from(imageData: data) }.value
                 if showClipping { await updateClipping() }
             } else {
@@ -857,7 +864,7 @@ final class EditorModel {
         spotSet.commit(spotEntries)
         locals.removeAll { $0.removed }
         _ = try? await engine.call("commit_edit", ["imgid": photo.id, "stack": curveEntries + stack + localEntries + spotEntries])
-        library.photoEdited(photo)   // the cached thumbnail no longer matches
+        library.photoEdited(photo, ownPicture: true)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }
         dirtyOps = []
@@ -915,13 +922,13 @@ final class EditorModel {
         undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end)))
         if !redoing { redoStack.removeAll() }
         sync()
-        library.photoEdited(photo)
+        library.photoEdited(photo, ownPicture: true)
         await reloadFromHistory()
     }
 
     private func restoreReset(_ s: Snapshot) async {
         _ = try? await engine.call("reset_history", ["imgid": photo.id, "snapshot": s.id, "history_end": s.historyEnd])
-        library.photoEdited(photo)
+        library.photoEdited(photo, ownPicture: true)
         await reloadFromHistory()
     }
 

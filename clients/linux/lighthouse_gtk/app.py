@@ -1,4 +1,5 @@
 """Lighthouse for GNOME: library window."""
+import collections
 import os
 import sys
 import threading
@@ -80,6 +81,8 @@ class Photo(GObject.Object):
         self.rejected = rejected
         self.flagged = flagged
         self.texture = None
+        self.taken = 0        # when it was taken (only for ordering), 0 when the file does not say
+        self.place = 0        # where it comes in the grid's order
         self.wanted = False   # a visible cell is waiting for this thumbnail
         self.queued = False
 
@@ -185,6 +188,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         except Exception:       # no GIO volume monitor (a bare session): cards are simply not noticed
             self._cards = None
         self.loader = ThumbLoader(engine)
+        self._seen_thumbs = collections.OrderedDict()     # imgid -> texture, the most recent last
         self.rolls = []
         self.filter = LibraryFilter()
         self._roll = None             # film roll shown, None for all
@@ -1364,10 +1368,25 @@ class LibraryWindow(Adw.ApplicationWindow):
         self.scroll.set_size_request(-1, h)
         self.stack.set_size_request(-1, h)
 
+    def _order_photos(self, key):
+        """Put the photos in another order, keeping the selection."""
+        photos = [self.store.get_item(i) for i in range(self.store.get_n_items())]
+        ordered = sorted(photos, key=key)
+        if ordered == photos:
+            return
+        picked = {p.imgid for p in self.picked_photos()}
+        self.store.splice(0, len(photos), ordered)
+        self.selection.unselect_all()
+        for i, p in enumerate(ordered):
+            if p.imgid in picked:
+                self.selection.select_item(i, False)
+
     def _set_strip(self, on):
         """While editing, the grid is one row of thumbnails that scrolls sideways (the wheel moves it too, as a
         scrolled window with only a horizontal scrollbar turns the wheel sideways); otherwise it wraps and scrolls down."""
         self.loader.in_order = on
+        # the filmstrip runs from the oldest picture to the newest; the grid has the order chosen for it
+        self._order_photos(filters.strip_key if on else lambda p: p.place)
         if on:
             if getattr(self, "_grid_tile_px", None) is None:
                 self._grid_tile_px = self.tile_px           # the strip uses small tiles; the grid's size comes back afterwards
@@ -1449,6 +1468,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         self._set_strip(False)
         self.stack.set_vexpand(True)
         self.grid.grab_focus()
+        if getattr(self, "_view", None) == "edited":
+            self.reload()          # a photo reset while open no longer belongs here
 
     def open_neighbor(self, photo, delta):
         for i in range(self.store.get_n_items()):
@@ -1461,6 +1482,7 @@ class LibraryWindow(Adw.ApplicationWindow):
     # -- the next photos, rendered ahead --------------------------------
     _edit_count = 0
     _CACHE_MAX_PHOTOS = 60          # past this the renders cost more (network reads) than they save
+    _SEEN_THUMBS = 800           # thumbnails held in memory beyond the ones listed
 
     def _cache_budget(self):
         """Bytes of rendered pictures worth keeping: they are files on the local disk (see render_cache), not memory,
@@ -1470,6 +1492,20 @@ class LibraryWindow(Adw.ApplicationWindow):
 
     def _position(self, photo):
         return next((i for i in range(self.store.get_n_items()) if self.store.get_item(i) is photo), None)
+
+    def _picture_cache(self):
+        if not hasattr(self, "_pre_cache"):
+            self._pre_cache = render_cache.RenderCache()
+            self._pre_busy = False
+        return self._pre_cache
+
+    def keep_preview(self, photo, data):
+        """The finished picture the editor is showing: going back to this photo shows it at once."""
+        c = self._picture_cache()
+        c[photo.imgid] = data
+        budget = self._cache_budget()
+        while len(c) > 6 and (len(c) > self._CACHE_MAX_PHOTOS or c.total() > budget):
+            c.pop(next(iter(c)))        # the one not looked at for longest
 
     def cached_preview(self, photo):
         """The picture kept for `photo` (PNG bytes), or None."""
@@ -1496,9 +1532,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         many as memory allows. The engine renders them in a pipeline of its own, so the open photo is not disturbed;
         a kept picture is dropped when its photo is edited. One at a time, and only once the open photo is on screen.
         The pictures are the same lossless renders the editor would ask for itself."""
-        if not hasattr(self, "_pre_cache"):
-            self._pre_cache = render_cache.RenderCache()
-            self._pre_busy = False
+        self._picture_cache()
         if self._pre_busy:
             return
         pos = self._position(photo)
@@ -1544,15 +1578,18 @@ class LibraryWindow(Adw.ApplicationWindow):
             self.prefetch_neighbors(photo, size)       # the next one in line
         return GLib.SOURCE_REMOVE
 
-    def photo_edited(self, photo):
-        """An edit was saved: the cached thumbnail is out of date."""
+    def photo_edited(self, photo, own=False):
+        """An edit was saved: the cached thumbnail is out of date. `own`: the editor saved what it is showing, so the
+        picture it kept is still the right one."""
         self._edit_count += 1
-        self.drop_cached_preview(photo)
+        if not own:
+            self.drop_cached_preview(photo)
         photo.failed = False
         photo.stale = True      # keep showing the old picture until the new one arrives
         photo.queued = False
         if photo.wanted:
             self.loader.want(photo)
+        self.refresh_counts()      # it may have just become edited, or been reset
         return GLib.SOURCE_REMOVE
 
     def export_photos(self, args, folder):
@@ -1604,7 +1641,6 @@ class LibraryWindow(Adw.ApplicationWindow):
         render, a big library) never freezes the window."""
         self._refresh_seq = getattr(self, "_refresh_seq", 0) + 1
         self._edit_count += 1
-        self.drop_cached_preview()                   # the library may have changed under us
         seq = self._refresh_seq
         futs = [self.engine.call(name) for name in ("list_film_rolls", "list_images", "list_tags")]
 
@@ -1679,7 +1715,7 @@ class LibraryWindow(Adw.ApplicationWindow):
             head.roll = head.tag = head.view = None
             head.update_property([Gtk.AccessibleProperty.LABEL], ["Quick filters"])
             self.roll_list.append(head)
-            quick = [("Flagged", "flagged"), ("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
+            quick = [("Edited", "edited"), ("Flagged", "flagged"), ("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
                     [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
             for title, view in quick:
                 row = Adw.ActionRow(title=GLib.markup_escape_text(title))
@@ -1819,12 +1855,30 @@ class LibraryWindow(Adw.ApplicationWindow):
     def _reloaded(self, seq, images):
         if seq != self._reload_seq:
             return GLib.SOURCE_REMOVE
-        images = self.filter.order(images)
+        view = getattr(self, "_view", None)
+        images = self.filter.order(filters.view_images(images, view))
         # one splice, not an append each: every append makes the grid lay itself out again, which on a big library
         # is most of the wait
-        self.store.splice(0, self.store.get_n_items(), [
-            Photo(im["imgid"], im["path"], im.get("rating", 0), im.get("color_labels", []),
-                  bool(im.get("rejected")), bool(im.get("flagged"))) for im in images])
+        # thumbnails already seen are shown again at once: after a change of folder or view nothing that was on screen
+        # waits to be read a second time. Marked stale, so the loader checks each against the engine behind it
+        for i in range(self.store.get_n_items()):
+            old = self.store.get_item(i)
+            if old.texture is not None:
+                self._seen_thumbs[old.imgid] = old.texture
+                self._seen_thumbs.move_to_end(old.imgid)
+        while len(self._seen_thumbs) > self._SEEN_THUMBS:
+            self._seen_thumbs.popitem(last=False)
+        photos = []
+        for place, im in enumerate(images):
+            p = Photo(im["imgid"], im["path"], im.get("rating", 0), im.get("color_labels", []),
+                      bool(im.get("rejected")), bool(im.get("flagged")))
+            p.taken, p.place = im.get("taken", 0), place
+            p.texture = self._seen_thumbs.get(p.imgid)
+            p.stale = p.texture is not None
+            photos.append(p)
+        if self.editor is not None:
+            photos.sort(key=filters.strip_key)      # the grid is the filmstrip just now
+        self.store.splice(0, self.store.get_n_items(), photos)
         n = len(images)
         self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
                                                     " (filtered)" if self.filter.active else ""))

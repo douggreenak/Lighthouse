@@ -15,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib  # noqa: E402
 
-from lighthouse_gtk import app as A  # noqa: E402
+from lighthouse_gtk import app as A, filters  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 os.environ["LIGHTHOUSE_NO_UPDATE_CHECK"] = "1"
@@ -46,7 +46,7 @@ class App(Adw.Application):
         w = A.LibraryWindow(self, eng)
         w.present()
         pump(2000)
-        first = w.store.get_item(0)
+        first = min((w.store.get_item(i) for i in range(w.store.get_n_items())), key=filters.strip_key)
         w.open_editor(first)
         pump(2500)
         ed = w.editor

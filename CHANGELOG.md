@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.58
+
+- **Filmstrip by date taken (all platforms).** The filmstrip, and stepping to the previous or next photo, run from the oldest picture to the newest. The grid keeps the order you chose; photos without a capture date come last.
+- **Edited quick filter (all platforms).** "Edited" in the sidebar shows every photo that has edits. Photos that were only imported or viewed, or have been reset, are not in it.
+- **Pictures you have seen stay ready (all platforms).** Going back to a photo you were just looking at, or back to a folder or view, shows its pictures at once instead of loading them again. The sharp render is still made again behind the kept one.
+- **Gentler Auto (all platforms).** Auto no longer gives skies and other smooth scenes a heavy vignette look. It used to stretch them from black to white, which deepened the corners and pushed contrast far too hard. It now changes much less, leaves a bright sky bright, and tries its own result, holding back if highlights or shadows would clip or the corners would darken.
+
 ## 1.0.57
 
 **Long brush strokes (all platforms).** Painting on and on in one stroke stopped taking new points after about 900 to 1,000 of them: on Linux a straight line followed the pointer, the mask was not applied, and painting stayed stuck until Undo. A long stroke now carries on for as long as you paint.

@@ -611,6 +611,28 @@ public class LongStrokeTests
     }
 }
 
+public class FilmstripOrderTests
+{
+    [Fact]
+    public void OldestFirstUndatedLastBurstsByName()
+    {
+        var photos = new[] { (Id: 1, Taken: 0L, Name: "a.jpg"), (Id: 2, Taken: 500L, Name: "b10.jpg"), (Id: 3, Taken: 100L, Name: "z.jpg"),
+                             (Id: 4, Taken: 500L, Name: "B02.jpg") };
+        var order = LibraryFilter.Filmstrip(photos, p => p.Taken, p => p.Name, p => p.Id).Select(p => p.Id);
+        Assert.Equal([3, 4, 2, 1], order.ToArray());
+    }
+}
+
+public class EditedFilterTests
+{
+    [Fact]
+    public void ShowsOnlyPhotosWithEdits()
+    {
+        var images = (JsonArray)JsonNode.Parse("""[{"imgid":1},{"imgid":2,"edited":true}]""")!;
+        Assert.Equal([2], new LibraryFilter(Edited: true).Order(images.Select(i => i!)).Select(i => i["imgid"]!.GetValue<int>()).ToArray());
+    }
+}
+
 public class CompanionTests
 {
     [Fact]

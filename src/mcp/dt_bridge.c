@@ -3176,35 +3176,122 @@ static double _lin_to_srgb(const double l)
   return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }
 
-// recommended values for the basic tone sliders of a photo, from how its unedited picture is spread between black and white.
-// the numbers are in the clients' slider units (exposure in EV, the rest -100..100). Judged on the picture as imported
-// (history end 0), so asking again gives the same answer whatever has been done to the photo since
-char *dt_bridge_auto_settings_json(const int imgid, char **err)
+// what Auto looks at in a small render: the tones, and what a heavy hand would ruin
+typedef struct _auto_look_t
 {
-  if(imgid <= 0) { _seterr(err, "auto_settings: imgid is required"); return NULL; }
-  cairo_surface_t *surf = _render_surface(NULL, imgid, 512, 512, NULL, FALSE, 0, err);
-  if(!surf) return NULL;
+  guint64 hist[256];
+  guint64 total;
+  double clip_hi, clip_lo;   // share of pixels at white, at black
+  double corners;            // brightness of the four corners against the middle
+  double smooth;             // share of pixels like their neighbours: sky, fog, a plain wall
+} _auto_look_t;
+
+static void _auto_look(cairo_surface_t *surf, _auto_look_t *l)
+{
+  memset(l, 0, sizeof(*l));
   cairo_surface_flush(surf);
   const int w = cairo_image_surface_get_width(surf);
   const int h = cairo_image_surface_get_height(surf);
   const int stride = cairo_image_surface_get_stride(surf);
   const unsigned char *data = cairo_image_surface_get_data(surf);
-
-  guint64 hist[256];
-  memset(hist, 0, sizeof(hist));
-  guint64 total = 0;
+  if(w < 8 || h < 8) return;
+  uint8_t *above = g_malloc0(w);
+  double corner = 0, middle = 0;
+  guint64 n_corner = 0, n_middle = 0, n_smooth = 0, n_hi = 0, n_lo = 0;
   for(int y = 0; y < h; y++)
   {
     const uint32_t *row = (const uint32_t *)(data + (size_t)y * stride);
+    int left = 0;
     for(int x = 0; x < w; x++)
     {
       const uint32_t px = row[x];
       const int r = (px >> 16) & 0xff, g = (px >> 8) & 0xff, b = px & 0xff;
-      hist[(int)(0.2126 * r + 0.7152 * g + 0.0722 * b + 0.5)]++;
-      total++;
+      const int v = (int)(0.2126 * r + 0.7152 * g + 0.0722 * b + 0.5);
+      l->hist[v]++;
+      l->total++;
+      if(MAX(r, MAX(g, b)) >= 253) n_hi++;
+      if(v <= 4) n_lo++;
+      if(x && y && abs(v - left) <= 2 && abs(v - above[x]) <= 2) n_smooth++;
+      left = v;
+      above[x] = v;
+      const gboolean side = x < w / 6 || x >= w - w / 6, end = y < h / 6 || y >= h - h / 6;
+      if(side && end) { corner += v; n_corner++; }
+      else if(x >= w / 3 && x < w - w / 3 && y >= h / 3 && y < h - h / 3) { middle += v; n_middle++; }
     }
   }
+  g_free(above);
+  l->clip_hi = (double)n_hi / l->total;
+  l->clip_lo = (double)n_lo / l->total;
+  l->smooth = (double)n_smooth / l->total;
+  l->corners = (corner / MAX(n_corner, 1)) / MAX(middle / MAX(n_middle, 1), 1.0);
+}
+
+typedef struct _auto_values_t
+{
+  double ev, contrast, highlights, shadows, whites, blacks;
+} _auto_values_t;
+
+// the stack the clients' sliders make of these values (their table of fields and factors), for Auto to try them out
+static JsonArray *_auto_stack(const _auto_values_t *v)
+{
+  GString *s = g_string_new("[");
+  char a[G_ASCII_DTOSTR_BUF_SIZE], b[G_ASCII_DTOSTR_BUF_SIZE];
+#define NUM(buf, x) g_ascii_dtostr(buf, sizeof(buf), (x))
+  if(v->ev != 0 || v->blacks != 0)
+    g_string_append_printf(s, "{\"operation\":\"exposure\",\"params\":{\"exposure\":%s,\"black\":%s}},",
+                           NUM(a, v->ev), NUM(b, v->blacks * -0.001));
+  if(v->contrast != 0)
+    g_string_append_printf(s, "{\"operation\":\"colorbalancergb\",\"params\":{\"contrast\":%s}},", NUM(a, v->contrast * 0.01));
+  if(v->highlights != 0 || v->shadows != 0)
+    g_string_append_printf(s, "{\"operation\":\"shadhi\",\"params\":{\"highlights\":%s,\"shadows\":%s}},",
+                           NUM(a, v->highlights), NUM(b, v->shadows));
+  if(v->whites != 0)
+    g_string_append_printf(s, "{\"operation\":\"toneequal\",\"params\":{\"whites\":%s,\"smoothing\":0.6}},",
+                           NUM(a, v->whites * 0.02));
+#undef NUM
+  if(s->len > 1) g_string_truncate(s, s->len - 1);
+  g_string_append_c(s, ']');
+  JsonParser *parser = json_parser_new();
+  JsonArray *out = NULL;
+  if(json_parser_load_from_data(parser, s->str, -1, NULL))
+    out = json_array_ref(json_node_get_array(json_parser_get_root(parser)));
+  g_object_unref(parser);
+  g_string_free(s, TRUE);
+  return out;
+}
+
+// the picture as imported with `stack` on top, drawn on the scratch copy `dup`: a render with a stack saves what it
+// draws, so the photo itself is never the one Auto tries things on
+static cairo_surface_t *_auto_render(const dt_imgid_t dup, const int size, JsonArray *stack, char **err)
+{
+  dt_history_delete_on_image_ext(dup, FALSE, FALSE);
+  dt_image_t *img = dt_image_cache_get(dup, 'w');
+  if(img)
+  {
+    img->flags &= ~DT_IMAGE_AUTO_PRESETS_APPLIED;    // the automatic modules are applied afresh, as on import
+    dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+  }
+  int history_end = -1;
+  if(!_commit_stack(dup, stack, FALSE, &history_end, TRUE, err)) return NULL;
+  return _render_to_surface(dup, size, size, history_end, err);
+}
+
+static char *_auto_judge(const dt_imgid_t dup, char **err);
+
+// recommended values for the basic tone sliders of a photo, from how its unedited picture is spread between black and white.
+// the numbers are in the clients' slider units (exposure in EV, the rest -100..100). Judged on the picture as imported
+// (on a copy without its edits), so asking again gives the same answer whatever has been done to the photo since.
+// It is deliberately gentle, and it tries its own answer: stretching a sky from black to white turns the lens's slight
+// falloff into a heavy vignette, and a picture pushed into clipping looks worse than it did
+static char *_auto_judge(const dt_imgid_t dup, char **err)
+{
+  cairo_surface_t *surf = _auto_render(dup, 512, NULL, err);
+  if(!surf) return NULL;
+  _auto_look_t base;
+  _auto_look(surf, &base);
   cairo_surface_destroy(surf);
+  const guint64 *hist = base.hist;
+  const guint64 total = base.total;
   if(!total) { _seterr(err, "auto_settings: empty picture"); return NULL; }
 
   // where the darkest 0.5 %, the middle and the brightest 0.5 % of the pixels are, as 0..1 code values
@@ -3222,52 +3309,100 @@ char *dt_bridge_auto_settings_json(const int imgid, char **err)
   }
 
   // exposure: bring the middle toward a mid-grey, partly (a dark scene stays darker than a bright one), and never so far
-  // that the brightest part would run well past white (the whites slider takes what is left)
+  // that the brightest part would run past white
   double ev = 0;
   {
     const double want = _srgb_to_lin(0.45), have = _srgb_to_lin(fmax(mid, 0.02));
-    ev = 0.7 * log2(want / have);
-    const double head = log2(1.12 / fmax(_srgb_to_lin(hi), 0.01));
+    ev = 0.55 * log2(want / have);
+    const double head = log2(1.0 / fmax(_srgb_to_lin(hi), 0.01));
     if(ev > head) ev = head;
-    // a picture that already reaches white is not darkened for its middle's sake: that would only be undone by Whites
+    // a picture that already reaches white is not darkened for its middle's sake
     if(hi > 0.88) ev = fmax(ev, log2(_srgb_to_lin(0.88) / _srgb_to_lin(hi)));
-    ev = fmax(-2.0, fmin(1.5, ev));
+    ev = fmax(-0.7, fmin(1.2, ev));      // darkening a bright picture is rarely what was wanted
     if(fabs(ev) < 0.1) ev = 0;
   }
   const double gain = pow(2.0, ev);
 
   // the same picture after that exposure, as code values
-  double hist2[256];
-  memset(hist2, 0, sizeof(hist2));
-  for(int v = 0; v < 256; v++)
-  {
-    const double e = _lin_to_srgb(_srgb_to_lin(v / 255.0) * gain);
-    hist2[(int)(e * 255.0 + 0.5)] += (double)hist[v];
-  }
   const double lo2 = _lin_to_srgb(_srgb_to_lin(lo) * gain), hi2 = _lin_to_srgb(_srgb_to_lin(hi) * gain);
   double dark = 0, bright = 0;
   for(int v = 0; v < 256; v++)
   {
-    if(v < 0.16 * 255) dark += hist2[v];
-    if(v > 0.92 * 255) bright += hist2[v];
+    const double e = _lin_to_srgb(_srgb_to_lin(v / 255.0) * gain);
+    if(e < 0.16) dark += hist[v];
+    if(e > 0.92) bright += hist[v];
   }
   dark /= (double)total;
   bright /= (double)total;
 
-  double whites = 0, blacks = 0, shadows = 0, highlights = 0, contrast = 0;
-  if(hi2 < 0.92) whites = fmin(60.0, (0.96 - hi2) * 250.0);
-  else if(bright > 0.01) whites = -fmin(40.0, bright * 400.0);
-  if(lo2 > 0.05) blacks = -fmin(60.0, (lo2 - 0.02) * 400.0);          // a negative Blacks deepens the black point
-  shadows = fmin(55.0, dark * 100.0);
-  highlights = -fmin(60.0, bright * 600.0);
+  _auto_values_t v = { .ev = ev };
+  if(hi2 < 0.9) v.whites = fmin(25.0, (0.92 - hi2) * 150.0);
+  else if(bright > 0.02) v.whites = -fmin(30.0, bright * 300.0);
+  if(lo2 > 0.08) v.blacks = -fmin(20.0, (lo2 - 0.06) * 200.0);        // a negative Blacks deepens the black point
+  v.shadows = fmin(40.0, dark * 80.0);
+  v.highlights = -fmin(45.0, bright * 450.0);
   const double spread = hi2 - lo2;
-  if(spread < 0.78) contrast = fmin(30.0, (0.86 - spread) * 100.0);
+  if(spread < 0.75) v.contrast = fmin(15.0, (0.8 - spread) * 60.0);
+
+  // a night or other low-key scene is meant to be dark
+  if(mid < 0.18)
+  {
+    v.ev = fmin(v.ev, 0.7);
+    v.contrast = 0;
+    v.whites = fmin(v.whites, 15.0);
+    v.shadows = fmin(v.shadows, 20.0);
+  }
+  // the smoother the scene, the less it wants to be stretched: a sky or fog is soft because it is soft
+  const double stretch = 1.0 - fmax(0.0, fmin(1.0, (base.smooth - 0.5) / 0.35));
+  v.ev *= 0.35 + 0.65 * stretch;       // a bright sky is meant to be bright, a dusk one dim
+  v.contrast *= stretch;
+  if(v.whites > 0) v.whites *= stretch;
+  v.blacks *= stretch;
 
   // a picture that is already well exposed and spread is left alone (small nudges are not worth changing the photo):
   // the middle is close to where Auto would put it, it spans most of black to white, and little of it is clipped
-  const gboolean good = fabs(ev) < 0.35 && (hi2 - lo2) >= 0.72 && lo2 <= 0.15 && hi2 >= 0.85 && bright < 0.03
-                        && dark < 0.45;
-  if(good) ev = whites = blacks = shadows = highlights = contrast = 0;
+  if(fabs(v.ev) < 0.3 && spread >= 0.72 && lo2 <= 0.15 && hi2 >= 0.85 && bright < 0.03 && dark < 0.45)
+    memset(&v, 0, sizeof(v));
+
+  // try it, and hold back while it clips, or darkens the corners of a smooth scene
+  for(int pass = 0; pass < 5; pass++)
+  {
+    if(v.ev == 0 && v.contrast == 0 && v.highlights == 0 && v.shadows == 0 && v.whites == 0 && v.blacks == 0) break;
+    JsonArray *stack = _auto_stack(&v);
+    cairo_surface_t *tried = stack ? _auto_render(dup, 384, stack, err) : NULL;
+    if(stack) json_array_unref(stack);
+    if(!tried) return NULL;
+    _auto_look_t now;
+    _auto_look(tried, &now);
+    cairo_surface_destroy(tried);
+    const gboolean hot = now.clip_hi > base.clip_hi + 0.01;
+    const gboolean crushed = now.clip_lo > base.clip_lo + 0.015;
+    const gboolean ringed = base.smooth > 0.5 && now.corners < base.corners * 0.95;
+    if(!hot && !crushed && !ringed) break;
+    const gboolean last = pass >= 3;
+    if(hot)
+    {
+      if(v.ev > 0) v.ev *= last ? 0 : 0.6;
+      v.whites = v.whites > 0 ? (last ? 0 : v.whites * 0.4) : v.whites;
+      v.contrast *= last ? 0 : 0.5;
+    }
+    if(crushed)
+    {
+      if(v.ev < 0) v.ev *= last ? 0 : 0.6;
+      v.blacks *= last ? 0 : 0.4;
+      v.contrast *= last ? 0 : 0.5;
+    }
+    if(ringed)
+    {
+      v.whites *= last ? 0 : 0.4;
+      v.blacks *= last ? 0 : 0.4;
+      v.contrast *= last ? 0 : 0.4;
+      if(last) v.ev = v.highlights = v.shadows = 0;
+    }
+  }
+  if(fabs(v.ev) < 0.1) v.ev = 0;
+  const gboolean good = fabs(v.ev) < 0.1 && fabs(v.contrast) < 0.5 && fabs(v.highlights) < 0.5 && fabs(v.shadows) < 0.5
+                        && fabs(v.whites) < 0.5 && fabs(v.blacks) < 0.5;
 
   JsonBuilder *jb = json_builder_new();
   json_builder_begin_object(jb);
@@ -3276,12 +3411,12 @@ char *dt_bridge_auto_settings_json(const int imgid, char **err)
   json_builder_set_member_name(jb, "values");
   json_builder_begin_object(jb);
 #define PUT(k, v) do { json_builder_set_member_name(jb, k); json_builder_add_double_value(jb, round((v) * 100.0) / 100.0); } while(0)
-  PUT("exposure.exposure", ev);
-  PUT("colorbalancergb.contrast", round(contrast));
-  PUT("shadhi.highlights", round(highlights));
-  PUT("shadhi.shadows", round(shadows));
-  PUT("toneequal.whites", round(whites));
-  PUT("exposure.black", round(blacks));
+  PUT("exposure.exposure", v.ev);
+  PUT("colorbalancergb.contrast", round(v.contrast));
+  PUT("shadhi.highlights", round(v.highlights));
+  PUT("shadhi.shadows", round(v.shadows));
+  PUT("toneequal.whites", round(v.whites));
+  PUT("exposure.black", round(v.blacks));
 #undef PUT
   json_builder_end_object(jb);
   json_builder_set_member_name(jb, "analysis");
@@ -3301,6 +3436,28 @@ char *dt_bridge_auto_settings_json(const int imgid, char **err)
   json_node_free(root);
   g_object_unref(gen);
   g_object_unref(jb);
+  return out;
+}
+
+char *dt_bridge_auto_settings_json(const int imgid, char **err)
+{
+  if(imgid <= 0) { _seterr(err, "auto_settings: imgid is required"); return NULL; }
+  if(!_require_image(imgid, "auto_settings", err)) return NULL;
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+  char *out = NULL;
+  const dt_imgid_t dup = dt_image_duplicate(imgid);
+  if(dt_is_valid_imgid(dup))
+  {
+    // tagged like the preview's scratch copy, so one left by a crash is swept up
+    guint tagid = 0;
+    if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, dup, FALSE, FALSE);
+    out = _auto_judge(dup, err);
+    _remove_image_row(dup);
+  }
+  else
+    _seterr(err, "auto_settings: could not copy image %d", imgid);
+  _xmp_unmute(&mute);
   return out;
 }
 
@@ -4341,7 +4498,13 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
     "       i.version,"
     // the flag is a tag, so it travels with the XMP sidecar and a Lightroom pick can be written as one
     "       EXISTS (SELECT 1 FROM main.tagged_images ti JOIN data.tags t ON t.id = ti.tagid"
-    "                WHERE ti.imgid = i.id AND t.name = 'Lighthouse|Flagged')"
+    "                WHERE ti.imgid = i.id AND t.name = 'Lighthouse|Flagged'),"
+    "       i.datetime_taken,"
+    // edited: the history differs from both the bare and the automatically applied one (darktable's own "altered")
+    "       i.history_end > 0 AND EXISTS (SELECT 1 FROM main.history_hash h WHERE h.imgid = i.id"
+    "                AND h.current_hash IS NOT NULL"
+    "                AND (h.basic_hash IS NULL OR h.current_hash != h.basic_hash)"
+    "                AND (h.auto_hash IS NULL OR h.current_hash != h.auto_hash))"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -4419,6 +4582,17 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       if(sqlite3_column_int(st, 7))
       {
         json_builder_set_member_name(b, "flagged");
+        json_builder_add_boolean_value(b, TRUE);
+      }
+      // when the photo was taken, in microseconds: only for ordering, absent when the file says nothing
+      if(sqlite3_column_int64(st, 8) > 0)
+      {
+        json_builder_set_member_name(b, "taken");
+        json_builder_add_int_value(b, sqlite3_column_int64(st, 8));
+      }
+      if(sqlite3_column_int(st, 9))
+      {
+        json_builder_set_member_name(b, "edited");
         json_builder_add_boolean_value(b, TRUE);
       }
       if(rej)

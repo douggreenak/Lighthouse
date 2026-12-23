@@ -659,7 +659,7 @@
   },
   {
     "name": "list_images",
-    "description": "List images in the library with their rating, color labels and `flagged` (a photo tagged Lighthouse|Flagged, the pick flag), optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.",
+    "description": "List images in the library with their rating, color labels `flagged` (a photo tagged Lighthouse|Flagged, the pick flag), `edited` (it has edits beyond the automatic processing) and `taken` (when it was taken, a number that only orders: absent when the file does not say), optionally filtered by folder, minimum rating, color label or rejected flag. Point the server at a catalog with --core --library <db> or --core --configdir <dir>.",
     "inputSchema": {
       "type": "object",
       "properties": {

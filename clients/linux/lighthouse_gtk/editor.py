@@ -754,7 +754,7 @@ class EditorPage(Gtk.Box):
                 return
             self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
                 lambda g: GLib.idle_add(self._history_loaded, g))
-            GLib.idle_add(self.window.photo_edited, self.photo)
+            GLib.idle_add(self.window.photo_edited, self.photo, True)
         self.window.busy_for(self.engine.call("apply_style", name=name,
                                               imgids=[self.photo.imgid])).add_done_callback(done)
 
@@ -1049,7 +1049,7 @@ class EditorPage(Gtk.Box):
     def _after_revert(self):
         self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
             lambda g: GLib.idle_add(self._history_loaded, g))
-        self.window.photo_edited(self.photo)
+        self.window.photo_edited(self.photo, True)
         return GLib.SOURCE_REMOVE
 
     def _update_dots(self):
@@ -1174,6 +1174,7 @@ class EditorPage(Gtk.Box):
             self._show_preview()
             if info and seq == self._seq and not self.zoomed and not self.clip_btn.get_active() and info[1] == self.fit_size():
                 self._keep_look(info[2], info[1], res.image_bytes)      # the next session opens this photo at once
+                self.window.keep_preview(self.photo, res.image_bytes)   # and so does going back to it now
         if seq == self._seq:
             self.spinner.set_visible(False)
             if not res.is_error and info and info[1] == self.fit_size() and not self.zoomed:
@@ -1522,7 +1523,7 @@ class EditorPage(Gtk.Box):
         gstack = [e for e in stack if e.get("multi_priority", 0) == 0]
         on, off = ops_in_stack(gstack), {e["operation"] for e in gstack if not e.get("enabled", True)}
         self.active_ops = (self.active_ops | on) - off
-        fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo))
+        fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo, True))
         self._auto_sync(stack)
         self._dirty_ops = set()
         return GLib.SOURCE_REMOVE

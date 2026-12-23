@@ -1191,6 +1191,12 @@ final class BrushStrokeTests: XCTestCase {
         XCTAssertEqual(back[0].feather, 0.1, accuracy: 1e-9)
     }
 
+    func testTheFilmstripRunsOldestFirstWithUndatedPhotosLast() {
+        let photos = [(taken: 0, name: "a.jpg", id: 1), (taken: 500, name: "b10.jpg", id: 2), (taken: 100, name: "z.jpg", id: 3),
+                      (taken: 500, name: "B02.jpg", id: 4)]
+        XCTAssertEqual(photos.sorted(by: FilmstripOrder.before).map(\.id), [3, 4, 2, 1])
+    }
+
     func testPaintingPastAFullStrokeCarriesOnInANewOne() {
         var a = LocalAdjustment(k: 1, kind: .brush)
         let r = CGRect(x: 0, y: 0, width: 1000, height: 1000)

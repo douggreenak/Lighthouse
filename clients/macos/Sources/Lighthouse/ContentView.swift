@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SidebarItem: Hashable {
-    case all, flagged, rejected, roll(FilmRoll), label(String), stars(Int), tag(String)
+    case all, edited, flagged, rejected, roll(FilmRoll), label(String), stars(Int), tag(String)
 }
 
 struct ExportRequest: Identifiable {
@@ -130,7 +130,7 @@ struct ContentView: View {
     }
 
     private func openNeighbor(of photo: Photo, _ delta: Int) {
-        let shown = library.photos
+        let shown = library.filmstrip
         guard let i = shown.firstIndex(of: photo), shown.indices.contains(i + delta) else { return }
         library.opened = shown[i + delta]
     }
@@ -145,6 +145,7 @@ struct ContentView: View {
         List(selection: $sidebarSelection) {
             Section("Library") {
                 Label("All Photos", systemImage: "photo.on.rectangle").badge(library.allPhotos.count).tag(SidebarItem.all)
+                Label("Edited", systemImage: "slider.horizontal.3").badge(library.editedCount).tag(SidebarItem.edited)
                 Label("Flagged", systemImage: "flag.fill").badge(library.flaggedCount).tag(SidebarItem.flagged)
                 Label("Rejected", systemImage: "flag.slash").badge(library.rejectedCount).tag(SidebarItem.rejected)
             }
@@ -197,6 +198,7 @@ struct ContentView: View {
         case .label(let c): f.colors = [c]
         case .stars(let n): f.minRating = n
         case .rejected: f.rejects = .only
+        case .edited: f.edited = true
         case .flagged: tag = LibraryModel.flagTag
         default: break
         }
@@ -289,6 +291,7 @@ struct ContentView: View {
         switch sidebarSelection {
         case .roll(let r): return r.name
         case .flagged: return "Flagged"
+        case .edited: return "Edited"
         case .rejected: return "Rejected"
         case .tag(let t): return t.replacingOccurrences(of: "|", with: " › ")
         case .label(let c): return c.capitalized + " label"

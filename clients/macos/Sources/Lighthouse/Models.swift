@@ -12,6 +12,8 @@ final class Photo: Identifiable {
     var flagged: Bool        // the pick flag: tagged Lighthouse|Flagged
     var labels: [String]
     var thumbnail: NSImage?
+    var edited = false       // it has edits beyond the automatic processing
+    var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
     @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
     @ObservationIgnored var thumbnailTries = 0
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
@@ -64,6 +66,7 @@ struct LibraryFilter: Equatable {
     var minRating = 0
     var colors = Set<String>()
     var rejects = RejectFilter.all
+    var edited = false             // the sidebar's Edited quick filter
     var undecided = false          // cull mode: only photos with no stars and no reject
     var isActive: Bool { self != LibraryFilter() }
 }
@@ -118,6 +121,7 @@ final class LibraryModel {
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
     var filter = LibraryFilter()
+    @ObservationIgnored private var editedRefresh: Task<Void, Never>?
     var sort: SortKey = .imported { didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort") } }
     var ascending = true { didSet { UserDefaults.standard.set(ascending, forKey: "ascending") } }
     var gridSize: Double = 190 { didSet { UserDefaults.standard.set(gridSize, forKey: "gridSize") } }
@@ -149,6 +153,15 @@ final class LibraryModel {
 
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var lastOpenedIndex: Int?
+
+    /// Pictures already shown, so that going back to a photo or a folder does not wait for them again. The system lets
+    /// them go when memory runs short.
+    @ObservationIgnored let seenThumbnails: NSCache<NSNumber, NSImage> = {
+        let c = NSCache<NSNumber, NSImage>(); c.countLimit = 800; return c
+    }()
+    @ObservationIgnored let seenPictures: NSCache<NSNumber, NSImage> = {
+        let c = NSCache<NSNumber, NSImage>(); c.countLimit = 40; return c
+    }()
 
     /// Make the pictures next to the open one ready, so flipping to them is a file read. The one in the direction
     /// of travel goes first. It waits for the engine to be idle first, because the engine does one thing at a time
@@ -271,6 +284,7 @@ final class LibraryModel {
         pushToShare()
         engine = nil
         allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
+        seenThumbnails.removeAllObjects(); seenPictures.removeAllObjects()      // another project numbers its photos from 1 too
         project = nil
         projectProblem = nil
         showWelcome = true
@@ -284,6 +298,7 @@ final class LibraryModel {
             if !filter.text.isEmpty, !p.name.localizedCaseInsensitiveContains(filter.text) { return false }
             if filter.minRating > 0, p.rating < filter.minRating || p.rejected { return false }
             if !filter.colors.isEmpty, filter.colors.isDisjoint(with: p.labels) { return false }
+            if filter.edited, !p.edited, p.id != opened?.id { return false }   // the open one stays while it is open
             if filter.undecided, p.rating > 0 || p.rejected { return false }
             switch filter.rejects {
             case .all: break
@@ -301,6 +316,11 @@ final class LibraryModel {
             list.sort { (rank($0), $0.id) < (rank($1), $1.id) }
         }
         return ascending ? list : list.reversed()
+    }
+
+    /// The same photos for the editor's filmstrip, from the oldest picture to the newest whatever the grid's order is.
+    var filmstrip: [Photo] {
+        photos.sorted { FilmstripOrder.before(($0.taken, $0.name, $0.id), ($1.taken, $1.name, $1.id)) }
     }
 
     /// What a rating, label or copy command acts on: the open photo, else the selection.
@@ -416,6 +436,19 @@ final class LibraryModel {
     func count(rated atLeast: Int) -> Int { allPhotos.filter { !$0.rejected && $0.rating >= atLeast }.count }
     func count(label: String) -> Int { allPhotos.filter { $0.labels.contains(label) }.count }
     var rejectedCount: Int { allPhotos.filter(\.rejected).count }
+    var editedCount: Int { allPhotos.filter(\.edited).count }
+
+    /// Ask the engine which photos have edits now: after a save, a preset or a reset. Calls close together make one.
+    func refreshEditedMarks() {
+        editedRefresh?.cancel()
+        editedRefresh = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, let self, let engine = self.engine,
+                  let r = try? await engine.call("list_images"), let rows = LibraryModel.photoRows(r) else { return }
+            let edited = Set(rows.filter(\.edited).map(\.id))
+            for p in self.allPhotos where p.edited != edited.contains(p.id) { p.edited = edited.contains(p.id) }
+        }
+    }
 
     func click(_ photo: Photo, shift: Bool, command: Bool) {
         let shown = photos
@@ -643,8 +676,16 @@ final class LibraryModel {
             let rows = await Task.detached { LibraryModel.photoRows(l) }.value
             defer { startViewBuild() }
             if let rows {
-                allPhotos = rows.map { Photo(id: $0.id, path: $0.path, rating: $0.rating, labels: $0.labels,
-                                             rejected: $0.rejected, flagged: $0.flagged) }
+                // thumbnails already seen are shown again at once; marked stale, each is checked against the engine behind it
+                for p in allPhotos { if let t = p.thumbnail { seenThumbnails.setObject(t, forKey: p.id as NSNumber) } }
+                allPhotos = rows.map { row in
+                    let p = Photo(id: row.id, path: row.path, rating: row.rating, labels: row.labels,
+                                  rejected: row.rejected, flagged: row.flagged)
+                    p.taken = row.taken
+                    p.edited = row.edited
+                    if let t = seenThumbnails.object(forKey: row.id as NSNumber) { p.thumbnail = t; p.thumbnailStale = true }
+                    return p
+                }
                 selection.formIntersection(allPhotos.map(\.id))
             }
         } catch {
@@ -653,14 +694,15 @@ final class LibraryModel {
     }
 
     struct PhotoRow: Sendable {
-        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool
     }
 
     nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
         guard let arr = (try? r.decodeJSON()) as? [[String: Any]] else { return nil }
         return arr.map { PhotoRow(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
                                   rating: $0["rating"] as? Int ?? 0, labels: $0["color_labels"] as? [String] ?? [],
-                                  rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false) }
+                                  rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false,
+                                  taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false) }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }
@@ -710,7 +752,9 @@ final class LibraryModel {
     }
 
     /// An edit was saved: the cached thumbnail is out of date.
-    func photoEdited(_ photo: Photo) {
+    func photoEdited(_ photo: Photo, ownPicture: Bool = false) {
+        // the viewer saving what it is showing leaves its kept picture right; any other edit makes it old
+        if !ownPicture { seenPictures.removeObject(forKey: photo.id as NSNumber) }
         // keep showing the old picture until the new one arrives: a blank cell while an edited
         // photo re-renders looked like a thumbnail that never loads
         viewsBuilt.remove(photo.id)
@@ -719,6 +763,7 @@ final class LibraryModel {
         photo.thumbnailTries = 0
         photo.queued = false
         if photo.wanted { loader.want(photo) }
+        refreshEditedMarks()
     }
 
     // MARK: - Lightroom
@@ -1010,7 +1055,7 @@ final class LibraryModel {
         let r = try? await engine.call("apply_style", ["name": preset.name, "imgids": photos.map(\.id)])
         if r?.isError == true { message = "Could not apply \(preset.title): \(r?.text ?? "")" }
         else { message = "Applied \(preset.title) to \(photos.count) photo\(photos.count == 1 ? "" : "s")" }
-        photos.forEach(photoEdited)
+        for p in photos { photoEdited(p) }
     }
 
     func savePreset(named name: String, from photo: Photo) async -> Bool {

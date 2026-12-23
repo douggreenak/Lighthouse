@@ -39,6 +39,15 @@ public struct CompanionSettings: Equatable, Sendable {
 }
 
 /// The engine's answer to remote_start, remote_stop and remote_status.
+/// The filmstrip's order: by the date taken, undated photos last; a burst within one tick by file name.
+public enum FilmstripOrder {
+    public static func before(_ a: (taken: Int, name: String, id: Int), _ b: (taken: Int, name: String, id: Int)) -> Bool {
+        let x = (a.taken > 0 ? a.taken : Int.max, a.name.lowercased(), a.id)
+        let y = (b.taken > 0 ? b.taken : Int.max, b.name.lowercased(), b.id)
+        return x < y
+    }
+}
+
 public struct CompanionStatus: Equatable, Sendable {
     public var running = false
     public var port = 0

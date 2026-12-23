@@ -60,7 +60,7 @@ func labelColor(_ name: String) -> Color {
     }
 }
 
-/// The photos of the grid as a strip, to move between them without leaving the viewer.
+/// The photos of the grid as a strip, oldest first, to move between them without leaving the viewer.
 struct Filmstrip: View {
     @Environment(LibraryModel.self) private var library
     let current: Photo
@@ -70,7 +70,7 @@ struct Filmstrip: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
-                    ForEach(library.photos) { photo in
+                    ForEach(library.filmstrip) { photo in
                         FilmstripCell(photo: photo, isCurrent: photo.id == current.id)
                             .onTapGesture { tap(photo) }
                             .id(photo.id)
@@ -93,9 +93,9 @@ struct Filmstrip: View {
             if library.selection.isEmpty { library.selection = [current.id] }
             if library.selection.contains(photo.id) && photo.id != current.id { library.selection.remove(photo.id) }
             else { library.selection.insert(photo.id) }
-        } else if mods.contains(.shift), let a = library.photos.firstIndex(where: { $0.id == current.id }),
-                  let b = library.photos.firstIndex(where: { $0.id == photo.id }) {
-            library.selection = Set(library.photos[min(a, b)...max(a, b)].map(\.id))
+        } else if mods.contains(.shift), let a = library.filmstrip.firstIndex(where: { $0.id == current.id }),
+                  let b = library.filmstrip.firstIndex(where: { $0.id == photo.id }) {
+            library.selection = Set(library.filmstrip[min(a, b)...max(a, b)].map(\.id))
         } else {
             library.selection = []
             onOpen(photo)

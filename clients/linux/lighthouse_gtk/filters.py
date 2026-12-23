@@ -18,6 +18,11 @@ def natural_key(name):
     return re.sub(r"\d+", lambda m: m.group().zfill(12), name.lower())
 
 
+def strip_key(photo):
+    """The filmstrip's order: by the date taken, undated photos last; a burst within one tick by file name."""
+    return (photo.taken <= 0, photo.taken, os.path.basename(photo.path).lower(), photo.imgid)
+
+
 @dataclass
 class LibraryFilter:
     rating: int = 0            # minimum stars; 0 means any
@@ -64,7 +69,8 @@ class LibraryFilter:
 
 
 def apply_view(args, view):
-    """The list_images arguments narrowed by a sidebar quick filter: "rejected", "label:red" or "stars:3"."""
+    """The list_images arguments narrowed by a sidebar quick filter: "rejected", "label:red" or "stars:3". ("edited" is
+    narrowed from the answer, see view_images.)"""
     out = dict(args)
     if view == "rejected":
         out["rejected"] = True
@@ -77,11 +83,18 @@ def apply_view(args, view):
     return out
 
 
+def view_images(images, view):
+    """The part of a list_images answer a sidebar quick filter shows, for those the engine does not narrow itself."""
+    return [im for im in images if im.get("edited")] if view == "edited" else images
+
+
 def view_counts(images):
     """How many photos each quick filter would show: {"rejected": n, "label:red": n, ..., "stars:5": n}."""
-    counts = {"flagged": 0, "rejected": 0, **{"label:" + c: 0 for c in COLORS}, **{"stars:%d" % n: 0 for n in range(1, 6)}}
+    counts = {"edited": 0, "flagged": 0, "rejected": 0, **{"label:" + c: 0 for c in COLORS}, **{"stars:%d" % n: 0 for n in range(1, 6)}}
     for im in images:
         rejected = bool(im.get("rejected"))
+        if im.get("edited"):
+            counts["edited"] += 1
         if im.get("flagged"):
             counts["flagged"] += 1
         if rejected:

@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib  # noqa: E402
 
-from lighthouse_gtk import app as A  # noqa: E402
+from lighthouse_gtk import app as A, filters  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 binary, image = sys.argv[1:3]
@@ -51,7 +51,7 @@ class App(Adw.Application):
         w.set_default_size(1200, 800)
         w.present()
         pump(3000)
-        w.open_editor(w.store.get_item(0))
+        w.open_editor(min((w.store.get_item(i) for i in range(3)), key=filters.strip_key))
         pump(5000)
         from gi.repository import Gdk
         ed = w.editor

@@ -30,12 +30,15 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Rating = info["rating"]?.GetValue<int>() ?? 0;
         Rejected = info["rejected"]?.GetValue<bool>() ?? false;
         Flagged = info["flagged"]?.GetValue<bool>() ?? false;
+        Taken = info["taken"]?.GetValue<long>() ?? 0;
         Labels = (info["color_labels"] as JsonArray ?? new JsonArray())
             .Select(l => l?.GetValue<string>()?.ToLowerInvariant() ?? "")
             .Where(LabelColors.ContainsKey).ToList();
     }
 
     public int ImgId { get; }
+    public long Taken { get; }              // when it was taken, only for ordering; 0 when the file does not say
+    public int Place { get; set; }          // where it comes in the grid's order
     public string Path { get; }
     public int Rating { get; private set; }
     public bool Rejected { get; private set; }
@@ -58,6 +61,9 @@ public sealed class PhotoItem : INotifyPropertyChanged
         foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Flagged), nameof(Stars), nameof(LabelBrushes), nameof(AccessibleName) })
             PropertyChanged?.Invoke(this, new(n));
     }
+
+    /// <summary>A thumbnail shown before for this photo: on screen at once, and still asked for again in case it changed.</summary>
+    public void Reuse(ImageSource seen) => Thumbnail = seen;
 
     /// <summary>The picture changed: forget the thumbnail so the next scroll into view loads a new one.</summary>
     public void Invalidate() { _requested = false; _failed = false; PropertyChanged?.Invoke(this, new(nameof(Loading))); }

@@ -115,16 +115,34 @@ public sealed partial class MainWindow
     {
         "rejected" => _filter with { Rejected = true },
         "flagged" => _filter with { Flagged = true },
+        "edited" => _filter with { Edited = true },
         { } v when v.StartsWith("label:") => _filter with { Color = v[6..] },
         { } v when v.StartsWith("stars:") => _filter with { Rating = int.Parse(v[6..]) },
         _ => _filter,
     };
 
+    private InfoBadge? _editedBadge;
+    private int _editedAsk;
+
+    /// <summary>Bring the Edited count up to date after a save or a reset. Calls close together make one request.</summary>
+    private async void RefreshEditedCount()
+    {
+        var ask = ++_editedAsk;
+        await Task.Delay(400);
+        if (ask != _editedAsk || _engine is null || _editedBadge is null) return;
+        try
+        {
+            var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
+            _editedBadge.Value = all.Count(im => im?["edited"]?.GetValue<bool>() ?? false);
+        }
+        catch (EngineException) { }                                   // a stopped engine: the window reports it
+    }
+
     private async Task AddViewItemsAsync()
     {
         if (_engine is null) return;
         var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
-        int rejected = 0, flagged = 0;
+        int rejected = 0, flagged = 0, edited = 0;
         var labels = LibraryFilter.Colors.ToDictionary(c => c, _ => 0);
         var stars = new int[6];
         foreach (var im in all)
@@ -132,6 +150,7 @@ public sealed partial class MainWindow
             var rej = im?["rejected"]?.GetValue<bool>() ?? false;
             if (rej) rejected++;
             if (im?["flagged"]?.GetValue<bool>() ?? false) flagged++;
+            if (im?["edited"]?.GetValue<bool>() ?? false) edited++;
             foreach (var l in im?["color_labels"] as JsonArray ?? [])
                 if (l?.GetValue<string>()?.ToLowerInvariant() is { } c && labels.ContainsKey(c)) labels[c]++;
             if (!rej)
@@ -140,6 +159,9 @@ public sealed partial class MainWindow
         NavigationViewItem Item(string text, string tag, Symbol icon, int count) =>
             new() { Content = text, Tag = "view:" + tag, Icon = new SymbolIcon(icon), InfoBadge = new InfoBadge { Value = count } };
         Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Quick filters" });
+        var editedItem = Item("Edited", "edited", Symbol.Edit, edited);
+        _editedBadge = editedItem.InfoBadge;
+        Nav.MenuItems.Add(editedItem);
         Nav.MenuItems.Add(Item("Flagged", "flagged", Symbol.Flag, flagged));
         Nav.MenuItems.Add(Item("Rejected", "rejected", Symbol.Cancel, rejected));
         foreach (var c in LibraryFilter.Colors)

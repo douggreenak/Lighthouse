@@ -314,6 +314,27 @@ public sealed partial class MainWindow : Window
         _externalTimer.Start();
     }
 
+    // pictures already shown, so that going back to a photo or a folder does not wait for them again
+    private const int SeenThumbs = 800, SeenPictureCount = 40;
+    private readonly Dictionary<int, Microsoft.UI.Xaml.Media.ImageSource> _seenThumbs = new();
+    private readonly LinkedList<(int Id, byte[] Data)> _seenPictures = new();     // the most recent last
+
+    /// <summary>The picture the viewer last showed for this photo, or null.</summary>
+    public byte[]? SeenPicture(int imgId) => _seenPictures.FirstOrDefault(p => p.Id == imgId).Data;
+
+    private void KeepPicture(EditorView? editor)
+    {
+        if (editor?.LastPicture is not { } data) return;
+        ForgetPicture(editor.Photo.ImgId);
+        _seenPictures.AddLast((editor.Photo.ImgId, data));
+        while (_seenPictures.Count > SeenPictureCount) _seenPictures.RemoveFirst();
+    }
+
+    private void ForgetPicture(int imgId)
+    {
+        if (_seenPictures.FirstOrDefault(p => p.Id == imgId) is { Data: not null } old) _seenPictures.Remove(old);
+    }
+
     private async Task LoadPhotosAsync()
     {
         if (_engine is null) return;
@@ -327,8 +348,12 @@ public sealed partial class MainWindow : Window
             // a big library is a big JSON document: parse and sort it off the UI thread, build the cells here
             var ordered = await Task.Run(() =>
                 view.Order(((result.Json as JsonArray) ?? new JsonArray()).Where(i => i is not null).Select(i => i!)).ToList());
+            if (_seenThumbs.Count > SeenThumbs) _seenThumbs.Clear();
+            foreach (var p in _photos) if (p.Thumbnail is { } t) _seenThumbs[p.ImgId] = t;
             _photos.Clear();
-            foreach (var im in ordered) _photos.Add(new PhotoItem(im));
+            var items = ordered.Select((im, place) => new PhotoItem(im) { Place = place }).ToList();
+            foreach (var item in items) if (_seenThumbs.TryGetValue(item.ImgId, out var seen)) item.Reuse(seen);
+            foreach (var item in _editor is null ? items : ByDateTaken(items)) _photos.Add(item);      // the grid is the filmstrip while editing
             CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -824,6 +849,8 @@ public sealed partial class MainWindow : Window
     private void SetFilmstrip(bool on)
     {
         _stripTiles = on;
+        // the filmstrip runs from the oldest picture to the newest; the grid has the order chosen for it
+        OrderPhotos((on ? ByDateTaken(_photos) : _photos.OrderBy(p => p.Place)).ToList());
         PhotoGrid.Padding = on ? new Thickness(11, 6, 11, 10) : new Thickness(20, 4, 20, 16);   // the strip lines up with the photo panel above it
         foreach (var photo in _photos)
             if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
@@ -836,6 +863,19 @@ public sealed partial class MainWindow : Window
             wrap.Orientation = on ? Orientation.Vertical : Orientation.Horizontal;   // vertical fills a column first, so one row
             wrap.MaximumRowsOrColumns = on ? 1 : -1;
         }
+    }
+
+    private static IEnumerable<PhotoItem> ByDateTaken(IEnumerable<PhotoItem> photos) =>
+        LibraryFilter.Filmstrip(photos, p => p.Taken, p => p.Name, p => p.ImgId);
+
+    /// <summary>Put the photos in another order, keeping the selection.</summary>
+    private void OrderPhotos(List<PhotoItem> ordered)
+    {
+        if (ordered.SequenceEqual(_photos)) return;
+        var picked = PhotoGrid.SelectedItems.Cast<PhotoItem>().ToList();
+        _photos.Clear();
+        foreach (var p in ordered) _photos.Add(p);
+        foreach (var p in picked) PhotoGrid.SelectedItems.Add(p);
     }
 
     /// <summary>The mouse wheel moves the filmstrip sideways.</summary>
@@ -863,11 +903,13 @@ public sealed partial class MainWindow : Window
     public void CloseEditor()
     {
         _editor?.StopPrefetch();
+        KeepPicture(_editor);
         EditorHost.Visibility = Visibility.Collapsed;
         EditorHost.Content = null;
         EditorRow.Height = new GridLength(0);
         GridRow.Height = new GridLength(1, GridUnitType.Star);
         SetFilmstrip(false);
+        if (_view == "edited") _ = LoadPhotosAsync();           // a photo reset while open no longer belongs here
         PageHeader.Visibility = Visibility.Visible;
         _editor = null;
         PhotoGrid.Focus(FocusState.Programmatic);
@@ -882,10 +924,13 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>An edit was saved: the cached thumbnail is out of date.</summary>
-    public void PhotoEdited(PhotoItem photo)
+    public void PhotoEdited(PhotoItem photo, bool ownPicture = false)
     {
+        // the viewer saving what it is showing leaves its kept picture right; any other edit makes it old
+        if (!ownPicture) ForgetPicture(photo.ImgId);
         photo.Invalidate();
         if (_engine is not null) _ = photo.LoadThumbnailAsync(_engine);
+        RefreshEditedCount();
     }
 
     // -- import and export -----------------------------------------------

@@ -4,14 +4,15 @@ namespace Lighthouse.Core;
 
 /// <summary>The library filter and sort: what to ask the engine for, and how to order the answer.</summary>
 public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Rejected = false, string Sort = "import", bool Unrated = false,
-    string Text = "", bool Ascending = true, bool Flagged = false)
+    string Text = "", bool Ascending = true, bool Flagged = false,
+    bool Edited = false)
 {
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
         [("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"), ("label", "Color label")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
-    public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Unrated || Text.Trim().Length > 0;
+    public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Edited || Unrated || Text.Trim().Length > 0;
 
     /// <summary>Arguments for the engine's list_images.</summary>
     public JsonObject Query(int? filmRoll = null, string? tag = null)
@@ -28,12 +29,19 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
 
     private static int Id(JsonNode im) => im["imgid"]!.GetValue<int>();
 
+    /// <summary>The filmstrip's order: by the date taken, undated photos last; a burst within one tick by file name.</summary>
+    public static IOrderedEnumerable<T> Filmstrip<T>(IEnumerable<T> photos, Func<T, long> taken, Func<T, string> name, Func<T, int> id) =>
+        photos.OrderBy(p => taken(p) > 0 ? taken(p) : long.MaxValue)
+              .ThenBy(p => name(p).ToLowerInvariant(), StringComparer.Ordinal).ThenBy(id);
+
     /// <summary>The images as list_images returned them, in the chosen order.</summary>
     public List<JsonNode> Order(IEnumerable<JsonNode> images)
     {
         var list = images.ToList();
         // cull mode: only photos with no decision yet (no stars, not rejected)
         if (Unrated) list = list.Where(im => (im["rating"]?.GetValue<int>() ?? 0) == 0 && !(im["rejected"]?.GetValue<bool>() ?? false)).ToList();
+        // the sidebar's Edited quick filter
+        if (Edited) list = list.Where(im => im["edited"]?.GetValue<bool>() ?? false).ToList();
         // part of the file name, any case
         if (Text.Trim() is { Length: > 0 } needle)
             list = list.Where(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList();

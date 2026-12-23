@@ -191,6 +191,7 @@ public sealed partial class MainWindow
         if (_engine is { } engine) { _engine = null; await engine.DisposeAsync(); }
         await PushToShareAsync();
         _photos.Clear();
+        _seenThumbs.Clear(); _seenPictures.Clear();      // another project numbers its photos from 1 too
         Nav.MenuItems.Clear();
         _projectOpen = false;
         _roll = null; _tag = null;
