@@ -61,7 +61,7 @@ public static class MaskGeometry
     }
 
     public const double BrushStep = 0.006;   // a painted point is kept when it is this far (fraction of the shorter side) from the last
-    public const int BrushMax = 1000;        // what the engine accepts in one stroke
+    public const int BrushMax = 900;         // points in one stroke before the next carries on (the engine accepts 1000)
 
     /// <summary>Add the point under (px, py) to a brush's stroke unless it is too close to the last one. True when added.</summary>
     /// <summary>Is (px, py) further outside the photo than the brush reaches?</summary>
@@ -82,12 +82,17 @@ public static class MaskGeometry
             a.Gap = false;
             a.BeginStroke(a.StrokeBrush(a.Strokes().Count - 1).Subtract);
         }
-        if (a.Points.Count - (a.Breaks.Count > 0 ? a.Breaks[^1] : 0) >= BrushMax) return false;
         double fx = Math.Clamp((px - r.X) / r.W, 0, 1), fy = Math.Clamp((py - r.Y) / r.H, 0, 1);
         if (a.Points.Count > 0 && !a.Breaks.Contains(a.Points.Count))
         {
             var (lx, ly) = a.Points[^1];
             if (Math.Sqrt(Math.Pow((fx - lx) * r.W, 2) + Math.Pow((fy - ly) * r.H, 2)) < BrushStep * Unit(r)) return false;
+        }
+        if (a.Points.Count > 0 && a.Points.Count - (a.Breaks.Count > 0 ? a.Breaks[^1] : 0) >= BrushMax)
+        {
+            var last = a.Points[^1];
+            a.BeginStroke(a.StrokeBrush(a.Strokes().Count - 1).Subtract);
+            a.Points.Add(last);       // starting where the last one ended: no gap at the join
         }
         a.Points.Add((fx, fy));
         return true;

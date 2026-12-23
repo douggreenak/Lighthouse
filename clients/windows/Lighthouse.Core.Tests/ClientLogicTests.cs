@@ -596,6 +596,21 @@ public class CardTests
     }
 }
 
+public class LongStrokeTests
+{
+    [Fact]
+    public void PaintingPastAFullStrokeCarriesOnInANewOne()
+    {
+        var a = LocalAdjustment.New(false, [], true)!;
+        var r = new MaskGeometry.Rect(0, 0, 1000, 1000);
+        for (var i = 0; i < 2500; i++)
+            Assert.True(MaskGeometry.Paint(a, 100 + i % 80 * 10, 100 + i / 80 * 25, r), $"point {i}");
+        var runs = a.Strokes();
+        Assert.Equal([900, 900, 702], runs.Select(s => s.Count).ToArray());
+        Assert.Equal(runs[0][^1], runs[1][0]);
+    }
+}
+
 public class CompanionTests
 {
     [Fact]

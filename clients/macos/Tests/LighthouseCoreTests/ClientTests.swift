@@ -1191,6 +1191,17 @@ final class BrushStrokeTests: XCTestCase {
         XCTAssertEqual(back[0].feather, 0.1, accuracy: 1e-9)
     }
 
+    func testPaintingPastAFullStrokeCarriesOnInANewOne() {
+        var a = LocalAdjustment(k: 1, kind: .brush)
+        let r = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        a.beginStroke()
+        for i in 0..<2500 {
+            XCTAssertTrue(MaskGeometry.paint(&a, at: CGPoint(x: 100 + i % 80 * 10, y: 100 + i / 80 * 25), in: r), "point \(i)")
+        }
+        XCTAssertEqual(a.strokes.map(\.count), [900, 900, 702])
+        XCTAssertEqual(a.strokes[0].last, a.strokes[1].first)
+    }
+
     func testAPaintedPointFollowsAStrokeBreakWithoutTheDistanceCheck() {
         var a = LocalAdjustment(k: 1, kind: .brush)
         let r = CGRect(x: 0, y: 0, width: 100, height: 100)

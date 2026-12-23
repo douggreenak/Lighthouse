@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.57
+
+**Long brush strokes (all platforms).** Painting on and on in one stroke stopped taking new points after about 900 to 1,000 of them: on Linux a straight line followed the pointer, the mask was not applied, and painting stayed stuck until Undo. A long stroke now carries on for as long as you paint.
+
 ## 1.0.56
 
 **Masks are fast now (all platforms).** Every preview of a photo with a mask rendered it from scratch: about 1 second on a 32 megapixel raw file, against 0.05 s for a slider. The engine now keeps its prepared pipeline for local adjustments too, so a brush drag updates in about 0.1 s. On Linux the red paint overlay also took up to 0.7 s to redraw after a few large strokes and now takes about 10 ms. While you paint or drag a mask, only small quick pictures are made; the full one and the save follow when you let go.

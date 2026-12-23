@@ -6,6 +6,7 @@ usage: test_mask_overlay.py ENGINE_BINARY IMAGE [SCREENSHOT.png]
 import os
 import shutil
 import sys
+import time
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -126,6 +127,41 @@ class App(Adw.Application):
         assert len(added) == 2, len(added)
         assert ed._commit_id != 0, "the stroke is saved after the release"
         print("mask overlay ok")
+        # one very long wavy drag: every point is kept, it is applied, and painting carries on afterward
+        import math
+        ed.local_panel._add("brush")
+        b = ed.local_panel.selected
+        b.values["exposure.exposure"] = 1.0
+        b.shape["px"] = 12.0
+        x0, y0 = rect[0] + rect[2] * 0.05, rect[1] + rect[3] * 0.1
+        mv._begin(mv.gesture, x0, y0)
+        worst = 0.0
+        for k in range(1, 1500):
+            t = k / 1500 * 7
+            row, f = int(t), t - int(t)
+            x = rect[0] + rect[2] * (0.05 + 0.9 * (f if row % 2 == 0 else 1 - f))
+            y = rect[1] + rect[3] * (0.1 + row * 0.12 + 0.04 * math.sin(f * 40))
+            before = time.monotonic()
+            mv._update(None, x - x0, y - y0)
+            worst = max(worst, time.monotonic() - before)
+            if k % 100 == 0:
+                pump(30)                  # redraws and quick previews, as while really painting
+        end = b.shape["points"][-1]
+        mv._end()
+        pump(4000)
+        runs = local.strokes(b.shape)
+        assert len(b.shape["points"]) > 3000 and len(runs) >= 4 and max(map(len, runs)) <= geo.BRUSH_MAX, [len(r) for r in runs]
+        last = b.shape["points"][-1]
+        assert abs(last[0] * rect[2] + rect[0] - x) < 20 and abs(last[1] * rect[3] + rect[1] - y) < 20, ("stopped early", end, last)
+        saved = [a for a in local.from_history(ed.engine.call("get_history", imgid=ed.photo.imgid).result(60).json) if a.k == b.k]
+        assert saved and len(saved[0].shape["points"]) == len(b.shape["points"]), "the long stroke was not saved"
+        n = len(b.shape["points"])
+        mv._begin(mv.gesture, rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.95)
+        mv._update(None, 80, 0)
+        mv._end()
+        pump(3000)
+        assert len(b.shape["points"]) > n, "cannot paint after a long stroke"
+        print("long stroke ok: %d points in %d strokes, slowest motion event %.0f ms" % (n, len(runs), worst * 1000))
         # Reset: every slider and mask back to the default, and one undo brings them back
         ed._scales["exposure.exposure"][0].set_value(1.0)
         pump(2500)

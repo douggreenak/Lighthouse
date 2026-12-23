@@ -50,7 +50,7 @@ public enum MaskGeometry {
     }
 
     public static let brushStep = 0.006     // a painted point is kept when it is this far (fraction of the shorter side) from the last
-    public static let brushMax = 1000       // what the engine accepts in one stroke
+    public static let brushMax = 900        // points in one stroke before the next carries on (the engine accepts 1000)
 
     /// Add the point under `p` to a brush's stroke unless it is too close to the last one. True when added.
     @discardableResult
@@ -66,12 +66,15 @@ public enum MaskGeometry {
             a.gap = false
             a.beginStroke(subtract: a.strokeBrush(a.strokes.count - 1).subtract)
         }
-        guard a.points.count - (a.breaks.last ?? 0) < brushMax else { return false }
         let fx = min(max(Double(p.x - r.minX) / Double(r.width), 0), 1)
         let fy = min(max(Double(p.y - r.minY) / Double(r.height), 0), 1)
         if let last = a.points.last, !(a.breaks.contains(a.points.count)) {
             let dx = (fx - last[0]) * Double(r.width), dy = (fy - last[1]) * Double(r.height)
             if (dx * dx + dy * dy).squareRoot() < brushStep * unit(r) { return false }
+        }
+        if a.points.count - (a.breaks.last ?? 0) >= brushMax, let last = a.points.last {
+            a.beginStroke(subtract: a.strokeBrush(a.strokes.count - 1).subtract)
+            a.points.append(last)       // starting where the last one ended: no gap at the join
         }
         a.points.append([fx, fy])
         return true

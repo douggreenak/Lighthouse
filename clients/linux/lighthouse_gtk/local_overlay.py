@@ -7,6 +7,8 @@ runs along (cos r, sin r), its second across that, and both radii are fractions 
 """
 import math
 
+from . import local
+
 ROTATE_REACH = 70        # pixels from a gradient's anchor to its rotate handle
 HIT = 12                 # pixels within which a press grabs a handle
 
@@ -117,20 +119,20 @@ def nudge(shape, dx, dy, resize=False, fine=False):
 
 
 BRUSH_MIN_PX = 1.5       # a painted point is kept when it is this many screen pixels from the last one
-BRUSH_MAX = 900          # points in one stroke before the next one takes over (the engine accepts 1000)
+BRUSH_MAX = 900          # points in one stroke before the next one carries on (the engine accepts 1000, and long ones are slow)
 
 
 def stroke_len(shape):
     """How many points the stroke being painted (the last one) holds."""
     pts = shape["points"]
-    cut = max([b for b in shape.get("breaks", ()) if b < len(pts)] or [0])
+    cut = max([b for b in shape.get("breaks", ()) if b <= len(pts)] or [0])
     return len(pts) - cut
 
 
 def paint(shape, px, py, rect, min_px=BRUSH_MIN_PX):
     """Add the point under (px, py) to a brush's last stroke unless it is within `min_px` pixels of the stroke's last
-    point. True when added. The caller starts a new stroke when `stroke_len` reaches BRUSH_MAX."""
-    if rect[2] <= 0 or rect[3] <= 0 or shape["type"] != "brush" or stroke_len(shape) >= BRUSH_MAX:
+    point. True when added. A full stroke is carried on by a new one, however long the painting goes on."""
+    if rect[2] <= 0 or rect[3] <= 0 or shape["type"] != "brush":
         return False
     fx, fy = _clamp01((px - rect[0]) / rect[2]), _clamp01((py - rect[1]) / rect[3])
     pts = shape["points"]
@@ -138,6 +140,10 @@ def paint(shape, px, py, rect, min_px=BRUSH_MIN_PX):
         lx, ly = pts[-1]
         if math.hypot((fx - lx) * rect[2], (fy - ly) * rect[3]) < min_px:
             return False
+    if stroke_len(shape) >= BRUSH_MAX:
+        cfg = shape.get("cfg") or []
+        local.begin_stroke(shape, cfg[-1].get("op", "add") if cfg else "add")
+        pts.append(list(pts[-1]))              # starting where the last one ended: no gap at the join
     pts.append([fx, fy])
     return True
 

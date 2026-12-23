@@ -171,8 +171,6 @@ class MaskOverlay(Gtk.DrawingArea):
             if self._gap:
                 self._gap = False
                 local.begin_stroke(a.shape, "subtract" if self._op == "subtract" else "add")
-            if geo.stroke_len(a.shape) >= geo.BRUSH_MAX:
-                local.begin_stroke(a.shape, "subtract" if self._op == "subtract" else "add")
             geo.paint(a.shape, qx, qy, rect, step * 0.5)     # the curve points are about `step` apart; none is lost
 
     def _extend(self, a, x, y):

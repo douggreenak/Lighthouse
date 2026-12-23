@@ -22,6 +22,15 @@ a.feather = 0.4
 m = a.entries()[0]["mask"]
 assert len(m["shapes"]) == 2 and m["feather"] == 0.4 and "breaks" not in m["shapes"][0], m
 
+# painting on and on never stops: a full stroke is carried on by the next, joined at a shared point
+long = local.new_adjustment([], "brush")
+for i in range(2500):
+    assert geo.paint(long.shape, 100 + (i % 400) * 2, 100 + (i // 400) * 100 + (i % 7), rect), i
+runs = local.strokes(long.shape)
+assert [len(r) for r in runs] == [900, 900, 702], [len(r) for r in runs]
+assert runs[0][-1] == runs[1][0] and runs[1][-1] == runs[2][0]
+assert len(long.shape["cfg"]) == 3 and len(long.mask()["shapes"]) == 3, long.shape["cfg"]
+
 tmp = tempfile.mkdtemp()
 shutil.copy(sys.argv[2], os.path.join(tmp, "p.jpg"))
 eng = Engine(tmp + "/cfg", sys.argv[1])
