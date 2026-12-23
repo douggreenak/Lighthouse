@@ -39,11 +39,6 @@
                 <Button x:Name="RedoButton" AutomationProperties.Name="Redo" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
                     <SymbolIcon Symbol="Redo" />
                 </Button>
-                <Button x:Name="ResetPhotoButton" Content="Reset" AutomationProperties.Name="Reset photo"
-                        ToolTipService.ToolTip="Put every setting of this photo back to its default (can be undone)" Click="OnResetAll" />
-                <Button x:Name="QrButton" AutomationProperties.Name="QR code for the web sliders" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone" Click="OnQrCode">
-                    <FontIcon Glyph="&#xED14;" FontSize="16" />
-                </Button>
                 <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
                     <Button.Flyout>
                         <Flyout Opening="OnPresetsOpening" Placement="BottomEdgeAlignedLeft">
@@ -78,12 +73,6 @@
                               ToolTipService.ToolTip="White balance eyedropper (W): click something that should be grey or white">
                     <ToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="W" /></ToggleButton.KeyboardAccelerators>
                 </ToggleButton>
-                <Button x:Name="HdrButton" Content="HDR" Click="OnMergeHdr"
-                        ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
-                <Button x:Name="PanoButton" Content="Pano" Click="OnMergePano"
-                        ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
-                <Button x:Name="MergeSettingsButton" Content="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed"
-                        ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
                 <Button x:Name="TurnButton" AutomationProperties.Name="Rotate and flip" ToolTipService.ToolTip="Rotate and flip">
                     <FontIcon Glyph="&#xE7AD;" FontSize="16" />
                     <Button.Flyout>
@@ -95,8 +84,6 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-                <Button Content="Previous" Click="OnPrevious" ToolTipService.ToolTip="Apply the settings of the photo you edited before this one (Ctrl+Alt+V)" />
-                <Button Content="Sync" Click="OnSync" ToolTipService.ToolTip="Put this photo's settings on the other selected photos (Ctrl+Shift+S)" />
                 <ToggleButton x:Name="InfoButton" Content="Info" Click="OnInfoClick" ToolTipService.ToolTip="Show the file, camera and exposure on the photo (I)" />
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
@@ -106,6 +93,22 @@
                               ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
                 <ToggleButton x:Name="CropButton" Content="Crop" Click="OnCropClick"
                               ToolTipService.ToolTip="Crop and straighten on the picture (C)" />
+                <Button x:Name="MoreButton" AutomationProperties.Name="More actions" ToolTipService.ToolTip="More: previous settings, sync, merge, reset">
+                    <FontIcon Glyph="&#xE712;" FontSize="16" />
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Previous settings (Ctrl+Alt+V)" Click="OnPrevious" ToolTipService.ToolTip="Apply the settings of the photo you edited before this one" />
+                            <MenuFlyoutItem Text="Sync to selection (Ctrl+Shift+S)" Click="OnSync" ToolTipService.ToolTip="Put this photo's settings on the other selected photos" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="HdrButton" Text="Merge to HDR" Click="OnMergeHdr" ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
+                            <MenuFlyoutItem x:Name="PanoButton" Text="Stitch panorama" Click="OnMergePano" ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
+                            <MenuFlyoutItem x:Name="MergeSettingsButton" Text="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed" ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="QrButton" Text="QR code for the web sliders" Click="OnQrCode" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone" />
+                            <MenuFlyoutItem x:Name="ResetPhotoButton" Text="Reset photo" Click="OnResetAll" ToolTipService.ToolTip="Put every setting of this photo back to its default (can be undone)" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <Button Content="Export…" Click="OnExport" ToolTipService.ToolTip="Export this photo" />
             </StackPanel>
             </Border>

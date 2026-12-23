@@ -177,8 +177,6 @@ struct EditorView: View {
                 .disabled(model.undoCount == 0).help("Undo the last edit (⌘Z)")
             Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
-            Button("Reset") { Task { await model.resetEverything() } }
-                .help("Put every setting of this photo back to its default (can be undone)")
         }
         ToolbarItem { QRButton() }
         ToolbarItemGroup {
@@ -207,10 +205,6 @@ struct EditorView: View {
                 }
             } label: { Label("Rotate and Flip", systemImage: "rotate.right") }
                 .help("Rotate and flip")
-            Button("Previous") { Task { await library.applyPrevious() } }
-                .help("Apply the settings of the photo you edited before this one (⌥⌘V)")
-            Button("Sync") { Task { await library.syncSettings() } }
-                .help("Put this photo's settings on the other selected photos (⇧⌘S)")
         }
         ToolbarItemGroup {
             Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
@@ -222,18 +216,6 @@ struct EditorView: View {
                 .keyboardShortcut("u", modifiers: .command)
             Button { model.toggleBlackAndWhite() } label: { Label("Black and White", systemImage: "circle.lefthalf.filled.inverse") }
                 .help("Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out")
-            Button { Task { await model.commit(); await library.mergeSelected(mode: "hdr") } } label: {
-                Label("HDR", systemImage: "square.stack.3d.up")
-            }
-            .help("Merge the selected photos (⌘-click or ⇧-click in the filmstrip) into one HDR picture")
-            Button { Task { await model.commit(); await library.mergeSelected(mode: "panorama") } } label: {
-                Label("Pano", systemImage: "pano")
-            }
-            .help("Stitch the selected photos (⌘-click or ⇧-click in the filmstrip) into a panorama")
-            if model.isMerged {
-                Button { Task { await library.editMerge(model.photo) } } label: { Label("Merge Settings", systemImage: "slider.horizontal.3") }
-                    .help("Change the settings this photo was merged with and make the merge again")
-            }
             Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {
@@ -243,10 +225,18 @@ struct EditorView: View {
                 Button("Copy Settings") { Task { await model.copySettings() } }
                 Button("Paste Settings") { Task { await model.pasteSettings() } }
                     .disabled(library.clipboard == nil)
+                Button("Previous Settings") { Task { await library.applyPrevious() } }
+                Button("Sync to Selection") { Task { await library.syncSettings() } }
+                Divider()
+                Button("Merge to HDR") { Task { await model.commit(); await library.mergeSelected(mode: "hdr") } }
+                Button("Stitch Panorama") { Task { await model.commit(); await library.mergeSelected(mode: "panorama") } }
+                if model.isMerged {
+                    Button("Merge Settings…") { Task { await library.editMerge(model.photo) } }
+                }
                 Divider()
                 Button("Reset All Edits", role: .destructive) { Task { await model.resetEverything() } }
-            } label: { Label("Settings", systemImage: "doc.on.clipboard") }
-                .help("Copy and paste settings, or reset")
+            } label: { Label("More", systemImage: "ellipsis.circle") }
+                .help("Copy and paste settings, previous, sync, merge and reset")
         }
         ToolbarItemGroup {
             Button { Task { await model.commit(); onExport() } } label: {
