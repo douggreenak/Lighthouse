@@ -73,6 +73,7 @@ struct Filmstrip: View {
                     ForEach(library.filmstrip) { photo in
                         FilmstripCell(photo: photo, isCurrent: photo.id == current.id)
                             .onTapGesture { tap(photo) }
+                            .onMiddleClick { library.toggleFlag(for: [photo]) }
                             .id(photo.id)
                     }
                 }

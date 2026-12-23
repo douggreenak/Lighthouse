@@ -1246,6 +1246,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                 p.flagged = now
         for p in photos:
             p.rating, p.rejected, p.labels = after[p.imgid]
+        self._cull_twins(photos)
         futures = [self.engine.call(tool, **args) for tool, args in calls]
         if self.filter.unrated and action[0] in ("rating", "reject"):
             self._cull_advance([p for p in photos if after[p.imgid] != (0, False, list(p.labels or []))])
@@ -1263,6 +1264,18 @@ class LibraryWindow(Adw.ApplicationWindow):
 
         if futures:
             futures[-1].add_done_callback(done)
+
+    def _cull_twins(self, photos):
+        """The list may hold another object for a photo than the one culled (the editor keeps its own across a
+        reload): give every one the same marks, so the next click toggles what is on screen."""
+        by_id = {p.imgid: p for p in photos}
+        others = [self.store.get_item(i) for i in range(self.store.get_n_items())]
+        if self.editor is not None:
+            others.append(self.editor.photo)
+        for q in others:
+            p = by_id.get(q.imgid)
+            if p is not None and q is not p:
+                q.flagged, q.rating, q.rejected, q.labels = p.flagged, p.rating, p.rejected, p.labels
 
     def _cull_advance(self, decided):
         """Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo."""
@@ -1339,7 +1352,8 @@ class LibraryWindow(Adw.ApplicationWindow):
         """The photo under a point of the grid, as (its place in the list, the photo), or (None, None)."""
         w = self.grid.pick(x, y, Gtk.PickFlags.DEFAULT)
         while w is not None and w is not self.grid:
-            item = getattr(w, "_item", None)
+            # the margin around a cell's picture belongs to the grid's own wrapper, one above the cell
+            item = getattr(w, "_item", None) or getattr(w.get_first_child(), "_item", None)
             if item is not None and item.get_item() is not None:
                 return item.get_position(), item.get_item()
             w = w.get_parent()

@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.59
 
+- A middle click flags a photo reliably: anywhere on its tile, in the
+  filmstrip and on the open photo, and now on macOS and Windows too.
 - Thumbnails for the whole library are made in the background when a project
   opens, and made again after an edit, instead of only as you scroll to them.
 - Precise selections: Select sky, subject and background now follow the edges

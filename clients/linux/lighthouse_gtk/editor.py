@@ -210,6 +210,11 @@ class EditorPage(Gtk.Box):
         self.crop_view = CropOverlay(self.picture, lambda: self.cropping, self._crop_get, self._crop_set, self._crop_shape,
                                      self._checkpoint, self._crop_released, self._over_crop_bar)
         self._overlay_box = overlay
+        # on the container, so that it works with the crop, mask or spot tool lying over the photo
+        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        middle.connect("pressed", lambda g, *_a: (g.set_state(Gtk.EventSequenceState.CLAIMED),
+                                                  self.window.cull([self.photo], ("flag",))))
+        overlay.add_controller(middle)
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
         overlay.add_overlay(self._build_crop_bar())
@@ -444,10 +449,6 @@ class EditorPage(Gtk.Box):
         click.connect("pressed", lambda _g, n, _x, _y: n == 2 and self.zoom_btn.set_active(
             not self.zoomed))
         self.scroller.add_controller(click)
-        middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        middle.connect("pressed", lambda g, *_a: (g.set_state(Gtk.EventSequenceState.CLAIMED),
-                                                  self.window.cull([self.photo], ("flag",))))
-        self.scroller.add_controller(middle)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self._pan_begin)
         drag.connect("drag-update", self._pan_update)

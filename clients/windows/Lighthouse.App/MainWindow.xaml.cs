@@ -60,6 +60,8 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         PhotoGrid.ItemsSource = _photos;
+        // a tile takes the press for its own selection, so ask to hear of handled ones too
+        PhotoGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnGridMiddlePress), true);
         BuildFilterControls();
         ParseArguments(Environment.GetCommandLineArgs().Skip(1).ToArray());
         AppWindow.Resize(_windowSize ?? new Windows.Graphics.SizeInt32(1280, 800));
@@ -722,6 +724,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>A middle click flags the photo under the pointer (or takes the flag off), in the grid and the filmstrip.</summary>
+    private void OnGridMiddlePress(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(PhotoGrid).Properties.IsMiddleButtonPressed) return;
+        for (var o = e.OriginalSource as DependencyObject; o is not null && o != PhotoGrid; o = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o))
+        {
+            if (((o as GridViewItem)?.Content ?? (o as FrameworkElement)?.DataContext) is not PhotoItem photo) continue;
+            e.Handled = true;
+            _ = CullAsync([photo], new CullAction.Flag());
+            return;
+        }
+    }
+
     /// <summary>Do what a rating key says to these photos: show it at once, then tell the engine.</summary>
     public async Task CullAsync(IReadOnlyList<PhotoItem> photos, CullAction action)
     {
@@ -731,6 +746,9 @@ public sealed partial class MainWindow : Window
         _cullUndo.Add(photos.ToDictionary(p => p, p => p.State));
         if (_cullUndo.Count > 50) _cullUndo.RemoveAt(0);
         foreach (var p in photos) p.Apply(after[p.ImgId]);
+        // the list may hold another object for the same photo (the editor keeps its own across a reload)
+        foreach (var q in _photos)
+            if (after.TryGetValue(q.ImgId, out var state) && !photos.Contains(q)) q.Apply(state);
         if (_filter.Unrated && action is CullAction.Rating or CullAction.Reject)
             CullAdvance(photos.Where(p => after[p.ImgId].Rating != 0 || after[p.ImgId].Rejected).ToList());
         try

@@ -237,6 +237,7 @@ struct ContentView: View {
                                 PhotoCell(photo: photo, selected: library.selection.contains(photo.id),
                                           height: library.gridSize * 0.78)
                                     .id(photo.id)
+                                    .onMiddleClick { library.toggleFlag(for: [photo]) }
                                     .onTapGesture(count: 2) { library.opened = photo }
                                     .onTapGesture {
                                         let f = NSEvent.modifierFlags

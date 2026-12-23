@@ -43,6 +43,8 @@ public sealed partial class EditorView : UserControl
     public EditorView(MainWindow host, EngineClient engine, PhotoItem photo)
     {
         InitializeComponent();
+        // on the picture's container, so that it works with the crop, mask or spot tool lying over the photo
+        ((FrameworkElement)Scroller.Parent).AddHandler(PointerPressedEvent, new PointerEventHandler(OnMiddlePress), true);
         _host = host;
         _engine = engine;
         Photo = photo;
@@ -1245,8 +1247,16 @@ public sealed partial class EditorView : UserControl
         return true;
     }
 
+    private void OnMiddlePress(object sender, PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(Scroller).Properties.IsMiddleButtonPressed) return;
+        e.Handled = true;
+        _ = _host.CullAsync([Photo], new CullAction.Flag());
+    }
+
     private void OnPanBegin(object sender, PointerRoutedEventArgs e)
     {
+        if (e.GetCurrentPoint(Scroller).Properties.IsMiddleButtonPressed) return;      // flags the photo: see OnMiddlePress
         if (MaskBegin(e)) return;
         if (!_session.Zoomed) return;
         _panning = true;
@@ -1463,7 +1473,7 @@ public sealed partial class EditorView : UserControl
 
     private void OnCropPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!_session.CropActive || _pixelWidth <= 0) return;
+        if (!_session.CropActive || _pixelWidth <= 0 || e.GetCurrentPoint(CropCanvas).Properties.IsMiddleButtonPressed) return;
         var r = MaskRect();
         if (r.W <= 0) return;
         var start = CropUnit(e.GetCurrentPoint(CropCanvas).Position, r);
