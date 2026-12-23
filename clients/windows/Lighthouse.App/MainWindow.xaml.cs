@@ -18,7 +18,7 @@ namespace Lighthouse;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly ObservableCollection<PhotoItem> _photos = [];
+    private readonly PhotoList _photos = [];
     private EngineClient? _engine;
     private string? _importDir;
     private string? _screenshot;
@@ -323,7 +323,7 @@ public sealed partial class MainWindow : Window
             _externalTimer?.Stop();
             var ids = SelectedPhotos().Select(p => p.ImgId).ToHashSet();
             await RefreshAsync(keepPlace: true);
-            foreach (var p in _photos.Where(p => ids.Contains(p.ImgId))) PhotoGrid.SelectedItems.Add(p);
+            foreach (var p in _photos.Where(p => ids.Contains(p.ImgId) && !PhotoGrid.SelectedItems.Contains(p))) PhotoGrid.SelectedItems.Add(p);
         };
         _externalTimer.Start();
     }
@@ -364,10 +364,19 @@ public sealed partial class MainWindow : Window
                 view.Order(((result.Json as JsonArray) ?? new JsonArray()).Where(i => i is not null).Select(i => i!)).ToList());
             if (_seenThumbs.Count > SeenThumbs) _seenThumbs.Clear();
             foreach (var p in _photos) if (p.Thumbnail is { } t) _seenThumbs[p.ImgId] = t;
-            _photos.Clear();
-            var items = ordered.Select((im, place) => new PhotoItem(im) { Place = place }).ToList();
-            foreach (var item in items) if (_seenThumbs.TryGetValue(item.ImgId, out var seen)) item.Reuse(seen);
-            foreach (var item in _editor is null ? items : ByDateTaken(items)) _photos.Add(item);      // the grid is the filmstrip while editing
+            // a photo already listed keeps its item, so an unchanged library costs nothing to read again
+            var have = _photos.ToDictionary(p => p.ImgId);
+            var items = ordered.Select((im, place) =>
+            {
+                var item = new PhotoItem(im);
+                if (have.TryGetValue(item.ImgId, out var old) && old.Path == item.Path) { old.Refresh(item); item = old; }
+                else if (_seenThumbs.TryGetValue(item.ImgId, out var seen)) item.Reuse(seen);
+                item.Place = place;
+                return item;
+            }).ToList();
+            _photos.ReplaceAll((_editor is null ? items : ByDateTaken(items)).ToList());      // the grid is the filmstrip while editing
+            foreach (var p in _photos)          // the tiles on screen stay, so ask about their pictures here
+                if (PhotoGrid.ContainerFromItem(p) is not null) _ = p.LoadThumbnailAsync(_engine);
             CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -910,13 +919,18 @@ public sealed partial class MainWindow : Window
     {
         if (_engine is null) return;
         RememberOpened(photo);
+        var stepping = _editor is not null;       // another photo in the open editor: the filmstrip stays as it is
+        if (stepping) { _editor!.StopPrefetch(); KeepPicture(_editor); }
         _editor = new EditorView(this, _engine, photo);
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
-        FitStrip();
-        StripGrip.Visibility = Visibility.Visible;
-        SetFilmstrip(true);
+        if (!stepping)
+        {
+            FitStrip();
+            StripGrip.Visibility = Visibility.Visible;
+            SetFilmstrip(true);
+        }
         PageHeader.Visibility = Visibility.Collapsed;      // the editor has its own toolbar; the room goes to the photo
         // the strip marks the photo on screen, however it was reached; several picked for a merge stay picked
         if (!PhotoGrid.SelectedItems.Contains(photo))
@@ -956,9 +970,9 @@ public sealed partial class MainWindow : Window
     {
         if (ordered.SequenceEqual(_photos)) return;
         var picked = PhotoGrid.SelectedItems.Cast<PhotoItem>().ToList();
-        _photos.Clear();
-        foreach (var p in ordered) _photos.Add(p);
-        foreach (var p in picked) PhotoGrid.SelectedItems.Add(p);
+        _photos.ReplaceAll(ordered);
+        foreach (var p in picked)
+            if (!PhotoGrid.SelectedItems.Contains(p)) PhotoGrid.SelectedItems.Add(p);
     }
 
     /// <summary>The mouse wheel moves the filmstrip sideways.</summary>
@@ -1003,7 +1017,6 @@ public sealed partial class MainWindow : Window
     {
         var i = _photos.IndexOf(photo) + delta;
         if (i < 0 || i >= _photos.Count) return;
-        CloseEditor();
         OpenEditor(_photos[i]);
     }
 
@@ -1017,14 +1030,9 @@ public sealed partial class MainWindow : Window
     private async Task QueueLibraryThumbsAsync()
     {
         if (_engine is not { } engine) return;
-        try
-        {
-            var result = await engine.CallAsync("list_images");
-            var waiting = _thumbTodo.ToHashSet();
-            foreach (var im in result.Json as JsonArray ?? [])
-                if (im?["imgid"]?.GetValue<int>() is { } id && !_thumbsDone.Contains(id) && !waiting.Contains(id)) _thumbTodo.AddLast(id);
-        }
-        catch (EngineException) { return; }
+        var waiting = _thumbTodo.ToHashSet();
+        foreach (var p in _photos)
+            if (!_thumbsDone.Contains(p.ImgId) && !waiting.Contains(p.ImgId)) _thumbTodo.AddLast(p.ImgId);
         await BuildThumbsAsync();
     }
 

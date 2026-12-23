@@ -132,8 +132,9 @@ public sealed partial class MainWindow
         if (ask != _editedAsk || _engine is null || _editedBadge is null) return;
         try
         {
-            var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
-            _editedBadge.Value = all.Count(im => im?["edited"]?.GetValue<bool>() ?? false);
+            var r = await _engine.CallAsync("list_images");
+            // a big library's answer is read off the UI thread
+            _editedBadge.Value = await Task.Run(() => (r.Json as JsonArray ?? []).Count(im => im?["edited"]?.GetValue<bool>() ?? false));
         }
         catch (EngineException) { }                                   // a stopped engine: the window reports it
     }
@@ -141,7 +142,8 @@ public sealed partial class MainWindow
     private async Task AddViewItemsAsync()
     {
         if (_engine is null) return;
-        var all = (await _engine.CallAsync("list_images")).Json as JsonArray ?? [];
+        var listed = await _engine.CallAsync("list_images");
+        var all = await Task.Run(() => listed.Json as JsonArray ?? []);
         int rejected = 0, flagged = 0, edited = 0;
         var labels = LibraryFilter.Colors.ToDictionary(c => c, _ => 0);
         var stars = new int[6];

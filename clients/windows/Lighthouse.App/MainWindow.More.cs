@@ -147,7 +147,6 @@ public sealed partial class MainWindow
         if (_photos.Count == 0) return;
         var photo = _photos[last ? _photos.Count - 1 : 0];
         if (_editor?.Photo == photo) return;
-        CloseEditor();
         OpenEditor(photo);
     }
 

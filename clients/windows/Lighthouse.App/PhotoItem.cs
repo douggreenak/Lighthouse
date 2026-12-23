@@ -9,6 +9,21 @@ using Windows.Storage.Streams;
 
 namespace Lighthouse;
 
+/// <summary>The grid's photos. A whole new list is one change: adding thousands one at a time froze the window.</summary>
+public sealed class PhotoList : System.Collections.ObjectModel.ObservableCollection<PhotoItem>
+{
+    public void ReplaceAll(IReadOnlyList<PhotoItem> photos)
+    {
+        if (this.SequenceEqual(photos)) return;
+        Items.Clear();
+        foreach (var p in photos) Items.Add(p);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(
+            System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+    }
+}
+
 /// <summary>One photo in the grid: what the engine knows about it, and its thumbnail once loaded.</summary>
 public sealed class PhotoItem : INotifyPropertyChanged
 {
@@ -37,7 +52,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
     }
 
     public int ImgId { get; }
-    public long Taken { get; }              // when it was taken, only for ordering; 0 when the file does not say
+    public long Taken { get; private set; }  // when it was taken, only for ordering; 0 when the file does not say
     public int Place { get; set; }          // where it comes in the grid's order
     public string Path { get; }
     public int Rating { get; private set; }
@@ -60,6 +75,16 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Labels = state.Labels.Where(LabelColors.ContainsKey).ToList();
         foreach (var n in new[] { nameof(Rating), nameof(Rejected), nameof(Flagged), nameof(Stars), nameof(LabelBrushes), nameof(AccessibleName) })
             PropertyChanged?.Invoke(this, new(n));
+    }
+
+    /// <summary>The same photo as a new listing has it: take over what changed, and have the thumbnail checked again.</summary>
+    public void Refresh(PhotoItem listed)
+    {
+        Taken = listed.Taken;
+        if (Rating != listed.Rating || Rejected != listed.Rejected || Flagged != listed.Flagged || !Labels.SequenceEqual(listed.Labels))
+            Apply(listed.State);
+        _requested = false;
+        _failed = false;
     }
 
     /// <summary>A thumbnail shown before for this photo: on screen at once, and still asked for again in case it changed.</summary>
