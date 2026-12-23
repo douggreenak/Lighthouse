@@ -23,7 +23,17 @@ public static class Prefs
         catch (Exception ex) when (ex is InvalidOperationException or FormatException) { return fallback; }
     }
 
-    public static void Set(string key, bool value)
+    public static string GetString(string key, string fallback = "")
+    {
+        try { return Read()[key]?.GetValue<string>() ?? fallback; }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException) { return fallback; }
+    }
+
+    public static void Set(string key, bool value) => Put(key, JsonValue.Create(value));
+
+    public static void Set(string key, string value) => Put(key, JsonValue.Create(value));
+
+    private static void Put(string key, JsonNode value)
     {
         try
         {

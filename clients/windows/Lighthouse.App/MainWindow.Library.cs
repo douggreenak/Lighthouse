@@ -247,6 +247,10 @@ public sealed partial class MainWindow
         menu.Items.Add(Item(targets.All(t => t.Flagged) ? "Remove flag" : "Flag as pick", () => CullAsync(targets, new CullAction.Flag())));
         menu.Items.Add(Item(targets.All(t => t.Rejected) ? "Remove reject" : "Reject", () => CullAsync(targets, new CullAction.Reject())));
         menu.Items.Add(new MenuFlyoutSeparator());
+        var turn = new MenuFlyoutSubItem { Text = "Rotate and flip" };
+        foreach (var (text, op) in new[] { ("Rotate left", "rotate_left"), ("Rotate right", "rotate_right"), ("Flip horizontally", "flip_horizontal"), ("Flip vertically", "flip_vertical") })
+            turn.Items.Add(Item(text, () => TransformAsync(op, targets)));
+        menu.Items.Add(turn);
         menu.Items.Add(Item("Copy settings", CopySettingsAsync));
         menu.Items.Add(Item("Paste settings", () => PasteSettingsAsync()));
         menu.Items.Add(Item("Reset edits", ResetEditsAsync));

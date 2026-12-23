@@ -87,6 +87,15 @@
                                 <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />
                                 <MenuFlyoutItem Text="Shuffled slideshow" Click="OnSlideshowShuffle" />
                                 <MenuFlyoutItem Text="Close project…" Click="OnCloseProject" />
+                                <MenuFlyoutItem Text="Rotate left (Ctrl+[)" Tag="rotate_left" Click="OnTransformMenu" />
+                                <MenuFlyoutItem Text="Rotate right (Ctrl+])" Tag="rotate_right" Click="OnTransformMenu" />
+                                <MenuFlyoutItem Text="Flip horizontally" Tag="flip_horizontal" Click="OnTransformMenu" />
+                                <MenuFlyoutItem Text="Flip vertically" Tag="flip_vertical" Click="OnTransformMenu" />
+                                <MenuFlyoutItem Text="Apply previous settings (Ctrl+Alt+V)" Click="OnPreviousMenu" />
+                                <MenuFlyoutItem Text="Sync settings to the selection (Ctrl+Shift+S)" Click="OnSyncMenu" />
+                                <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />
+                                <MenuFlyoutItem Text="Lights out (L)" Click="OnLightsOutMenu" />
+                                <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />
                                 <MenuFlyoutItem Text="Copy settings (Ctrl+Shift+C)" Click="OnCopySettings" />
                                 <MenuFlyoutItem Text="Paste settings (Ctrl+Shift+V)" Click="OnPasteSettings" />
                                 <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />

@@ -1,0 +1,207 @@
+using System.Text.Json.Nodes;
+using Lighthouse.Core;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Storage.Streams;
+using Windows.System;
+
+namespace Lighthouse;
+
+/// <summary>Turning and mirroring, Previous and Sync, export again, auto advance and lights out.</summary>
+public sealed partial class MainWindow
+{
+    private PhotoItem? _lastOpened, _previousPhoto;
+
+    private void RememberOpened(PhotoItem photo)
+    {
+        if (_lastOpened is not null && _lastOpened.ImgId != photo.ImgId) _previousPhoto = _lastOpened;
+        _lastOpened = photo;
+    }
+
+    private List<PhotoItem> Targets() => _editor is not null ? [_editor.Photo] : SelectedPhotos();
+
+    /// <summary>Edits were changed behind the editor's back: new thumbnails, and the open photo is read again.</summary>
+    private void AfterEdit(IReadOnlyList<PhotoItem> photos)
+    {
+        var open = _editor?.Photo;
+        var reopen = open is not null && photos.Any(p => p.ImgId == open.ImgId);
+        if (reopen) CloseEditor();            // it keeps its picture as it closes, which PhotoEdited then drops
+        foreach (var p in photos) PhotoEdited(p);
+        if (reopen) OpenEditor(open!);
+    }
+
+    public async Task TransformAsync(string op, IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (_engine is null) return;
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        if (_editor is not null) await _editor.SaveNowAsync();
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync("transform_images",
+                new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()), ["op"] = op });
+            if (r.IsError) ShowToast("Could not turn the photo: " + r.Text, InfoBarSeverity.Error);
+            AfterEdit(photos);
+        }
+        catch (EngineException e) { ShowToast("Could not turn the photo: " + e.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
+
+    private async Task CopyOntoAsync(PhotoItem source, IReadOnlyList<PhotoItem> targets, string done)
+    {
+        if (_engine is null) return;
+        if (_editor is not null) await _editor.SaveNowAsync();
+        BusyBegin();
+        try
+        {
+            var stack = Settings.StackFromHistory((await _engine.CallAsync("get_history", new JsonObject { ["imgid"] = source.ImgId })).Json);
+            if (stack.Count == 0) { ShowToast("That photo has no edits to copy.", InfoBarSeverity.Informational); return; }
+            foreach (var p in targets)
+            {
+                var r = await _engine.CallAsync("render", new JsonObject
+                {
+                    ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack.DeepClone(),
+                });
+                if (r.IsError) throw new EngineException(r.Text);
+            }
+            AfterEdit(targets);
+            ShowToast($"{done} onto {targets.Count} photo{(targets.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Could not apply the settings: " + e.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
+
+    /// <summary>The settings of the last photo edited, onto this one.</summary>
+    public async Task ApplyPreviousAsync()
+    {
+        var targets = Targets().Where(p => p.ImgId != _previousPhoto?.ImgId).ToList();
+        if (_previousPhoto is not { } previous || targets.Count == 0)
+        {
+            ShowToast("Open another photo first: Previous copies from the last one you edited.", InfoBarSeverity.Informational);
+            return;
+        }
+        await CopyOntoAsync(previous, targets, "Applied the previous photo's settings");
+    }
+
+    /// <summary>The open (or first selected) photo's settings onto the rest of the selection.</summary>
+    public async Task SyncSettingsAsync()
+    {
+        var picked = SelectedPhotos();
+        var source = _editor?.Photo ?? picked.FirstOrDefault();
+        var targets = picked.Where(p => p.ImgId != source?.ImgId).ToList();
+        if (source is null || targets.Count == 0)
+        {
+            ShowToast("Select the photos to sync to (Ctrl+click or Shift+click).", InfoBarSeverity.Informational);
+            return;
+        }
+        await CopyOntoAsync(source, targets, "Synced the settings");
+    }
+
+    /// <summary>Export with the format, size and folder used last time; asks when nothing was exported yet.</summary>
+    public async Task ExportAgainAsync()
+    {
+        var photos = Targets();
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        var folder = Prefs.GetString("export.folder");
+        var found = Array.FindIndex(ExportOptions.Formats, f => f.Id == Prefs.GetString("export.format"));
+        if (folder.Length == 0 || found < 0) { await ExportAsync(photos); return; }
+        if (_editor is not null) await _editor.SaveNowAsync();
+        var quality = int.TryParse(Prefs.GetString("export.quality"), out var q) ? q : 92;
+        var size = int.TryParse(Prefs.GetString("export.size"), out var s) ? s : 0;
+        var format = ExportOptions.Formats[found];
+        await RunExportAsync(photos, folder, format.Id, format.Lossy ? quality : null, size);
+    }
+
+    private bool AutoAdvance => Prefs.GetBool("autoAdvance");
+
+    /// <summary>After marking one photo, on to the next (the menu's switch, or Caps Lock).</summary>
+    public void AdvanceAfter(IReadOnlyList<PhotoItem> photos)
+    {
+        var caps = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.CapitalLock).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Locked);
+        if (!(AutoAdvance || caps) || photos.Count != 1 || _filter.Unrated) return;
+        if (_editor is not null) { OpenNeighbor(_editor.Photo, 1); return; }
+        var i = _photos.IndexOf(photos[0]) + 1;
+        if (i <= 0 || i >= _photos.Count) return;
+        PhotoGrid.SelectedItem = _photos[i];
+        PhotoGrid.ScrollIntoView(_photos[i]);
+    }
+
+    private void OnAutoAdvance(object sender, RoutedEventArgs e)
+    {
+        Prefs.Set("autoAdvance", AutoAdvanceItem.IsChecked);
+        ShowToast("Auto advance is " + (AutoAdvanceItem.IsChecked ? "on" : "off") + ".", InfoBarSeverity.Informational);
+    }
+
+    public void OpenEnd(bool last)
+    {
+        if (_photos.Count == 0) return;
+        var photo = _photos[last ? _photos.Count - 1 : 0];
+        if (_editor?.Photo == photo) return;
+        CloseEditor();
+        OpenEditor(photo);
+    }
+
+    private async void OnTransformMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string op }) await TransformAsync(op);
+    }
+
+    private async void OnPreviousMenu(object sender, RoutedEventArgs e) => await ApplyPreviousAsync();
+
+    private async void OnSyncMenu(object sender, RoutedEventArgs e) => await SyncSettingsAsync();
+
+    private async void OnExportAgainMenu(object sender, RoutedEventArgs e) => await ExportAgainAsync();
+
+    private void OnLightsOutMenu(object sender, RoutedEventArgs e) => LightsOut();
+
+    /// <summary>Nothing but the photo on black; L, Esc or a click comes back, the arrows go on to the neighbors.</summary>
+    public void LightsOut()
+    {
+        var photo = _editor?.Photo ?? SelectedPhotos().FirstOrDefault();
+        if (photo is null || _engine is not { } engine) { ShowToast("Select a photo first.", InfoBarSeverity.Informational); return; }
+        var window = new Window { Title = "Lights out" };
+        var image = new Image { Stretch = Stretch.Uniform };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "The photo on black");
+        var root = new Grid { Background = new SolidColorBrush(Colors.Black), IsTabStop = true };
+        root.Children.Add(image);
+        async void Load()
+        {
+            var wanted = photo;
+            try
+            {
+                var r = await engine.CallAsync("preview", new JsonObject { ["imgid"] = wanted.ImgId, ["size"] = 2048, ["format"] = "jpeg" });
+                if (r.IsError || r.ImageBytes is not { } bytes || wanted != photo) return;
+                var bmp = new BitmapImage();
+                using var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+                await bmp.SetSourceAsync(stream);
+                if (wanted == photo) image.Source = bmp;
+            }
+            catch (EngineException) { window.Close(); }
+        }
+        root.Tapped += (_, _) => window.Close();
+        root.KeyDown += (_, e) =>
+        {
+            if (e.Key is VirtualKey.Escape or VirtualKey.L) { e.Handled = true; window.Close(); return; }
+            if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+            e.Handled = true;
+            var i = _photos.IndexOf(photo) + (e.Key == VirtualKey.Left ? -1 : 1);
+            if (i < 0 || i >= _photos.Count) return;
+            photo = _photos[i];
+            Load();
+        };
+        window.Content = root;
+        window.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        window.Activate();
+        root.Focus(FocusState.Programmatic);
+        Load();
+    }
+}

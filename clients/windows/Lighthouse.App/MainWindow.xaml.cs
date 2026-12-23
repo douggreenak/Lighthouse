@@ -53,6 +53,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AutoAdvanceItem.IsChecked = AutoAdvance;
         BuildPasteOnlyMenu();
         Title = "Lighthouse";
         try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Lighthouse.ico")); } catch (Exception) { }
@@ -710,6 +711,30 @@ public sealed partial class MainWindow : Window
             await SurveyAsync();
             return;
         }
+        if (ctrl && !shift && e.Key is (VirtualKey)219 or (VirtualKey)221)
+        {
+            e.Handled = true;
+            await TransformAsync(e.Key == (VirtualKey)219 ? "rotate_left" : "rotate_right");
+            return;
+        }
+        if (ctrl && shift && e.Key is VirtualKey.S or VirtualKey.E)
+        {
+            e.Handled = true;
+            if (e.Key == VirtualKey.S) await SyncSettingsAsync(); else await ExportAgainAsync();
+            return;
+        }
+        if (ctrl && !shift && e.Key == VirtualKey.V && Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+        {
+            e.Handled = true;
+            await ApplyPreviousAsync();
+            return;
+        }
+        if (!ctrl && !shift && e.Key == VirtualKey.L)
+        {
+            e.Handled = true;
+            LightsOut();
+            return;
+        }
         if (ctrl && shift && e.Key is VirtualKey.C or VirtualKey.V)
         {
             e.Handled = true;
@@ -728,6 +753,7 @@ public sealed partial class MainWindow : Window
         {
             e.Handled = true;
             await CullAsync(picked, action);
+            AdvanceAfter(picked);
         }
         else if (e.Key == VirtualKey.Enter && SelectedPhotos() is [var one, ..])
         {
@@ -830,9 +856,9 @@ public sealed partial class MainWindow : Window
 
     private static readonly (string, (string, string)[])[] Shortcuts =
     [
-        ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo")]),
-        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("W", "White balance eyedropper"), ("\\", "Before and after")]),
+        ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Caps Lock", "Go to the next photo after marking"), ("Ctrl+Z", "Undo the last rating change")]),
+        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
+        ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"), ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("\\", "Before and after")]),
     ];
 
     /// <summary>Cull mode: decided photos leave the list; an editor open on one moves to the next undecided photo.</summary>
@@ -866,6 +892,7 @@ public sealed partial class MainWindow : Window
     private void OpenEditor(PhotoItem photo)
     {
         if (_engine is null) return;
+        RememberOpened(photo);
         _editor = new EditorView(this, _engine, photo);
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
@@ -1218,6 +1245,17 @@ public sealed partial class MainWindow : Window
         var f = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)];
         // one photo per request, so a preview or a list asked for in between is answered after the photo
         // being exported, not after the whole batch; the window stays usable throughout
+        var (quality_, size_) = ((int)quality.Value, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
+        Prefs.Set("export.folder", folder);
+        Prefs.Set("export.format", f.Id);
+        Prefs.Set("export.quality", quality_.ToString());
+        Prefs.Set("export.size", size_.ToString());
+        await RunExportAsync(photos, folder, f.Id, f.Lossy ? quality_ : null, size_);
+    }
+
+    private async Task RunExportAsync(IReadOnlyList<PhotoItem> photos, string folder, string format, int? quality, int longEdge)
+    {
+        if (_engine is null) return;
         var ids = photos.Select(p => p.ImgId).ToList();
         var shown = CountText.Text;
         BusyBegin();
@@ -1228,8 +1266,7 @@ public sealed partial class MainWindow : Window
             for (var i = 0; i < ids.Count && failure is null; i++)
             {
                 CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
-                var args = ExportOptions.Arguments(new[] { ids[i] }, folder, f.Id,
-                                                   f.Lossy ? (int)quality.Value : null, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
+                var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
                 var res = await _engine.CallAsync("export_images", args);
                 var info = res.IsError ? null : res.Json;
                 if (info?["ok"]?.GetValue<bool>() == true) done += info["exported"]!.GetValue<int>();

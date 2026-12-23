@@ -76,6 +76,19 @@
                         ToolTipService.ToolTip="Stitch the selected photos (Ctrl+click or Shift+click in the strip below) into a panorama" />
                 <Button x:Name="MergeSettingsButton" Content="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed"
                         ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
+                <Button x:Name="TurnButton" AutomationProperties.Name="Rotate and flip" ToolTipService.ToolTip="Rotate and flip">
+                    <FontIcon Glyph="&#xE7AD;" FontSize="16" />
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Text="Rotate left (Ctrl+[)" Tag="rotate_left" Click="OnTransform" />
+                            <MenuFlyoutItem Text="Rotate right (Ctrl+])" Tag="rotate_right" Click="OnTransform" />
+                            <MenuFlyoutItem Text="Flip horizontally" Tag="flip_horizontal" Click="OnTransform" />
+                            <MenuFlyoutItem Text="Flip vertically" Tag="flip_vertical" Click="OnTransform" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="Previous" Click="OnPrevious" ToolTipService.ToolTip="Apply the settings of the photo you edited before this one (Ctrl+Alt+V)" />
+                <Button Content="Sync" Click="OnSync" ToolTipService.ToolTip="Put this photo's settings on the other selected photos (Ctrl+Shift+S)" />
                 <ToggleButton x:Name="InfoButton" Content="Info" Click="OnInfoClick" ToolTipService.ToolTip="Show the file, camera and exposure on the photo (I)" />
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
@@ -107,26 +120,11 @@
                 <ColumnDefinition x:Name="PanelColumn" Width="340" />
             </Grid.ColumnDefinitions>
 
-            <Grid x:Name="Stage" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
-                <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
-                              VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
-                              PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
-                              PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
-                              DoubleTapped="OnDoubleTap">
-                    <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
-                </ScrollViewer>
-                <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
-                <Border x:Name="InfoOverlay" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="12,8"
-                        CornerRadius="8" IsHitTestVisible="False" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
-                    <TextBlock x:Name="InfoText" FontSize="12" LineHeight="18" />
-                </Border>
-                <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
-                        PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
-                        PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
-                <Grid x:Name="CropBar" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="12,12,12,0" Padding="12,8"
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <Grid x:Name="CropBar" HorizontalAlignment="Stretch" Margin="16,0,0,8" Padding="12,8"
                       CornerRadius="8" Visibility="Collapsed" RowSpacing="6" ColumnSpacing="8"
-                      Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -143,6 +141,10 @@
                             AutomationProperties.Name="Turn the crop">
                         <FontIcon Glyph="&#xE7AD;" FontSize="14" />
                     </Button>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Button Content="Guides" Click="OnNextGuide" ToolTipService.ToolTip="Thirds, golden ratio, diagonals, grid or nothing (O)" />
+                        <TextBlock x:Name="CropSizeText" VerticalAlignment="Center" ToolTipService.ToolTip="The size of the cropped photo in pixels" />
+                    </StackPanel>
                     <Button Grid.Column="3" Content="Reset" Click="OnCropReset" ToolTipService.ToolTip="Put the whole photo back and straighten it" />
                     <Button Grid.Column="4" Content="Done" Click="OnCropDone" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Apply the crop (Enter)" />
                     <Grid Grid.Row="1" Grid.ColumnSpan="5" ColumnSpacing="10">
@@ -158,6 +160,23 @@
                         <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.00°" Width="52" VerticalAlignment="Center" TextAlignment="Right" />
                     </Grid>
                 </Grid>
+            <Grid x:Name="Stage" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
+                <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
+                              PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
+                              PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
+                              DoubleTapped="OnDoubleTap">
+                    <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                </ScrollViewer>
+                <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
+                <Border x:Name="InfoOverlay" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="12,8"
+                        CornerRadius="8" IsHitTestVisible="False" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
+                    <TextBlock x:Name="InfoText" FontSize="12" LineHeight="18" />
+                </Border>
+                <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
+                        PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
+                        PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
                 <Border x:Name="ToolPopout" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Margin="0,12,12,0" Width="340" MaxHeight="560" CornerRadius="12" Padding="14,8,14,10"
                         Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
@@ -175,13 +194,14 @@
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
+            </Grid>
 
             <ScrollViewer x:Name="Panel" Grid.Column="1" Padding="16,4,20,16">
                 <StackPanel Spacing="6">
                     <Border CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Height="110">
-                        <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize"
-                                ToolTipService.ToolTip="Histogram" />
+                        <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize" Background="Transparent" Tapped="OnHistogramTapped"
+                                ToolTipService.ToolTip="Click to show or hide clipping" />
                     </Border>
                     <Button Content="Reset all" HorizontalAlignment="Right" Click="OnResetAll"
                             ToolTipService.ToolTip="Put every slider back to no edit" />

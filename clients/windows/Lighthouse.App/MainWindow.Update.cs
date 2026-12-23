@@ -31,7 +31,7 @@ public sealed partial class MainWindow
                 if (!silent) ShowToast($"Lighthouse {Updater.Current()} is the newest version.", InfoBarSeverity.Success);
                 return;
             }
-            var notes = rel.Notes.Length > 1500 ? rel.Notes[..1500] + "…" : rel.Notes;
+            var notes = ReleaseNotes.Plain(rel.Notes, 1500);
             var ask = new ContentDialog
             {
                 Title = $"Lighthouse {rel.Version} is available",

@@ -56,7 +56,7 @@ public sealed partial class EditorView : UserControl
 
         if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); }     // back again: no waiting
         _session.PreviewReady += OnPreview;
-        _session.MetaReady += meta => { InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); OnInfoClick(this, new RoutedEventArgs()); };
+        _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
         {
             // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
@@ -79,6 +79,73 @@ public sealed partial class EditorView : UserControl
     }
 
     public PhotoItem Photo { get; }
+
+    public Task SaveNowAsync() => _session.FlushCommitAsync();
+
+    private double _photoLong, _photoShort;         // the photo's own pixels
+
+    private void RememberSize(System.Text.Json.Nodes.JsonNode? meta)
+    {
+        try
+        {
+            var dim = meta?["dimensions"];
+            double w = dim?["width"]?.GetValue<double>() ?? 0, h = dim?["height"]?.GetValue<double>() ?? 0;
+            (_photoLong, _photoShort) = (Math.Max(w, h), Math.Min(w, h));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException) { /* no size to show */ }
+        ShowCropSize();
+    }
+
+    /// <summary>The whole picture as the crop tool shows it: turned upright, and trimmed by the angle.</summary>
+    private (double Width, double Height)? FramePixels()
+    {
+        if (_photoShort <= 0 || _pixelHeight <= 0) return null;
+        var wide = _pixelWidth >= _pixelHeight;
+        return CropGuides.Trimmed(wide ? _photoLong : _photoShort, wide ? _photoShort : _photoLong, _session.Values.GetValueOrDefault("ashift.rotation"));
+    }
+
+    private void ShowCropSize()
+    {
+        var f = _session.CropFrameNow;
+        CropSizeText.Text = FramePixels() is { } s ? $"{Math.Round(s.Width * f.Width)} \u00d7 {Math.Round(s.Height * f.Height)}" : "";
+    }
+
+    private string _guide = Prefs.GetString("cropGuide", "thirds");
+
+    private void NextGuide()
+    {
+        _guide = CropGuides.Names[(Array.IndexOf(CropGuides.Names, _guide) + 1) % CropGuides.Names.Length];
+        Prefs.Set("cropGuide", _guide);
+        StatusText.Text = "Crop guide: " + _guide;
+        DrawCrop();
+    }
+
+    private void OnNextGuide(object sender, RoutedEventArgs e) => NextGuide();
+
+    private void TurnCrop()
+    {
+        if (FramePixels() is not { } size) return;
+        _session.BeginCropEdit();
+        if (_cropAspect is { } a) _cropAspect = 1 / a;
+        _session.SetCropFrame(CropGuides.Turned(_session.CropFrameNow, size.Width, size.Height));
+        _session.CropEditEnded();
+        DrawCrop();
+    }
+
+    private async void OnTransform(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string op }) await _host.TransformAsync(op, [Photo]);
+    }
+
+    private async void OnPrevious(object sender, RoutedEventArgs e) => await _host.ApplyPreviousAsync();
+
+    private async void OnSync(object sender, RoutedEventArgs e) => await _host.SyncSettingsAsync();
+
+    private async void OnHistogramTapped(object sender, TappedRoutedEventArgs e)
+    {
+        ClipButton.IsChecked = ClipButton.IsChecked != true;
+        await ShowAsync();
+    }
 
     private void OnInfoClick(object sender, RoutedEventArgs e) =>
         InfoOverlay.Visibility = InfoButton.IsChecked == true && InfoText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -220,6 +287,12 @@ public sealed partial class EditorView : UserControl
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             header.Children.Add(new TextBlock { Text = section.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], FontSize = 16 });
             header.Children.Add(dot);
+            var reset = new Button { Content = new FontIcon { Glyph = "\uE7A7", FontSize = 12 }, Padding = new Thickness(6, 2, 6, 2), Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(reset, "Reset " + section.Title);
+            ToolTipService.SetToolTip(reset, $"Put every {section.Title} setting back to its default");
+            var sec = section;
+            reset.Click += (_, _) => _session.ApplyValues(sec.Params.ToDictionary(p => p.Key, p => p.Neutral));
+            header.Children.Add(reset);
             Sections.Children.Add(new Expander
             {
                 Header = header, Content = inner, IsExpanded = section.Id == InitialSection,
@@ -1535,14 +1608,7 @@ public sealed partial class EditorView : UserControl
         DrawCrop();
     }
 
-    private void OnSwapShape(object sender, RoutedEventArgs e)
-    {
-        if (_cropAspect is not { } a) return;
-        _session.BeginCropEdit();
-        _cropAspect = 1 / a;
-        if (CropShape is { } shape) { _session.SetCropFrame(CropFrames.Fit(shape, _session.CropFrameNow)); _session.CropEditEnded(); }
-        DrawCrop();
-    }
+    private void OnSwapShape(object sender, RoutedEventArgs e) => TurnCrop();
 
     private void OnCropReset(object sender, RoutedEventArgs e)
     {
@@ -1600,6 +1666,7 @@ public sealed partial class EditorView : UserControl
     {
         CropCanvas.Children.Clear();
         if (!_session.CropActive || _pixelWidth <= 0) return;
+        ShowCropSize();
         var r = MaskRect();
         if (r.W <= 0) return;
         var f = _session.CropFrameNow;
@@ -1613,11 +1680,8 @@ public sealed partial class EditorView : UserControl
         Canvas.SetLeft(border, fx); Canvas.SetTop(border, fy);
         CropCanvas.Children.Add(border);
         if (_straightening) DrawGuides(CropCanvas, fx, fy, fw, fh);
-        for (var i = 1; i <= 2; i++)
-        {
-            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = fx + fw * i / 3, Y1 = fy, X2 = fx + fw * i / 3, Y2 = fy + fh, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
-            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = fx, Y1 = fy + fh * i / 3, X2 = fx + fw, Y2 = fy + fh * i / 3, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
-        }
+        foreach (var (x1, y1, x2, y2) in CropGuides.Lines(_guide, fx, fy, fw, fh))
+            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
         foreach (var (hx, hy, s) in new[] { (fx, fy, 11.0), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),
                                             (fx + fw, fy + fh, 11), (fx + fw / 2, fy + fh, 8), (fx, fy + fh, 11), (fx, fy + fh / 2, 8) })
         {
@@ -1706,6 +1770,30 @@ public sealed partial class EditorView : UserControl
             if (MaskGeometry.Nudge(mask, dx, dy, shift, ctrl)) { e.Handled = true; DrawMask(); _session.LocalsChanged(); RebuildLocals(); }
             return;
         }
+        var chord = (ctrl, alt, shift, e.Key) switch
+        {
+            (true, false, false, (VirtualKey)219) => "rotate_left",
+            (true, false, false, (VirtualKey)221) => "rotate_right",
+            (true, true, false, VirtualKey.V) => "previous",
+            (true, false, true, VirtualKey.S) => "sync",
+            (true, false, true, VirtualKey.E) => "export",
+            _ => null,
+        };
+        if (chord is not null)
+        {
+            e.Handled = true;
+            if (chord == "previous") await _host.ApplyPreviousAsync();
+            else if (chord == "sync") await _host.SyncSettingsAsync();
+            else if (chord == "export") await _host.ExportAgainAsync();
+            else await _host.TransformAsync(chord, [Photo]);
+            return;
+        }
+        if (!ctrl && !alt && _session.CropActive && e.Key is VirtualKey.X or VirtualKey.O)     // X is Reject everywhere else
+        {
+            e.Handled = true;
+            if (e.Key == VirtualKey.X) TurnCrop(); else NextGuide();
+            return;
+        }
         if (ctrl)
         {
             if (e.Key == VirtualKey.Z) { e.Handled = true; await (shift ? _session.RedoAsync() : _session.UndoAsync()); }
@@ -1718,12 +1806,14 @@ public sealed partial class EditorView : UserControl
             >= VirtualKey.Number0 and <= VirtualKey.Number9 => (char)('0' + (e.Key - VirtualKey.Number0)),
             >= VirtualKey.NumberPad0 and <= VirtualKey.NumberPad9 => (char)('0' + (e.Key - VirtualKey.NumberPad0)),
             VirtualKey.X => 'x',
+            VirtualKey.P => 'p',
             _ => '\0',
         };
         if (c != '\0' && Culling.ActionFor(c) is { } action)
         {
             e.Handled = true;
             await _host.CullAsync([Photo], action);
+            _host.AdvanceAfter([Photo]);
             return;
         }
         if (focus is ComboBox) return;     // its list uses the arrow keys
@@ -1733,7 +1823,9 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.I: e.Handled = true; InfoButton.IsChecked = InfoButton.IsChecked != true; OnInfoClick(this, new RoutedEventArgs()); break;
             case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
-            case VirtualKey.C: e.Handled = true; SetCropping(!_session.CropActive); break;
+            case VirtualKey.C or VirtualKey.R: e.Handled = true; SetCropping(!_session.CropActive); break;
+            case VirtualKey.L: e.Handled = true; _host.LightsOut(); break;
+            case VirtualKey.Home or VirtualKey.End when focus is not Slider: e.Handled = true; _host.OpenEnd(e.Key == VirtualKey.End); break;
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
