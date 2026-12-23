@@ -459,7 +459,8 @@ class EditorPage(Gtk.Box):
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
                           draw_value=False, hexpand=True,
                           has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
-        scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
+        if s.key != "ashift.rotation":       # GTK pulls a drag onto a mark, and Angle must go anywhere
+            scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
         scalekeys.attach(scale)
         if s.key == "ashift.rotation":
@@ -1369,7 +1370,6 @@ class EditorPage(Gtk.Box):
                                     width_request=200,
                                     tooltip_text="Straighten: turn the photo to level the horizon. The wheel turns it finely, "
                                                  "with Shift faster")
-        self.crop_angle.add_mark(0, Gtk.PositionType.BOTTOM, None)
         scalekeys.attach(self.crop_angle)
         wheel.turns(self.crop_angle)
         self.crop_angle.update_property([Gtk.AccessibleProperty.LABEL], ["Angle"])

@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.61
+
+- The Angle slider no longer snaps to level when it is dragged close to it.
+
 ## 1.0.60
 
 - Windows: opening a photo no longer closes the app (broken in 1.0.59).

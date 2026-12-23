@@ -499,7 +499,7 @@
       f = Math.max(0, Math.min(1, f));
       var v = s.lo + f * (s.hi - s.lo);
       v = Math.round(v / s.step) * s.step;
-      if (Math.abs(v - s.neutral) < (s.hi - s.lo) * 0.012) { v = s.neutral; }      // a small magnet at "no edit"
+      if (s.key !== "ashift.rotation" && Math.abs(v - s.neutral) < (s.hi - s.lo) * 0.012) { v = s.neutral; }      // a small magnet at "no edit"
       return Math.max(s.lo, Math.min(s.hi, v));
     };
     onTouch(track, 'touchstart', function (ev) {

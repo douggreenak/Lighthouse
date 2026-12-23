@@ -14,7 +14,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 from lighthouse_gtk import app as A  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
@@ -76,6 +77,27 @@ class App(Adw.Application):
                 win.get_native().get_renderer().render_texture(snap.to_node(), None).save_to_png(shot)
             pump(1600)
             assert not ed.crop_view.straightening, "the lines go away once the angle is left alone"
+            # a real drag to just beside level must stay there, not jump to 0 (GTK snaps to a slider's marks)
+            import subprocess
+            for scale in (crop_angle,):      # the crop bar's slider
+                scale.set_value(0)
+                pump(500)
+                lo, hi = scale.get_slider_range()      # where the thumb is, at 0 degrees
+                ok, mid = scale.compute_point(win, Graphene.Point().init((lo + hi) / 2, scale.get_height() / 2))
+                assert ok
+                ox, oy = win.get_surface_transform()
+                x, y = int(mid.x + ox), int(mid.y + oy)
+                for args in (["mousemove", str(x), str(y)], ["mousedown", "1"], ["mousemove", str(x + 3), str(y)],
+                             ["mousemove", str(x + 6), str(y)]):
+                    subprocess.run(["xdotool"] + args, check=True)
+                    pump(300)
+                dragged = scale.get_value()
+                subprocess.run(["xdotool", "mouseup", "1"], check=True)
+                pump(300)
+                print("dragged to", dragged)
+                assert dragged != 0, "a drag beside level snapped to it"
+            crop_angle.set_value(3.35)
+            pump(500)
             ed._set_cropping(False)
             pump(1500)
             hist = eng.call("get_history", imgid=ed.photo.imgid).result(30).json
