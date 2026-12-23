@@ -866,6 +866,14 @@ public sealed partial class EditorView : UserControl
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
 
+    // black and white is all the color taken out; the HSL luminance sliders are then the mix
+    private void OnBlackAndWhite(object sender, RoutedEventArgs e)
+    {
+        const string key = "colorbalancergb.saturation_global";
+        var now = _session.Values.TryGetValue(key, out var v) ? v : 0;
+        _session.ApplyValues(new Dictionary<string, double> { [key] = now == -100 ? 0 : -100 });
+    }
+
     private async void OnMergeSettings(object sender, RoutedEventArgs e) => await _host.EditMergeAsync(Photo);
     private async void OnMergeHdr(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("hdr");
     private async void OnMergePano(object sender, RoutedEventArgs e) => await _host.MergeSelectedAsync("panorama");

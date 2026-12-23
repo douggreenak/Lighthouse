@@ -64,6 +64,8 @@
                         ToolTipService.ToolTip="Set the tone sliders to recommended values for this photo (Ctrl+U)">
                     <Button.KeyboardAccelerators><KeyboardAccelerator Key="U" Modifiers="Control" /></Button.KeyboardAccelerators>
                 </Button>
+                <Button x:Name="BwButton" Content="B&amp;W" Click="OnBlackAndWhite"
+                        ToolTipService.ToolTip="Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out" />
                 <Button x:Name="HdrButton" Content="HDR" Click="OnMergeHdr"
                         ToolTipService.ToolTip="Merge the selected photos (Ctrl+click or Shift+click in the strip below) into one HDR picture" />
                 <Button x:Name="PanoButton" Content="Pano" Click="OnMergePano"

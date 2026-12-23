@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.60
+
+- A B&W button in the editor on all platforms; the HSL Luminance sliders are the black and white mix.
+
 ## 1.0.59
 
 - Rating, labelling and tagging thousands of photos at once is faster.

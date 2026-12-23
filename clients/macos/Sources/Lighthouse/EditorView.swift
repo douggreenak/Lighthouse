@@ -189,6 +189,8 @@ struct EditorView: View {
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)
+            Button { model.toggleBlackAndWhite() } label: { Label("Black and White", systemImage: "circle.lefthalf.filled.inverse") }
+                .help("Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out")
             Button { Task { await model.commit(); await library.mergeSelected(mode: "hdr") } } label: {
                 Label("HDR", systemImage: "square.stack.3d.up")
             }

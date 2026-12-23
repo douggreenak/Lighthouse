@@ -302,6 +302,12 @@ final class EditorModel {
 
     private func sync() { undoCount = undoStack.count; redoCount = redoStack.count }
 
+    /// Black and white is all the color taken out; the HSL luminance sliders are then the mix.
+    func toggleBlackAndWhite() {
+        let key = "colorbalancergb.saturation_global"
+        set(key, to: values[key] == -100 ? 0 : -100)
+    }
+
     func set(_ key: String, to value: Double, reset: Bool = false) {
         let old = values[key] ?? Develop.param(key)?.neutral ?? 0
         // a slider echoing its own value back must not move the partner; a reset puts it back even from the middle

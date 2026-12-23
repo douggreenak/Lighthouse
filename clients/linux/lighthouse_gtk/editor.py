@@ -152,6 +152,10 @@ class EditorPage(Gtk.Box):
         self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
         self.auto_btn.connect("clicked", lambda _b: self._auto())
         tools.pack_start(self.auto_btn)
+        bw = Gtk.Button(label="B&W", tooltip_text="Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out")
+        bw.update_property([Gtk.AccessibleProperty.LABEL], ["Black and white"])
+        bw.connect("clicked", lambda _b: self.toggle_bw())
+        tools.pack_start(bw)
         # merge the photos selected in the filmstrip below (Ctrl+click each, or Shift+click a range)
         for label, mode, tip in (("HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
                                                 "(Ctrl+click each bracketed shot below, then press this)"),
@@ -921,6 +925,11 @@ class EditorPage(Gtk.Box):
         self._drag_preview()
         self._schedule_settle()
         self._schedule_commit()
+
+    def toggle_bw(self):
+        """Black and white is all the color taken out; the HSL luminance sliders are then the mix."""
+        scale = self._scales["colorbalancergb.saturation_global"][0]
+        scale.set_value(0 if scale.get_value() == -100 else -100)
 
     def _auto(self):
         fut = self.window.busy_for(self.engine.call("auto_settings", imgid=self.photo.imgid))
