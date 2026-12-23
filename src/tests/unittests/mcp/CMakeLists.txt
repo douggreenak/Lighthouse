@@ -5,7 +5,8 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
 add_cmocka_test(test_mcp_paths
-                SOURCES test_mcp_paths.c
+                # dt_bridge.c calls into the matte code, which is its own file
+                SOURCES test_mcp_paths.c ${CMAKE_SOURCE_DIR}/src/mcp/dt_bridge_matte.c
                 LINK_LIBRARIES lib_darktable whereami cmocka ${JSON_GLIB_LIBRARIES})
 
 target_include_directories(test_mcp_paths PRIVATE ${JSON_GLIB_INCLUDE_DIRS})
