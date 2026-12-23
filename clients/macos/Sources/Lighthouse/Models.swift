@@ -19,11 +19,12 @@ final class Photo: Identifiable {
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
     @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
     @ObservationIgnored var queued = false
-    var name: String { (path as NSString).lastPathComponent }
+    let name: String         // kept: a sort by name asks for it many times over
     var url: URL { URL(fileURLWithPath: path) }
 
     init(id: Int, path: String, rating: Int, labels: [String], rejected: Bool = false, flagged: Bool = false) {
         self.id = id; self.path = path; self.rating = rating; self.labels = labels
+        name = (path as NSString).lastPathComponent
         self.rejected = rejected || rating < 0
         self.flagged = flagged
     }
@@ -705,12 +706,28 @@ final class LibraryModel {
             if let rows {
                 // thumbnails already seen are shown again at once; marked stale, each is checked against the engine behind it
                 for p in allPhotos { if let t = p.thumbnail { seenThumbnails.setObject(t, forKey: p.id as NSNumber) } }
+                // a photo already listed keeps its object, so the cells on screen are not rebuilt
+                let have = Dictionary(allPhotos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 allPhotos = rows.map { row in
-                    let p = Photo(id: row.id, path: row.path, rating: row.rating, labels: row.labels,
-                                  rejected: row.rejected, flagged: row.flagged)
+                    let old = have[row.id].flatMap { $0.path == row.path ? $0 : nil }
+                    let p = old ?? Photo(id: row.id, path: row.path, rating: row.rating, labels: row.labels,
+                                         rejected: row.rejected, flagged: row.flagged)
+                    if let old {
+                        let rejected = row.rejected || row.rating < 0
+                        if old.rating != row.rating { old.rating = row.rating }
+                        if old.labels != row.labels { old.labels = row.labels }
+                        if old.rejected != rejected { old.rejected = rejected }
+                        if old.flagged != row.flagged { old.flagged = row.flagged }
+                        old.thumbnailStale = old.thumbnail != nil
+                        old.thumbnailFailed = false
+                        old.thumbnailTries = 0
+                        if old.wanted { loader.want(old) }
+                    } else if let t = seenThumbnails.object(forKey: row.id as NSNumber) {
+                        p.thumbnail = t
+                        p.thumbnailStale = true
+                    }
                     p.taken = row.taken
-                    p.edited = row.edited
-                    if let t = seenThumbnails.object(forKey: row.id as NSNumber) { p.thumbnail = t; p.thumbnailStale = true }
+                    if p.edited != row.edited { p.edited = row.edited }
                     return p
                 }
                 selection.formIntersection(allPhotos.map(\.id))
