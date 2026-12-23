@@ -579,6 +579,15 @@ static JsonNode *_tool_duplicate_image(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_remove_images(JsonObject *args)
+{
+  JsonNode *ids = args ? json_object_get_member(args, "imgids") : NULL;
+  if(!ids || !JSON_NODE_HOLDS_ARRAY(ids)) return _json_text_or_err(NULL, g_strdup("remove_images: imgids is required"));
+  char *err = NULL;
+  char *json = dt_bridge_remove_images_json(json_node_get_array(ids), _arg_bool(args, "trash", FALSE), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_backup_library(JsonObject *args)
 {
   char *err = NULL;
@@ -888,6 +897,7 @@ static const mcp_handler_t _handlers[] = {
   { "list_tags",        _tool_list_tags },
   { "tag_images",       _tool_tag_images },
   { "duplicate_image",  _tool_duplicate_image },
+  { "remove_images",    _tool_remove_images },
   { "relink_film_roll", _tool_relink_film_roll },
   { "import_images",    _tool_import_images },
   { "set_rating",       _tool_set_rating },
@@ -986,6 +996,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "ingest_images",    "images,rolls" },
   { "relink_film_roll", "images,rolls" },
   { "duplicate_image",  "images" },
+  { "remove_images",    "images,rolls,tags" },
   { "tag_images",       "tags" },
   { "set_rating",       "ratings" },
   { "set_location",     "images" },
@@ -1031,6 +1042,24 @@ JsonArray *mcp_tools_changes(const char *name, JsonObject *args, JsonArray *imgi
   return what;
 }
 
+// how often this engine has changed the library itself: the database's own version number only counts other
+// programs' writes, and the companion page has to notice the ones made here too
+static gint _writes = 0;
+
+guint mcp_tools_writes(void)
+{
+  return (guint)g_atomic_int_get(&_writes);
+}
+
+static gboolean _writes_library(const char *name, JsonObject *args)
+{
+  if(!g_strcmp0(name, "commit_edit")) return TRUE;
+  JsonArray *what = mcp_tools_changes(name, args, NULL);
+  const gboolean any = json_array_get_length(what) > 0;
+  json_array_unref(what);
+  return any;
+}
+
 JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean *found)
 {
   for(size_t i = 0; i < _n_handlers; i++)
@@ -1045,7 +1074,9 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
       if(g_strcmp0(name, "preview") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "auto_settings") && g_strcmp0(name, "get_history")
          && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
         dt_bridge_preview_release();
-      return _handlers[i].fn(arguments);
+      JsonNode *answer = _handlers[i].fn(arguments);
+      if(_writes_library(name, arguments)) g_atomic_int_inc(&_writes);
+      return answer;
     }
   }
   if(found) *found = FALSE;

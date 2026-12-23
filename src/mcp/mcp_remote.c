@@ -47,6 +47,8 @@
 #define MAX_TOKENS 24
 #define PIN_TRIES 5
 #define PIN_LOCK_SECONDS 30
+#define MAX_UNSIGNED_BODY 4096   // all that a browser that has not signed in needs to send: the PIN
+#define REQUEST_SECONDS 20       // for a whole request to arrive, however slowly it is sent
 
 // the only tools a browser may run: looking, rating, editing. Nothing that reads or writes other places on the
 // computer (import, export, backups, settings, file paths) is here
@@ -60,10 +62,19 @@ static GSocketService *_svc = NULL;
 static int _port = 0;
 static gchar *_pin = NULL;
 static gchar *_webdir = NULL;
-static GHashTable *_tokens = NULL;        // token -> last seen (monotonic µs)
-static int _fails = 0;
-static gint64 _locked_until = 0;
-static gint _latest_seq = 0;              // the newest preview asked for: older ones are not worth rendering
+// token -> the newest preview number that browser has asked for: its older ones are not worth rendering. Kept per
+// browser, as each counts from its own clock
+static GHashTable *_tokens = NULL;
+
+// wrong PINs are counted per network address, so that a stranger cannot lock the owner out
+typedef struct tries_t
+{
+  int fails;
+  gint64 locked_until;
+} tries_t;
+static GHashTable *_tries = NULL;         // address -> tries_t
+
+static gboolean _token_ok(const char *token);
 
 void mcp_remote_set_webdir(const char *dir)
 {
@@ -238,13 +249,28 @@ static void _send_json(GOutputStream *out, int status, JsonNode *node)
   g_object_unref(gen);
 }
 
+// the value of ?name= in a query string, or NULL
+static gchar *_query_value(const char *query, const char *name)
+{
+  if(!query) return NULL;
+  gchar **pairs = g_strsplit(query, "&", -1);
+  gchar *out = NULL;
+  const size_t n = strlen(name);
+  for(int i = 0; pairs[i] && !out; i++)
+    if(!strncmp(pairs[i], name, n) && pairs[i][n] == '=') out = g_uri_unescape_string(pairs[i] + n + 1, NULL);
+  g_strfreev(pairs);
+  return out;
+}
+
 static gboolean _read_request(GInputStream *in, request_t *r)
 {
   GByteArray *buf = g_byte_array_new();
   guint8 chunk[2048];
   gssize head_end = -1;
+  const gint64 deadline = g_get_monotonic_time() + (gint64)REQUEST_SECONDS * G_USEC_PER_SEC;
   while(head_end < 0)
   {
+    if(g_get_monotonic_time() > deadline) { g_byte_array_free(buf, TRUE); return FALSE; }
     const gssize n = g_input_stream_read(in, chunk, sizeof(chunk), NULL, NULL);
     if(n <= 0) { g_byte_array_free(buf, TRUE); return FALSE; }
     g_byte_array_append(buf, chunk, n);
@@ -278,11 +304,19 @@ static gboolean _read_request(GInputStream *in, request_t *r)
   }
   g_strfreev(lines);
   g_free(head);
-  if(!ok || want > MAX_BODY) { g_byte_array_free(buf, TRUE); return FALSE; }
+  gsize limit = MAX_UNSIGNED_BODY;
+  if(ok && want > limit)
+  {
+    gchar *qt = _query_value(r->query, "t");
+    if(_token_ok(r->token) || _token_ok(qt)) limit = MAX_BODY;
+    g_free(qt);
+  }
+  if(!ok || want > limit) { g_byte_array_free(buf, TRUE); return FALSE; }
   GByteArray *body = g_byte_array_new();
   if((gsize)head_end < buf->len) g_byte_array_append(body, buf->data + head_end, buf->len - head_end);
   while(body->len < want)
   {
+    if(g_get_monotonic_time() > deadline) { g_byte_array_free(buf, TRUE); g_byte_array_free(body, TRUE); return FALSE; }
     const gssize n = g_input_stream_read(in, chunk, sizeof(chunk), NULL, NULL);
     if(n <= 0) { g_byte_array_free(buf, TRUE); g_byte_array_free(body, TRUE); return FALSE; }
     g_byte_array_append(body, chunk, n);
@@ -296,25 +330,11 @@ static gboolean _read_request(GInputStream *in, request_t *r)
   return TRUE;
 }
 
-// the value of ?name= in a query string, or NULL
-static gchar *_query_value(const char *query, const char *name)
-{
-  if(!query) return NULL;
-  gchar **pairs = g_strsplit(query, "&", -1);
-  gchar *out = NULL;
-  const size_t n = strlen(name);
-  for(int i = 0; pairs[i] && !out; i++)
-    if(!strncmp(pairs[i], name, n) && pairs[i][n] == '=') out = g_uri_unescape_string(pairs[i] + n + 1, NULL);
-  g_strfreev(pairs);
-  return out;
-}
-
 static gboolean _token_ok(const char *token)
 {
   if(!token || !*token) return FALSE;
   g_mutex_lock(&_lock);
   const gboolean ok = _tokens && g_hash_table_contains(_tokens, token);
-  if(ok) g_hash_table_replace(_tokens, g_strdup(token), GINT_TO_POINTER(1));
   g_mutex_unlock(&_lock);
   return ok;
 }
@@ -459,16 +479,21 @@ static void _api_call(GOutputStream *out, const request_t *r)
 }
 
 // the picture of a tool that returns one: a preview with a stack of edits, or a thumbnail
-static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args, gint seq)
+static gboolean _superseded(const char *token, gint64 seq)
+{
+  g_mutex_lock(&_lock);
+  gint64 *latest = _tokens && token ? g_hash_table_lookup(_tokens, token) : NULL;
+  const gboolean older = latest && seq < *latest;
+  if(latest && seq > *latest) *latest = seq;
+  g_mutex_unlock(&_lock);
+  return older;
+}
+
+static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args, const char *token, gint64 seq)
 {
   gboolean found = FALSE;
-  if(seq)
-  {
-    // a newer request for the picture is on its way: this one is not worth the time
-    gint cur;
-    do { cur = g_atomic_int_get(&_latest_seq); } while(seq > cur && !g_atomic_int_compare_and_exchange(&_latest_seq, cur, seq));
-    if(seq < g_atomic_int_get(&_latest_seq)) { _send(out, 204, "text/plain", NULL, 0, "X-Cancelled: 1\r\n"); return; }
-  }
+  // a newer request for the picture is on its way: this one is not worth the time
+  if(seq && _superseded(token, seq)) { _send(out, 204, "text/plain", NULL, 0, "X-Cancelled: 1\r\n"); return; }
   JsonNode *res = mcp_jsonrpc_run_tool(tool, args, &found);
   if(!res || !JSON_NODE_HOLDS_OBJECT(res)) { _send_text(out, 404, "unknown tool"); if(res) json_node_unref(res); return; }
   JsonObject *ro = json_node_get_object(res);
@@ -493,16 +518,16 @@ static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args,
   json_node_unref(res);
 }
 
-static void _api_preview(GOutputStream *out, const request_t *r)
+static void _api_preview(GOutputStream *out, const request_t *r, const char *token)
 {
   JsonObject *body = _parse_body(r);
   if(!body) { _send_text(out, 400, "not JSON"); return; }
-  gint seq = json_object_has_member(body, "seq") ? (gint)json_object_get_int_member(body, "seq") : 0;
+  const gint64 seq = json_object_has_member(body, "seq") ? json_object_get_int_member(body, "seq") : 0;
   JsonObject *args = json_object_new();
   const char *keep[] = { "imgid", "size", "format", "stack", NULL };
   for(int i = 0; keep[i]; i++)
     if(json_object_has_member(body, keep[i])) json_object_set_member(args, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
-  _api_picture(out, "preview", args, seq);
+  _api_picture(out, "preview", args, token, seq);
   json_object_unref(args);
   json_object_unref(body);
 }
@@ -514,30 +539,38 @@ static void _api_thumb(GOutputStream *out, const request_t *r)
   JsonObject *args = json_object_new();
   json_object_set_int_member(args, "imgid", id ? g_ascii_strtoll(id, NULL, 10) : 0);
   json_object_set_int_member(args, "size", size ? g_ascii_strtoll(size, NULL, 10) : 256);
-  _api_picture(out, "thumbnail", args, 0);
+  _api_picture(out, "thumbnail", args, NULL, 0);
   json_object_unref(args);
   g_free(id);
   g_free(size);
 }
 
-static void _api_login(GOutputStream *out, const request_t *r)
+static void _api_login(GOutputStream *out, const request_t *r, const char *from)
 {
   JsonObject *body = _parse_body(r);
   const char *pin = body && json_object_has_member(body, "pin") ? json_object_get_string_member(body, "pin") : "";
   g_mutex_lock(&_lock);
   const gint64 now = g_get_monotonic_time();
-  if(now < _locked_until)
+  if(!_tries) _tries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  tries_t *t = g_hash_table_lookup(_tries, from);
+  if(!t)
+  {
+    if(g_hash_table_size(_tries) >= 1024) g_hash_table_remove_all(_tries);
+    t = g_new0(tries_t, 1);
+    g_hash_table_insert(_tries, g_strdup(from), t);
+  }
+  if(now < t->locked_until)
   {
     g_mutex_unlock(&_lock);
     _send_text(out, 429, "too many wrong PINs; wait a little");
   }
   else if(_pin && pin && !g_strcmp0(pin, _pin))
   {
-    _fails = 0;
-    if(!_tokens) _tokens = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    t->fails = 0;
+    if(!_tokens) _tokens = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     if(g_hash_table_size(_tokens) >= MAX_TOKENS) g_hash_table_remove_all(_tokens);   // the oldest devices sign in again
     gchar *token = _new_token();
-    g_hash_table_insert(_tokens, g_strdup(token), GINT_TO_POINTER(1));
+    g_hash_table_insert(_tokens, g_strdup(token), g_new0(gint64, 1));
     g_mutex_unlock(&_lock);
     JsonObject *o = json_object_new();
     json_object_set_string_member(o, "token", token);
@@ -549,7 +582,7 @@ static void _api_login(GOutputStream *out, const request_t *r)
   }
   else
   {
-    if(++_fails >= PIN_TRIES) { _fails = 0; _locked_until = now + (gint64)PIN_LOCK_SECONDS * G_USEC_PER_SEC; }
+    if(++t->fails >= PIN_TRIES) { t->fails = 0; t->locked_until = now + (gint64)PIN_LOCK_SECONDS * G_USEC_PER_SEC; }
     g_mutex_unlock(&_lock);
     _send_text(out, 401, "wrong PIN");
   }
@@ -580,18 +613,27 @@ static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GO
   const gboolean get = !g_strcmp0(r.method, "GET"), post = !g_strcmp0(r.method, "POST");
   if(get && !g_strcmp0(r.path, "/")) _serve_file(out, "index.html");
   else if(get && g_str_has_prefix(r.path, "/web/")) _serve_file(out, r.path + 5);
-  else if(post && !g_strcmp0(r.path, "/api/login")) _api_login(out, &r);
+  else if(post && !g_strcmp0(r.path, "/api/login"))
+  {
+    GSocketAddress *peer = g_socket_connection_get_remote_address(conn, NULL);
+    gchar *from = peer && G_IS_INET_SOCKET_ADDRESS(peer)
+                    ? g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(peer)))
+                    : g_strdup("?");
+    _api_login(out, &r, from);
+    g_free(from);
+    if(peer) g_object_unref(peer);
+  }
   else if(g_str_has_prefix(r.path, "/api/"))
   {
     gchar *qt = _query_value(r.query, "t");
-    const gboolean ok = _token_ok(r.token) || _token_ok(qt);
-    g_free(qt);
-    if(!ok) _send_text(out, 401, "sign in");
+    const char *token = _token_ok(r.token) ? r.token : _token_ok(qt) ? qt : NULL;
+    if(!token) _send_text(out, 401, "sign in");
     else if(get && !g_strcmp0(r.path, "/api/status")) _api_status(out);
     else if(get && !g_strcmp0(r.path, "/api/thumb")) _api_thumb(out, &r);
-    else if(post && !g_strcmp0(r.path, "/api/preview")) _api_preview(out, &r);
+    else if(post && !g_strcmp0(r.path, "/api/preview")) _api_preview(out, &r, token);
     else if(post && !g_strcmp0(r.path, "/api/call")) _api_call(out, &r);
     else _send_text(out, 404, "not found");
+    g_free(qt);
   }
   else _send_text(out, 404, "not found");
   _request_clear(&r);
@@ -678,8 +720,7 @@ JsonObject *mcp_remote_start(int port, const char *pin, char **err)
   g_mutex_lock(&_lock);
   g_free(_pin);
   _pin = pin && strlen(pin) >= 4 && strlen(pin) <= 12 ? g_strdup(pin) : _new_pin();
-  _fails = 0;
-  _locked_until = 0;
+  if(_tries) g_hash_table_remove_all(_tries);
   if(_tokens) g_hash_table_remove_all(_tokens);
   g_mutex_unlock(&_lock);
   GThread *t = g_thread_new("remote-server", _server_thread, &st);

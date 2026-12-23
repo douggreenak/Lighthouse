@@ -321,6 +321,10 @@ struct ContentView: View {
             if let p = library.selectedPhotos.first { library.opened = p; return .handled }
             return .ignored
         case .escape: library.selection = []; return .handled
+        case .delete, .deleteForward:
+            guard !library.selectedPhotos.isEmpty else { return .ignored }
+            Task { await library.removePhotos(library.selectedPhotos) }
+            return .handled
         default: break
         }
         if press.modifiers == .command, press.characters == "z" { library.undoCull(); return .handled }
@@ -355,6 +359,8 @@ struct ContentView: View {
         Divider()
         Button("Export…") { exportRequest = ExportRequest(photos: t) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(t.map(\.url)) }
+        Divider()
+        Button("Remove or Move to Trash…", role: .destructive) { Task { await library.removePhotos(t) } }
     }
 
     @ViewBuilder private var toast: some View {

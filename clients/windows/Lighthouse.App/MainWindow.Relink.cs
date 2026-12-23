@@ -144,6 +144,45 @@ public sealed partial class MainWindow
         if (done.Count > 0) { await RefreshAsync(); await CheckMissingRollsAsync(); }
     }
 
+    private async void OnRemovePhotos(object sender, RoutedEventArgs e) => await RemoveSelectedAsync();
+
+    /// <summary>Take the selected photos out of the library; their files stay unless the Recycle Bin is asked for.</summary>
+    private async Task RemoveSelectedAsync()
+    {
+        if (_engine is null) return;
+        var photos = SelectedPhotos();
+        if (photos.Count == 0) { ShowToast("Select the photos to remove.", InfoBarSeverity.Informational); return; }
+        var dlg = new ContentDialog
+        {
+            Title = photos.Count == 1 ? "Remove this photo?" : $"Remove these {photos.Count} photos?", XamlRoot = Content.XamlRoot,
+            PrimaryButtonText = "Remove from library", SecondaryButtonText = "Move to Recycle Bin", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
+            Content = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = "Removing from the library forgets the edits, rating and labels and leaves the files where they are. "
+                       + "Moving to the Recycle Bin also puts the files there, where they can be got back from.",
+            },
+        };
+        var answer = await dlg.ShowAsync();
+        if (answer == ContentDialogResult.None) return;
+        var trash = answer == ContentDialogResult.Secondary;
+        var ids = new JsonArray();
+        foreach (var p in photos) ids.Add(p.ImgId);
+        try
+        {
+            var r = await _engine.CallAsync("remove_images", new JsonObject { ["imgids"] = ids, ["trash"] = trash });
+            if (r.IsError) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            var n = (r.Json?["removed"] as JsonArray)?.Count ?? 0;
+            var failed = r.Json?["failed"] as JsonArray;
+            await RefreshAsync();
+            if (failed is { Count: > 0 })
+                ShowToast($"{failed.Count} could not be moved to the Recycle Bin and stayed in the library: {failed[0]?["error"]}", InfoBarSeverity.Warning);
+            else
+                ShowToast($"{n} photo{(n == 1 ? "" : "s")} {(trash ? "moved to the Recycle Bin" : "removed from the library")}", InfoBarSeverity.Success);
+        }
+        catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
+    }
+
     /// <summary>Edits live in the project and no .xmp file is made beside the photos unless asked: this asks.</summary>
     private async void OnWriteXmp(object sender, RoutedEventArgs e)
     {

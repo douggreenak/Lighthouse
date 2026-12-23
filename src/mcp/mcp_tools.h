@@ -35,4 +35,5 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
     a subset of "images", "ratings", "labels", "tags", "rolls", "styles" and
     "history". `imgids` receives the photos named by the call (may stay empty).
     both arrays are the caller's to free */
+guint mcp_tools_writes(void);
 JsonArray *mcp_tools_changes(const char *name, JsonObject *arguments, JsonArray *imgids);

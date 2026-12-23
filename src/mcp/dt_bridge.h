@@ -149,6 +149,9 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
 char *dt_bridge_list_tags_json(void);
 /** attach or detach tags (hierarchies use '|') on a list of photos */
 char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gboolean remove, char **err);
+// take photos out of the library; with `trash` their files go to the system's trash too
+struct _JsonArray;
+char *dt_bridge_remove_images_json(struct _JsonArray *ids, gboolean trash, char **err);
 char *dt_bridge_duplicate_image_json(int imgid, char **err);
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 

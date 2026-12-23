@@ -263,6 +263,15 @@ Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. lis
 | `tags` | array of string | yes | tag names |
 | `remove` | boolean | no | detach instead of attach |
 
+### `remove_images`
+
+Take photos out of the library. The files on disk are left alone unless `trash` is true, which moves them (and their .xmp sidecars) to the system trash; nothing is ever deleted outright. A file is kept while another version of it stays in the library. A photo whose file cannot be trashed stays and is listed under `failed`.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | the photos |
+| `trash` | boolean | no | also move the files to the trash (default false) |
+
 ### `duplicate_image`
 
 Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.

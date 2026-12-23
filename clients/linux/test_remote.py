@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tmpclean  # noqa: F401
 import time
 import urllib.error
 import urllib.request
@@ -127,6 +128,16 @@ check(c == 204 and h.get("X-Cancelled"), "an older preview is not made")
 c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": [{"operation": "no_such_module"}], "seq": 60}, tok, raw=True)
 check(c in (200, 400), "a bad module in a preview is answered (%s)" % c)
 
+# each browser counts its pictures for itself: another one with a smaller number still gets its pictures
+tok2 = json.loads(http("POST", "/api/login", {"pin": "4242"})[1])["token"]
+c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 300, "stack": [], "seq": 1}, tok2, raw=True)
+check(c == 200, "a second browser gets its picture (%s)" % c)
+try:
+    unsigned = http("POST", "/api/login", b"{" + b" " * 100000)[0]
+except OSError:
+    unsigned = 400      # closed before all of it was sent
+check(unsigned == 400, "a large body is refused before sign-in (%s)" % unsigned)
+
 changes.clear()
 check(json.loads(http("POST", "/api/call", {"name": "set_rating", "arguments": {"imgids": [ids[1]], "rating": 4}}, tok)[1])["isError"] is False, "rating through HTTP")
 time.sleep(0.5)
@@ -143,6 +154,12 @@ for _ in range(5):
 check(code == 401 or code == 429, "five wrong PINs")
 check(http("POST", "/api/login", {"pin": "4242"})[0] == 429, "after five wrong PINs even the right one waits")
 check(http("GET", "/api/status", tok=tok)[0] == 200, "a signed-in browser is not locked out")
+if sys.platform.startswith("linux"):
+    from http.client import HTTPConnection
+    other = HTTPConnection("127.0.0.1", st["port"], timeout=30, source_address=("127.0.0.2", 0))
+    other.request("POST", "/api/login", json.dumps({"pin": "4242"}))
+    check(other.getresponse().status == 200, "wrong PINs from one address do not lock out another")
+    other.close()
 
 # a flood of connections that say nothing must not stop the server
 import socket
@@ -239,6 +256,11 @@ else:
         b.wait("document.getElementById('v-name').textContent!=" + json.dumps(name), "next photo")
         b.drag(200, 300, 700, 300)      # a swipe right on the photo: back
         b.wait("document.getElementById('v-name').textContent==" + json.dumps(name), "swipe back")
+        # an edit made on the computer shows on the tablet
+        current = [im for im in eng.call("list_images").result(30).json if name in json.dumps(im)][0]["imgid"]
+        eng.call("commit_edit", imgid=current, stack=[{"operation": "exposure", "params": {"exposure": -1.25}}]).result(30)
+        b.wait("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent.indexOf('1.25')>=0" % i,
+               "an edit made on the computer shows on the tablet", timeout=15)
         b.tap_sel("#v-before")
         time.sleep(1.0)
         check(b.js("document.getElementById('v-before').textContent") == "After", "Before button toggles")

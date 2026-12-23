@@ -57,7 +57,7 @@ CSS = b"""
 SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"),
+    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"),
                  ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
@@ -349,6 +349,7 @@ class LibraryWindow(Adw.ApplicationWindow):
         photo_menu.append("Map…", "win.map")
         photo_menu.append("Print…", "win.print")
         photo_menu.append("Reset edits", "win.reset-edits")
+        photo_menu.append("Remove or move to trash\u2026", "win.remove-photos")
         photo_menu.append("iPad and tablet companion…", "win.companion")
         photo_menu.append("Keyboard shortcuts", "win.shortcuts")
         photo_menu.append("Check for updates…", "win.check-updates")
@@ -378,6 +379,7 @@ class LibraryWindow(Adw.ApplicationWindow):
                               ("copy-settings", lambda *_a: self.copy_settings()),
                               ("paste-settings", lambda *_a: self.paste_settings()),
                               ("reset-edits", lambda *_a: self.reset_edits()),
+                              ("remove-photos", lambda *_a: self.remove_selected()),
                               ("restore-library", lambda *_a: self.restore_library()),
                               ("check-updates", lambda *_a: self.check_updates()),
                               ("check-library", lambda *_a: self.check_library())):
@@ -699,6 +701,56 @@ class LibraryWindow(Adw.ApplicationWindow):
             fut.add_done_callback(done)
         dlg.connect("response", answered)
         dlg.present(self)
+
+    def remove_selected(self):
+        """Take the selected photos out of the library; their files stay unless the trash is asked for."""
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select the photos to remove")
+            return
+        what = "this photo" if len(photos) == 1 else "these %d photos" % len(photos)
+        dlg = Adw.AlertDialog(heading="Remove %s?" % what, body=(
+            "Removing from the library forgets the edits, rating and labels and leaves the files where they are. "
+            "Moving to the trash also puts the files in the system trash, where they can be got back from."))
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("remove", "Remove from library")
+        dlg.add_response("trash", "Move to trash")
+        dlg.set_response_appearance("trash", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.connect("response", lambda _d, r: r in ("remove", "trash") and self.remove_photos(photos, r == "trash"))
+        dlg.present(self)
+
+    def remove_photos(self, photos, trash):
+        fut = self.engine.call("remove_images", imgids=[p.imgid for p in photos], trash=trash)
+
+        def done(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
+            if res.is_error:
+                GLib.idle_add(self.toast, res.text)
+                return
+            GLib.idle_add(self._photos_removed, res.json, trash)
+        fut.add_done_callback(done)
+
+    def _photos_removed(self, answer, trash):
+        gone = set(answer["removed"])
+        if self.editor is not None and self.editor.photo.imgid in gone:
+            self.close_editor()
+        for imgid in gone:
+            self._seen_thumbs.pop(imgid, None)
+        self._cull_undo = [u for u in self._cull_undo if not any(p.imgid in gone for p, _old in u)]
+        self.refresh()
+        n, failed = len(gone), answer["failed"]
+        if failed:
+            Adw.AlertDialog(heading="Some photos could not be moved to the trash",
+                            body="%d stayed in the library: %s\n\nThey can still be removed from the library, which leaves "
+                                 "the files where they are." % (len(failed), failed[0]["error"])).present(self)
+        elif n:
+            self.toast("%d photo%s %s" % (n, "" if n == 1 else "s", "moved to the trash" if trash else "removed from the library"))
+        return GLib.SOURCE_REMOVE
 
     def edit_merge(self, photo):
         """Open the settings of a merged photo again; making the merge again replaces the picture."""
@@ -1209,6 +1261,9 @@ class LibraryWindow(Adw.ApplicationWindow):
                     self.selection.unselect_all()
                 self.selection.select_item(pos, False)
                 self.grid.scroll_to(pos, Gtk.ListScrollFlags.FOCUS, None)    # first and last photo, not the ends of a row
+            return True
+        if keyval in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete) and self.editor is None:
+            self.remove_selected()
             return True
         if keyval in (Gdk.KEY_i, Gdk.KEY_I) and state & Gdk.ModifierType.CONTROL_MASK:
             self.invert_selection()

@@ -70,6 +70,22 @@
     });
   }
 
+  // changes to a photo are sent one at a time, in the order they were made: sent together, a save still on its way
+  // could land after the reset or preset that was meant to replace it
+  var writes = [], writing = false;
+  function write(name, args, cb) { writes.push({ name: name, args: args, cb: cb }); nextWrite(); }
+  function nextWrite() {
+    if (writing || !writes.length) { return; }
+    writing = true;
+    var w = writes.shift();
+    call(w.name, w.args, function (err, data) {
+      writing = false;
+      w.cb(err, data);
+      nextWrite();
+    });
+  }
+  function saving() { return writing || writes.length > 0 || !!commitTimer; }
+
   function signedOut() {
     token = null;
     try { window.localStorage.removeItem('lh_token'); } catch (e) { /* private mode */ }
@@ -246,9 +262,35 @@
         var f = byId[idOf(images[i])];
         if (f) { images[i].rating = f.rating; images[i].rejected = f.rejected; images[i].color_labels = f.color_labels || f.labels || f.colors || []; images[i].flagged = f.flagged; }
       }
-      if (!has($('library'), 'hidden')) { applyFilterKeepScroll(); }
-      if (cur) { showRating(); }
+      applyFilterKeepScroll();
+      if (cur) { findCurrent(); showRating(); rereadCurrent(); }
     });
+  }
+  // where the open photo is in the list now. A photo the filter no longer shows sits between its old neighbors
+  function findCurrent() {
+    var i, at = -1;
+    for (i = 0; i < shown.length; i++) { if (idOf(shown[i]) === idOf(cur)) { at = i; break; } }
+    if (at >= 0) { curIndex = at; cur = shown[at]; } else { curIndex = Math.min(Math.ceil(curIndex), shown.length) - 0.5; }
+    syncArrows();
+  }
+  function syncArrows() { $('v-prev').disabled = curIndex <= 0; $('v-next').disabled = curIndex >= shown.length - 1; }
+
+  // the open photo may have been edited on the computer: show those values, or the next move here would undo them
+  function rereadCurrent() {
+    if (!loaded || saving() || openStep) { return; }
+    var id = idOf(cur);
+    call('get_history', { imgid: id }, function (err, data) {
+      if (err || !cur || idOf(cur) !== id || saving() || openStep || editing) { return; }
+      var history = data.history || data, fresh = valuesFromHistory(history), t = table(), k, differs = false;
+      for (k in t) { if (t.hasOwnProperty(k) && Math.abs(fresh[k] - values[k]) > t[k].step / 2) { differs = true; } }
+      if (!differs) { return; }
+      values = fresh; readActive(history); undoStack = []; redoStack = []; syncUndo();
+      updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE, beforeOn);
+    });
+  }
+  function readActive(history) {
+    activeOps = {};
+    for (var j = 0; j < history.length; j++) { if (history[j].enabled && (history[j].multi_priority || 0) === 0) { activeOps[history[j].operation] = true; } }
   }
   function applyFilterKeepScroll() { var g = $('grid'), s = g.scrollTop; applyFilter(); g.scrollTop = s; loadVisible(); }
 
@@ -335,7 +377,7 @@
     curIndex = i; cur = shown[i];
     show('library', false); show('viewer', true);
     $('v-name').textContent = nameOf(cur);
-    $('v-prev').disabled = i === 0; $('v-next').disabled = i === shown.length - 1;
+    syncArrows();
     undoStack = []; redoStack = []; syncUndo();
     beforeOn = false; setClass($('v-before'), 'on', false); $('v-before').textContent = 'Before';
     loaded = false;
@@ -352,8 +394,7 @@
       if (err) { $('v-msg').textContent = err; setBusy(false); return; }
       var history = data.history || data;
       values = valuesFromHistory(history);
-      activeOps = {};
-      for (var j = 0; j < history.length; j++) { if (history[j].enabled && (history[j].multi_priority || 0) === 0) { activeOps[history[j].operation] = true; } }
+      readActive(history);
       loaded = true;
       updateSliders();
       requestPreview(FIT_SIZE);
@@ -361,7 +402,7 @@
   }
 
   function step(delta) {
-    var n = curIndex + delta;
+    var n = delta > 0 ? Math.floor(curIndex) + 1 : Math.ceil(curIndex) - 1;
     if (n < 0 || n >= shown.length) { return; }
     openPhoto(n);
   }
@@ -598,8 +639,9 @@
     if (inflight) { pending = size; return; }
     pending = false;
     var id = idOf(cur);
-    seq += 1;
-    var body = { imgid: id, size: size, format: 'jpeg', seq: (new Date().getTime() % 1000000000) + seq };
+    // ever rising for this browser, across reloads too: the computer skips a picture older than the newest asked for
+    seq = Math.max(seq + 1, new Date().getTime());
+    var body = { imgid: id, size: size, format: 'jpeg', seq: seq };
     body.stack = noEdits ? [] : stackFor(values);
     if (noEdits) { body.stack = beforeStack(); }
     setBusy(true);
@@ -636,7 +678,7 @@
     if (!stack.length) { return; }
     var id = idOf(cur);
     for (i = 0; i < stack.length; i++) { if (stack[i].enabled === false) { delete activeOps[stack[i].operation]; } else { activeOps[stack[i].operation] = true; } }
-    call('commit_edit', { imgid: id, stack: stack }, function (err) {
+    write('commit_edit', { imgid: id, stack: stack }, function (err) {
       if (err) { $('v-msg').textContent = err; return; }
       thumbVersion[id] = (thumbVersion[id] || 0) + 1;
     });
@@ -662,7 +704,7 @@
     beginChange(); endStep();
     var id = idOf(cur);
     flushCommit();
-    call('reset_history', { imgid: id }, function (err) {
+    write('reset_history', { imgid: id }, function (err) {
       if (err) { $('v-msg').textContent = err; return; }
       values = neutralValues(); activeOps = {};
       updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1;
@@ -702,14 +744,13 @@
     if (!name || !cur) { return; }
     var id = idOf(cur);
     flushCommit();
-    call('apply_style', { name: name, imgid: id }, function (err) {
+    write('apply_style', { name: name, imgid: id }, function (err) {
       $('v-preset').value = '';
       if (err) { $('v-msg').textContent = err; return; }
       call('get_history', { imgid: id }, function (e2, data) {
         if (e2 || !cur || idOf(cur) !== id) { return; }
         var history = data.history || data;
-        values = valuesFromHistory(history); activeOps = {};
-        for (var j = 0; j < history.length; j++) { if (history[j].enabled && (history[j].multi_priority || 0) === 0) { activeOps[history[j].operation] = true; } }
+        values = valuesFromHistory(history); readActive(history);
         updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE);
       });
     });

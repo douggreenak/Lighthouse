@@ -31,6 +31,7 @@
 #include "common/darktable.h"
 #include "control/conf.h"
 #include "common/database.h"
+#include "common/debug.h"
 #include "common/film.h"
 #include "common/variables.h"
 #include "common/image.h"
@@ -4026,6 +4027,82 @@ char *dt_bridge_duplicate_image_json(int imgid, char **err)
 
 static GList *_imgids_from_json(JsonArray *arr, char **err);
 
+// whether a photo that is staying in the library is another version of the same file
+static gboolean _file_shared(const dt_imgid_t imgid, const GList *going)
+{
+  sqlite3_stmt *stmt;
+  gboolean shared = FALSE;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT o.id FROM main.images AS o, main.images AS i"
+                              " WHERE i.id = ?1 AND o.id != i.id AND o.film_id = i.film_id AND o.filename = i.filename",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  while(!shared && sqlite3_step(stmt) == SQLITE_ROW)
+    shared = !g_list_find((GList *)going, GINT_TO_POINTER(sqlite3_column_int(stmt, 0)));
+  sqlite3_finalize(stmt);
+  return shared;
+}
+
+// to the system's trash, never deleted outright: a place with no trash (some network shares) is an error
+static gboolean _trash(const char *path, gchar **why)
+{
+  GFile *f = g_file_new_for_path(path);
+  GError *e = NULL;
+  const gboolean ok = !g_file_query_exists(f, NULL) || g_file_trash(f, NULL, &e);
+  if(!ok && why) *why = g_strdup(e ? e->message : "cannot move to the trash");
+  g_clear_error(&e);
+  g_object_unref(f);
+  return ok;
+}
+
+char *dt_bridge_remove_images_json(JsonArray *ids, gboolean trash, char **err)
+{
+  GList *imgs = _imgids_from_json(ids, err);
+  if(!imgs) return NULL;
+  JsonArray *removed = json_array_new(), *failed = json_array_new();
+  GList *going = g_list_copy(imgs);
+  for(const GList *l = imgs; l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(id, path, sizeof(path), &from_cache);
+    gchar *why = NULL;
+    if(trash)
+    {
+      // the file itself only goes when no version of it stays in the library; the sidecar is this version's own
+      char xmp[PATH_MAX] = { 0 };
+      g_strlcpy(xmp, path, sizeof(xmp));
+      dt_image_path_append_version(id, xmp, sizeof(xmp));
+      g_strlcat(xmp, ".xmp", sizeof(xmp));
+      if(_file_shared(id, going) || _trash(path, &why)) _trash(xmp, NULL);
+    }
+    if(why)
+    {
+      JsonObject *o = json_object_new();
+      json_object_set_int_member(o, "imgid", id);
+      json_object_set_string_member(o, "error", why);
+      json_array_add_object_element(failed, o);
+      going = g_list_remove(going, l->data);
+      g_free(why);
+      continue;
+    }
+    dt_image_remove(id);
+    json_array_add_int_element(removed, id);
+  }
+  g_list_free(going);
+  g_list_free(imgs);
+  dt_film_remove_empty();
+  JsonObject *o = json_object_new();
+  json_object_set_array_member(o, "removed", removed);
+  json_object_set_array_member(o, "failed", failed);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  char *out = json_to_string(n, FALSE);
+  json_node_unref(n);
+  return out;
+}
+
 static gint _cmp_strp(gconstpointer a, gconstpointer b)
 {
   return g_strcmp0(*(const char *const *)a, *(const char *const *)b);
@@ -4216,7 +4293,8 @@ char *dt_bridge_list_tags_json(void)
   sqlite3_stmt *st = NULL;
   const char *q = "SELECT t.name, COUNT(ti.imgid) FROM data.tags t"
                   " LEFT JOIN main.tagged_images ti ON ti.tagid = t.id"
-                  " WHERE t.name NOT LIKE 'darktable|%' GROUP BY t.id ORDER BY t.name";
+                  // the flag is stored as a tag, but the apps show it as the flag, not as a keyword
+                  " WHERE t.name NOT LIKE 'darktable|%' AND t.name != 'Lighthouse|Flagged' GROUP BY t.id ORDER BY t.name";
   if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
   {
     while(sqlite3_step(st) == SQLITE_ROW)

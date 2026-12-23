@@ -4,6 +4,10 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.59
 
+- Remove photos from the library, or move them and their sidecars to the trash (Delete key, or the Photo menu), on all platforms.
+- Companion: a second tablet now gets pictures too; Reset and presets can no longer be undone by a save still on its way; edits made on the computer show on the tablet; previous/next keep their place after rating; wrong PINs lock out only the address that typed them.
+- Linux: the editor's tools have their own row, so the sliders stay on screen on laptop displays.
+- Windows: quick filters sit above the keyword list.
 - Highlights and Whites are one slider now, and so are Shadows and Blacks. In
   masking, Saturation and Vibrance are one as well. Photos edited or imported
   with different values keep them until you move the slider.

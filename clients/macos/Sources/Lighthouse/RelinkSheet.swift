@@ -117,6 +117,33 @@ extension LibraryModel {
 }
 
 extension LibraryModel {
+    /// Take photos out of the library; their files stay unless the Trash is asked for.
+    func removePhotos(_ photos: [Photo]) async {
+        guard !photos.isEmpty else { message = "Select the photos to remove"; return }
+        let alert = NSAlert()
+        alert.messageText = photos.count == 1 ? "Remove this photo?" : "Remove these \(photos.count) photos?"
+        alert.informativeText = "Removing from the library forgets the edits, rating and labels and leaves the files where they are. Moving to the Trash also puts the files in the Trash, where they can be got back from."
+        alert.addButton(withTitle: "Remove from Library")
+        alert.addButton(withTitle: "Move to Trash")
+        alert.addButton(withTitle: "Cancel")
+        let answer = alert.runModal()
+        guard answer != .alertThirdButtonReturn, let engine else { return }
+        let trash = answer == .alertSecondButtonReturn
+        guard let r = try? await engine.call("remove_images", ["imgids": photos.map(\.id), "trash": trash]) else { return }
+        if r.isError { message = r.text; return }
+        let obj = (try? r.decodeJSON()) as? [String: Any]
+        let removed = Set((obj?["removed"] as? [Int]) ?? [])
+        let failed = (obj?["failed"] as? [[String: Any]]) ?? []
+        if let o = opened, removed.contains(o.id) { opened = nil }
+        selection.subtract(removed)
+        await reload()
+        if let why = failed.first?["error"] as? String {
+            self.alert = "\(failed.count) could not be moved to the Trash and stayed in the library: \(why)\n\nThey can still be removed from the library, which leaves the files where they are."
+        } else {
+            message = "\(removed.count) photo\(removed.count == 1 ? "" : "s") \(trash ? "moved to the Trash" : "removed from the library")"
+        }
+    }
+
     /// Edits live in the project and no .xmp file is made beside the photos unless asked: this asks.
     func writeXmpForSelected() async {
         let photos = contextPhotos

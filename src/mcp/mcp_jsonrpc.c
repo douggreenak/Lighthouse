@@ -269,6 +269,12 @@ JsonNode *mcp_jsonrpc_run_tool(const char *name, JsonObject *args, gboolean *fou
     {
       JsonArray *imgids = json_array_new();
       JsonArray *what = mcp_tools_changes(name, args, imgids);
+      // a slider moved on the tablet: the app has to redraw that photo. Its own saves it knows about
+      if(!g_strcmp0(name, "commit_edit") && args && json_object_has_member(args, "imgid"))
+      {
+        json_array_add_string_element(what, "history");
+        json_array_add_int_element(imgids, json_object_get_int_member(args, "imgid"));
+      }
       if(json_array_get_length(what) > 0) _send_changed(_loop_out, what, imgids);
       json_array_unref(what);
       json_array_unref(imgids);
@@ -279,7 +285,7 @@ JsonNode *mcp_jsonrpc_run_tool(const char *name, JsonObject *args, gboolean *fou
 
 guint64 mcp_jsonrpc_db_version(void)
 {
-  return dt_bridge_db_version();
+  return dt_bridge_db_version() + mcp_tools_writes();
 }
 
 // the answer to a preview that a newer request has made pointless

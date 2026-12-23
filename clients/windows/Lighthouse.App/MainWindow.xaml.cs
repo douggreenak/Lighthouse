@@ -262,6 +262,7 @@ public sealed partial class MainWindow : Window
             AttachRollMenu(item, info);
             Nav.MenuItems.Add(item);
         }
+        await AddViewItemsAsync();   // the quick filters go above the keywords, which can be a long list
         var tags = ((await _engine.CallAsync("list_tags")).Json as JsonArray ?? []).Where(t => (t?["count"]?.GetValue<int>() ?? 0) > 0).ToList();
         if (tags.Count > 0)
         {
@@ -276,7 +277,6 @@ public sealed partial class MainWindow : Window
                 });
             }
         }
-        await AddViewItemsAsync();
         Nav.SelectedItem = Nav.MenuItems[0];
     }
 
@@ -674,6 +674,12 @@ public sealed partial class MainWindow : Window
         if (_editor is not null) return;
         var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!ctrl && e.Key == VirtualKey.Delete)
+        {
+            e.Handled = true;
+            await RemoveSelectedAsync();
+            return;
+        }
         if (ctrl && !shift && e.Key == VirtualKey.A)
         {
             e.Handled = true;
@@ -819,7 +825,7 @@ public sealed partial class MainWindow : Window
     private static readonly (string, (string, string)[])[] Shortcuts =
     [
         ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo")]),
+        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo")]),
         ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C", "Crop"), ("\\", "Before and after")]),
     ];
 
