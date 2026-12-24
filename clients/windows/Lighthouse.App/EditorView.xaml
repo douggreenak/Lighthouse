@@ -169,6 +169,7 @@
                         <FontIcon Glyph="&#xE7AD;" FontSize="14" />
                     </Button>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <ToggleButton x:Name="LevelButton" Content="Level" ToolTipService.ToolTip="Draw a line along the horizon or an upright edge and the photo is straightened to it" />
                         <Button Content="Guides" Click="OnNextGuide" ToolTipService.ToolTip="Thirds, golden ratio, diagonals, grid or nothing (O)" />
                         <TextBlock x:Name="CropSizeText" VerticalAlignment="Center" ToolTipService.ToolTip="The size of the cropped photo in pixels" />
                     </StackPanel>

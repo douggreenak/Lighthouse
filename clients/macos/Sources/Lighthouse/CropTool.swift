@@ -7,6 +7,7 @@ struct CropOverlay: View {
     @Bindable var model: EditorModel
     let imageSize: CGSize
     @State private var held: (handle: CropHandle, start: CropRect, from: (x: Double, y: Double))?
+    @State private var line: (from: CGPoint, to: CGPoint)?
 
     var body: some View {
         GeometryReader { geo in
@@ -22,6 +23,12 @@ struct CropOverlay: View {
                         ctx.fill(shade, with: .color(.black.opacity(0.55)), style: FillStyle(eoFill: true))
                         ctx.stroke(Path(f), with: .color(.white), lineWidth: 1.5)
                         if model.straightening { drawStraightenGuides(ctx, f) }
+                        if let line {
+                            var level = Path()
+                            level.move(to: line.from); level.addLine(to: line.to)
+                            ctx.stroke(level, with: .color(.black.opacity(0.5)), lineWidth: 3)
+                            ctx.stroke(level, with: .color(.yellow), lineWidth: 1.5)
+                        }
                         var grid = Path()
                         for l in CropGuides.lines(model.cropGuide, x: f.minX, y: f.minY, width: f.width, height: f.height) {
                             grid.move(to: CGPoint(x: l.0, y: l.1)); grid.addLine(to: CGPoint(x: l.2, y: l.3))
@@ -37,8 +44,16 @@ struct CropOverlay: View {
                     .allowsHitTesting(false)
                     Color.clear.contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                            .onChanged { g in drag(g, in: rect) }
-                            .onEnded { _ in held = nil })
+                            .onChanged { g in
+                                if model.leveling { line = (g.startLocation, g.location) } else { drag(g, in: rect) }
+                            }
+                            .onEnded { _ in
+                                held = nil
+                                if let l = line, let turn = CropGuides.levelTurn(dx: Double(l.to.x - l.from.x), dy: Double(l.to.y - l.from.y)) {
+                                    model.level(by: turn)
+                                }
+                                line = nil
+                            })
                 }
             }
         }
@@ -95,6 +110,8 @@ struct CropBar: View {
             Button { model.nextCropGuide() } label: { Image(systemName: "grid") }
                 .buttonStyle(.borderless).help("Thirds, golden ratio, diagonals, grid or nothing (O)")
                 .accessibilityLabel("Crop guides")
+            Toggle("Level", isOn: $model.leveling).toggleStyle(.button)
+                .help("Draw a line along the horizon or an upright edge and the photo is straightened to it")
             Divider().frame(height: 22)
             DevSlider(param: angle, model: model).frame(width: 230)
             Text(model.cropSizeText).monospacedDigit().foregroundStyle(.secondary)

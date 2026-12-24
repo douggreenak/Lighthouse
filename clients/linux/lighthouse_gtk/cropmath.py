@@ -1,4 +1,6 @@
 """Where the crop edges go for a chosen shape. Free of GTK so it can be tested without a display."""
+import math
+
 
 ASPECTS = (("Free", None), ("1:1", 1), ("5:4", 5 / 4), ("4:3", 4 / 3), ("3:2", 3 / 2), ("16:9", 16 / 9), ("2:1", 2),
            ("4:5", 4 / 5), ("3:4", 3 / 4), ("2:3", 2 / 3), ("9:16", 9 / 16))
@@ -159,6 +161,14 @@ def crop_hit(f, p, slop):
 
 
 # -- guides inside the frame (O goes round them) and turning the frame ----------------------------------------------------
+def level_turn(dx, dy):
+    """The change of angle that levels a line drawn (dx, dy) screen pixels long: to the horizontal, or for a mostly
+    upright line to the vertical. None for a line too short to mean anything."""
+    if math.hypot(dx, dy) < 20:
+        return None
+    return (math.degrees(math.atan2(dy, dx)) + 45) % 90 - 45
+
+
 OVERLAYS = ("thirds", "golden", "diagonal", "grid", "none")
 
 
@@ -192,7 +202,6 @@ def swap_frame(rect, width, height):
 
 def trimmed_size(width, height, degrees):
     """The size left of a picture turned by `degrees` and trimmed to its own shape (what the engine does)."""
-    import math
     c, s = abs(math.cos(math.radians(degrees))), abs(math.sin(math.radians(degrees)))
     k = min(width / (width * c + height * s), height / (width * s + height * c))
     return width * k, height * k

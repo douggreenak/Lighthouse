@@ -121,6 +121,14 @@ public enum CropMath {
 public enum CropGuides {
     public static let names = ["thirds", "golden", "diagonal", "grid", "none"]
 
+    /// The change of angle that levels a line drawn this many screen points long, to the horizontal or, when it is mostly
+    /// upright, to the vertical; nil for a line too short to mean anything.
+    public static func levelTurn(dx: Double, dy: Double) -> Double? {
+        guard (dx * dx + dy * dy).squareRoot() >= 20 else { return nil }
+        let turned = (atan2(dy, dx) * 180 / .pi + 45).truncatingRemainder(dividingBy: 90)
+        return (turned < 0 ? turned + 90 : turned) - 45
+    }
+
     /// The lines of a guide inside a box, as (x1, y1, x2, y2).
     public static func lines(_ kind: String, x: Double, y: Double, width w: Double, height h: Double) -> [(Double, Double, Double, Double)] {
         switch kind {

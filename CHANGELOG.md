@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.68
 
+- Crop: Level. Draw a line along the horizon or an upright edge and the photo is straightened to it.
 - Export: remove only the location and keep the rest of the information.
 - History: see every step of a photo's edit by name, go back to any of them, and keep versions by name (snapshots).
 - Masks: temperature, tint, dehaze, sharpness and noise reduction inside a mask.

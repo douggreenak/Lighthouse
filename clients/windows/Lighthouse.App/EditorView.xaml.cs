@@ -1822,6 +1822,7 @@ public sealed partial class EditorView : UserControl
         _session.SetCropActive(on);
         _mattes.Clear();                        // drawn for the crop as it was
         CropCanvas.Visibility = CropBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) { LevelButton.IsChecked = false; _levelLine = null; }
         if (on)
         {
             _cropSync = true;
@@ -1914,11 +1915,21 @@ public sealed partial class EditorView : UserControl
     private (double X, double Y) CropUnit(Windows.Foundation.Point p, MaskGeometry.Rect r) =>
         (Math.Clamp((p.X - r.X) / r.W, 0, 1), Math.Clamp((p.Y - r.Y) / r.H, 0, 1));
 
+    private (Windows.Foundation.Point From, Windows.Foundation.Point To)? _levelLine;
+
     private void OnCropPressed(object sender, PointerRoutedEventArgs e)
     {
         if (!_session.CropActive || _pixelWidth <= 0 || e.GetCurrentPoint(CropCanvas).Properties.IsMiddleButtonPressed) return;
         var r = MaskRect();
         if (r.W <= 0) return;
+        if (LevelButton.IsChecked == true)
+        {
+            var at = e.GetCurrentPoint(CropCanvas).Position;
+            _levelLine = (at, at);
+            CropCanvas.CapturePointer(e.Pointer);
+            e.Handled = true;
+            return;
+        }
         var start = CropUnit(e.GetCurrentPoint(CropCanvas).Position, r);
         var cur = _session.CropFrameNow;
         var handle = CropFrames.Hit(cur, start, 12 / Math.Max(Math.Min(r.W, r.H), 1));
@@ -1936,6 +1947,13 @@ public sealed partial class EditorView : UserControl
 
     private void OnCropMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (_levelLine is { } line)
+        {
+            _levelLine = (line.From, e.GetCurrentPoint(CropCanvas).Position);
+            DrawCrop();
+            e.Handled = true;
+            return;
+        }
         if (_cropHeld is not { } held) return;
         var now = CropUnit(e.GetCurrentPoint(CropCanvas).Position, MaskRect());
         _session.SetCropFrame(CropFrames.Drag(held.Start, held.Handle, held.From, now, CropShape));
@@ -1945,6 +1963,18 @@ public sealed partial class EditorView : UserControl
 
     private void OnCropReleased(object sender, PointerRoutedEventArgs e)
     {
+        if (_levelLine is { } line)
+        {
+            _levelLine = null;
+            CropCanvas.ReleasePointerCaptures();
+            if (CropGuides.LevelTurn(line.To.X - line.From.X, line.To.Y - line.From.Y) is { } turn)
+            {
+                LevelButton.IsChecked = false;
+                CropAngle.Value = Math.Clamp(CropAngle.Value + turn, -45, 45);
+            }
+            DrawCrop();
+            return;
+        }
         if (_cropHeld is null) return;
         _cropHeld = null;
         CropCanvas.ReleasePointerCaptures();
@@ -1970,6 +2000,9 @@ public sealed partial class EditorView : UserControl
         Canvas.SetLeft(border, fx); Canvas.SetTop(border, fy);
         CropCanvas.Children.Add(border);
         if (_straightening) DrawGuides(CropCanvas, fx, fy, fw, fh);
+        if (_levelLine is { } level)
+            CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = level.From.X, Y1 = level.From.Y, X2 = level.To.X, Y2 = level.To.Y,
+                Stroke = new SolidColorBrush(Colors.Yellow), StrokeThickness = 2, IsHitTestVisible = false });
         foreach (var (x1, y1, x2, y2) in CropGuides.Lines(_guide, fx, fy, fw, fh))
             CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = white, StrokeThickness = 0.75, Opacity = 0.45, IsHitTestVisible = false });
         foreach (var (hx, hy, s) in new[] { (fx, fy, 11.0), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),

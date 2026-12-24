@@ -12,3 +12,8 @@ Press *Crop* (`C` or `R`). A frame appears over the whole photo.
 Drag **Angle**, or turn the mouse wheel over it for fine steps (with `Shift`, faster). Lines appear to level the horizon against, and the photo is trimmed so no black corners show.
 
 *Done* or `Enter` applies the crop. *Reset* puts the whole photo back.
+
+## Level by drawing a line
+
+In the crop tool, choose **Level** and drag along the horizon, or along something that should stand upright. The
+photo turns so that the line is level.

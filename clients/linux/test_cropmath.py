@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lighthouse_gtk.cropmath import (clip_paint, crop_drag, crop_fit, crop_for_aspect, crop_hit,  # noqa: E402
+from lighthouse_gtk.cropmath import (level_turn, clip_paint, crop_drag, crop_fit, crop_for_aspect, crop_hit,  # noqa: E402
                                      MIN_SIDE)
 
 
@@ -42,5 +42,13 @@ def main():
     print("cropmath test ok")
 
 
+def test_level_turn():
+    assert level_turn(5, 5) is None
+    assert abs(level_turn(100, -17.63) + 10) < 0.01, "rising to the right"
+    assert abs(level_turn(-100, 17.63) + 10) < 0.01, "drawn the other way"
+    assert abs(level_turn(17.63, 100) + 10) < 0.01, "an upright edge"
+    assert abs(level_turn(100, 0)) < 1e-9
+
 if __name__ == "__main__":
+    test_level_turn()
     main()

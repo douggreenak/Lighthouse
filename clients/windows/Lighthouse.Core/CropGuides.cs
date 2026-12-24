@@ -3,6 +3,11 @@ namespace Lighthouse.Core;
 /// <summary>The guides inside the crop frame (O goes round them), and the frame turned from landscape to portrait.</summary>
 public static class CropGuides
 {
+    /// <summary>The change of angle that levels a line drawn this many screen pixels long, to the horizontal or, when it is
+    /// mostly upright, to the vertical; null for a line too short to mean anything.</summary>
+    public static double? LevelTurn(double dx, double dy) =>
+        Math.Sqrt(dx * dx + dy * dy) < 20 ? null : ((Math.Atan2(dy, dx) * 180 / Math.PI + 45) % 90 + 90) % 90 - 45;
+
     public static readonly string[] Names = ["thirds", "golden", "diagonal", "grid", "none"];
 
     /// <summary>The lines of a guide inside a box.</summary>

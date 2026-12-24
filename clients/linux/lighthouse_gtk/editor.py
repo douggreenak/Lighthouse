@@ -1573,11 +1573,24 @@ class EditorPage(Gtk.Box):
         self.crop_size = Gtk.Label(css_classes=["dim-label", "numeric"], tooltip_text="The size of the cropped photo in pixels")
         guide = Gtk.Button(label="Guides", tooltip_text="Thirds, golden ratio, diagonals, grid or nothing (O)")
         guide.connect("clicked", lambda _b: self._next_guide())
-        for w in (self.crop_shape_btn, swap, guide, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
+        self.level_btn = Gtk.ToggleButton(label="Level", tooltip_text="Draw a line along the horizon or an upright edge "
+                                                                      "and the photo is straightened to it")
+        self.level_btn.connect("toggled", self._set_leveling)
+        for w in (self.crop_shape_btn, swap, guide, self.level_btn, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
             self.crop_bar.append(w)
         return self.crop_bar
 
+    def _set_leveling(self, btn):
+        self.crop_view.on_level = self._level if btn.get_active() else None
+        self.crop_view.set_cursor_from_name("crosshair" if btn.get_active() else None)
+
+    def _level(self, turn):
+        self.level_btn.set_active(False)
+        self.crop_angle.set_value(max(-45.0, min(45.0, self.values.get("ashift.rotation", 0.0) + turn)))
+
     def _set_cropping(self, on):
+        if not on:
+            self.level_btn.set_active(False)
         if on:
             self._end_compare()
         if on == self.cropping:

@@ -783,9 +783,17 @@ final class EditorModel {
     // MARK: - crop tool
 
     /// The crop tool is open: the whole frame is shown with the crop drawn over it, to be dragged.
+    /// The next drag on the crop tool draws a line to level the photo by.
+    var leveling = false
+    func level(by turn: Double) {
+        leveling = false
+        set("ashift.rotation", to: min(max((values["ashift.rotation"] ?? 0) + turn, -45), 45))
+    }
+
     var cropping = false {
         didSet {
             guard cropping != oldValue else { return }
+            if !cropping { leveling = false }
             if cropping { zoom100 = false; comparing = false; showBefore = false }
             forgetMattes()                 // drawn for the crop as it was
             requestPreview()

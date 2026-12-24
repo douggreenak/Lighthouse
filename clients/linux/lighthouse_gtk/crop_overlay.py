@@ -7,7 +7,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import local_overlay as geo  # noqa: E402
 from . import prefs  # noqa: E402
-from .cropmath import MIN_SIDE, OVERLAYS, crop_drag, crop_hit, overlay_lines  # noqa: E402
+from .cropmath import MIN_SIDE, OVERLAYS, crop_drag, crop_hit, level_turn, overlay_lines  # noqa: E402
 
 GRAB = 12      # pixels within which a press takes a handle
 GUIDES = 14    # squares along the longer side while the photo is being straightened
@@ -26,6 +26,8 @@ class CropOverlay(Gtk.DrawingArea):
         self._held = None
         self.guide = prefs.get("crop_guide") if prefs.get("crop_guide") in OVERLAYS else OVERLAYS[0]
         self.straightening = 0                 # the timer that takes the guide lines away again
+        self.on_level = None                   # set while the next drag draws a line to level by
+        self.level_line = None
         self.set_draw_func(self._draw)
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
@@ -80,6 +82,9 @@ class CropOverlay(Gtk.DrawingArea):
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        if self.on_level:
+            self.level_line = (x, y, x, y)
+            return
         start = self._unit(rect, x, y)
         cur = self.get_rect()
         handle = crop_hit(cur, start, GRAB / max(min(rect[2], rect[3]), 1.0))
@@ -91,6 +96,11 @@ class CropOverlay(Gtk.DrawingArea):
         self._held = (handle, cur, start, (x, y))
 
     def _update(self, _gesture, dx, dy):
+        if self.level_line:
+            x0, y0 = self.level_line[:2]
+            self.level_line = (x0, y0, x0 + dx, y0 + dy)
+            self.queue_draw()
+            return
         if self._held is None:
             return
         handle, start_rect, start, (x0, y0) = self._held
@@ -100,6 +110,15 @@ class CropOverlay(Gtk.DrawingArea):
         self.queue_draw()
 
     def _end(self, *_a):
+        if self.level_line:
+            x0, y0, x1, y1 = self.level_line
+            turn = level_turn(x1 - x0, y1 - y0)
+            done, self.level_line = self.on_level, None
+            if turn is not None and done:
+                self.on_level = None
+                done(turn)
+            self.queue_draw()
+            return
         if self._held is not None:
             self._held = None
             self.end()
@@ -133,6 +152,14 @@ class CropOverlay(Gtk.DrawingArea):
             cr.move_to(x1, y1)
             cr.line_to(x2, y2)
         cr.stroke()
+        if self.level_line:
+            x0, y0, x1, y1 = self.level_line
+            for width, rgba in ((3.0, (0, 0, 0, 0.5)), (1.2, (1, 1, 0.3, 1))):
+                cr.set_line_width(width)
+                cr.set_source_rgba(*rgba)
+                cr.move_to(x0, y0)
+                cr.line_to(x1, y1)
+                cr.stroke()
         points = [(fx, fy, 11), (fx + fw / 2, fy, 8), (fx + fw, fy, 11), (fx + fw, fy + fh / 2, 8),
                   (fx + fw, fy + fh, 11), (fx + fw / 2, fy + fh, 8), (fx, fy + fh, 11), (fx, fy + fh / 2, 8)]
         for hx, hy, s in points:
