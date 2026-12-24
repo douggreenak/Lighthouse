@@ -11,6 +11,9 @@ struct MapSheet: View {
     @State private var placing = false
     @State private var status = ""
     let onClose: () -> Void
+    @State private var places = PlaceStore().items()
+    @State private var naming = false
+    @State private var placeName = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,6 +24,25 @@ struct MapSheet: View {
                 }
                 Button("Remove Position") { Task { await set(clear: true) } }
                     .disabled(library.selectedPhotos.isEmpty)
+                Menu("Saved Places") {
+                    ForEach(places) { p in
+                        Button(p.name) {
+                            if library.selectedPhotos.isEmpty { status = "Select the photos to place first" }
+                            else { Task { await set(latitude: p.latitude, longitude: p.longitude) } }
+                        }
+                    }
+                    if !places.isEmpty { Divider() }
+                    Button("Save the Selected Photo's Spot…") {
+                        if pins.contains(where: { library.selection.contains($0.id) }) { placeName = ""; naming = true }
+                        else { status = "Select a photo that has a position, then save its spot" }
+                    }
+                    if !places.isEmpty {
+                        Menu("Forget") {
+                            ForEach(places) { p in Button(p.name) { PlaceStore().remove(p.name); places = PlaceStore().items() } }
+                        }
+                    }
+                }
+                .fixedSize().help("Name a spot once, then give it to other photos")
                 Spacer()
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Button("Done", action: onClose).keyboardShortcut(.cancelAction)
@@ -42,6 +64,15 @@ struct MapSheet: View {
         }
         .frame(minWidth: 800, minHeight: 560)
         .task { await reload() }
+        .alert("Save place", isPresented: $naming) {
+            TextField("Name", text: $placeName)
+            Button("Save") {
+                guard let at = pins.first(where: { library.selection.contains($0.id) }) else { return }
+                PlaceStore().save(Place(name: placeName, latitude: at.latitude, longitude: at.longitude))
+                places = PlaceStore().items()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private func reload() async {

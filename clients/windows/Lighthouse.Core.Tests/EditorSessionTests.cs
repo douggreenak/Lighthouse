@@ -154,6 +154,19 @@ public class EditorSessionTests
     }
 
     [Fact]
+    public void SavedPlacesAreKeptByNameAndForgotten()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"places-{Guid.NewGuid():N}.json");
+        var places = new Places(file);
+        places.Save(new Place("Home", 61.2, -149.9));
+        places.Save(new Place("Home", 61.3, -149.8));
+        Assert.Equal(61.3, Assert.Single(places.Items()).Latitude);
+        places.Remove("Home");
+        Assert.Empty(places.Items());
+        File.Delete(file);
+    }
+
+    [Fact]
     public void AnEyeFixIsARoundMaskLimitedToTheColorClicked()
     {
         var red = LocalAdjustment.Eye([], 0.4, 0.6, 0.04, 200, 20, 30)!;

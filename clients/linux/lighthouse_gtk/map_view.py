@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from . import mapmath as mm  # noqa: E402
+from .places import Places
 from .engine import EngineError  # noqa: E402
 
 TILE_URL = "https://tile.openstreetmap.org/%d/%d/%d.png"
@@ -215,6 +216,15 @@ class MapPage(Adw.NavigationPage):
         header = Adw.HeaderBar()
         header.pack_start(place)
         header.pack_start(clear)
+        self.places = Places(os.path.join(GLib.get_user_config_dir(), "lighthouse", "places.json"))
+        self.positions = {}
+        self.place_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=6, margin_bottom=6,
+                                  margin_start=6, margin_end=6)
+        self.places_pop = Gtk.Popover(child=self.place_list)
+        saved = Gtk.MenuButton(label="Saved places", popover=self.places_pop,
+                               tooltip_text="Name a spot once, then give it to other photos")
+        self.places_pop.connect("show", lambda _p: self._fill_places())
+        header.pack_start(saved)
         for label, d in (("+", 1), ("−", -1)):
             b = Gtk.Button(label=label, tooltip_text="Zoom in" if d > 0 else "Zoom out")
             b.update_property([Gtk.AccessibleProperty.LABEL], ["Zoom in" if d > 0 else "Zoom out"])
@@ -238,6 +248,7 @@ class MapPage(Adw.NavigationPage):
             self.status.set_text("Could not read the locations: %s" % e)
             return
         self.names = {r["imgid"]: r["filename"] for r in rows}
+        self.positions = {r["imgid"]: (r["latitude"], r["longitude"]) for r in rows}
         self.map.show_pins([(r["imgid"], r["latitude"], r["longitude"]) for r in rows])
         self.status.set_text("%d photo%s with a position" % (len(rows), "" if len(rows) == 1 else "s")
                              if rows else "No photo has a position yet. Select some, press Place, and click the map.")
@@ -253,6 +264,48 @@ class MapPage(Adw.NavigationPage):
             return
         self.map.placing = True
         self.status.set_text("Click the map where the selected photos were taken")
+
+    # -- saved places ----------------------------------------------------
+    def _fill_places(self):
+        child = self.place_list.get_first_child()
+        while child:
+            self.place_list.remove(child)
+            child = self.place_list.get_first_child()
+        for name, lat, lon in self.places.items():
+            row = Gtk.Box(spacing=4)
+            use = Gtk.Button(label=name, css_classes=["flat"], hexpand=True,
+                             tooltip_text="Give the selected photos this position")
+            use.connect("clicked", lambda _b, a=lat, o=lon: self._use_place(a, o))
+            drop = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Forget this place")
+            drop.update_property([Gtk.AccessibleProperty.LABEL], ["Forget " + name])
+            drop.connect("clicked", lambda _b, n=name: (self.places.remove(n), self._fill_places()))
+            row.append(use)
+            row.append(drop)
+            self.place_list.append(row)
+        entry = Gtk.Entry(placeholder_text="Name the selected photo's spot", width_chars=28)
+        entry.connect("activate", lambda e: self.save_place(e.get_text()))
+        self.place_list.append(entry)
+
+    def save_place(self, name):
+        """Remember where the first selected photo with a position is."""
+        where = next((self.positions[p.imgid] for p in self.window.picked_photos() if p.imgid in self.positions), None)
+        if not name.strip():
+            return
+        if where is None:
+            self.status.set_text("Select a photo that has a position, then name its spot")
+        else:
+            self.places.save(name, *where)
+            self.status.set_text("Saved place " + name.strip())
+        self.places_pop.popdown()
+
+    def _use_place(self, lat, lon):
+        self.places_pop.popdown()
+        if not self.window.picked_photos():
+            self.window.toast("Select the photos to place first")
+            return
+        self.map.lat, self.map.lon = lat, lon
+        self.map.queue_draw()
+        self._placed(lat, lon)
 
     def _placed(self, lat, lon):
         ids = [p.imgid for p in self.window.picked_photos()]

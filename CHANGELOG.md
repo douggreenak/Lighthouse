@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.72
+
+- Map: save a spot by name and give it to other photos from a list.
+
 ## 1.0.71
 
 - Spot removal: Fix red or pet eye. Click a glowing pupil to darken it.

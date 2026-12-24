@@ -27,6 +27,13 @@ public sealed class MapWindow : Window
         clear.Click += async (_, _) => await SetAsync(clear: true);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8) };
         bar.Children.Add(place); bar.Children.Add(clear);
+        var saved = new Button { Content = "Saved places", Margin = new Thickness(8, 0, 0, 0) };
+        ToolTipService.SetToolTip(saved, "Name a spot once, then give it to other photos");
+        var list = new StackPanel { Spacing = 4, MinWidth = 260 };
+        var flyout = new Flyout { Content = list };
+        flyout.Opening += (_, _) => FillPlaces(list, flyout);
+        saved.Flyout = flyout;
+        bar.Children.Add(saved);
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -70,6 +77,42 @@ public sealed class MapWindow : Window
         else if (m?["place"] is JsonArray ll) await SetAsync(ll[0]!.GetValue<double>(), ll[1]!.GetValue<double>());
     }
 
+    private readonly Places _places = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lighthouse", "places.json"));
+    private List<Location> _rows = [];
+
+    private void FillPlaces(StackPanel list, Flyout flyout)
+    {
+        list.Children.Clear();
+        foreach (var p in _places.Items())
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            var use = new Button { Content = p.Name, Width = 200 };
+            ToolTipService.SetToolTip(use, "Give the selected photos this position");
+            use.Click += async (_, _) =>
+            {
+                flyout.Hide();
+                if (_selected().Count == 0) _status.Text = "Select the photos to place first";
+                else await SetAsync(p.Latitude, p.Longitude);
+            };
+            var forget = new Button { Content = "\u2715" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(forget, "Forget " + p.Name);
+            forget.Click += (_, _) => { _places.Remove(p.Name); FillPlaces(list, flyout); };
+            row.Children.Add(use); row.Children.Add(forget);
+            list.Children.Add(row);
+        }
+        var name = new TextBox { PlaceholderText = "Name the selected photo's spot" };
+        var save = new Button { Content = "Save place" };
+        save.Click += (_, _) =>
+        {
+            if (name.Text.Trim().Length == 0) return;
+            var picked = _selected();
+            if (_rows.FirstOrDefault(r => picked.Contains(r.Id)) is not { } at) _status.Text = "Select a photo that has a position, then name its spot";
+            else { _places.Save(new Place(name.Text, at.Latitude, at.Longitude)); _status.Text = "Saved place " + name.Text.Trim(); }
+            flyout.Hide();
+        };
+        list.Children.Add(name); list.Children.Add(save);
+    }
+
     private async void Place()
     {
         if (_selected().Count == 0) { _status.Text = "Select the photos to place first"; return; }
@@ -93,6 +136,7 @@ public sealed class MapWindow : Window
         var r = await _engine.CallAsync("list_locations");
         if (r.IsError) { _status.Text = "Could not read the locations"; return; }
         var rows = Location.Parse(r.Text);
+        _rows = rows;
         _status.Text = rows.Count == 0 ? "No photo has a position yet. Select some, press Place, and click the map."
                                        : $"{rows.Count} photo{(rows.Count == 1 ? "" : "s")} with a position";
         await _web.CoreWebView2.ExecuteScriptAsync("setPins(" + r.Text + ")");
