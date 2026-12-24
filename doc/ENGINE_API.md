@@ -368,6 +368,25 @@ List images in the library with their rating, color labels `flagged` (a photo ta
 | `rejected` | boolean | no | only images flagged as rejected |
 | `include_hidden` | boolean | no | also list the sources of merges made with hide_sources, which are otherwise left out (they stay in the project) |
 
+### `list_history`
+
+The steps of a photo's edit history by plain name, which one is current, and its named saved versions: {steps: [{name, end}], current, versions: [name]}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+
+### `change_history`
+
+Go back (or forward) to a history step, or save, restore or delete a named version of a photo's edits. go and restore answer with snapshot and history_end, which reset_history takes to put back what was there.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `action` | string | yes |  |
+| `end` | integer | no | with go: a step's end from list_history |
+| `name` | string | no | with save, restore and delete |
+
 ### `get_history`
 
 Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). A retouch instance also lists its `spots`. An instance with a drawn gradient, ellipse or brush mask also has `mask` in the same shape a render stack entry takes.

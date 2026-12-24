@@ -15,6 +15,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .split_view import SplitView  # noqa: E402
+from .history_view import HistoryButton  # noqa: E402
 from .app_text import info_lines, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
@@ -144,6 +145,8 @@ class EditorPage(Gtk.Box):
         header.pack_start(back)
         header.pack_start(self.undo_btn)
         header.pack_start(self.redo_btn)
+        self.history_btn = HistoryButton(self)
+        header.pack_start(self.history_btn)
         # the tools have a row of their own that wraps: in the title bar they made the window wider than a laptop's screen
         tools = _tool_row()
         self.reset_btn = Gtk.Button(label="Reset", tooltip_text="Put every setting of this photo back to its default (can be undone)")
@@ -1102,6 +1105,43 @@ class EditorPage(Gtk.Box):
             GLib.idle_add(finish)
         self.engine.call("reset_history", imgid=self.photo.imgid).add_done_callback(got)
 
+    def change_history(self, **args):
+        """Go to a step of the history or bring back a saved version; undo returns to what was there."""
+        self._flush_commit()
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._group_id = 0
+        self._loading = True
+        before = (dict(self.values), self._extras())
+        step = {"args": args, "back": {}}
+
+        def done():
+            self._undo.append((before[0], ("history", step), before[1]))
+            del self._undo[:-UNDO_LIMIT]
+            self._redo.clear()
+            self._sync_undo()
+        self._engine_history(step, done)
+
+    def _engine_history(self, step, then=lambda: None):
+        def got(f):
+            try:
+                res = f.result()
+                data = None if res.is_error else res.json
+                said = res.text if res.is_error else ""
+            except Exception as e:      # noqa: BLE001 - a stopped engine: the window reports it
+                data, said = None, str(e)
+
+            def finish():
+                if data is None:
+                    self._loading = False
+                    self.status.set_text(said)
+                    return GLib.SOURCE_REMOVE
+                step["back"].update(snapshot=data["snapshot"], history_end=data["history_end"])
+                then()
+                return self._after_revert()
+            GLib.idle_add(finish)
+        self.engine.call("change_history", imgid=self.photo.imgid, **step["args"]).add_done_callback(got)
+
     # -- undo -----------------------------------------------------------
     def _checkpoint(self):
         """Remember the values as they are, unless this change joins an open step."""
@@ -1187,6 +1227,15 @@ class EditorPage(Gtk.Box):
     def _redo_preset(self, how, tag):
         """Undo a preset by cutting the history back, or redo it by applying it again."""
         name, n_before = tag
+        if name == "history":       # `n_before` is the move and what undoes it
+            self._flush_commit()
+            self._loading = True
+            if how == "again":
+                self._engine_history(n_before)
+            else:
+                self.engine.call("reset_history", imgid=self.photo.imgid, **n_before["back"]).add_done_callback(
+                    lambda _f: GLib.idle_add(self._after_revert))
+            return
         if name is None:            # a reset: `n_before` is the engine's snapshot of the edits it took away
             self._flush_commit()
             self._loading = True

@@ -738,6 +738,21 @@ static JsonNode *_tool_reset_history(JsonObject *args)
   return r;
 }
 
+static JsonNode *_tool_list_history(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_list_history_json(_arg_int(args, "imgid", 0), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_change_history(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_change_history_json(_arg_int(args, "imgid", 0), _arg_string(args, "action"),
+                                             _arg_int(args, "end", 0), _arg_string(args, "name"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_import_style(JsonObject *args)
 {
   char *err = NULL;
@@ -975,6 +990,8 @@ static const mcp_handler_t _handlers[] = {
   { "save_style",       _tool_save_style },
   { "import_style",     _tool_import_style },
   { "reset_history",    _tool_reset_history },
+  { "list_history",     _tool_list_history },
+  { "change_history",   _tool_change_history },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
   { "list_library_backups", _tool_list_library_backups },
@@ -1094,6 +1111,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "tag_images",       "tags" },
   { "set_info",         "images" },
   { "set_rating",       "ratings" },
+  { "change_history",   "images" },
   { "set_location",     "images" },
   { "set_color_label",  "labels" },
   { "apply_style",      "history" },

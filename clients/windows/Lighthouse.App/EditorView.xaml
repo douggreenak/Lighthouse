@@ -39,6 +39,16 @@
                 <Button x:Name="RedoButton" AutomationProperties.Name="Redo" ToolTipService.ToolTip="Redo (Ctrl+Shift+Z)" Click="OnRedo" IsEnabled="False">
                     <SymbolIcon Symbol="Redo" />
                 </Button>
+                <Button AutomationProperties.Name="History and saved versions" ToolTipService.ToolTip="History and saved versions">
+                    <SymbolIcon Symbol="Clock" />
+                    <Button.Flyout>
+                        <Flyout x:Name="HistoryFlyout" Opening="OnHistoryOpening" Placement="BottomEdgeAlignedLeft">
+                            <ScrollViewer MaxHeight="480">
+                                <StackPanel x:Name="HistoryPanel" Width="270" Spacing="2" />
+                            </ScrollViewer>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
                 <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
                     <Button.Flyout>
                         <Flyout Opening="OnPresetsOpening" Placement="BottomEdgeAlignedLeft">

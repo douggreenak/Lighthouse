@@ -1151,6 +1151,73 @@ public sealed partial class EditorView : UserControl
         await _host.ExportAsync([Photo]);
     }
 
+    // -- history --------------------------------------------------------
+    private async void OnHistoryOpening(object? sender, object e) => await FillHistoryAsync();
+
+    private async Task<JsonObject?> HistoryAsync(string tool, JsonObject args)
+    {
+        args["imgid"] = _session.ImgId;
+        try
+        {
+            var r = await _engine.CallAsync(tool, args);
+            if (!r.IsError) return r.Json as JsonObject;
+            StatusText.Text = r.Text;
+        }
+        catch (EngineException ex) { StatusText.Text = ex.Message; }
+        return null;
+    }
+
+    private async Task FillHistoryAsync()
+    {
+        await _session.FlushCommitAsync();
+        var data = await HistoryAsync("list_history", []);
+        HistoryPanel.Children.Clear();
+        if (data is null) return;
+        TextBlock Heading(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 6, 0, 2) };
+        Button Row(string text, Func<Task> action)
+        {
+            var row = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                                   BorderThickness = new Thickness(0), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            row.Click += async (_, _) => { HistoryFlyout.Hide(); await action(); };
+            return row;
+        }
+        HistoryPanel.Children.Add(Heading("Saved versions"));
+        foreach (var node in data["versions"]!.AsArray())
+        {
+            var name = node!.GetValue<string>();
+            var line = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+            line.Children.Add(Row(name, () => _session.ChangeHistoryAsync("restore", name: name)));
+            var gone = new Button { Content = new SymbolIcon(Symbol.Delete) };
+            ToolTipService.SetToolTip(gone, "Delete this saved version");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(gone, "Delete " + name);
+            gone.Click += async (_, _) => { await HistoryAsync("change_history", new() { ["action"] = "delete", ["name"] = name }); await FillHistoryAsync(); };
+            Grid.SetColumn(gone, 1);
+            line.Children.Add(gone);
+            HistoryPanel.Children.Add(line);
+        }
+        var box = new TextBox { PlaceholderText = "Name this version, then Enter" };
+        box.KeyDown += async (_, k) =>
+        {
+            if (k.Key != VirtualKey.Enter || box.Text.Trim().Length == 0) return;
+            k.Handled = true;
+            await HistoryAsync("change_history", new() { ["action"] = "save", ["name"] = box.Text.Trim() });
+            await FillHistoryAsync();
+        };
+        HistoryPanel.Children.Add(box);
+        HistoryPanel.Children.Add(Heading("History"));
+        var steps = data["steps"]!.AsArray();
+        var current = data["current"]!.GetValue<int>();
+        for (var i = steps.Count - 1; i >= 0; i--)      // newest first
+        {
+            var end = steps[i]!["end"]!.GetValue<int>();
+            var row = Row(steps[i]!["name"]!.GetValue<string>(), () => _session.ChangeHistoryAsync("go", end));
+            if (i == current) row.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            else if (i > current) row.Opacity = 0.55;        // stepped back over: still there to return to
+            HistoryPanel.Children.Add(row);
+        }
+        HistoryPanel.Children.Add(Row("As imported", () => _session.ResetAllAsync()));
+    }
+
     // -- presets --------------------------------------------------------
     private async void OnPresetsOpening(object? sender, object e)
     {

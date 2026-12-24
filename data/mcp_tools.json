@@ -848,6 +848,31 @@
     }
   },
   {
+    "name": "list_history",
+    "description": "The steps of a photo's edit history by plain name, which one is current, and its named saved versions: {steps: [{name, end}], current, versions: [name]}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "imgid": { "type": "integer" } },
+      "required": ["imgid"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "change_history",
+    "description": "Go back (or forward) to a history step, or save, restore or delete a named version of a photo's edits. go and restore answer with snapshot and history_end, which reset_history takes to put back what was there.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer" },
+        "action": { "type": "string", "enum": ["go", "save", "restore", "delete"] },
+        "end": { "type": "integer", "description": "with go: a step's end from list_history" },
+        "name": { "type": "string", "description": "with save, restore and delete" }
+      },
+      "required": ["imgid", "action"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "get_history",
     "description": "Return the current edit-history stack of a library image, decoded per module (num, operation, version, enabled, multi_priority, fields; an rgbcurve also lists its `curves`). A retouch instance also lists its `spots`. An instance with a drawn gradient, ellipse or brush mask also has `mask` in the same shape a render stack entry takes.",
     "inputSchema": {

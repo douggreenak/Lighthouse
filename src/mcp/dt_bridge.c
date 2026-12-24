@@ -46,6 +46,8 @@
 #include "common/iop_order.h"
 #include "common/illuminants.h"
 #include "common/history.h"
+#include "common/file_location.h"
+#include "common/exif.h"
 #include "common/history_snapshot.h"
 #include "common/styles.h"
 #include "common/metadata.h"
@@ -5627,7 +5629,9 @@ char *dt_bridge_get_history_json(int imgid, char **err)
   sqlite3 *db = dt_database_get(darktable.db);
   sqlite3_stmt *st = NULL;
   const char *q = "SELECT num, operation, op_params, module, enabled, multi_priority, multi_name, blendop_params"
-                  " FROM main.history WHERE imgid = ?1 ORDER BY num";
+                  " FROM main.history WHERE imgid = ?1"
+                  "   AND num < IFNULL((SELECT history_end FROM main.images WHERE id = ?1), 2147483647)"
+                  " ORDER BY num";
   if(!db || sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK)
   {
     _seterr(err, "could not query history");
@@ -6776,6 +6780,270 @@ gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, cha
   }
   dt_image_write_sidecar_file((dt_imgid_t)imgid);
   return TRUE;
+}
+
+// -- history and saved versions ----------------------------------------------
+
+// plain names for the steps; a module that is not here is plumbing and only shows once it has been changed
+static const char *_step_label(const char *op)
+{
+  static const struct { const char *op, *label; } names[] = {
+    { "exposure", "Exposure" }, { "channelmixerrgb", "White balance" }, { "colorbalancergb", "Color and contrast" },
+    { "shadhi", "Highlights and shadows" }, { "toneequal", "Whites" }, { "contrastntexture", "Clarity and texture" },
+    { "hazeremoval", "Dehaze" }, { "rgbcurve", "Tone curve" }, { "colorequal", "Color mixer" },
+    { "vignette", "Vignette" }, { "grain", "Grain" }, { "sharpen", "Sharpening" }, { "nlmeans", "Noise reduction" },
+    { "denoiseprofile", "Noise reduction" }, { "crop", "Crop" }, { "clipping", "Crop" }, { "ashift", "Straighten" },
+    { "flip", "Rotate and flip" }, { "lens", "Lens correction" }, { "retouch", "Spot removal" },
+    { "monochrome", "Black and white" }, { "cacorrectrgb", "Color fringes" }, { "defringe", "Color fringes" },
+    { "colorin", NULL }, { "colorout", NULL }, { "gamma", NULL }, { "demosaic", NULL }, { "rawprepare", NULL },
+    { "temperature", NULL }, { "highlights", NULL }, { "rawdenoise", NULL }, { "finalscale", NULL },
+  };
+  for(size_t i = 0; i < G_N_ELEMENTS(names); i++)
+    if(!g_strcmp0(op, names[i].op)) return names[i].label;
+  return op;
+}
+
+static gboolean _step_is_plumbing(const char *op)
+{
+  return !_step_label(op) || !g_strcmp0(op, "flip");
+}
+
+// where the named versions of one photo are kept, as sidecar files. NULL if the photo is not there
+static char *_versions_dir(const int imgid)
+{
+  const dt_image_t *img = dt_image_cache_get((dt_imgid_t)imgid, 'r');
+  if(!img) return NULL;
+  char config[PATH_MAX] = { 0 };
+  dt_loc_get_user_config_dir(config, sizeof(config));
+  char *leaf = g_strdup_printf("%d-%s", imgid, img->filename);
+  dt_image_cache_read_release(img);
+  char *dir = g_build_filename(config, "saved-versions", leaf, NULL);
+  g_free(leaf);
+  return dir;
+}
+
+static char *_version_path(const char *dir, const char *name)
+{
+  char *safe = g_strstrip(g_strdup(name ? name : ""));
+  // what any of the three systems refuses in a file name
+  g_strdelimit(safe, "/\\<>:\"|?*", '-');
+  char *path = NULL;
+  if(*safe && *safe != '.' && strlen(safe) <= 100)
+  {
+    char *leaf = g_strconcat(safe, ".xmp", NULL);
+    path = g_build_filename(dir, leaf, NULL);
+    g_free(leaf);
+  }
+  g_free(safe);
+  return path;
+}
+
+static gint _version_order(gconstpointer a, gconstpointer b)
+{
+  return g_utf8_collate(*(const char *const *)a, *(const char *const *)b);
+}
+
+char *dt_bridge_list_history_json(int imgid, char **err)
+{
+  if(!_require_image(imgid, "list_history", err)) return NULL;
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  int end = 0;
+  if(sqlite3_prepare_v2(db, "SELECT history_end FROM main.images WHERE id = ?1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW) end = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+  }
+  if(sqlite3_prepare_v2(db,
+                        "SELECT num, operation, op_params, enabled, multi_priority, blendop_params"
+                        " FROM main.history WHERE imgid = ?1 ORDER BY num", -1, &st, NULL) != SQLITE_OK)
+  {
+    _seterr(err, "could not query history");
+    return NULL;
+  }
+  sqlite3_bind_int(st, 1, imgid);
+
+  // an edit writes every module it holds, changed or not: a step is a row that differs from that module's last one
+  GHashTable *last = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  GPtrArray *labels = g_ptr_array_new_with_free_func(g_free);
+  GArray *starts = g_array_new(FALSE, FALSE, sizeof(int));
+  int rows = 0;
+  gboolean blacks_alone = FALSE;    // the last step moved only the black point
+  gboolean contrast_last = FALSE;   // the last step was color and contrast
+  float brightness = 0.f;
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    const int num = sqlite3_column_int(st, 0);
+    const char *op = (const char *)sqlite3_column_text(st, 1);
+    const int enabled = sqlite3_column_int(st, 3);
+    const int mp = sqlite3_column_int(st, 4);
+    GChecksum *sum = g_checksum_new(G_CHECKSUM_SHA1);
+    for(int col = 2; col <= 5; col += 3)
+    {
+      const void *blob = sqlite3_column_blob(st, col);
+      if(blob) g_checksum_update(sum, blob, sqlite3_column_bytes(st, col));
+    }
+    char *state = g_strdup_printf("%d %s", enabled, g_checksum_get_string(sum));
+    g_checksum_free(sum);
+    char *key = g_strdup_printf("%s %d", op, mp);
+    const char *before = g_hash_table_lookup(last, key);
+    const gboolean step = before ? strcmp(before, state) != 0 : !_step_is_plumbing(op);
+    // the exposure module's parameters open with mode, black and exposure
+    gboolean only_black = FALSE;
+    if(mp == 0 && !g_strcmp0(op, "exposure") && sqlite3_column_bytes(st, 2) >= 12)
+    {
+      const float now = ((const float *)sqlite3_column_blob(st, 2))[2];
+      only_black = before && fabsf(now - brightness) < 1e-4f;
+      brightness = now;
+    }
+    if(step && _step_label(op) && !(only_black && contrast_last))
+    {
+      const char *plain = only_black ? "Blacks" : _step_label(op);
+      char *label = mp > 0 ? g_strdup_printf("Mask %d: %s", mp, plain) : g_strdup(plain);
+      // the contrast slider moves the black point with it: one step, not two
+      if(blacks_alone && !g_strcmp0(op, "colorbalancergb") && labels->len)
+      {
+        g_free(g_ptr_array_index(labels, labels->len - 1));
+        g_ptr_array_index(labels, labels->len - 1) = label;
+      }
+      else
+      {
+        g_ptr_array_add(labels, label);
+        g_array_append_val(starts, num);
+      }
+      blacks_alone = only_black;
+      contrast_last = mp == 0 && !g_strcmp0(op, "colorbalancergb");
+    }
+    g_hash_table_insert(last, key, state);
+    rows = num + 1;
+  }
+  sqlite3_finalize(st);
+  g_hash_table_destroy(last);
+
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "steps");
+  json_builder_begin_array(b);
+  int current = -1;
+  for(guint i = 0; i < labels->len; i++)
+  {
+    // going to a step keeps the unchanged rows that came with it, up to the next one
+    const int until = i + 1 < labels->len ? g_array_index(starts, int, i + 1) : rows;
+    if(end > g_array_index(starts, int, i)) current = (int)i;
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "name");
+    json_builder_add_string_value(b, g_ptr_array_index(labels, i));
+    json_builder_set_member_name(b, "end");
+    json_builder_add_int_value(b, until);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "current");
+  json_builder_add_int_value(b, current);
+  g_ptr_array_free(labels, TRUE);
+  g_array_free(starts, TRUE);
+
+  json_builder_set_member_name(b, "versions");
+  json_builder_begin_array(b);
+  char *dir = _versions_dir(imgid);
+  GDir *d = dir ? g_dir_open(dir, 0, NULL) : NULL;
+  if(d)
+  {
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    const char *leaf;
+    while((leaf = g_dir_read_name(d)))
+      if(g_str_has_suffix(leaf, ".xmp")) g_ptr_array_add(names, g_strndup(leaf, strlen(leaf) - 4));
+    g_dir_close(d);
+    g_ptr_array_sort(names, _version_order);
+    for(guint i = 0; i < names->len; i++) json_builder_add_string_value(b, g_ptr_array_index(names, i));
+    g_ptr_array_free(names, TRUE);
+  }
+  g_free(dir);
+  json_builder_end_array(b);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+// action: "go" (to a step's `end`), "save", "restore" or "delete" a named version. "go" and "restore" answer with
+// the same `snapshot` and `history_end` a reset does, so that reset_history can put back what was there
+char *dt_bridge_change_history_json(int imgid, const char *action, int end, const char *name, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot change history");
+    return NULL;
+  }
+  if(!_require_image(imgid, "change_history", err)) return NULL;
+  const gboolean go = !g_strcmp0(action, "go");
+  char *dir = NULL, *path = NULL, *out = NULL;
+  if(!go)
+  {
+    dir = _versions_dir(imgid);
+    path = dir ? _version_path(dir, name) : NULL;
+    if(!path)
+    {
+      _seterr(err, "give the version a name of up to 100 characters that does not start with a dot");
+      goto done;
+    }
+  }
+  if(!g_strcmp0(action, "save"))
+  {
+    if(g_mkdir_with_parents(dir, 0755) || dt_exif_xmp_write((dt_imgid_t)imgid, path, TRUE))
+      _seterr(err, "could not save the version");
+    else
+      out = g_strdup("{\"ok\":true}");
+  }
+  else if(!g_strcmp0(action, "delete"))
+  {
+    if(g_unlink(path))
+      _seterr(err, "there is no saved version of that name");
+    else
+      out = g_strdup("{\"ok\":true}");
+  }
+  else if(go || !g_strcmp0(action, "restore"))
+  {
+    if(!go && !g_file_test(path, G_FILE_TEST_IS_REGULAR))
+    {
+      _seterr(err, "there is no saved version of that name");
+      goto done;
+    }
+    int snapshot = 0, was = 0;
+    dt_history_snapshot_undo_create((dt_imgid_t)imgid, &snapshot, &was);
+    if(go)
+    {
+      sqlite3_stmt *st = NULL;
+      if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                            "UPDATE main.images SET history_end = MAX(0, MIN(?2,"
+                            "  (SELECT IFNULL(MAX(num) + 1, 0) FROM main.history WHERE imgid = ?1)))"
+                            " WHERE id = ?1", -1, &st, NULL) == SQLITE_OK)
+      {
+        sqlite3_bind_int(st, 1, imgid);
+        sqlite3_bind_int(st, 2, end);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+      }
+      dt_history_hash_write_from_history((dt_imgid_t)imgid, DT_HISTORY_HASH_CURRENT);
+      dt_mipmap_cache_remove((dt_imgid_t)imgid);
+      dt_image_update_final_size((dt_imgid_t)imgid);
+      dt_image_cache_set_change_timestamp((dt_imgid_t)imgid);
+    }
+    else if(dt_history_load_and_apply((dt_imgid_t)imgid, path, TRUE))
+    {
+      _seterr(err, "could not read that saved version");
+      goto done;
+    }
+    dt_image_write_sidecar_file((dt_imgid_t)imgid);
+    out = g_strdup_printf("{\"ok\":true,\"snapshot\":%d,\"history_end\":%d}", snapshot, was);
+  }
+  else
+    _seterr(err, "action must be go, save, restore or delete");
+done:
+  g_free(dir);
+  g_free(path);
+  return out;
 }
 
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,

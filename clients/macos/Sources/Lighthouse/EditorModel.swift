@@ -189,7 +189,9 @@ final class EditorModel {
     /// One undo step: the slider values before it and, for a preset, which one and how long the history was.
     /// What the engine needs to bring back the edits a reset took away.
     struct Snapshot { var id: Int, historyEnd: Int }
-    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil }
+    /// A move through the history, or back to a saved version: what to send again for redo.
+    struct Move { var action: String, end = 0, name: String? = nil }
+    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil; var move: Move? = nil }
 
     @ObservationIgnored private var undoStack: [UndoStep] = []
     @ObservationIgnored private var redoStack: [UndoStep] = []
@@ -453,7 +455,7 @@ final class EditorModel {
 
     func undo() {
         guard let step = undoStack.popLast() else { return }
-        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset))
+        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move))
         values = step.values; sync()
         if let snapshot = step.reset { Task { await restoreReset(snapshot) } }
         else if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
@@ -461,6 +463,7 @@ final class EditorModel {
 
     func redo() {
         guard let step = redoStack.popLast() else { return }
+        if let move = step.move { Task { await changeHistory(move, redoing: true) }; sync(); return }
         if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
         undoStack.append(UndoStep(values: values, preset: step.preset))
         values = step.values; sync()
@@ -1089,6 +1092,48 @@ final class EditorModel {
         sync()
         library.photoEdited(photo, ownPicture: true)
         await reloadFromHistory()
+    }
+
+    /// Go to a step of the history ("go") or bring back a saved version ("restore"). One undo step.
+    func changeHistory(_ move: Move, redoing: Bool = false) async {
+        await commit()
+        let before = values
+        var args: [String: Any] = ["imgid": photo.id, "action": move.action, "end": move.end]
+        if let name = move.name { args["name"] = name }
+        guard let r = try? await engine.call("change_history", args), !r.isError,
+              let d = try? r.decodeJSON() as? [String: Any],
+              let id = d["snapshot"] as? Int, let end = d["history_end"] as? Int else {
+            status = "Could not change the history"
+            return
+        }
+        // what a reset answers, so undo puts it back the same way
+        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end), move: move))
+        if !redoing { redoStack.removeAll() }
+        sync()
+        library.photoEdited(photo, ownPicture: true)
+        await reloadFromHistory()
+    }
+
+    struct HistoryList { var steps: [(name: String, end: Int)] = []; var current = -1; var versions: [String] = [] }
+
+    func history() async -> HistoryList? {
+        await commit()
+        guard let r = try? await engine.call("list_history", ["imgid": photo.id]), !r.isError,
+              let d = try? r.decodeJSON() as? [String: Any] else { return nil }
+        var list = HistoryList()
+        list.steps = (d["steps"] as? [[String: Any]] ?? []).compactMap { s in
+            guard let name = s["name"] as? String, let end = s["end"] as? Int else { return nil }
+            return (name, end)
+        }
+        list.current = d["current"] as? Int ?? -1
+        list.versions = d["versions"] as? [String] ?? []
+        return list
+    }
+
+    /// Save or delete a named version.
+    func changeVersion(_ action: String, _ name: String) async {
+        guard let r = try? await engine.call("change_history", ["imgid": photo.id, "action": action, "name": name]) else { return }
+        if r.isError { status = action == "save" ? "Could not save that version" : "Could not delete that version" }
     }
 
     private func restoreReset(_ s: Snapshot) async {

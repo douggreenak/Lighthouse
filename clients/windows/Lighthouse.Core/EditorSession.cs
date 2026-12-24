@@ -4,7 +4,8 @@ namespace Lighthouse.Core;
 
 /// <summary>One undo step: the slider values before it, and for a preset the history length before it.</summary>
 public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset,
-                              (int Id, int HistoryEnd)? Reset = null, Extras? Extras = null);
+                              (int Id, int HistoryEnd)? Reset = null, Extras? Extras = null,
+                              (string Action, int End, string? Name)? Move = null);
 
 /// <summary>The edits that are not sliders (masks, spots, the tone curves), copied, so an undo step can put them back.</summary>
 public sealed record Extras(List<LocalAdjustment> Locals, List<Spot> Spots, List<(List<(double X, double Y)> Nodes, string Kind)> Curves, string Signature);
@@ -421,6 +422,35 @@ public sealed class EditorSession
         finally { _loading = false; }
     }
 
+    /// <summary>Go to a step of the history ("go") or bring back a saved version ("restore"). One undo step.</summary>
+    public Task ChangeHistoryAsync(string action, int end = 0, string? name = null) => MoveAsync((action, end, name), redoing: false);
+
+    private async Task MoveAsync((string Action, int End, string? Name) move, bool redoing)
+    {
+        if (_loading) return;
+        await FlushCommitAsync();
+        _group?.Cancel();
+        _group = null;
+        var before = new Dictionary<string, double>(Values);
+        _loading = true;
+        try
+        {
+            var args = new JsonObject { ["imgid"] = ImgId, ["action"] = move.Action, ["end"] = move.End };
+            if (move.Name is not null) args["name"] = move.Name;
+            var r = await _engine.CallAsync("change_history", args);
+            if (r.IsError || r.Json is not JsonObject d) { Status?.Invoke(r.Text); return; }
+            // what a reset answers, so undo puts it back the same way
+            _undo.Add(new UndoStep(before, null, ((int?)d["snapshot"] ?? 0, (int?)d["history_end"] ?? 0), Move: move));
+            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            if (!redoing) _redo.Clear();
+            UndoChanged?.Invoke();
+            await ReloadHistoryAsync();
+            Edited?.Invoke();
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); }
+        finally { _loading = false; }
+    }
+
     private async Task RestoreResetAsync((int Id, int HistoryEnd) snapshot)
     {
         try
@@ -549,7 +579,7 @@ public sealed class EditorSession
     {
         if (_undo.Count == 0) return Task.CompletedTask;
         var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras()));
+        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras(), step.Move));
         return RestoreAsync(step, again: false);
     }
 
@@ -557,6 +587,7 @@ public sealed class EditorSession
     {
         if (_redo.Count == 0) return Task.CompletedTask;
         var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        if (step.Move is { } move) return MoveAsync(move, redoing: true);
         if (step.Reset is not null) return ResetAsync(redoing: true);
         _undo.Add(new UndoStep(new(Values), step.Preset, Extras: step.Extras is null ? null : TakeExtras()));
         return RestoreAsync(step, again: true);

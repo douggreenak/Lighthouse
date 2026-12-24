@@ -56,3 +56,12 @@ Press `I` to show the file name, size, camera, lens, exposure and capture time o
 **Correct for the lens**, in the rotate and flip menu (and the right-click menu), undoes the distortion, dark corners
 and color fringes of the lens the photo was taken with. It works on a selection too. Nothing changes if the lens is
 not in the lens database. **Remove lens correction** turns it off.
+
+## History and saved versions
+
+The **History** button (a clock, beside Undo and Redo) lists every step of this photo's edit, newest first. Choose one
+to see the photo as it was then; the later steps stay, dimmed, until you change something. **As imported** resets the
+photo. Undo takes you back from either.
+
+To keep a look you may want again, type a name under **Saved versions** and press Enter (Lightroom Classic calls these
+snapshots). Saved versions stay with the library on this computer.

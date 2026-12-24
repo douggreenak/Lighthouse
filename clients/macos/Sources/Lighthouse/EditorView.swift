@@ -178,6 +178,7 @@ struct EditorView: View {
                 .disabled(model.undoCount == 0).help("Undo the last edit (⌘Z)")
             Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
+            HistoryButton(model: model)
         }
         ToolbarItem { QRButton() }
         ToolbarItemGroup {

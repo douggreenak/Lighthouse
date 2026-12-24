@@ -17,8 +17,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
 | Rename files, change capture time | Yes |  |
 | Virtual copies and stacks | Partly: virtual copies yes; no stacks you make yourself | [#70](https://github.com/douggreenak/Lighthouse/issues/70) |
-| Survey view | Yes |  |
-| Compare view | No | [#149](https://github.com/douggreenak/Lighthouse/issues/149) |
+| Compare and Survey views | Yes: "Compare side by side", up to eight photos with linked zoom |  |
 | Face detection, People view | No | [#200](https://github.com/douggreenak/Lighthouse/issues/200) |
 | Video files | No | [#151](https://github.com/douggreenak/Lighthouse/issues/151) |
 | Catalog check and backup | Yes |  |
@@ -54,7 +53,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Range masks (luminance, color, depth) | Partly: luminance and color; no depth, and no eyedropper | [#58](https://github.com/douggreenak/Lighthouse/issues/58) |
 | Add, subtract, intersect masks | Partly: a range can be intersected or subtracted, and the brush erases | [#59](https://github.com/douggreenak/Lighthouse/issues/59) |
 | Full slider set inside a mask | Yes, except the tone curve and hue |  |
-| History panel and snapshots | Partly: undo and redo | [#61](https://github.com/douggreenak/Lighthouse/issues/61) |
+| History panel and snapshots | Yes: the History button lists each step and keeps versions by name |  |
 | Before and after side by side | Yes: a split with a line you drag |  |
 | Reference view (another photo beside the one you edit) | Not planned: rarely used |  |
 | Presets, copy, paste, sync, auto sync, previous | Yes |  |
