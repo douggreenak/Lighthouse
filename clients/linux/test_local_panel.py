@@ -35,7 +35,7 @@ def scales(widget, out):
 
 
 found = scales(panel.cards, [])
-assert len(found) == 20 + 20, len(found)       # gradient: 4 shape + feather + strength + 13 effects; ellipse: 6 + feather + strength + 13
+assert len(found) == 21 + 21, len(found)       # gradient: 4 shape + feather + strength + 14 effects; ellipse: 6 + feather + strength + 14
 n = len(calls)
 found[0].set_value(30)                          # the gradient's position across
 assert abs(panel.adjustments[0].shape["anchor"][0] - 0.3) < 1e-9 and len(calls) == n + 1
