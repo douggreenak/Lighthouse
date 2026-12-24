@@ -67,7 +67,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Lightroom Classic feature | In Lighthouse | Issue |
 |---|---|---|
 | Export JPEG, TIFF, PNG and more, resize | Yes (JPEG, PNG, TIFF, WebP, JPEG XL) |  |
-| Export presets, watermark, naming, output sharpening | Partly: no saved presets or image watermarks | [#71](https://github.com/douggreenak/Lighthouse/issues/71) |
+| Export presets, watermark, naming, output sharpening | Partly: saved presets, naming, text watermark, sharpening; no image watermark | [#71](https://github.com/douggreenak/Lighthouse/issues/71) |
 | Metadata choices on export | Yes: remove the location, or all information. Emailing from the app was left out |  |
 | HDR and panorama merge | Partly: no 32-bit DNG result, projections or HDR panorama | [#66](https://github.com/douggreenak/Lighthouse/issues/66) |
 | Print | Partly: one photo, no layout templates | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |

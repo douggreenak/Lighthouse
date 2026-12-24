@@ -1,13 +1,13 @@
 import Foundation
 
-public enum ExportFormat: String, CaseIterable, Identifiable, Sendable {
+public enum ExportFormat: String, CaseIterable, Identifiable, Sendable, Codable {
     case jpeg, png, tiff, webp, jxl
     public var id: String { rawValue }
     public var title: String { rawValue == "jpeg" ? "JPEG" : rawValue == "webp" ? "WebP" : rawValue == "jxl" ? "JPEG XL" : rawValue.uppercased() }
     public var isLossy: Bool { self == .jpeg || self == .webp || self == .jxl }
 }
 
-public struct ExportOptions: Sendable {
+public struct ExportOptions: Sendable, Codable {
     public var format: ExportFormat = .jpeg
     public var quality = 92
     public var longEdge = 0      // 0 keeps the original size

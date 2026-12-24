@@ -1404,7 +1404,70 @@ public sealed partial class MainWindow : Window
         foreach (var c in new UIElement[] { names, space, sharpen, mark, position, limit }) extra.Children.Add(c);
         var expander = new Expander { Header = "More options", Content = extra, HorizontalAlignment = HorizontalAlignment.Stretch,
                                       HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        foreach (var c in new UIElement[] { format, quality, size, folderRow, place, strip, expander }) panel.Children.Add(c);
+        // settings kept under a name, so "for the web" is one choice the next time
+        var saved = JsonNode.Parse(Prefs.GetString("export.saved", "{}")) as JsonObject ?? new JsonObject();
+        var pick = new ComboBox { Header = "Saved settings", PlaceholderText = "Choose…", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var keep = new Button { Content = "Save…", VerticalAlignment = VerticalAlignment.Bottom };
+        var forget = new Button { Content = "Forget", VerticalAlignment = VerticalAlignment.Bottom, IsEnabled = false };
+        void Fill(string? chosen)
+        {
+            pick.ItemsSource = saved.Select(kv => kv.Key).Order().ToList();
+            pick.SelectedItem = chosen;
+        }
+        void Store() => Prefs.Set("export.saved", saved.ToJsonString());
+        pick.SelectionChanged += (_, _) =>
+        {
+            forget.IsEnabled = pick.SelectedItem is not null;
+            if (pick.SelectedItem is not string name || saved[name] is not JsonObject o) return;
+            string Text(string key) => o[key]?.ToString() ?? "";
+            int At((string Title, string Value)[] list, string key) => Math.Max(0, Array.FindIndex(list, c => c.Value == Text(key)));
+            format.SelectedIndex = Math.Max(0, Array.FindIndex(ExportOptions.Formats, x => x.Id == Text("format")));
+            quality.Value = double.TryParse(Text("quality"), out var q) ? q : 92;
+            size.SelectedIndex = Math.Max(0, Array.FindIndex(ExportOptions.Sizes, x => x.LongEdge.ToString() == Text("size")));
+            if (Path.IsPathRooted(Text("folder"))) { folder = Text("folder"); folderText.Text = folder; }
+            place.IsChecked = (bool?)o["no_location"] == true;
+            strip.IsChecked = (bool?)o["private"] == true;
+            names.Text = Text("name_template");
+            space.SelectedIndex = At(ExportOptions.ColorSpaces, "color_space");
+            sharpen.SelectedIndex = At(ExportOptions.SharpenFor, "sharpen_for");
+            mark.Text = Text("watermark");
+            position.SelectedIndex = At(ExportOptions.Positions, "watermark_position");
+            limit.Value = double.TryParse(Text("max_kb"), out var kept) ? kept : 0;
+        };
+        var nameBox = new TextBox { PlaceholderText = "Name, such as Web or Print", Width = 220 };
+        var nameOk = new Button { Content = "Save" };
+        var naming = new StackPanel { Spacing = 8, Children = { nameBox, nameOk } };
+        keep.Flyout = new Flyout { Content = naming };
+        nameOk.Click += (_, _) =>
+        {
+            var name = nameBox.Text.Trim();
+            if (name.Length == 0) return;
+            var o = ExportOptions.More(names.Text.Trim(), ExportOptions.ColorSpaces[Math.Max(0, space.SelectedIndex)].Value,
+                ExportOptions.SharpenFor[Math.Max(0, sharpen.SelectedIndex)].Value, mark.Text.Trim(),
+                ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value);
+            o["format"] = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)].Id;
+            o["quality"] = double.IsNaN(quality.Value) ? 92 : (int)quality.Value;
+            o["size"] = ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge;
+            o["folder"] = folder;
+            o["no_location"] = place.IsChecked == true;
+            o["private"] = strip.IsChecked == true;
+            saved[name] = o;
+            Store();
+            Fill(name);
+            keep.Flyout.Hide();
+        };
+        forget.Click += (_, _) => { if (pick.SelectedItem is string name) { saved.Remove(name); Store(); Fill(null); } };
+        Fill(null);
+        var savedRow = new Grid { ColumnSpacing = 8 };
+        savedRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        savedRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        savedRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        savedRow.Children.Add(pick);
+        Grid.SetColumn(keep, 1);
+        savedRow.Children.Add(keep);
+        Grid.SetColumn(forget, 2);
+        savedRow.Children.Add(forget);
+        foreach (var c in new UIElement[] { savedRow, format, quality, size, folderRow, place, strip, expander }) panel.Children.Add(c);
         var dialog = new ContentDialog
         {
             Title = "Export", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Export", CloseButtonText = "Cancel",

@@ -24,3 +24,8 @@ Exports run in the background. *Export again* (`Ctrl+Shift+E`, on macOS `Option+
 ## Print
 
 *Print* in the Photo menu develops the photo at print size and opens the print dialog.
+
+## Saved export settings
+
+In the export window, **Save** keeps everything you chose (format, size, folder, names, watermark and the rest) under a
+name such as Web or Print. Choose it under **Saved settings** next time. Saving under the same name replaces it.

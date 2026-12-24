@@ -54,6 +54,16 @@ class ExportDialog(Adw.Dialog):
             % (len(photos), "" if len(photos) == 1 else "s"))
         page.add(group)
 
+        self.saved_row = Adw.ComboRow(title="Saved settings")
+        self.forget = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
+                                 tooltip_text="Forget these saved settings")
+        self.forget.connect("clicked", lambda _b: self._forget())
+        save = Gtk.Button(label="Save…", valign=Gtk.Align.CENTER, tooltip_text="Keep the settings below under a name")
+        save.connect("clicked", lambda _b: self._ask_name())
+        self.saved_row.add_suffix(self.forget)
+        self.saved_row.add_suffix(save)
+        group.add(self.saved_row)
+
         self.format_row = Adw.ComboRow(title="Format",
                                        model=Gtk.StringList.new([f[0] for f in FORMATS]))
         self.format_row.connect("notify::selected", self._format_changed)
@@ -126,6 +136,8 @@ class ExportDialog(Adw.Dialog):
         view = Adw.ToolbarView(content=box)
         view.add_top_bar(Adw.HeaderBar())
         self.set_child(view)
+        self._fill_saved()
+        self.saved_row.connect("notify::selected", lambda *_a: self._use_saved())
 
     def _format_changed(self, *_a):
         if not hasattr(self, "quality_row"):
@@ -143,22 +155,85 @@ class ExportDialog(Adw.Dialog):
             return
         self.folder_row.set_subtitle(self.folder)
 
+    def settings(self):
+        """Everything chosen here, as it is remembered and saved under a name."""
+        return {"format": FORMATS[self.format_row.get_selected()][1], "quality": int(self.quality_row.get_value()),
+                "folder": self.folder, "size": SIZES[self.size_row.get_selected()][1],
+                "private": self.private_row.get_active(), "no_location": self.location_row.get_active(),
+                "more": {"name_template": self.name_row.get_text().strip(),
+                         "color_space": COLOR_SPACES[self.space_row.get_selected()][1],
+                         "sharpen_for": SHARPEN_FOR[self.sharpen_row.get_selected()][1],
+                         "watermark": self.watermark_row.get_text().strip(),
+                         "watermark_position": POSITIONS[self.position_row.get_selected()][1],
+                         "max_kb": int(self.limit_row.get_value())}}
+
+    def apply(self, settings):
+        def pick(row, values, value):
+            row.set_selected(values.index(value) if value in values else 0)
+        pick(self.format_row, [f[1] for f in FORMATS], settings.get("format"))
+        self.quality_row.set_value(int(settings.get("quality", 92)))
+        pick(self.size_row, [s[1] for s in SIZES], settings.get("size"))
+        if os.path.isabs(str(settings.get("folder", ""))):
+            self.folder = settings["folder"]
+            self.folder_row.set_subtitle(self.folder)
+        self.private_row.set_active(bool(settings.get("private")))
+        self.location_row.set_active(bool(settings.get("no_location")))
+        more = settings.get("more") or {}
+        self.name_row.set_text(str(more.get("name_template") or ""))
+        self.watermark_row.set_text(str(more.get("watermark") or ""))
+        for row, choices, key in ((self.space_row, COLOR_SPACES, "color_space"), (self.sharpen_row, SHARPEN_FOR, "sharpen_for")):
+            pick(row, [c[1] for c in choices], more.get(key, ""))
+        pick(self.position_row, [c[1] for c in POSITIONS], more.get("watermark_position", POSITIONS[0][1]))
+        self.limit_row.set_value(int(more.get("max_kb") or 0))
+
+    # -- saved settings --------------------------------------------------
+    def _fill_saved(self, chosen=None):
+        self._saved = sorted((prefs.get("export_presets") or {}).items())
+        names = [n for n, _ in self._saved]
+        self._filling = True
+        self.saved_row.set_model(Gtk.StringList.new(["None" if not names else "Choose…"] + names))
+        self.saved_row.set_selected(names.index(chosen) + 1 if chosen in names else 0)
+        self._filling = False
+        self.forget.set_visible(chosen in names)
+
+    def _use_saved(self):
+        i = self.saved_row.get_selected() - 1
+        if self._filling:
+            return
+        self.forget.set_visible(0 <= i < len(self._saved))
+        if 0 <= i < len(self._saved):
+            self.apply(self._saved[i][1])
+
+    def save_as(self, name):
+        name = name.strip()
+        if not name:
+            return
+        prefs.put("export_presets", dict(prefs.get("export_presets") or {}, **{name: self.settings()}))
+        self._fill_saved(name)
+
+    def _forget(self):
+        i = self.saved_row.get_selected() - 1
+        if 0 <= i < len(self._saved):
+            prefs.put("export_presets", {n: v for n, v in self._saved if n != self._saved[i][0]})
+            self._fill_saved()
+
+    def _ask_name(self):
+        entry = Gtk.Entry(placeholder_text="Name, such as Web or Print", activates_default=True)
+        dlg = Adw.AlertDialog(heading="Save export settings", body="The same name replaces what was saved under it.")
+        dlg.set_extra_child(entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("save", "Save")
+        dlg.set_default_response("save")
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.connect("response", lambda _d, r: r == "save" and self.save_as(entry.get_text()))
+        dlg.present(self)
+
     def _export(self, _btn):
-        _name, fmt, lossy = FORMATS[self.format_row.get_selected()]
-        more = {"name_template": self.name_row.get_text().strip(),
-                "color_space": COLOR_SPACES[self.space_row.get_selected()][1],
-                "sharpen_for": SHARPEN_FOR[self.sharpen_row.get_selected()][1],
-                "watermark": self.watermark_row.get_text().strip(),
-                "watermark_position": POSITIONS[self.position_row.get_selected()][1],
-                "max_kb": int(self.limit_row.get_value())}
-        args = export_arguments([p.imgid for p in self.photos], self.folder, fmt,
-                                self.quality_row.get_value() if lossy else None,
-                                SIZES[self.size_row.get_selected()][1], self.private_row.get_active(), more,
-                                self.location_row.get_active())
-        prefs.put("export", {"format": fmt, "quality": int(self.quality_row.get_value()), "folder": self.folder,
-                             "size": SIZES[self.size_row.get_selected()][1],
-                             "private": self.private_row.get_active(), "no_location": self.location_row.get_active(),
-                             "more": more})
+        now = self.settings()
+        args = export_arguments([p.imgid for p in self.photos], now["folder"], now["format"],
+                                now["quality"] if FORMATS[self.format_row.get_selected()][2] else None,
+                                now["size"], now["private"], now["more"], now["no_location"])
+        prefs.put("export", now)
         # the window does the work in the background and this dialog goes away at once
         self.window.export_photos(args, self.folder)
         self.close()

@@ -7,11 +7,37 @@ struct ExportSheet: View {
     let photos: [Photo]
     @State private var options = ExportOptions()
     @State private var choosing = false
+    // settings kept under a name, so "for the web" is one choice the next time
+    @AppStorage("export.saved") private var savedData = Data()
+    @State private var chosen = ""
+    @State private var naming = false
+    @State private var newName = ""
+
+    private var saved: [String: ExportOptions] { (try? JSONDecoder().decode([String: ExportOptions].self, from: savedData)) ?? [:] }
+
+    private func keep(_ all: [String: ExportOptions]) { savedData = (try? JSONEncoder().encode(all)) ?? Data() }
+
+    private var savedRow: some View {
+        HStack {
+            Picker("Saved settings", selection: Binding(get: { chosen }, set: { name in
+                chosen = name
+                if let found = saved[name] { options = found }
+            })) {
+                Text("Choose…").tag("")
+                ForEach(saved.keys.sorted(), id: \.self) { Text($0).tag($0) }
+            }
+            Button("Save…") { newName = chosen; naming = true }
+            if !chosen.isEmpty {
+                Button("Forget") { var all = saved; all[chosen] = nil; keep(all); chosen = "" }
+            }
+        }
+    }
 
     var body: some View {
         Form {
             Text("\(photos.count) photo\(photos.count == 1 ? "" : "s") will be exported with their edits.")
                 .foregroundStyle(.secondary)
+            savedRow
             Picker("Format", selection: $options.format) {
                 ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
             }
@@ -45,6 +71,15 @@ struct ExportSheet: View {
             }
         }
         .formStyle(.grouped)
+        .alert("Save export settings", isPresented: $naming) {
+            TextField("Name, such as Web or Print", text: $newName)
+            Button("Save") {
+                let name = newName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                var all = saved; all[name] = options; keep(all); chosen = name
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .frame(width: 460)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { r in
             if case .success(let url) = r { options.folder = url }
