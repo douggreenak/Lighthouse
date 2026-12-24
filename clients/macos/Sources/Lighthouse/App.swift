@@ -149,77 +149,86 @@ struct LighthouseApp: App {
                     Button("None") { lib.clearLabels(for: lib.contextPhotos) }
                 }
                 Divider()
-                Button("Rotate Left") { Task { await lib.transform("rotate_left", lib.contextPhotos) } }
-                    .keyboardShortcut("[", modifiers: .command)
-                Button("Rotate Right") { Task { await lib.transform("rotate_right", lib.contextPhotos) } }
-                    .keyboardShortcut("]", modifiers: .command)
-                Button("Flip Horizontally") { Task { await lib.transform("flip_horizontal", lib.contextPhotos) } }
-                Button("Flip Vertically") { Task { await lib.transform("flip_vertical", lib.contextPhotos) } }
-                Button("Correct for the Lens") { Task { await lib.transform("lens_on", lib.contextPhotos) } }
-                    .help("Undo the lens's distortion, dark corners and color fringes, when the lens is a known one")
-                Button("Remove Lens Correction") { Task { await lib.transform("lens_off", lib.contextPhotos) } }
-                Divider()
-                Button("Apply Previous Settings") { Task { await lib.applyPrevious() } }
-                    .keyboardShortcut("v", modifiers: [.command, .option])
-                Button("Sync Settings to Selection") { Task { await lib.syncSettings() } }
-                Button("Match Exposure Across the Selection") { Task { await lib.matchExposure() } }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
-                Button("Export Again") { lib.exportAgain() }
-                    .keyboardShortcut("e", modifiers: [.command, .option])
-                Button("Lights Out (L)") { lib.lightsOut() }
-                Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
-                Divider()
+                Button("Compare Side by Side") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
                 Button("Title, Caption and Keywords…") { lib.askInfo() }
                     .keyboardShortcut("k", modifiers: .command)
                 Button("Make Virtual Copy") { Task { await lib.makeVirtualCopy() } }
+                Button("Edit in Another App…") { Task { await lib.editInAnotherApp() } }
+                    .keyboardShortcut("'", modifiers: .command)
+                Button("Add to Collection…") { Task { await lib.askCollection(for: lib.contextPhotos) } }
+                Button("Invert Selection") { lib.invertSelection() }.keyboardShortcut("i", modifiers: .command)
+                Button("Undo Rating Change") { lib.undoCull() }
+                Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
+                Divider()
+                Menu("Edit Settings") {
+                    Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }
+                        .keyboardShortcut("c", modifiers: [.command, .shift])
+                    Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }
+                        .keyboardShortcut("v", modifiers: [.command, .shift])
+                    Menu("Paste Only") {
+                        ForEach(Develop.sections) { sec in
+                            Button(sec.title) { Task { await lib.pasteSettings(to: lib.contextPhotos, only: sec) } }
+                        }
+                    }
+                    Button("Apply Previous Settings") { Task { await lib.applyPrevious() } }
+                        .keyboardShortcut("v", modifiers: [.command, .option])
+                    Button("Sync Settings to Selection") { Task { await lib.syncSettings() } }
+                    Button("Match Exposure Across the Selection") { Task { await lib.matchExposure() } }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                    Button(lib.syncGroup.isEmpty ? "Auto Sync Selected Photos" : "Turn Auto Sync Off") { lib.toggleAutoSync() }
+                    Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
+                    Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
+                    Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
+                }
+                Menu("Rotate and Flip") {
+                    Button("Rotate Left") { Task { await lib.transform("rotate_left", lib.contextPhotos) } }
+                        .keyboardShortcut("[", modifiers: .command)
+                    Button("Rotate Right") { Task { await lib.transform("rotate_right", lib.contextPhotos) } }
+                        .keyboardShortcut("]", modifiers: .command)
+                    Button("Flip Horizontally") { Task { await lib.transform("flip_horizontal", lib.contextPhotos) } }
+                    Button("Flip Vertically") { Task { await lib.transform("flip_vertical", lib.contextPhotos) } }
+                    Button("Correct for the Lens") { Task { await lib.transform("lens_on", lib.contextPhotos) } }
+                        .help("Undo the lens's distortion, dark corners and color fringes, when the lens is a known one")
+                    Button("Remove Lens Correction") { Task { await lib.transform("lens_off", lib.contextPhotos) } }
+                }
                 Menu("Stacks") {
                     Button("Stack the Selected Photos") { Task { await lib.stack("stack") } }
                     Button("Unstack") { Task { await lib.stack("unstack") } }
                     Button("Stack Bursts (Shots 2 Seconds Apart)") { Task { await lib.stack("bursts") } }
                 }
-                Button("Edit in Another App…") { Task { await lib.editInAnotherApp() } }
-                    .keyboardShortcut("'", modifiers: .command)
-                Button("Rename Files…") { lib.askRename() }
-                Button("Move to Another Folder…") { lib.askMove() }
-                Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
-                Divider()
-                Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Paste Settings") { NotificationCenter.default.post(name: .pasteSettings, object: nil) }
-                    .keyboardShortcut("v", modifiers: [.command, .shift])
-                Button(lib.syncGroup.isEmpty ? "Auto Sync Selected Photos" : "Turn Auto Sync Off") { lib.toggleAutoSync() }
-                Menu("Paste Only") {
-                    ForEach(Develop.sections) { sec in
-                        Button(sec.title) { Task { await lib.pasteSettings(to: lib.contextPhotos, only: sec) } }
+                Button("Merge Settings…") { Task { await lib.mergeSettingsAction() } }
+                Menu("Files") {
+                    Button("Rename Files…") { lib.askRename() }
+                    Button("Move to Another Folder…") { lib.askMove() }
+                    Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
+                    Button("Write XMP Files for Selected Photos…") { Task { await lib.writeXmpForSelected() } }
+                    Button("Copy Originals with Edits…") { Task { await lib.copyWithEdits() } }
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
                     }
+                    Button("Remove or Move to Trash…") { Task { await lib.removePhotos(lib.contextPhotos) } }
+                        .keyboardShortcut(.delete, modifiers: .command)
                 }
-                Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
-                Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
-                Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
                 Divider()
+                Button("Export Again") { lib.exportAgain() }
+                    .keyboardShortcut("e", modifiers: [.command, .option])
                 Button("Print…") { lib.printSelected() }
                     .keyboardShortcut("p", modifiers: .command)
-                Button("Merge Settings…") { Task { await lib.mergeSettingsAction() } }
-                Button("Map…") { lib.showMap = true }
-                Button("Add Locations from a GPS Track…") { Task { await lib.addLocationsFromTrack(lib.contextPhotos) } }
-                Button("iPad and Tablet Companion…") { lib.showCompanion = true }
-                Button("Slideshow") { lib.startSlideshow(shuffle: false) }
-                Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }
-                Button("Compare Side by Side") { if lib.selectedPhotos.count > 1 { lib.survey = Array(lib.selectedPhotos.prefix(8)) } }
-                Button("Invert Selection") { lib.invertSelection() }.keyboardShortcut("i", modifiers: .command)
-                Button("Undo Rating Change") { lib.undoCull() }
-                Button("Keyboard Shortcuts…") { lib.showShortcuts = true }.keyboardShortcut("/", modifiers: .command)
-                Button("Photos Not Found…") { Task { await lib.showRelink() } }
-                Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
-                Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
-                Button("Write XMP Files for Selected Photos…") { Task { await lib.writeXmpForSelected() } }
-                Button("Copy Originals with Edits…") { Task { await lib.copyWithEdits() } }
-                Button("Add to Collection…") { Task { await lib.askCollection(for: lib.contextPhotos) } }
-                Button("Remove or Move to Trash…") { Task { await lib.removePhotos(lib.contextPhotos) } }
-                    .keyboardShortcut(.delete, modifiers: .command)
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
+                Menu("View") {
+                    Button("Slideshow") { lib.startSlideshow(shuffle: false) }
+                    Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }
+                    Button("Map…") { lib.showMap = true }
+                    Button("Add Locations from a GPS Track…") { Task { await lib.addLocationsFromTrack(lib.contextPhotos) } }
+                    Button("Lights Out (L)") { lib.lightsOut() }
                 }
+                Divider()
+                Menu("Library") {
+                    Button("Photos Not Found…") { Task { await lib.showRelink() } }
+                    Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
+                    Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
+                }
+                Button("iPad and Tablet Companion…") { lib.showCompanion = true }
+                Button("Keyboard Shortcuts…") { lib.showShortcuts = true }.keyboardShortcut("/", modifiers: .command)
             }
             CommandGroup(replacing: .textEditing) {
                 Button("Select All") { NotificationCenter.default.post(name: .selectAll, object: nil) }

@@ -18,7 +18,7 @@ Lighthouse checks for a newer release, downloads it when you agree, checks it an
 
 ## Moving photos to another computer or project
 
-Select the photos, choose **Copy originals with edits** from the **Photo** menu and pick a folder. The folder gets a
+Select the photos, choose **Copy originals with edits** from the **Photo** menu (under *Files*) and pick a folder. The folder gets a
 copy of each original with a small file beside it holding its edits, rating, labels and keywords, including virtual
 copies. Import that folder on the other computer, or into another project, and everything comes with it. This does the
 job of exporting and merging catalogs in Lightroom.

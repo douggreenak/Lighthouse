@@ -104,6 +104,6 @@ joins the two. Anything filed under it (written as `Places|Alaska`) moves or goe
 
 ## Moving photos
 
-Select photos and choose **Move to another folder** from the **Photo** menu. The files move on disk and their edits,
+Select photos and choose **Move to another folder** from the **Photo** menu, under *Files*. The files move on disk and their edits,
 ratings and virtual copies stay with them. A file is never overwritten: if the folder already has one of the same name,
 that photo stays where it is and Lighthouse says so.

@@ -343,53 +343,56 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                                 tooltip_text="Bring in Lightroom edits")
         lr_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Bring in Lightroom edits"])
         header.pack_start(lr_btn)
-        photo_menu = Gio.Menu()
-        photo_menu.append("Compare side by side", "win.survey")
-        photo_menu.append("Merge selected to HDR", "win.merge-hdr")
-        photo_menu.append("Stitch selected into a panorama", "win.merge-pano")
-        photo_menu.append("Merge settings\u2026", "win.merge-settings")
-        photo_menu.append("Photos not found\u2026", "win.relink")
-        photo_menu.append("Write XMP files for selected photos", "win.write-xmp")
-        photo_menu.append("Copy originals with edits…", "win.copy-with-edits")
-        photo_menu.append("Close project…", "win.close-project")
-        photo_menu.append_submenu("Rotate and flip", more.transform_menu())
-        photo_menu.append("Apply previous settings (Ctrl+Alt+V)", "win.previous-settings")
-        photo_menu.append("Sync settings to the selection (Ctrl+Shift+S)", "win.sync-settings")
-        photo_menu.append("Match exposure across the selection", "win.match-exposure")
-        photo_menu.append("Export again (Ctrl+Shift+E)", "win.export-again")
-        photo_menu.append("Lights out (L)", "win.lights-out")
-        photo_menu.append("Auto advance after marking", "win.auto-advance")
-        photo_menu.append("Title, caption and keywords… (Ctrl+K)", "win.info")
-        photo_menu.append("Make virtual copy (Ctrl+')", "win.virtual-copy")
-        photo_menu.append_submenu("Stacks", stack_menu())
-        photo_menu.append("Edit in another app…", "win.edit-external")
-        photo_menu.append("Rename files…", "win.rename-photos")
-        photo_menu.append("Move to another folder…", "win.move-photos")
-        photo_menu.append("Change capture time…", "win.capture-time")
-        photo_menu.append("Copy settings", "win.copy-settings")
-        photo_menu.append("Paste settings", "win.paste-settings")
-        photo_menu.append("Auto sync the selected photos", "win.auto-sync")
+        def group(*items):
+            menu = Gio.Menu()
+            for label, action in items:
+                menu.append(label, "win." + action)
+            return menu
+
         only = Gio.Menu()
         for sec in SECTIONS:
             only.append(sec.title, "win.paste-%s" % sec.id)
             act = Gio.SimpleAction.new("paste-%s" % sec.id, None)
             act.connect("activate", lambda *_a, sec=sec: self.paste_settings(section_ops(sec)))
             self.add_action(act)
-        photo_menu.append_submenu("Paste only…", only)
-        photo_menu.append("Apply a Lightroom preset…", "win.lr-preset")
-        photo_menu.append("Slideshow (selected, or all in view)", "win.slideshow")
-        photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
-        photo_menu.append("Map…", "win.map")
-        photo_menu.append("Add locations from a GPS track…", "win.gpx")
-        photo_menu.append("Print…", "win.print")
-        photo_menu.append("Add to collection\u2026", "win.add-to-collection")
-        photo_menu.append("Reset edits", "win.reset-edits")
-        photo_menu.append("Remove or move to trash\u2026", "win.remove-photos")
-        photo_menu.append("iPad and tablet companion…", "win.companion")
-        photo_menu.append("Keyboard shortcuts", "win.shortcuts")
-        photo_menu.append("Check for updates…", "win.check-updates")
-        photo_menu.append("Check library for missing photos…", "win.check-library")
-        photo_menu.append("Restore library from a backup…", "win.restore-library")
+        settings = group(("Copy settings", "copy-settings"), ("Paste settings", "paste-settings"))
+        settings.append_submenu("Paste only…", only)
+        for label, action in (("Apply previous settings (Ctrl+Alt+V)", "previous-settings"),
+                              ("Sync settings to the selection (Ctrl+Shift+S)", "sync-settings"),
+                              ("Match exposure across the selection", "match-exposure"),
+                              ("Auto sync the selected photos", "auto-sync"),
+                              ("Apply a Lightroom preset…", "lr-preset"), ("Reset edits", "reset-edits")):
+            settings.append(label, "win." + action)
+        marking = group(("Compare side by side", "survey"), ("Title, caption and keywords… (Ctrl+K)", "info"),
+                        ("Make virtual copy (Ctrl+')", "virtual-copy"), ("Edit in another app…", "edit-external"),
+                        ("Add to collection\u2026", "add-to-collection"), ("Auto advance after marking", "auto-advance"))
+        changing = Gio.Menu()
+        changing.append_submenu("Edit settings", settings)
+        changing.append_submenu("Rotate and flip", more.transform_menu())
+        changing.append_submenu("Stacks", stack_menu())
+        changing.append_submenu("Merge", group(("Merge selected to HDR", "merge-hdr"),
+                                               ("Stitch selected into a panorama", "merge-pano"),
+                                               ("Merge settings\u2026", "merge-settings")))
+        changing.append_submenu("Files", group(("Rename files…", "rename-photos"), ("Move to another folder…", "move-photos"),
+                                               ("Change capture time…", "capture-time"),
+                                               ("Write XMP files for selected photos", "write-xmp"),
+                                               ("Copy originals with edits…", "copy-with-edits"),
+                                               ("Remove or move to trash\u2026", "remove-photos")))
+        showing = group(("Export again (Ctrl+Shift+E)", "export-again"), ("Print…", "print"))
+        showing.append_submenu("View", group(("Slideshow (selected, or all in view)", "slideshow"),
+                                             ("Shuffled slideshow", "slideshow-shuffle"), ("Map…", "map"),
+                                             ("Add locations from a GPS track…", "gpx"), ("Lights out (L)", "lights-out")))
+        rest = Gio.Menu()
+        rest.append_submenu("Library", group(("Photos not found\u2026", "relink"),
+                                             ("Check library for missing photos…", "check-library"),
+                                             ("Restore library from a backup…", "restore-library"),
+                                             ("Close project…", "close-project")))
+        for label, action in (("iPad and tablet companion…", "companion"), ("Keyboard shortcuts", "shortcuts"),
+                              ("Check for updates…", "check-updates")):
+            rest.append(label, "win." + action)
+        photo_menu = Gio.Menu()
+        for part in (marking, changing, showing, rest):
+            photo_menu.append_section(None, part)
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
                                          tooltip_text="Copy edits from one photo onto others"))
         for name, handler in (("close-project", lambda *_a: self.close_project()),

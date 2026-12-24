@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.75
 
+- The Photo menu on Linux and the Mac is grouped like the Windows one: Edit settings, Rotate and flip, Stacks, Merge, Files, View and Library.
 - Photo menu: Move to another folder. The files move on disk and keep their edits; nothing is overwritten.
 
 ## 1.0.74
