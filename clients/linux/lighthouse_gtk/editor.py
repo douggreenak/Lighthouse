@@ -1632,6 +1632,7 @@ class EditorPage(Gtk.Box):
         self.amount.set_format_value_func(lambda _s, v: "%d%%" % round(v))
         self.amount.add_mark(100, Gtk.PositionType.BOTTOM, None)
         scalekeys.attach(self.amount)
+        wheel.ignore(self.amount)
         self.amount.update_property([Gtk.AccessibleProperty.LABEL], ["Preset amount"])
         self.amount.connect("value-changed", self._amount_changed)
         done = Gtk.Button(label="Done")
