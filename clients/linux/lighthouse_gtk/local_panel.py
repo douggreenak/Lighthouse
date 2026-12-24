@@ -163,6 +163,16 @@ class LocalPanel(Gtk.Box):
         outline, inverted). False when all six are used."""
         return self._add(shape["type"], shape, invert)
 
+    def add_eye(self, x, y, radius, color):
+        """A red or pet eye clicked on the photo becomes an adjustment like any other. False when all are used."""
+        if not self._add("ellipse", local.eye_shape(x, y, radius)):
+            return False
+        local.fix_eye(self.selected, *color)
+        self._rebuild()
+        self.on_selected()
+        self.changed()
+        return True
+
     def _add(self, kind, shape=None, invert=False):
         self.on_added()          # before anything changes: Cancel in the masking panel goes back to this
         a = local.new_adjustment(self.adjustments, kind, shape)

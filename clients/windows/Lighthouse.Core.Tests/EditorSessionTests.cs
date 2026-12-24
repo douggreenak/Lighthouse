@@ -154,6 +154,16 @@ public class EditorSessionTests
     }
 
     [Fact]
+    public void AnEyeFixIsARoundMaskLimitedToTheColorClicked()
+    {
+        var red = LocalAdjustment.Eye([], 0.4, 0.6, 0.04, 200, 20, 30)!;
+        Assert.Equal(0.04, red.RadiusX);
+        Assert.Equal("color", red.Limit!.Type);
+        Assert.Equal(-100, red.Value("colorbalancergb.saturation_global"));
+        Assert.Null(LocalAdjustment.Eye([], 0.4, 0.6, 0.04, 230, 230, 230)!.Limit);      // a white glow has no hue
+    }
+
+    [Fact]
     public async Task UndoingAPresetOnAnUneditedPhotoResetsHistory()
     {
         var e = new StubEngine();

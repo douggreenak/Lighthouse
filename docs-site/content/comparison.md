@@ -46,7 +46,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Crop overlays and straighten tool | Yes: thirds, golden ratio, diagonals, grid, and Level by drawing a line. Spiral, triangle and saved custom shapes were left out |  |
 | Spot removal: heal and clone | Yes |  |
 | Content-aware or generative remove | Partly: AI Remove copies from the same photo | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
-| Red eye and pet eye | No | [#144](https://github.com/douggreenak/Lighthouse/issues/144) |
+| Red eye and pet eye | Yes: click the pupil | [#144](https://github.com/douggreenak/Lighthouse/issues/144) |
 | Gradient, radial and brush masks | Yes, six per photo |  |
 | Select subject, sky, background | Yes (subject selection not on Intel Macs) |  |
 | Select objects and people | No | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |

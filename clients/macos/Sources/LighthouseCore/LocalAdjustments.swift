@@ -228,6 +228,22 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public static func stack(_ adjustments: [LocalAdjustment]) -> [[String: Any]] { adjustments.flatMap { $0.entries() } }
 
     /// A fresh adjustment in the lowest free instance, or nil when all are used.
+    /// Red or pet eye: a round mask over the pupil clicked at (x, y), limited to the color there so the skin or fur
+    /// around it is left alone, darkening and graying it. A white glow has no color to limit it to.
+    public static func eye(among existing: [LocalAdjustment], x: Double, y: Double, radius: Double,
+                           _ r: Double, _ g: Double, _ b: Double) -> LocalAdjustment? {      // colors 0 to 1
+        guard var a = new(.ellipse, among: existing) else { return nil }
+        a.x = x; a.y = y; a.radiusX = radius; a.radiusY = radius; a.rotation = 90; a.softness = radius * 0.3
+        if max(r, g, b) - min(r, g, b) > 0.15 {
+            var limit = RangeSpec(.color)
+            limit.width = 32; limit.feather = 0.01
+            a.limit = limit.around(r, g, b)
+        }
+        a.values["colorbalancergb.saturation_global"] = -100
+        a.values["exposure.exposure"] = -1.5
+        return a
+    }
+
     public static func new(_ kind: Kind, among existing: [LocalAdjustment]) -> LocalAdjustment? {
         let used = Set(existing.filter { !$0.removed }.map(\.k))
         guard let k = (1...maxCount).first(where: { !used.contains($0) }) else { return nil }

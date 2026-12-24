@@ -226,6 +226,21 @@ def range_around(shape, r, g, b):
         shape["hue"] = round(colorsys.rgb_to_hsv(r, g, b)[0] * 360) % 360
 
 
+def eye_shape(x, y, radius):
+    """The round mask over a glowing pupil clicked at (x, y), fractions of the picture."""
+    return {"type": "ellipse", "center": [x, y], "radius": [radius, radius], "rotation": 90.0, "border": round(radius * 0.3, 4)}
+
+
+def fix_eye(adjustment, r, g, b):
+    """Darken and gray the glow under the mask, limited to the color clicked (red, or the green and yellow of a pet's
+    eyes) so the skin or fur around it is left alone. A white glow has no color to limit it to."""
+    if max(r, g, b) - min(r, g, b) > 0.15:
+        hue = round(colorsys.rgb_to_hsv(r, g, b)[0] * 360) % 360
+        adjustment.refine = {"type": "color", "hue": float(hue), "width": 32.0, "feather": 0.01}
+    adjustment.values["colorbalancergb.saturation_global"] = -100.0
+    adjustment.values["exposure.exposure"] = -1.5
+
+
 # where each color of the mixer sits on the color wheel, for picking one from the photo
 MIXER_HUES = (("Red", 0), ("Orange", 30), ("Yellow", 55), ("Green", 115), ("Aqua", 180), ("Blue", 222), ("Purple", 270),
               ("Magenta", 315))

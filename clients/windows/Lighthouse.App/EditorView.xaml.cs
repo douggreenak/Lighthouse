@@ -673,12 +673,14 @@ public sealed partial class EditorView : UserControl
 
     // -- select subject -----------------------------------------------------
     private bool _pickingSubject;
+    private (double X, double Y) _pickedAt;
     private Action<byte, byte, byte>? _pickRange;      // the next click on the photo gives a range its color
 
     private async Task PickRange(double fx, double fy)
     {
         var take = _pickRange;
         _pickRange = null;
+        _pickedAt = (fx, fy);
         if (take is null || await PhotoPixelsAsync(640) is not { } px) return;
         int x = Math.Clamp((int)(fx * px.Width), 1, px.Width - 2), y = Math.Clamp((int)(fy * px.Height), 1, px.Height - 2);
         var sum = new int[3];
@@ -838,6 +840,29 @@ public sealed partial class EditorView : UserControl
             modes.Children.Add(rb);
         }
         inner.Children.Add(modes);
+        var eye = new Button { Content = "Fix red or pet eye" };
+        ToolTipService.SetToolTip(eye, "Click the glowing pupil. Spot size sets how big an area is fixed");
+        eye.Click += (_, _) =>
+        {
+            EndCompare();
+            _spotTool.IsChecked = false;
+            _pickRange = (r, g, b) =>
+            {
+                if (LocalAdjustment.Eye(_session.Locals, _pickedAt.X, _pickedAt.Y, _session.Spots.Radius * 1.2, r, g, b) is not { } a)
+                {
+                    StatusText.Text = "All the masks are in use; remove one in Masks first";
+                    return;
+                }
+                _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
+                _session.Locals.Add(a);
+                _maskLocal = a;
+                RebuildLocals();
+                _session.LocalsChanged();
+                StatusText.Text = "Eye fixed. It is in Masks, to adjust or remove";
+            };
+            StatusText.Text = "Click a spot on the photo";
+        };
+        inner.Children.Add(eye);
         var dust = new CheckBox { Content = "Make dust easy to see" };
         ToolTipService.SetToolTip(dust, "Shows edges only, white on black, so faint sensor spots stand out");
         dust.Click += (_, _) => { _session.ShowDust = dust.IsChecked == true; _session.Redraw(); };

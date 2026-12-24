@@ -11,7 +11,7 @@ from .local_panel import _row  # noqa: E402
 class SpotPanel(Gtk.Box):
     """`changed()` follows every edit; the editor then previews and saves `spots`. `placing` says a click on the photo adds a spot."""
 
-    def __init__(self, changed, toggled=None, ai_remove=None):
+    def __init__(self, changed, toggled=None, ai_remove=None, fix_eye=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
         self.on_dust = lambda: None      # the picture needs drawing again, nothing was edited
@@ -29,6 +29,11 @@ class SpotPanel(Gtk.Box):
                                ["Click an object on the photo to remove it"])
             ai.connect("clicked", lambda _b: (self.place.set_active(False), ai_remove("remove")))
             self.append(ai)
+        if fix_eye:
+            eye = Gtk.Button(label="Fix red or pet eye", css_classes=["flat"],
+                             tooltip_text="Click the glowing pupil. Spot size sets how big an area is fixed")
+            eye.connect("clicked", lambda _b: (self.place.set_active(False), fix_eye()))
+            self.append(eye)
         self.dust = Gtk.ToggleButton(label="Make dust easy to see", css_classes=["flat"],
                                      tooltip_text="Shows edges only, white on black, so faint sensor spots stand out")
         self.dust.connect("toggled", lambda _b: self.on_dust())

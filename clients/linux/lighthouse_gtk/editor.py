@@ -1431,6 +1431,15 @@ class EditorPage(Gtk.Box):
             return
         self.pick_white_balance((point.x - rx) / rw, (point.y - ry) / rh)
 
+    def _fix_eye(self):
+        def clicked(r, g, b):
+            x, y = self._picked_at
+            if not self.local_panel.add_eye(x, y, round(self.spot_panel.spots.radius * 1.2, 4), (r, g, b)):
+                self.status.set_text("All the masks are in use; remove one in Masks first")
+            else:
+                self.status.set_text("Eye fixed. It is in Masks, to adjust or remove")
+        self._pick_color(clicked)
+
     def _pick_color(self, done):
         """The next click on the photo hands the color there to `done(r, g, b)`."""
         self.wb_btn.set_active(False)
@@ -1440,6 +1449,7 @@ class EditorPage(Gtk.Box):
 
     def _picked_color(self, fx, fy):
         done, self._range_pick = self._range_pick, None
+        self._picked_at = (fx, fy)
         self.picture.set_cursor_from_name(None)
         self.status.set_text("")
         if self._last_png is None:

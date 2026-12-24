@@ -601,10 +601,32 @@ final class EditorModel {
     var pickRange: ((Double, Double, Double) -> Void)?     // the next click on the photo gives a range its color
 
     /// The user clicked at (`fx`, `fy`) while picking a range: hand it the color there.
+    @ObservationIgnored private var pickedAt = (x: 0.5, y: 0.5)
+
+    /// The next click on the photo fixes the red or pet eye there.
+    func startEyeFix() {
+        placingSpots = false
+        pickRange = { [weak self] r, g, b in
+            guard let self else { return }
+            guard let a = LocalAdjustment.eye(among: self.locals, x: self.pickedAt.x, y: self.pickedAt.y,
+                                              radius: self.spotSet.radius * 1.2, r, g, b) else {
+                self.status = "All the masks are in use; remove one in Masks first"
+                return
+            }
+            self.locals.removeAll { $0.removed && $0.k == a.k }
+            self.locals.append(a)
+            self.selectedLocal = a.k
+            self.changed()
+            self.status = "Eye fixed. It is in Masks, to adjust or remove"
+        }
+        status = "Click a spot on the photo"
+    }
+
     func pickedRange(_ fx: Double, _ fy: Double) {
         let take = pickRange
         pickRange = nil
         status = ""
+        pickedAt = (fx, fy)
         guard let take, let data = lastData, let src = CGImageSourceCreateWithData(data as CFData, nil),
               let whole = CGImageSourceCreateImageAtIndex(src, 0, nil),
               let spot = whole.cropping(to: CGRect(x: Int(fx * Double(whole.width)) - 1, y: Int(fy * Double(whole.height)) - 1, width: 3, height: 3)),

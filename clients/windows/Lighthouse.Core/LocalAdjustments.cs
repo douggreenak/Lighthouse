@@ -49,6 +49,19 @@ public sealed class LocalAdjustment
     public RangeSpec? Limit { get; set; }
 
     public const int MaxCount = 6;
+
+    /// <summary>Red or pet eye: a round mask over the pupil clicked at (x, y), limited to the color there so the skin or fur
+    /// around it is left alone, darkening and graying it. A white glow has no color to limit it to. Null when all are used.</summary>
+    public static LocalAdjustment? Eye(List<LocalAdjustment> existing, double x, double y, double radius, byte r, byte g, byte b)
+    {
+        if (New(true, existing) is not { } a) return null;
+        a.X = x; a.Y = y; a.RadiusX = a.RadiusY = radius; a.Rotation = 90; a.Softness = radius * 0.3;
+        if (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) > 38)
+            a.Limit = (RangeSpec.New("color") with { Width = 32, Feather = 0.01 }).Around(r, g, b);
+        a.Values["colorbalancergb.saturation_global"] = -100;
+        a.Values["exposure.exposure"] = -1.5;
+        return a;
+    }
     public static readonly string[] Keys =
     {
         "channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",

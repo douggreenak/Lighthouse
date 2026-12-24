@@ -694,6 +694,7 @@ struct SpotSection: View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Place spots on the photo", isOn: $model.placingSpots).toggleStyle(.button).font(.callout)
                     .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
+                Button("Fix Red or Pet Eye") { model.startEyeFix() }.help("Click the glowing pupil. Spot size sets how big an area is fixed")
                 Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
                     .help("Shows edges only, white on black, so faint sensor spots stand out")
                 Button("AI Remove…") { model.placingSpots = false; model.startSubject("remove") }

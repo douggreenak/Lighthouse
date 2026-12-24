@@ -14,3 +14,9 @@ Press *Heal*.
 
 Turn on **Make dust easy to see** to draw only the edges of the photo, white on black. Sensor spots in a smooth sky
 show as small white dots. Place spots as usual, then turn it off again; it changes nothing about the photo.
+
+## Red eye and pet eye
+
+In **Spot removal**, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
+leaving the skin or fur around it alone. **Spot size** sets how big an area it covers. The fix is an ordinary mask, so
+you can open **Masks** to adjust its exposure or size, or remove it.

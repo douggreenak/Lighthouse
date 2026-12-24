@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.71
 
+- Spot removal: Fix red or pet eye. Click a glowing pupil to darken it.
 - Presets: an Amount slider appears after applying one, to make it weaker or up to twice as strong.
 
 ## 1.0.70
