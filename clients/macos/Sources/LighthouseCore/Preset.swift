@@ -19,6 +19,16 @@ public struct Preset: Identifiable, Hashable, Sendable {
         title = parts.last ?? name
         group = parts.dropLast().joined(separator: " / ")
     }
+
+    /// The styles that copy a camera maker's look: hundreds, so a list folds them away.
+    public var isCamera: Bool { isBuiltIn && group.lowercased().hasPrefix("camera styles") }
+
+    /// A built-in group's name as shown: "examples / spot color" is "Spot color", "camera styles / Canon" is "Canon".
+    public static func heading(_ group: String) -> String {
+        var name = group
+        for lead in ["examples / ", "camera styles / "] where name.hasPrefix(lead) { name = String(name.dropFirst(lead.count)) }
+        return name.isEmpty ? "Built in" : name.prefix(1).uppercased() + name.dropFirst()
+    }
 }
 
 extension Preset {

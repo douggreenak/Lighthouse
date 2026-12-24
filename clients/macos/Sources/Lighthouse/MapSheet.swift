@@ -44,7 +44,7 @@ struct MapSheet: View {
                 }
                 .fixedSize().help("Name a spot once, then give it to other photos")
                 Spacer()
-                Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
                 Button("Done", action: onClose).keyboardShortcut(.cancelAction)
             }.padding(8)
             MapReader { proxy in

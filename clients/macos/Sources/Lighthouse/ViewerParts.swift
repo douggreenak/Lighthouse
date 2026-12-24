@@ -133,6 +133,7 @@ struct PresetsView: View {
     let onApply: (Preset) async -> Void
     let onSave: ((String) async -> Bool)?
     @State private var query = ""
+    @State private var camerasOpen = false
     @State private var naming = false
     @State private var newName = ""
     @State private var importing = false
@@ -152,13 +153,18 @@ struct PresetsView: View {
                 if !mine.isEmpty {
                     Section("My presets") { ForEach(mine) { row($0) } }
                 }
-                let builtIn = shown.filter(\.isBuiltIn)
-                let groups = Dictionary(grouping: builtIn, by: \.group)
+                let groups = Dictionary(grouping: shown.filter { $0.isBuiltIn && !$0.isCamera }, by: \.group)
                 ForEach(groups.keys.sorted(), id: \.self) { g in
-                    Section(g.isEmpty ? "Built in" : g) {
-                        // the built-in camera styles run to hundreds; show the first few until searched
-                        ForEach(Array(groups[g]!.prefix(query.isEmpty ? 40 : 400))) { row($0) }
-                    }
+                    Section(Preset.heading(g)) { ForEach(groups[g]!) { row($0) } }
+                }
+                // folded, unless something was searched for: they run to hundreds
+                let cameras = Dictionary(grouping: shown.filter(\.isCamera), by: \.group)
+                if !cameras.isEmpty {
+                    DisclosureGroup(isExpanded: Binding(get: { camerasOpen || !query.isEmpty }, set: { camerasOpen = $0 })) {
+                        ForEach(cameras.keys.sorted(), id: \.self) { g in
+                            Section(Preset.heading(g)) { ForEach(cameras[g]!) { row($0) } }
+                        }
+                    } label: { Text("Camera styles").font(.headline) }
                 }
                 if shown.isEmpty { Text("No presets").foregroundStyle(.secondary) }
             }

@@ -160,7 +160,20 @@ final class EditorModel {
     var busy = false
     /// Slower jobs (auto, presets, the subject model) in flight: the spinner over the picture shows for them too.
     var working = 0
-    var status = ""
+    var status = "" { didSet { fadeStatus() } }
+
+    @ObservationIgnored private var statusFade: Task<Void, Never>?
+    /// A message goes away by itself after a while, unless it says what to click and is still waiting for that.
+    private func fadeStatus() {
+        statusFade?.cancel()
+        guard !status.isEmpty else { return }
+        statusFade = Task { [weak self] in
+            repeat { try? await Task.sleep(for: .seconds(6)) }
+            while !Task.isCancelled && self?.waiting == true
+            if !Task.isCancelled { self?.status = "" }
+        }
+    }
+    private var waiting: Bool { pickingWhite || pickingSubject || pickRange != nil || busyWithSubject || working > 0 }
     var undoCount = 0
     /// The combined curve, then red, green and blue; `curve` is the one on screen.
     var curves = [ToneCurve(), ToneCurve(), ToneCurve(), ToneCurve()]
@@ -182,10 +195,11 @@ final class EditorModel {
     var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
-        guard !zoom100, !placingSpots, let k = selectedLocal else { return nil }
+        guard masking, !cropping, !zoom100, !placingSpots, let k = selectedLocal else { return nil }
         guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
         return erasingLocal == k && a.erasable ? a.erasing : a
     }
+    var masking = false                    // the Masking tool is open
     var erasingLocal: Int?                 // the drawn mask (its k) the brush is taking parts out of
     /// What a drag on the photo made of the shown mask: the mask itself, or its eraser.
     func keepShown(_ moved: LocalAdjustment) {
@@ -198,7 +212,50 @@ final class EditorModel {
     struct Snapshot { var id: Int, historyEnd: Int }
     /// A move through the history, or back to a saved version: what to send again for redo.
     struct Move { var action: String, end = 0, name: String? = nil }
-    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil; var move: Move? = nil }
+    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil; var move: Move? = nil; var extras: Extras }
+    /// The parts of an edit that are not sliders: curves, masks and spots.
+    struct Extras: Equatable { var curves: [ToneCurve], locals: [LocalAdjustment], spots: [Spot], selected: Int? }
+    private var extras: Extras { Extras(curves: curves, locals: locals, spots: spotSet.spots, selected: selectedLocal) }
+
+    /// Put back curves, masks and spots. What was added since is kept as removed, so the next save switches it off.
+    private func restore(_ e: Extras) {
+        let now = Dictionary(locals.map { ($0.k, $0) }, uniquingKeysWith: { _, b in b })
+        for i in curves.indices {
+            let on = curves[i].active
+            curves[i] = e.curves[i]
+            curves[i].active = on
+        }
+        var back = e.locals
+        for i in back.indices { if let live = now[back[i].k] { back[i].activeOps = live.activeOps } }
+        let kept = Set(back.map(\.k))
+        for var gone in locals where !kept.contains(gone.k) { gone.removed = true; back.append(gone) }
+        locals = back
+        spotSet.spots = e.spots
+        selectedLocal = e.selected
+        extrasStep = nil
+    }
+
+    @ObservationIgnored private var extrasStep: ContinuousClock.Instant?     // when the open undo step last grew
+
+    /// Before a curve, mask or spot changes: a step for Undo. Changes that follow at once, or in the same drag, join it.
+    private func checkpointExtras() {
+        let now = ContinuousClock.now
+        if let last = extrasStep, maskDragging || now - last < .milliseconds(700) { extrasStep = now; return }
+        checkpoint()
+        extrasStep = now
+    }
+
+    /// The masks when Masking was opened, for its Cancel.
+    @ObservationIgnored private var maskStart: (extras: Extras, steps: Int)?
+    func beginMasking() { extrasStep = nil; maskStart = (extras, undoStack.count) }
+    func cancelMasking() {
+        guard let start = maskStart else { return }
+        maskStart = nil
+        undoStack.removeLast(max(0, undoStack.count - start.steps))
+        redoStack.removeAll(); sync()
+        restore(start.extras)
+        changed()
+    }
 
     @ObservationIgnored private var undoStack: [UndoStep] = []
     @ObservationIgnored private var redoStack: [UndoStep] = []
@@ -349,8 +406,10 @@ final class EditorModel {
     /// Remember the values before a change, so Undo can come back to them.
     func checkpoint() {
         endAmount()
-        if undoStack.last.map({ $0.preset != nil || $0.values != values }) ?? true {
-            undoStack.append(UndoStep(values: values, preset: nil))
+        extrasStep = nil
+        let now = extras
+        if undoStack.last.map({ $0.preset != nil || $0.reset != nil || $0.values != values || $0.extras != now }) ?? true {
+            undoStack.append(UndoStep(values: values, preset: nil, extras: now))
             if undoStack.count > 200 { undoStack.removeFirst() }
         }
         redoStack.removeAll()
@@ -459,7 +518,7 @@ final class EditorModel {
             comparing = false
             cropping = false
             zoom100 = false
-            status = "Click something in the photo that should be grey or white"
+            status = "Click something in the photo that should be gray or white"
         }
     }
 
@@ -497,8 +556,8 @@ final class EditorModel {
     func undo() {
         endAmount()
         guard let step = undoStack.popLast() else { return }
-        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move))
-        values = step.values; sync()
+        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move, extras: extras))
+        values = step.values; restore(step.extras); sync()
         if let snapshot = step.reset { Task { await restoreReset(snapshot) } }
         else if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
     }
@@ -508,8 +567,8 @@ final class EditorModel {
         guard let step = redoStack.popLast() else { return }
         if let move = step.move { Task { await changeHistory(move, redoing: true) }; sync(); return }
         if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
-        undoStack.append(UndoStep(values: values, preset: step.preset))
-        values = step.values; sync()
+        undoStack.append(UndoStep(values: values, preset: step.preset, extras: extras))
+        values = step.values; restore(step.extras); sync()
         if let preset = step.preset { Task { await reapplyPreset(preset.name) } } else { changed() }
     }
 
@@ -540,6 +599,7 @@ final class EditorModel {
 
     /// Change the spots (placing one, moving a source, removing them) and preview and save the result.
     func editSpots(_ change: (inout SpotSet) -> Void) {
+        checkpointExtras()
         change(&spotSet)
         changed()
     }
@@ -568,6 +628,7 @@ final class EditorModel {
     func addLocal(_ kind: LocalAdjustment.Kind) {
         comparing = false
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
+        checkpointExtras()
         locals.removeAll { $0.removed && $0.k == a.k }
         locals.append(a)
         selectedLocal = a.k
@@ -677,6 +738,7 @@ final class EditorModel {
             if mode == "remove" { removeObject(shape); status = ""; return }
             guard var a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
             a.invert = mode == "background"
+            checkpointExtras()
             locals.removeAll { $0.removed && $0.k == a.k }
             locals.append(a)
             selectedLocal = a.k
@@ -741,12 +803,14 @@ final class EditorModel {
     func forgetMattes() { mattes = [:]; mattesAsked = [] }
 
     func removeLocal(_ k: Int) {
+        checkpointExtras()
         if let i = locals.firstIndex(where: { $0.k == k }) { locals[i].removed = true }
         changed()
     }
 
     func editLocal(_ k: Int, _ change: (inout LocalAdjustment) -> Void) {
         guard let i = locals.firstIndex(where: { $0.k == k }) else { return }
+        checkpointExtras()
         selectedLocal = k
         change(&locals[i])
         changed()
@@ -793,6 +857,7 @@ final class EditorModel {
     func endMaskDrag() {
         guard maskDragging else { return }
         maskDragging = false
+        extrasStep = nil              // each stroke is a step of its own
         changed()                       // the full-size picture and the save
     }
 
@@ -1160,7 +1225,7 @@ final class EditorModel {
         var nBefore = -1
         if let r = try? await engine.call("get_history", ["imgid": photo.id]),
            let history = try? r.decodeJSON() as? [Any] { nBefore = history.count }
-        undoStack.append(UndoStep(values: values, preset: nBefore >= 0 ? (preset.name, nBefore) : nil))
+        undoStack.append(UndoStep(values: values, preset: nBefore >= 0 ? (preset.name, nBefore) : nil, extras: extras))
         redoStack.removeAll(); sync()
         endAmount()
         let before = values
@@ -1188,6 +1253,7 @@ final class EditorModel {
 
     /// Every edit of this photo back to its default: sliders, masks, spots, curve and presets. One undo step.
     func resetEverything(redoing: Bool = false) async {
+        let kept = extras
         await commit()
         let before = values
         guard let r = try? await engine.call("reset_history", ["imgid": photo.id]), !r.isError,
@@ -1196,7 +1262,7 @@ final class EditorModel {
             status = "Could not reset this photo"
             return
         }
-        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end)))
+        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end), extras: kept))
         if !redoing { redoStack.removeAll() }
         sync()
         library.photoEdited(photo, ownPicture: true)
@@ -1205,6 +1271,7 @@ final class EditorModel {
 
     /// Go to a step of the history ("go") or bring back a saved version ("restore"). One undo step.
     func changeHistory(_ move: Move, redoing: Bool = false) async {
+        let kept = extras
         await commit()
         let before = values
         var args: [String: Any] = ["imgid": photo.id, "action": move.action, "end": move.end]
@@ -1216,7 +1283,7 @@ final class EditorModel {
             return
         }
         // what a reset answers, so undo puts it back the same way
-        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end), move: move))
+        undoStack.append(UndoStep(values: before, preset: nil, reset: Snapshot(id: id, historyEnd: end), move: move, extras: kept))
         if !redoing { redoStack.removeAll() }
         sync()
         library.photoEdited(photo, ownPicture: true)
@@ -1252,6 +1319,6 @@ final class EditorModel {
     }
 
     private func checkpointAfterExternalChange() {
-        undoStack.append(UndoStep(values: values, preset: nil)); redoStack.removeAll(); sync()
+        undoStack.append(UndoStep(values: values, preset: nil, extras: extras)); redoStack.removeAll(); sync()
     }
 }

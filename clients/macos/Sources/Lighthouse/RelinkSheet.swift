@@ -192,6 +192,7 @@ extension LibraryModel {
         alert.addButton(withTitle: "Remove from Library")
         alert.addButton(withTitle: "Move to Trash")
         alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].keyEquivalent = ""        // Return must not remove photos by habit; Escape still cancels
         let answer = alert.runModal()
         guard answer != .alertThirdButtonReturn, let engine else { return }
         let trash = answer == .alertSecondButtonReturn

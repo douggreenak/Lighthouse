@@ -49,8 +49,8 @@ struct MergeSheet: View {
                     }
                 }
                 Picker("After merging", selection: $hide) {
-                    Text("Keep the photos in the filmstrip").tag(false)
-                    Text("Hide them (they stay in the project)").tag(true)
+                    Text("Keep them in view").tag(false)
+                    Text("Hide them").tag(true)
                 }
             }
             .formStyle(.grouped)

@@ -4,14 +4,14 @@ import SwiftUI
 /// The right-hand inspector of the viewer: histogram, photo info, and every develop panel.
 private struct InPopoutKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
-    /// True inside a tool popout, where a section shows its controls and no collapsible header.
+    /// True inside a tool's pane, where a section shows its controls and no collapsible header.
     var inPopout: Bool {
         get { self[InPopoutKey.self] }
         set { self[InPopoutKey.self] = newValue }
     }
 }
 
-/// The tools that open from the top bar instead of living in the side panel.
+/// The tools that open from the top bar, in the place of the edit sliders.
 enum EditorTool: String, CaseIterable, Identifiable {
     case masks, curve, heal, color, grading
     var id: String { rawValue }
@@ -44,9 +44,9 @@ enum EditorTool: String, CaseIterable, Identifiable {
     static let sectionIDs = Set(allCases.compactMap(\.sectionID))
 }
 
-/// A tool's controls in a panel over the top right of the photo. It is not modal: the photo stays clickable (masks and
-/// spots are placed on it), and the same top-bar button, Escape or the close button put it away.
-struct ToolPopout: View {
+/// A tool's controls, in the place of the edit sliders. The photo stays clickable (masks and spots are placed on it), and
+/// the same top-bar button, Escape or Done bring the sliders back.
+struct ToolPane: View {
     let tool: EditorTool
     @Bindable var model: EditorModel
     let onClose: () -> Void
@@ -54,55 +54,58 @@ struct ToolPopout: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: tool.symbol).foregroundStyle(Color.accentColor)
                 Text(tool.title).font(.headline)
                 Spacer()
-                Button { onClose() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                    .buttonStyle(.borderless).help("Close (Esc)").accessibilityLabel("Close \(tool.title)")
+                if tool == .masks {
+                    Button("Cancel") { model.cancelMasking(); onClose() }
+                        .help("Throw away the mask changes made since Masking was opened")
+                }
+                Button("Done") { onClose() }.buttonStyle(.borderedProminent).help("Go back to the edit sliders (Esc)")
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
             ScrollView {
-                Group {
-                    switch tool {
-                    case .masks: LocalSection(model: model)
-                    case .curve: CurveSection(model: model)
-                    case .heal: SpotSection(model: model)
-                    case .color, .grading:
-                        if let section = Develop.sections.first(where: { $0.id == tool.sectionID }) {
-                            SectionView(section: section, model: model)
-                        }
+                switch tool {
+                case .masks: LocalSection(model: model)
+                case .curve: CurveSection(model: model)
+                case .heal: SpotSection(model: model)
+                case .color, .grading:
+                    if let section = Develop.sections.first(where: { $0.id == tool.sectionID }) {
+                        SectionView(section: section, model: model)
                     }
                 }
-                .environment(\.inPopout, true)
             }
+            .environment(\.inPopout, true)
         }
-        .frame(width: 340)
-        .frame(maxHeight: 560)
-        .fixedSize(horizontal: false, vertical: true)
-        .lighthouseGlass(cornerRadius: 14)
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 4)
     }
 }
 
 struct DevelopPanel: View {
     @Bindable var model: EditorModel
+    @Binding var tool: EditorTool?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HistogramHost(model: model)
-                    .frame(height: 96)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.showClipping.toggle() }
-                    .help("Click to show or hide clipping")
-                    .padding(.horizontal, 16).padding(.top, 12)
-                InfoHost(model: model)
-                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
-                Divider()
-                ForEach(Develop.sections.filter { !EditorTool.sectionIDs.contains($0.id) }) { section in
-                    SectionView(section: section, model: model)
-                    Divider()
+        VStack(alignment: .leading, spacing: 0) {
+            // the histogram stays in view, whatever is below it
+            HistogramHost(model: model)
+                .frame(height: 96)
+                .contentShape(Rectangle())
+                .onTapGesture { model.showClipping.toggle() }
+                .help("Click to show or hide clipping")
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+            if let tool {
+                ToolPane(tool: tool, model: model, onClose: { self.tool = nil })
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        InfoHost(model: model)
+                            .padding(.horizontal, 16).padding(.bottom, 10)
+                        Divider()
+                        ForEach(Develop.sections.filter { !EditorTool.sectionIDs.contains($0.id) }) { section in
+                            SectionView(section: section, model: model)
+                            Divider()
+                        }
+                    }
                 }
             }
         }
@@ -399,30 +402,34 @@ struct LocalSection: View {
 
     @Environment(\.inPopout) private var inPopout
 
+    private func group(_ title: String, _ buttons: [(label: String, name: String, tip: String, act: () -> Void)]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
+                ForEach(buttons, id: \.name) { b in
+                    Button(action: b.act) { Text(b.label).lineLimit(1).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).font(.callout).help(b.tip).accessibilityLabel(b.name)
+                }
+            }
+        }
+    }
+
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    GridRow {
-                        Button("Add linear gradient") { model.addLocal(.gradient) }
-                        Button("Add radial") { model.addLocal(.ellipse) }
-                    }
-                    GridRow {
-                        Button("Add luminance range") { model.addLocal(.luminance) }
-                        Button("Add color range") { model.addLocal(.color) }
-                    }
-                    GridRow {
-                        Button("Add brush") { model.addLocal(.brush) }
-                        Button("Select subject") { model.startSubject() }
-                            .help("Click the subject and Lighthouse outlines it (runs on this computer)")
-                    }
-                    GridRow {
-                        Button("Select sky") { model.startSubject("sky") }
-                            .help("Lighthouse finds the sky and outlines it (runs on this computer)")
-                        Button("Select background") { model.startSubject("background") }
-                            .help("Click the subject; the adjustment applies to everything else")
-                    }
-                }
-                .buttonStyle(.bordered).font(.callout)
+                group("Find for me", [
+                    ("Subject", "Select subject", "Click the subject and Lighthouse outlines it (runs on this computer)", { model.startSubject() }),
+                    ("Sky", "Select sky", "Lighthouse finds the sky and outlines it (runs on this computer)", { model.startSubject("sky") }),
+                    ("Background", "Select background", "Click the subject; the adjustment applies to everything else", { model.startSubject("background") }),
+                ])
+                group("Draw", [
+                    ("Linear gradient", "Add linear gradient", "Add a mask: linear gradient", { model.addLocal(.gradient) }),
+                    ("Radial", "Add radial", "Add a mask: radial", { model.addLocal(.ellipse) }),
+                    ("Brush", "Add brush", "Add a mask: brush", { model.addLocal(.brush) }),
+                ])
+                group("By range", [
+                    ("Luminance range", "Add luminance range", "Add a mask: a range of brightness", { model.addLocal(.luminance) }),
+                    ("Color range", "Add color range", "Add a mask: a range of colors", { model.addLocal(.color) }),
+                ])
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
             }
             .padding(.top, 8).padding(.bottom, 14)
@@ -600,8 +607,30 @@ struct CurveSection: View {
                 GeometryReader { geo in
                     let w = geo.size.width, h = geo.size.height
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                        RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.13))
                         Canvas { ctx, size in
+                            if let hist = model.histogram {
+                                let all: [(Int, [Int], Color)] = [(1, hist.red, .red), (2, hist.green, .green), (3, hist.blue, .blue)]
+                                let shown = all.filter { model.channel == 0 || model.channel == $0.0 }
+                                let peak = Double(max(shown.map { $0.1[1..<255].max() ?? 0 }.max() ?? 0, 1))
+                                for (_, counts, color) in shown {
+                                    var area = Path()
+                                    area.move(to: CGPoint(x: 0, y: size.height))
+                                    for (i, c) in counts.enumerated() {
+                                        area.addLine(to: CGPoint(x: Double(i) * size.width / 255, y: size.height - min(1, Double(c) / peak) * (size.height - 4)))
+                                    }
+                                    area.addLine(to: CGPoint(x: size.width, y: size.height))
+                                    area.closeSubpath()
+                                    ctx.fill(area, with: .color(color.opacity(0.25)))
+                                }
+                            }
+                            var quarters = Path()
+                            for i in 1..<4 {
+                                let x = size.width * CGFloat(i) / 4, y = size.height * CGFloat(i) / 4
+                                quarters.move(to: CGPoint(x: x, y: 0)); quarters.addLine(to: CGPoint(x: x, y: size.height))
+                                quarters.move(to: CGPoint(x: 0, y: y)); quarters.addLine(to: CGPoint(x: size.width, y: y))
+                            }
+                            ctx.stroke(quarters, with: .color(.white.opacity(0.12)), lineWidth: 1)
                             var diagonal = Path()
                             diagonal.move(to: CGPoint(x: 0, y: size.height)); diagonal.addLine(to: CGPoint(x: size.width, y: 0))
                             ctx.stroke(diagonal, with: .color(.white.opacity(0.25)), lineWidth: 1)
@@ -692,12 +721,12 @@ struct SpotSection: View {
 
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Toggle("Place spots on the photo", isOn: $model.placingSpots).toggleStyle(.button).font(.callout)
+                Toggle(isOn: $model.placingSpots) { Text("Place spots on the photo").frame(maxWidth: .infinity) }.toggleStyle(.button).font(.callout)
                     .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
-                Button("Fix Red or Pet Eye") { model.startEyeFix() }.help("Click the glowing pupil. Spot size sets how big an area is fixed")
+                Button { model.startEyeFix() } label: { Text("Fix red or pet eye").frame(maxWidth: .infinity) }.font(.callout).help("Click the glowing pupil. Spot size sets how big an area is fixed")
                 Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
                     .help("Shows edges only, white on black, so faint sensor spots stand out")
-                Button("AI Remove…") { model.placingSpots = false; model.startSubject("remove") }
+                Button { model.placingSpots = false; model.startSubject("remove") } label: { Text("AI Remove…").frame(maxWidth: .infinity) }
                     .font(.callout).help("Click an object and Lighthouse heals over it (runs on this computer)")
                 Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in model.spotSet.algo = v })) {
                     Text("Heal").tag("heal")

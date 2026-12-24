@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let dir = o0.driveDir { Drive.start(dir) }
         if let path = LibraryModel.shared.options.screenshot {
             let o = LibraryModel.shared.options
             // when driving, the library model takes the picture as soon as it has finished

@@ -50,24 +50,26 @@ struct EditorView: View {
         .background(.regularMaterial, in: Capsule())
     }
 
+    /// What the app has to say, over the bottom of the photo: in the toolbar it pushed the tools out of sight.
+    private var statusNote: some View {
+        Text(model.status).font(.callout).multilineTextAlignment(.center).lineLimit(3)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .lighthouseToast(cornerRadius: 14).frame(maxWidth: 480).allowsHitTesting(false)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if model.cropping { CropBar(model: model).padding(.vertical, 8) }     // above the photo, not over it
             ZStack(alignment: .bottom) {
                 canvas
-                if let tool {
-                    ToolPopout(tool: tool, model: model, onClose: { self.tool = nil })
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(14)
-                        .transition(.opacity)
-                }
                 if !model.cropping {
                     VStack(spacing: 8) {
+                        if !model.status.isEmpty { statusNote }
                         if !model.amountEnds.isEmpty { amountBar }
                         RatingBar(photo: photo)
                     }
                     .padding(.bottom, 14)
-                }
+                } else if !model.status.isEmpty { statusNote.padding(.bottom, 14) }
             }
             Filmstrip(current: photo, onOpen: onOpen)
         }
@@ -78,7 +80,7 @@ struct EditorView: View {
         .focused($focused)
         .onKeyPress(phases: [.down, .repeat]) { press in handleKey(press) }
         .inspector(isPresented: $showPanel) {
-            DevelopPanel(model: model).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
+            DevelopPanel(model: model, tool: $tool).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
         .toolbar { toolbar }
         .alert("Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
@@ -102,7 +104,12 @@ struct EditorView: View {
             await model.load()
             focused = true
         }
-        .onChange(of: tool) { _, t in if t != .heal { model.placingSpots = false } }
+        .onChange(of: tool, initial: true) { _, t in
+            model.placingSpots = t == .heal          // opened to place spots: ready for the first click
+            model.masking = t == .masks
+            if t == .masks { model.beginMasking() }
+            if t != nil { showPanel = true; model.cropping = false }
+        }
         .onChange(of: model.cropping) { _, on in if on { tool = nil } }
         .onAppear { library.opened = photo }
         .onDisappear { Task { await model.commit() }; if library.activeEditor === model { library.activeEditor = nil } }   // an edit still waiting is not lost
@@ -188,9 +195,6 @@ struct EditorView: View {
             Button { onClose() } label: { Label("Library", systemImage: "chevron.left") }
                 .help("Back to the library (Esc)")
         }
-        ToolbarItem {
-            Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
         ToolbarItemGroup {
             Button { model.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .disabled(model.undoCount == 0).help("Undo the last edit (⌘Z)")
@@ -198,7 +202,6 @@ struct EditorView: View {
                 .disabled(model.redoCount == 0).help("Redo (⇧⌘Z)")
             HistoryButton(model: model)
         }
-        ToolbarItem { QRButton() }
         ToolbarItemGroup {
             Toggle(isOn: $model.showBefore) { Label(model.showBefore ? "After" : "Before", systemImage: "rectangle.lefthalf.inset.filled") }
                 .help("Show the original (\\)")
@@ -232,7 +235,7 @@ struct EditorView: View {
             Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
                 .help("Crop and straighten (C)")
             Toggle(isOn: $model.pickingWhite) { Label("White Balance Eyedropper", systemImage: "eyedropper") }
-                .help("Click something that should be grey or white (W)")
+                .help("Click something that should be gray or white (W)")
             Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
                 .help("Set the tone sliders to recommended values for this photo (⌘U)")
                 .keyboardShortcut("u", modifiers: .command)
@@ -268,6 +271,7 @@ struct EditorView: View {
             Button { showPanel.toggle() } label: { Label("Develop Panel", systemImage: "sidebar.trailing") }
                 .help("Show or hide the develop panel")
         }
+        ToolbarItem { QRButton() }
     }
 }
 
@@ -296,7 +300,7 @@ struct EditorCanvas: View {
 
     var body: some View {
         ZStack {
-            Color(nsColor: .underPageBackgroundColor)
+            Color(white: 0.235)       // neutral: a light or colored surround changes how the photo looks
             if model.displayedAspect.width > 0 {
                 if model.zoom100, let img = model.displayed { zoomed(img) } else if !model.zoom100 { fitted }
             }

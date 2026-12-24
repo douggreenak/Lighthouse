@@ -95,7 +95,7 @@ struct CropBar: View {
     @Bindable var model: EditorModel
     private let angle = Develop.param("ashift.rotation")!
 
-    var body: some View {
+    private var shape: some View {
         HStack(spacing: 14) {
             Menu {
                 ForEach(EditorModel.cropShapes, id: \.0) { s in
@@ -110,19 +110,39 @@ struct CropBar: View {
             Button { model.nextCropGuide() } label: { Image(systemName: "grid") }
                 .buttonStyle(.borderless).help("Thirds, golden ratio, diagonals, grid or nothing (O)")
                 .accessibilityLabel("Crop guides")
-            Toggle("Level", isOn: $model.leveling).toggleStyle(.button)
+            Toggle("Level", isOn: $model.leveling).toggleStyle(.button).fixedSize()
                 .help("Draw a line along the horizon or an upright edge and the photo is straightened to it")
-            Button("Auto Level") { Task { await model.autoLevel() } }.help("Straighten the photo from the lines in it")
-            Divider().frame(height: 22)
-            DevSlider(param: angle, model: model).frame(width: 230)
-            Text(model.cropSizeText).monospacedDigit().foregroundStyle(.secondary)
+            Button("Auto Level") { Task { await model.autoLevel() } }.fixedSize().help("Straighten the photo from the lines in it")
+        }
+    }
+
+    private var ends: some View {
+        HStack(spacing: 14) {
+            Text(model.cropSizeText).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 .help("The size of the cropped photo in pixels")
-            Divider().frame(height: 22)
-            Button("Reset") { model.resetCrop() }.buttonStyle(.borderless)
+            Button("Reset") { model.resetCrop() }.buttonStyle(.borderless).fixedSize()
                 .help("Put the whole photo back and straighten it")
-            Button("Done") { model.cropping = false }
+            Button("Done") { model.cropping = false }.fixedSize()
                 .keyboardShortcut(.return, modifiers: [])
                 .help("Apply the crop (Return)")
+        }
+    }
+
+    var body: some View {
+        // one row where it fits, else the angle below: a bar wider than the photo pushed the whole window out of shape
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                shape
+                Divider().frame(height: 22)
+                DevSlider(param: angle, model: model).frame(width: 230)
+                Divider().frame(height: 22)
+                ends
+            }
+            VStack(spacing: 6) {
+                HStack(spacing: 14) { shape; Spacer(minLength: 0); ends }
+                DevSlider(param: angle, model: model)
+            }
+            .frame(minWidth: 480, idealWidth: 560, maxWidth: 640)
         }
         .font(.callout)
         .padding(.horizontal, 16).padding(.vertical, 8)

@@ -23,6 +23,7 @@ public struct LaunchOptions: Equatable, Sendable {
     /// Screen Recording permission, which macOS will not give to a process started over SSH).
     public var screenshot: String?
     public var screenshotDelay = 6.0
+    public var driveDir: String?         // for UI tests, see Drive.swift
     /// Driving, for screenshots and tests of a real engine without a person at the keyboard; each runs in this order.
     public var importLightroom: String?     // a folder of XMP sidecars, or a .lrcat catalog
     public var cull: String?                // rating keys typed on the first photo, such as "3x7"
@@ -66,6 +67,7 @@ public struct LaunchOptions: Equatable, Sendable {
             else if let v = value(a, "--project") { o.project = URL(fileURLWithPath: (v as NSString).expandingTildeInPath) }
             else if let v = value(a, "--import-dir") { o.importDir = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--screenshot") { o.screenshot = (v as NSString).expandingTildeInPath }
+            else if let v = value(a, "--drive") { o.driveDir = v }
             else if let v = value(a, "--screenshot-delay") { o.screenshotDelay = Double(v) ?? o.screenshotDelay }
             else if let v = value(a, "--import-lightroom") { o.importLightroom = (v as NSString).expandingTildeInPath }
             else if let v = value(a, "--cull") { o.cull = v }

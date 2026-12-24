@@ -29,6 +29,8 @@ struct ContentView: View {
     @State private var presetRequest: PresetRequest?
     @State private var resetTargets: [Photo]?
     @State private var gridWidth: CGFloat = 900
+    @State private var sidebarShown = NavigationSplitViewVisibility.all
+    @State private var foldedForEditor = false
     @FocusState private var gridFocused: Bool
 
     var body: some View {
@@ -45,7 +47,7 @@ struct ContentView: View {
                     Button("Quit") { NSApp.terminate(nil) }
                 }
             } else {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $sidebarShown) {
                     sidebar
                 } detail: {
                     // the open photo with its filmstrip (inside the editor), or the library grid
@@ -77,6 +79,16 @@ struct ContentView: View {
             return !urls.isEmpty
         }, isTargeted: { dropping = $0 })
         .overlay { if dropping { dropHint } }
+        .onChange(of: library.opened == nil, initial: true) { _, inLibrary in
+            // in a smaller window the folders step aside while editing: the photo needs the room
+            if !inLibrary, sidebarShown != .detailOnly, (NSApp.mainWindow ?? NSApp.windows.first)?.frame.width ?? 2000 < 1500 {
+                foldedForEditor = true
+                sidebarShown = .detailOnly
+            } else if inLibrary, foldedForEditor {
+                foldedForEditor = false
+                sidebarShown = .all
+            }
+        }
         .modifier(LibrarySheets(ingesting: $ingesting, ingestSource: $ingestSource, exportRequest: $exportRequest))
         .sheet(item: $presetRequest) { req in
             VStack(spacing: 0) {
