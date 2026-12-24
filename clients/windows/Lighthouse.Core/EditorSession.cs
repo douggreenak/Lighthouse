@@ -51,6 +51,9 @@ public sealed class EditorSession
     /// <summary>Ask the engine for PNG previews (exact pixels, for the clipping overlay) instead of faster JPEG ones.</summary>
     public bool Lossless { get; set; }
     public SpotSet Spots { get; private set; } = new();
+    /// <summary>Show previews as fine detail alone, so sensor dust stands out.</summary>
+    public bool ShowDust { get; set; }
+    public void Redraw() => RequestPreview();
     /// <summary>The combined curve, then red, green and blue; <see cref="Curve"/> is the one on screen.</summary>
     public ToneCurve[] Curves { get; private set; } = [new(), new(), new(), new()];
     public int Channel { get; set; }
@@ -717,11 +720,13 @@ public sealed class EditorSession
         ToolResult res;
         try
         {
-            res = await _engine.CallAsync("preview", new()
+            var args = new JsonObject
             {
                 ["imgid"] = ImgId, ["size"] = size, ["stack"] = FullStack(),
                 ["format"] = Lossless ? "png" : "jpeg",   // a JPEG is several times faster to make; clipping paint needs exact pixels
-            });
+            };
+            if (ShowDust) args["show_dust"] = true;
+            res = await _engine.CallAsync("preview", args);
         }
         catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }
         if (res.Cancelled || seq < _shown) return;     // a newer request is on its way or already shown

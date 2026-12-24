@@ -9,3 +9,8 @@ Press *Heal*.
 **AI Remove** heals over a larger object you outline or click: it picks where to copy from for you. The result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
 
 *Remove all spots* clears them.
+
+## Finding dust
+
+Turn on **Make dust easy to see** to draw only the edges of the photo, white on black. Sensor spots in a smooth sky
+show as small white dots. Place spots as usual, then turn it off again; it changes nothing about the photo.

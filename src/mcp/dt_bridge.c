@@ -3383,6 +3383,49 @@ void dt_bridge_preview_sweep(void)
 static int _preview_jpeg_quality = 90;
 void dt_bridge_preview_set_jpeg_quality(int q) { _preview_jpeg_quality = CLAMP(q, 1, 100); }
 
+// draw the next preview as its fine detail alone, so sensor dust stands out
+static gboolean _preview_dust = FALSE;
+void dt_bridge_preview_set_dust(const gboolean on) { _preview_dust = on; }
+
+// white where a pixel differs from its surroundings, black where the picture is even
+static void _dust_view(cairo_surface_t *surf)
+{
+  cairo_surface_flush(surf);
+  uint8_t *data = cairo_image_surface_get_data(surf);
+  const int w = cairo_image_surface_get_width(surf), h = cairo_image_surface_get_height(surf);
+  const int stride = cairo_image_surface_get_stride(surf);
+  const int r = MAX(MAX(w, h) / 200, 2);
+  // sum[y][x] is the total gray above and left of (x, y); 8192^2 * 255 needs 64 bits
+  uint64_t *sum = g_try_new0(uint64_t, (size_t)(w + 1) * (h + 1));
+  if(!sum) return;
+  for(int y = 0; y < h; y++)
+  {
+    uint64_t row = 0;
+    for(int x = 0; x < w; x++)
+    {
+      const uint8_t *p = data + (size_t)y * stride + 4 * x;
+      row += (p[0] + 2 * p[1] + p[2]) / 4;
+      sum[(size_t)(y + 1) * (w + 1) + x + 1] = sum[(size_t)y * (w + 1) + x + 1] + row;
+    }
+  }
+  for(int y = 0; y < h; y++)
+  {
+    const size_t y0 = MAX(y - r, 0), y1 = MIN(y + r + 1, h);
+    for(int x = 0; x < w; x++)
+    {
+      const size_t x0 = MAX(x - r, 0), x1 = MIN(x + r + 1, w);
+      const uint64_t total = sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1]
+                             - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0];
+      uint8_t *p = data + (size_t)y * stride + 4 * x;
+      const int gray = (p[0] + 2 * p[1] + p[2]) / 4;
+      const int mean = (int)(total / ((x1 - x0) * (y1 - y0)));
+      p[0] = p[1] = p[2] = MIN(abs(gray - mean) * 12, 255);
+    }
+  }
+  g_free(sum);
+  cairo_surface_mark_dirty(surf);
+}
+
 static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                              uint8_t **png_out, size_t *png_len, char **err);
 
@@ -3485,6 +3528,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
     g_atomic_int_set(&_live_stopped, 1);
     return FALSE;
   }
+  if(_preview_dust) _dust_view(surf);
   gboolean ok = FALSE;
   if(jpeg)
   {

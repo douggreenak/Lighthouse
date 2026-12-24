@@ -674,6 +674,8 @@ struct SpotSection: View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Place spots on the photo", isOn: $model.placingSpots).toggleStyle(.button).font(.callout)
                     .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
+                Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
+                    .help("Shows edges only, white on black, so faint sensor spots stand out")
                 Button("AI Remove…") { model.placingSpots = false; model.startSubject("remove") }
                     .font(.callout).help("Click an object and Lighthouse heals over it (runs on this computer)")
                 Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in model.spotSet.algo = v })) {

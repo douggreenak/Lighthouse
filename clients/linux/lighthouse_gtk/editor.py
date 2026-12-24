@@ -361,6 +361,7 @@ class EditorPage(Gtk.Box):
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start)
+        self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: self.mask_btn.set_active(True)
         self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
                         ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
@@ -1361,7 +1362,8 @@ class EditorPage(Gtk.Box):
             del self._req_info[old]
         # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
         fmt = "png" if self.clip_btn.get_active() else "jpeg"
-        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack)
+        dust = {"show_dust": True} if self.spot_panel.dust.get_active() else {}
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack, **dust)
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
 
     def _shown_stack(self):
@@ -1447,7 +1449,7 @@ class EditorPage(Gtk.Box):
             self._update_histogram(res.image_bytes)
             self._last_png = res.image_bytes
             self._show_preview()
-            if info and seq == self._seq and not self.zoomed and not self.clip_btn.get_active() and info[1] == self.fit_size():
+            if info and seq == self._seq and not self.zoomed and not self.clip_btn.get_active() and not self.spot_panel.dust.get_active() and info[1] == self.fit_size():
                 self._keep_look(info[2], info[1], res.image_bytes)      # the next session opens this photo at once
                 self.window.keep_preview(self.photo, res.image_bytes)   # and so does going back to it now
         if seq == self._seq:

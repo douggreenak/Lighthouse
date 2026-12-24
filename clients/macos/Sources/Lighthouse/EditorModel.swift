@@ -178,6 +178,7 @@ final class EditorModel {
     }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var spotSet = SpotSet()                // spot removal: heal and clone circles
+    var showDust = false { didSet { requestPreview() } }     // previews show fine detail alone, so sensor dust stands out
     var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
@@ -935,7 +936,7 @@ final class EditorModel {
                 }
             }
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 98, "stack": stack]) }
+            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 98, "stack": stack, "show_dust": showDust]) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription
@@ -973,7 +974,7 @@ final class EditorModel {
                 if !status.isEmpty { status = "" }
                 lastData = data
                 if draft { return }              // the histogram and clipping wait for the full-size picture
-                library.seenPictures.setObject(img, forKey: photo.id as NSNumber)
+                if !showDust { library.seenPictures.setObject(img, forKey: photo.id as NSNumber) }
                 histogram = await Task.detached { Histogram.from(imageData: data) }.value
                 if showClipping { await updateClipping() }
             } else {

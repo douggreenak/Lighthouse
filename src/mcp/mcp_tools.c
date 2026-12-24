@@ -339,6 +339,7 @@ static JsonNode *_tool_preview(JsonObject *args)
   const gboolean jpeg = !g_strcmp0(fmt, "jpeg");
   if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
   dt_bridge_preview_set_jpeg_quality(_arg_int(args, "quality", 95));
+  dt_bridge_preview_set_dust(_arg_bool(args, "show_dust", FALSE));
   if(!dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, 8192), stack, jpeg, &png, &len,
                             &err))
   {

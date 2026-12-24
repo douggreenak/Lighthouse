@@ -94,6 +94,8 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
     the longest side in pixels */
 /** JPEG quality (1-100, default 90) of the next preview asked for as a JPEG; 95 and up also keeps every color sample */
 void dt_bridge_preview_set_jpeg_quality(int q);
+/** Show the next preview as its fine detail alone, to find sensor dust. */
+void dt_bridge_preview_set_dust(gboolean on);
 
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);

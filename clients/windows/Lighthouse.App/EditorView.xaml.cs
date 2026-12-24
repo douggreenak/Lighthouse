@@ -772,6 +772,10 @@ public sealed partial class EditorView : UserControl
             modes.Children.Add(rb);
         }
         inner.Children.Add(modes);
+        var dust = new CheckBox { Content = "Make dust easy to see" };
+        ToolTipService.SetToolTip(dust, "Shows edges only, white on black, so faint sensor spots stand out");
+        dust.Click += (_, _) => { _session.ShowDust = dust.IsChecked == true; _session.Redraw(); };
+        inner.Children.Add(dust);
         var aiRemove = new Button { Content = "AI Remove…" };
         ToolTipService.SetToolTip(aiRemove, "Click an object and Lighthouse heals over it (runs on this computer)");
         aiRemove.Click += async (_, _) => { _spotTool.IsChecked = false; await StartSubject("remove"); };

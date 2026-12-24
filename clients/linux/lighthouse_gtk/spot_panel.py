@@ -14,6 +14,7 @@ class SpotPanel(Gtk.Box):
     def __init__(self, changed, toggled=None, ai_remove=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
+        self.on_dust = lambda: None      # the picture needs drawing again, nothing was edited
         self.on_toggled = toggled or (lambda: None)
         self.spots = spots_mod.SpotSet()
         self.place = Gtk.ToggleButton(label="Place spots on the photo", css_classes=["flat"],
@@ -28,6 +29,10 @@ class SpotPanel(Gtk.Box):
                                ["Click an object on the photo to remove it"])
             ai.connect("clicked", lambda _b: (self.place.set_active(False), ai_remove("remove")))
             self.append(ai)
+        self.dust = Gtk.ToggleButton(label="Make dust easy to see", css_classes=["flat"],
+                                     tooltip_text="Shows edges only, white on black, so faint sensor spots stand out")
+        self.dust.connect("toggled", lambda _b: self.on_dust())
+        self.append(self.dust)
         modes = Gtk.Box(spacing=8)
         first = None
         for algo, label in spots_mod.ALGOS:
