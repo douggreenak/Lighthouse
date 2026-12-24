@@ -10,12 +10,14 @@ public struct IngestOptions: Equatable {
     public var rename = IngestOptions.defaultRename
     public var style = ""
     public var keywords = ""
+    public var paths: [String]?      // photos picked by hand; nil takes everything in the folder
 
     public init() {}
 
     /// The `ingest_images` arguments; keywords are comma separated.
     public func arguments() -> [String: Any] {
-        var args: [String: Any] = ["folder": source, "recursive": true, "destination": destination]
+        var args: [String: Any] = ["destination": destination]
+        if let paths { args["paths"] = paths } else { args["folder"] = source; args["recursive"] = true }
         let r = rename.trimmingCharacters(in: .whitespaces)
         if !r.isEmpty { args["rename"] = r }
         if !backup.isEmpty { args["backup"] = backup }

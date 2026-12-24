@@ -3,9 +3,10 @@
 DEFAULT_RENAME = "{date}/{date}_{seq}_{name}.{ext}"
 
 
-def ingest_args(source, destination, rename, backup, style, keywords):
+def ingest_args(source, destination, rename, backup, style, keywords, paths=None):
     """The ingest_images arguments for what the dialog holds; keywords are comma separated."""
-    args = {"folder": source, "recursive": True, "destination": destination}
+    args = {"paths": list(paths)} if paths else {"folder": source, "recursive": True}
+    args["destination"] = destination
     if rename.strip():
         args["rename"] = rename.strip()
     if backup:

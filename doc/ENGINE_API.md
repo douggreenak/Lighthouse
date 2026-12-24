@@ -298,6 +298,24 @@ How far the picture, with the stack applied, is from level, judged by its near-l
 | `imgid` | integer | yes |  |
 | `stack` | array of object | no | as for preview |
 
+### `source_thumbnail`
+
+The small picture inside a file that is not in the library, upright, as a JPEG.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes |  |
+| `size` | integer | no | longest side, default 240 |
+
+### `source_files`
+
+List the photos on a card or folder without importing them: path, and in_library when a photo of that name and capture time is already there.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string | yes |  |
+| `recursive` | boolean | no | descend into subfolders, default true |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

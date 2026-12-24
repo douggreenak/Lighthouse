@@ -35,3 +35,8 @@ See [Moving from Lightroom](lightroom.html) for catalogs, sidecars and presets.
 
 When importing from a card, a file with the same name and capture time as a photo already in the library is not
 copied again. The message after the import says how many were skipped.
+
+## Choosing which photos
+
+In **Import with options**, after choosing where to copy from, **Choose photos** shows what is there. Photos already in
+your library are dimmed and unticked. Untick any you do not want, then import.

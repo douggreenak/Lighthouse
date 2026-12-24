@@ -9,9 +9,13 @@ public static class Ingest
     public const string DefaultRename = "{date}/{date}_{seq}_{name}.{ext}";
 
     /// <summary>The ingest_images arguments; keywords are comma separated.</summary>
-    public static JsonObject Arguments(string source, string destination, string rename, string backup, string style, string keywords)
+    public static JsonObject Arguments(string source, string destination, string rename, string backup, string style, string keywords,
+                                       IReadOnlyList<string>? paths = null)
     {
-        var args = new JsonObject { ["folder"] = source, ["recursive"] = true, ["destination"] = destination };
+        // the photos picked by hand, else everything in the folder
+        var args = paths is null
+            ? new JsonObject { ["folder"] = source, ["recursive"] = true, ["destination"] = destination }
+            : new JsonObject { ["paths"] = new JsonArray(paths.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()), ["destination"] = destination };
         if (rename.Trim().Length > 0) args["rename"] = rename.Trim();
         if (backup.Length > 0) args["backup"] = backup;
         if (style.Length > 0) args["style"] = style;

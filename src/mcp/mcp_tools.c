@@ -519,6 +519,31 @@ static JsonNode *_tool_set_location(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_source_files(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_source_files_json(_arg_string(args, "folder"), _arg_bool(args, "recursive", TRUE), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_source_thumbnail(JsonObject *args)
+{
+  const char *path = _arg_string(args, "path");
+  if(!path) return _text_result("source_thumbnail: path is required", TRUE);
+  uint8_t *jpg = NULL;
+  size_t len = 0;
+  char *err = NULL;
+  if(!dt_bridge_source_thumbnail(path, _arg_int(args, "size", 240), &jpg, &len, &err))
+  {
+    JsonNode *r = _text_result(err ? err : "source_thumbnail failed", TRUE);
+    g_free(err);
+    return r;
+  }
+  JsonNode *r = _image_result(jpg, len, "image/jpeg");
+  g_free(jpg);
+  return r;
+}
+
 static JsonNode *_tool_detect_level(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
@@ -1064,6 +1089,8 @@ static const mcp_handler_t _handlers[] = {
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },
   { "detect_level",     _tool_detect_level },
+  { "source_files",     _tool_source_files },
+  { "source_thumbnail", _tool_source_thumbnail },
   { "get_metadata",     _tool_get_metadata },
   { "get_conf",         _tool_get_conf },
   { "list_conf",        _tool_list_conf },

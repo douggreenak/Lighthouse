@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.70
 
+- Import: Choose photos shows what is on the card, so you can tick the ones to bring in.
 - Crop: Auto level straightens a tilted horizon or upright in one click.
 - Keywords and collections: right-click one in the sidebar to rename or delete it.
 

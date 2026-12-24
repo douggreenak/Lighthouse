@@ -7,6 +7,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 import os  # noqa: E402
 
+from .pick_photos import PickPhotos  # noqa: E402
 from .ingest_args import DEFAULT_RENAME, ingest_args, rename_problem, summary  # noqa: E402
 from .ingest_presets import IngestPresets  # noqa: E402
 
@@ -43,6 +44,13 @@ class IngestDialog(Adw.Dialog):
             row.connect("activated", lambda _r, k=key: self._pick(k))
             self.rows[key] = row
             group.add(row)
+            if key == "source":
+                self.chosen = None        # None: every photo there that is not in the library yet
+                self.photos_row = Adw.ActionRow(title="Photos", subtitle="Everything new")
+                choose = Gtk.Button(label="Choose photos\u2026", valign=Gtk.Align.CENTER)
+                choose.connect("clicked", lambda _b: self._choose_photos())
+                self.photos_row.add_suffix(choose)
+                group.add(self.photos_row)
         self.rename = Adw.EntryRow(title="Rename as ({name} {ext} {seq} {date} {year} {month} {day})", text=DEFAULT_RENAME)
         self.keywords = Adw.EntryRow(title="Keywords (comma separated)")
         self.style = Adw.ComboRow(title="Develop preset", model=Gtk.StringList.new(["None"]))
@@ -142,6 +150,18 @@ class IngestDialog(Adw.Dialog):
         """Start with the folder to copy from filled in (a card that was just inserted)."""
         self.paths["source"] = folder
         self.rows["source"].set_subtitle(folder)
+        self._chose(None)
+
+    def _chose(self, paths):
+        self.chosen = paths
+        self.photos_row.set_subtitle("Everything new" if paths is None
+                                     else "%d chosen" % len(paths))
+
+    def _choose_photos(self):
+        if not self.paths["source"]:
+            self.window.toast("Choose where to copy from first")
+            return
+        PickPhotos(self.window.engine, self.paths["source"], self._chose, self.chosen).present(self)
 
     def _pick(self, key):
         dlg = Gtk.FileDialog(title=self.rows[key].get_title())
@@ -153,13 +173,15 @@ class IngestDialog(Adw.Dialog):
                 return
             self.paths[key] = path
             self.rows[key].set_subtitle(path)
+            if key == "source":
+                self._chose(None)
         dlg.select_folder(self.window, None, done)
 
     def args(self):
         sel = self.style.get_selected()
         style = self.styles[sel - 1] if sel > 0 and sel - 1 < len(self.styles) else ""
         return ingest_args(self.paths["source"], self.paths["destination"], self.rename.get_text(),
-                           self.paths["backup"], style, self.keywords.get_text())
+                           self.paths["backup"], style, self.keywords.get_text(), self.chosen)
 
     def _go(self, _btn):
         if not self.paths["source"] or not self.paths["destination"]:

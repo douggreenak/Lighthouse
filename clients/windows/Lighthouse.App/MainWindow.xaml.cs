@@ -1369,7 +1369,63 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(deleteButton, 3); presetRow.Children.Add(deleteButton);
         saveButton.VerticalAlignment = deleteButton.VerticalAlignment = VerticalAlignment.Bottom;
         panel.Children.Add(presetRow);
-        var sourceText = FolderRow("Copy from…", f => source = f);
+        // the photos themselves, to tick the ones wanted; shown inside this window, as only one dialog can be open
+        var choose = new Button { Content = "Choose photos…" };
+        var chosenText = new TextBlock { Text = "Everything new", VerticalAlignment = VerticalAlignment.Center };
+        var cards = new GridView { SelectionMode = ListViewSelectionMode.Multiple, Height = 300, Visibility = Visibility.Collapsed };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cards, "Photos to import");
+        var listing = 0;      // the latest listing; an older one stops reading pictures
+        void Forget() { listing++; cards.Items.Clear(); cards.Visibility = Visibility.Collapsed; chosenText.Text = "Everything new"; }
+        cards.SelectionChanged += (_, _) => chosenText.Text = $"{cards.SelectedItems.Count} chosen";
+        var sourceText = FolderRow("Copy from…", f => { source = f; Forget(); });
+        choose.Click += async (_, _) =>
+        {
+            if (source.Length == 0) { chosenText.Text = "Choose where to copy from first"; return; }
+            Forget();
+            var mine = listing;
+            chosenText.Text = "Reading…";
+            try
+            {
+                var r = await _engine.CallAsync("source_files", new() { ["folder"] = source, ["recursive"] = true });
+                if (r.IsError || mine != listing) { chosenText.Text = r.IsError ? r.Text : chosenText.Text; return; }
+                var pictures = new List<(string Path, Image Picture)>();
+                var fresh = new List<FrameworkElement>();
+                foreach (var f in r.Json as JsonArray ?? [])
+                {
+                    var path = f!["path"]!.GetValue<string>();
+                    var here = f["in_library"]?.GetValue<bool>() == true;
+                    var picture = new Image { Width = 120, Height = 90, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Opacity = here ? 0.45 : 1 };
+                    var item = new StackPanel { Width = 128, Spacing = 2, Tag = path };
+                    item.Children.Add(picture);
+                    item.Children.Add(new TextBlock { Text = Path.GetFileName(path) + (here ? " (in library)" : ""), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, Path.GetFileName(path) + (here ? ", already in library" : ""));
+                    cards.Items.Add(item);
+                    if (!here) fresh.Add(item);
+                    pictures.Add((path, picture));
+                }
+                cards.Visibility = Visibility.Visible;
+                foreach (var item in fresh) cards.SelectedItems.Add(item);
+                chosenText.Text = $"{cards.SelectedItems.Count} chosen";
+                foreach (var (path, picture) in pictures)
+                {
+                    if (mine != listing) return;
+                    var shot = await _engine.CallAsync("source_thumbnail", new() { ["path"] = path, ["size"] = 200 });
+                    if (shot.IsError || shot.ImageBytes is not { } bytes) continue;
+                    var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                    using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                    await stream.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(bytes));
+                    stream.Seek(0);
+                    await bmp.SetSourceAsync(stream);
+                    picture.Source = bmp;
+                }
+            }
+            catch (EngineException ex) { chosenText.Text = ex.Message; }
+        };
+        var chooseRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        chooseRow.Children.Add(choose);
+        chooseRow.Children.Add(chosenText);
+        panel.Children.Add(chooseRow);
+        panel.Children.Add(cards);
         if (cardFolder is not null) sourceText.Text = cardFolder;
         var destinationText = FolderRow("Copy to…", f => destination = f);
         var backupText = FolderRow("Second copy (optional)…", f => backup = f);
@@ -1416,13 +1472,18 @@ public sealed partial class MainWindow : Window
         if (saved.Last() is { Length: > 0 } last && presetNames.IndexOf(last) is > 0 and var lastAt) presetBox.SelectedIndex = lastAt;
         var dialog = new ContentDialog
         {
-            Title = "Import with options", Content = panel, PrimaryButtonText = "Import", CloseButtonText = "Cancel",
+            Title = "Import with options", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Import", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var answer = await dialog.ShowAsync();
+        var picked = cards.Visibility == Visibility.Visible
+            ? cards.SelectedItems.OfType<FrameworkElement>().Select(i => (string)i.Tag).ToList() : null;
+        listing++;
+        if (answer != ContentDialogResult.Primary) return;
+        if (picked is { Count: 0 }) { ShowToast("No photos were ticked.", InfoBarSeverity.Informational); return; }
         if (source.Length == 0 || destination.Length == 0) { ShowToast("Choose where to copy from and to.", InfoBarSeverity.Informational); return; }
         saved.Remember(presetBox.SelectedIndex > 0 ? presetNames[presetBox.SelectedIndex] : "");
-        var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text);
+        var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text, picked);
         BusyBegin();
         try
         {

@@ -58,6 +58,7 @@
 #include "develop/pixelpipe.h"
 #include "common/mipmap_cache.h"
 #include "imageio/imageio_common.h"
+#include "imageio/imageio_jpeg.h"
 #include "imageio/imageio_module.h"
 
 #include <cairo/cairo.h>
@@ -4599,6 +4600,101 @@ static gboolean _already_in_library(const char *path)
     g_free(name);
   }
   return found;
+}
+
+char *dt_bridge_source_files_json(const char *folder, const gboolean recursive, char **err)
+{
+  if(!folder || !*folder || !g_file_test(folder, G_FILE_TEST_IS_DIR))
+  {
+    _seterr(err, "source_files: 'folder' must be a folder that can be read");
+    return NULL;
+  }
+  GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+  _collect_folder(folder, recursive, files);
+  g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(guint i = 0; i < files->len; i++)
+  {
+    const char *path = g_ptr_array_index(files, i);
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "path");
+    json_builder_add_string_value(b, path);
+    json_builder_set_member_name(b, "in_library");
+    json_builder_add_boolean_value(b, _already_in_library(path));
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  g_ptr_array_free(files, TRUE);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+// the small picture a camera puts in its file, upright and no longer than `size`: what there is to show before import
+gboolean dt_bridge_source_thumbnail(const char *path, int size, uint8_t **out, size_t *out_len, char **err)
+{
+  uint8_t *rgba = NULL;
+  int32_t w = 0, h = 0;
+  dt_colorspaces_color_profile_type_t space;
+  if(dt_imageio_large_thumbnail(path, &rgba, &w, &h, &space))
+  {
+    // a JPEG without one is its own small picture
+    gchar *data = NULL;
+    gsize len = 0;
+    dt_imageio_jpeg_t jpg;
+    if(g_file_get_contents(path, &data, &len, NULL) && len > 3 && (uint8_t)data[0] == 0xff && (uint8_t)data[1] == 0xd8
+       && !dt_imageio_jpeg_decompress_header(data, len, &jpg))
+    {
+      rgba = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
+      if(rgba && !dt_imageio_jpeg_decompress(&jpg, rgba))
+        w = jpg.width, h = jpg.height;
+      else
+      {
+        dt_free_align(rgba);
+        rgba = NULL;
+      }
+    }
+    g_free(data);
+  }
+  if(!rgba || w < 1 || h < 1)
+  {
+    dt_free_align(rgba);
+    _seterr(err, "source_thumbnail: the file has no picture to show");
+    return FALSE;
+  }
+  dt_image_t probe;
+  dt_image_init(&probe);
+  const gboolean turned = !dt_exif_read(&probe, path);
+  const dt_image_orientation_t how = turned && probe.orientation > ORIENTATION_NONE ? probe.orientation : ORIENTATION_NONE;
+  // RGBA to cairo's native order
+  for(size_t i = 0; i < (size_t)w * h; i++)
+  {
+    const uint8_t r = rgba[4 * i];
+    rgba[4 * i] = rgba[4 * i + 2];
+    rgba[4 * i + 2] = r;
+  }
+  cairo_surface_t *full = cairo_image_surface_create_for_data(rgba, CAIRO_FORMAT_RGB24, w, h, 4 * w);
+  const double scale = MIN(1.0, (double)CLAMP(size, 32, 1024) / MAX(w, h));
+  const int sw = MAX((int)(w * scale), 1), sh = MAX((int)(h * scale), 1);
+  const gboolean swap = how & ORIENTATION_SWAP_XY;
+  cairo_surface_t *small = cairo_image_surface_create(CAIRO_FORMAT_RGB24, swap ? sh : sw, swap ? sw : sh);
+  cairo_t *cr = cairo_create(small);
+  // the orientation flags work on the stored picture: flip its axes, then swap them
+  cairo_matrix_t m;
+  cairo_matrix_init(&m, swap ? 0 : 1, swap ? 1 : 0, swap ? 1 : 0, swap ? 0 : 1, 0, 0);
+  cairo_transform(cr, &m);
+  cairo_translate(cr, how & ORIENTATION_FLIP_X ? sw : 0, how & ORIENTATION_FLIP_Y ? sh : 0);
+  cairo_scale(cr, how & ORIENTATION_FLIP_X ? -scale : scale, how & ORIENTATION_FLIP_Y ? -scale : scale);
+  cairo_set_source_surface(cr, full, 0, 0);
+  cairo_paint(cr);
+  cairo_destroy(cr);
+  cairo_surface_destroy(full);
+  dt_free_align(rgba);
+  const gboolean ok = _encode_jpeg(small, 80, out, out_len);
+  cairo_surface_destroy(small);
+  if(!ok) _seterr(err, "source_thumbnail: JPEG encoding failed");
+  return ok;
 }
 
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,

@@ -14,6 +14,51 @@ struct IngestSheet: View {
     @State private var chosen = ""                  // the preset in use, "" for none
     @State private var naming = false
     @State private var newName = ""
+    @State private var card: [CardPhoto] = []          // what the folder holds, once asked for
+    @State private var pictures: [String: NSImage] = [:]
+
+    private struct CardPhoto: Identifiable { let id: String; let inLibrary: Bool }
+
+    private var cardGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 8) {
+                ForEach(card) { p in
+                    let name = URL(fileURLWithPath: p.id).lastPathComponent
+                    Toggle(isOn: Binding(get: { options.paths?.contains(p.id) == true }, set: { on in
+                        var all = options.paths ?? []
+                        if on { all.append(p.id) } else { all.removeAll { $0 == p.id } }
+                        options.paths = all
+                    })) {
+                        VStack(spacing: 2) {
+                            Group {
+                                if let img = pictures[p.id] { Image(nsImage: img).resizable().aspectRatio(contentMode: .fit) }
+                                else { Color.secondary.opacity(0.15) }
+                            }
+                            .frame(width: 90, height: 68).opacity(p.inLibrary ? 0.45 : 1)
+                            Text(p.inLibrary ? name + " (in library)" : name).font(.caption2).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+            }
+        }
+        .frame(height: 260)
+        // read the pictures one at a time; closing the sheet cancels this
+        .task(id: card.first?.id) {
+            for p in card where pictures[p.id] == nil {
+                if Task.isCancelled { return }
+                if let r = try? await library.engine?.call("source_thumbnail", ["path": p.id, "size": 200]), !r.isError,
+                   let data = r.imageData, let img = NSImage(data: data) { pictures[p.id] = img }
+            }
+        }
+    }
+
+    private func listCard() async {
+        guard let r = try? await library.engine?.call("source_files", ["folder": options.source, "recursive": true]), !r.isError,
+              let files = (try? r.decodeJSON()) as? [[String: Any]] else { library.alert = "Could not read that folder"; return }
+        card = files.compactMap { f in (f["path"] as? String).map { CardPhoto(id: $0, inLibrary: f["in_library"] as? Bool ?? false) } }
+        options.paths = card.filter { !$0.inLibrary }.map(\.id)
+    }
 
     var body: some View {
         Form {
@@ -29,6 +74,13 @@ struct IngestSheet: View {
                 }.disabled(chosen.isEmpty)
             }
             folderRow("Copy from", \.source)
+            HStack {
+                Text("Photos")
+                Spacer()
+                Text(options.paths.map { "\($0.count) chosen" } ?? "Everything new").foregroundStyle(.secondary)
+                Button("Choose Photos…") { Task { await listCard() } }.disabled(options.source.isEmpty)
+            }
+            if !card.isEmpty { cardGrid }
             folderRow("Copy to", \.destination)
             folderRow("Second copy (optional)", \.backup)
             TextField("Rename as", text: $options.rename, prompt: Text(IngestOptions.defaultRename))
@@ -41,6 +93,7 @@ struct IngestSheet: View {
         }
         .formStyle(.grouped)
         .frame(width: 520)
+        .onChange(of: options.source) { card = []; pictures = [:]; options.paths = nil }
         .task {
             if let source, options.source.isEmpty { options.source = source }
             await library.loadPresets()
@@ -70,7 +123,7 @@ struct IngestSheet: View {
                     working = true
                     IngestPresetStore.shared.remember(chosen)
                     Task { await library.ingest(options); dismiss() }
-                }.disabled(working || options.source.isEmpty || options.destination.isEmpty)
+                }.disabled(working || options.source.isEmpty || options.destination.isEmpty || options.paths?.isEmpty == true)
             }
         }
     }
