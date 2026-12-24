@@ -201,6 +201,9 @@ char *dt_bridge_list_conf_json(const char *prefix);
     darktable auto-applies the first time it renders an undeveloped image */
 void dt_bridge_set_read_only(const gboolean on);
 
+/** a 16-bit TIFF of the photo as edited, beside the original and added to the library, for another app */
+char *dt_bridge_edit_copy_json(int imgid, char **err);
+
 /** set each photo's exposure so it comes out as bright as `ref`, going by shutter, aperture and ISO */
 char *dt_bridge_match_exposures_json(int ref, void *imgids_jsonarray, char **err);
 
@@ -261,6 +264,7 @@ typedef struct dt_bridge_export_options_t
 {
   gboolean strip_metadata;     // leave out location, camera, times and keywords
   gboolean remove_location;    // leave out only where it was taken
+  gboolean no_history;         // do not write the edits into the file: it is to be edited further
   const char *name_template;   // file names, as rename_images patterns
   const char *color_space;     // "srgb", "adobe_rgb", "p3", "prophoto"
   const char *sharpen_for;     // "screen", "matte", "glossy"

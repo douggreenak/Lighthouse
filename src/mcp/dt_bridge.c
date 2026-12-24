@@ -2582,6 +2582,39 @@ static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t *
 // cache file for an image at a size; the name carries a checksum of the
 // decoded history, so editing the image makes the old file unreachable. the
 // stored history hash is not used: a stack render does not refresh it
+// the time the photo's file was last written. a file changed by another program (edited in an image editor) has
+// its decoded pixels dropped, so that what is drawn next is what is in the file now
+static gint64 _file_revision(const int imgid)
+{
+  static GMutex lock;
+  static GHashTable *seen = NULL;
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  GStatBuf st;
+  if(g_stat(path, &st)) return 0;
+  const gint64 now = (gint64)st.st_mtime;
+  g_mutex_lock(&lock);
+  if(!seen) seen = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+  gint64 *was = g_hash_table_lookup(seen, GINT_TO_POINTER(imgid));
+  const gboolean changed = was && *was != now;
+  if(!was)
+  {
+    was = g_new(gint64, 1);
+    g_hash_table_insert(seen, GINT_TO_POINTER(imgid), was);
+  }
+  *was = now;
+  g_mutex_unlock(&lock);
+  if(changed)
+  {
+    // remove() only drops the small sizes: the decoded file itself has to go too
+    dt_mipmap_cache_remove((dt_imgid_t)imgid);
+    dt_mipmap_cache_evict_at_size((dt_imgid_t)imgid, DT_MIPMAP_F);
+    dt_mipmap_cache_evict_at_size((dt_imgid_t)imgid, DT_MIPMAP_FULL);
+  }
+  return now;
+}
+
 static char *_thumbnail_cache_file(int imgid, int size)
 {
   char *err = NULL;
@@ -2601,7 +2634,7 @@ static char *_thumbnail_cache_file(int imgid, int size)
       sqlite3_finalize(rs);
     }
   }
-  char *keyed = g_strdup_printf("%s#%d", history ? history : "", rev);
+  char *keyed = g_strdup_printf("%s#%d#%" G_GINT64_FORMAT, history ? history : "", rev, _file_revision(imgid));
   char *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA1, keyed, -1);
   g_free(keyed);
   g_free(history);
@@ -6819,6 +6852,85 @@ gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, cha
   return TRUE;
 }
 
+// -- edit in another app ------------------------------------------------------
+char *dt_bridge_edit_copy_json(int imgid, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot make a copy to edit");
+    return NULL;
+  }
+  if(!_require_image(imgid, "edit_copy", err)) return NULL;
+  char from[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, from, sizeof(from), &from_cache);
+  if(!g_file_test(from, G_FILE_TEST_IS_REGULAR))
+  {
+    _seterr(err, "the original file is not there");
+    return NULL;
+  }
+  char *dir = g_path_get_dirname(from), *leaf = g_path_get_basename(from);
+  char *dot = strrchr(leaf, '.');
+  if(dot) *dot = '\0';
+  char *path = NULL;
+  for(int n = 1; !path; n++)
+  {
+    char *name = n == 1 ? g_strdup_printf("%s-edit.tif", leaf) : g_strdup_printf("%s-edit-%d.tif", leaf, n);
+    path = g_build_filename(dir, name, NULL);
+    g_free(name);
+    if(g_file_test(path, G_FILE_TEST_EXISTS))
+    {
+      g_free(path);
+      path = NULL;
+    }
+  }
+  g_free(dir);
+  g_free(leaf);
+
+  const char *depth = "plugins/imageio/format/tiff/bpp";
+  const int was = dt_conf_get_int(depth);
+  dt_conf_set_int(depth, 16);
+  const dt_bridge_export_options_t options = { .color_space = "prophoto", .no_history = TRUE, .sequence = 1 };
+  dt_bridge_export_options(&options);
+  GPtrArray *written = g_ptr_array_new_with_free_func(g_free), *skipped = g_ptr_array_new_with_free_func(g_free);
+  const gboolean ok = dt_bridge_export_images(NULL, imgid, 0, 0, -1, path, NULL, NULL, "tiff", 0, FALSE, TRUE,
+                                              written, skipped, err);
+  const dt_bridge_export_options_t none = { 0 };
+  dt_bridge_export_options(&none);
+  dt_conf_set_int(depth, was);
+  g_ptr_array_free(written, TRUE);
+  g_ptr_array_free(skipped, TRUE);
+  if(!ok || !g_file_test(path, G_FILE_TEST_IS_REGULAR))
+  {
+    if(ok) _seterr(err, "could not write the copy; is the folder read-only?");
+    g_free(path);
+    return NULL;
+  }
+
+  JsonArray *paths = json_array_new();
+  json_array_add_string_element(paths, path);
+  char *imported = dt_bridge_import_images_json(paths, NULL, FALSE, err);
+  json_array_unref(paths);
+  if(!imported)
+  {
+    g_free(path);
+    return NULL;
+  }
+  g_free(imported);
+  const dt_imgid_t added = dt_image_get_id_full_path(path);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "imgid");
+  json_builder_add_int_value(b, added);
+  json_builder_set_member_name(b, "path");
+  json_builder_add_string_value(b, path);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  g_free(path);
+  return out;
+}
+
 // -- match total exposures ----------------------------------------------------
 
 // how bright the camera recorded the scene, in stops: shutter time x ISO / aperture^2. FALSE without all three
@@ -7511,6 +7623,8 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   dt_export_metadata_t metadata = { .flags = dt_lib_export_metadata_default_flags(), .list = NULL };
 
   if(_export_opts.remove_location) metadata.flags &= ~DT_META_GEOTAG;
+  // a copy made for another editor must not have the edits applied to it a second time when it is imported
+  if(_export_opts.no_history) metadata.flags &= ~DT_META_DT_HISTORY;
 
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(

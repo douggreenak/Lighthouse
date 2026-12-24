@@ -102,6 +102,7 @@
                                     <MenuFlyoutItem Text="Apply previous settings (Ctrl+Alt+V)" Click="OnPreviousMenu" />
                                     <MenuFlyoutItem Text="Sync settings to the selection (Ctrl+Shift+S)" Click="OnSyncMenu" />
                                     <MenuFlyoutItem Text="Match exposure across the selection" Click="OnMatchExposure" />
+                                    <MenuFlyoutItem Text="Edit in another app…" Click="OnEditOutside" />
                                     <ToggleMenuFlyoutItem x:Name="AutoSyncItem" Text="Auto sync the selected photos" Click="OnAutoSync" />
                                     <MenuFlyoutItem Text="Apply a Lightroom preset…" Click="OnLrPreset" />
                                     <MenuFlyoutItem Text="Reset edits" Click="OnResetEdits" />

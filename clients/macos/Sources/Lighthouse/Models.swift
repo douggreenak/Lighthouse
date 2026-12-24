@@ -368,6 +368,9 @@ final class LibraryModel {
 
     // MARK: - what the grid shows
 
+    /// Copies handed to another app this session.
+    var editedOutside = Set<Int>()
+
     /// Filters kept by name: a name and the filter's snapshot.
     var savedFilters: [[String: Any]] = UserDefaults.standard.array(forKey: "savedFilters") as? [[String: Any]] ?? [] {
         didSet { UserDefaults.standard.set(savedFilters, forKey: "savedFilters") }

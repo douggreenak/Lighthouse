@@ -273,6 +273,39 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Another version of each photo, with its own edits, starting from the same ones.</summary>
+    private readonly HashSet<int> _editedOutside = [];
+
+    /// <summary>A 16-bit copy of the photo as edited joins the library and opens in the image editor of your choice.</summary>
+    private async Task EditInAnotherAppAsync(PhotoItem? photo)
+    {
+        photo ??= _editor?.Photo ?? SelectedPhotos().FirstOrDefault();
+        if (_engine is null || photo is null) { ShowToast("Select a photo first.", InfoBarSeverity.Informational); return; }
+        if (_editor is not null) await _editor.SaveNowAsync();
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync("edit_copy", new JsonObject { ["imgid"] = photo.ImgId });
+            if (r.IsError || r.Json is null) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            if (_editedOutside.Count == 0) Activated += OnBackFromOutside;
+            _editedOutside.Add(r.Json["imgid"]!.GetValue<int>());
+            await RefreshAsync(keepPlace: true);
+            var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(r.Json["path"]!.GetValue<string>());
+            var options = new Windows.System.LauncherOptions { DisplayApplicationPicker = true };
+            WinRT.Interop.InitializeWithWindow.Initialize(options, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            await Windows.System.Launcher.LaunchFileAsync(file, options);
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
+
+    /// <summary>Back in the window: the other program may have saved, so the copies are drawn again.</summary>
+    private async void OnBackFromOutside(object sender, WindowActivatedEventArgs e)
+    {
+        if (e.WindowActivationState != WindowActivationState.Deactivated) await RefreshAsync(keepPlace: true);
+    }
+
+    private async void OnEditOutside(object sender, RoutedEventArgs e) => await EditInAnotherAppAsync(null);
+
     private async Task MakeVirtualCopyAsync(IReadOnlyList<PhotoItem>? photos = null)
     {
         photos ??= Targets();

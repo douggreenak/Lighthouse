@@ -38,7 +38,7 @@ class MoreActions:
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -227,6 +227,49 @@ class MoreActions:
             self.toast("Select photos first.")
             return
         info_dialog.open_info(self, photos)
+
+    def edit_in_another_app(self):
+        """A 16-bit copy of the photo as edited joins the library and opens in the image editor of your choice."""
+        picked = self.picked_photos()
+        photo = self.editor.photo if self.editor is not None else (picked[0] if picked else None)
+        if photo is None:
+            self.toast("Select a photo first")
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+
+        def opened(launcher, res):
+            try:
+                launcher.launch_finish(res)
+            except GLib.Error:
+                pass            # the app chooser was closed: the copy stays in the library
+
+        def made(imgid, path):
+            if not getattr(self, "_edited_outside", None):
+                self._edited_outside = set()
+                self.connect("notify::is-active", self._back_from_outside)
+            self._edited_outside.add(imgid)
+            self.reload()
+            Gtk.FileLauncher(file=Gio.File.new_for_path(path), always_ask=True).launch(self, None, opened)
+
+        def done(f):
+            try:
+                res = f.result()
+                if not res.is_error:
+                    GLib.idle_add(lambda: made(res.json["imgid"], res.json["path"]) and False)
+                    return
+                said = res.text
+            except (EngineError, ValueError) as e:
+                said = str(e)
+            GLib.idle_add(self.toast, said)
+
+        self.busy_for(self.engine.call("edit_copy", imgid=photo.imgid)).add_done_callback(done)
+
+    def _back_from_outside(self, *_a):
+        """Back in the window: the other program may have saved, so the copies are drawn again."""
+        if self.is_active():
+            self._after_edit([p for i in range(self.store.get_n_items())
+                              if (p := self.store.get_item(i)).imgid in self._edited_outside])
 
     def make_virtual_copy(self):
         """Another version of each selected photo, with its own edits, starting from the same ones."""

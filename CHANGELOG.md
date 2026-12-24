@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.69
+
+- Edit in another app: a 16-bit TIFF copy of the photo as edited opens in the image editor you choose, and joins the library.
+
 ## 1.0.68
 
 - Card import skips shots that are already in the library (same file name and capture time).

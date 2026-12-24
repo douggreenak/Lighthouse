@@ -71,3 +71,9 @@ snapshots). Saved versions stay with the library on this computer.
 Shots of one scene taken with different settings can be brought to the same brightness: select them, starting with the
 one that looks right, and choose **Match exposure across the selection**. Each photo's Exposure is set from its
 shutter speed, aperture and ISO (Lightroom Classic calls this Match Total Exposures).
+
+## Edit in another app
+
+For work Lighthouse does not do, such as compositing, choose **Edit in another app** and pick the program. It gets a
+16-bit TIFF of the photo as you have edited it, saved beside the original; the original is not touched. The copy is in
+the library too, and its thumbnail follows what you save.

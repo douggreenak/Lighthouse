@@ -172,6 +172,7 @@ struct LighthouseApp: App {
                 Button("Title, Caption and Keywords…") { lib.askInfo() }
                     .keyboardShortcut("k", modifiers: .command)
                 Button("Make Virtual Copy") { Task { await lib.makeVirtualCopy() } }
+                Button("Edit in Another App…") { Task { await lib.editInAnotherApp() } }
                     .keyboardShortcut("'", modifiers: .command)
                 Button("Rename Files…") { lib.askRename() }
                 Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }

@@ -368,6 +368,14 @@ List images in the library with their rating, color labels `flagged` (a photo ta
 | `rejected` | boolean | no | only images flagged as rejected |
 | `include_hidden` | boolean | no | also list the sources of merges made with hide_sources, which are otherwise left out (they stay in the project) |
 
+### `edit_copy`
+
+For editing in another app: write a 16-bit ProPhoto TIFF of the photo as edited beside the original, add it to the library and answer {imgid, path}. Thumbnails of a file changed by another program are redrawn.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+
 ### `match_exposures`
 
 Set each photo's Exposure so it comes out as bright as the reference photo, going by the shutter speed, aperture and ISO each was taken with. Answers {matched, skipped}; photos that do not record all three are skipped.

@@ -255,6 +255,7 @@ public sealed partial class MainWindow
         menu.Items.Add(turn);
         menu.Items.Add(Item("Title, caption and keywords…", () => EditInfoAsync(targets)));
         menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
+        menu.Items.Add(Item("Edit in another app…", () => EditInAnotherAppAsync(targets.FirstOrDefault())));
         menu.Items.Add(Item("Rename files…", () => RenameFilesAsync(targets)));
         menu.Items.Add(Item("Change capture time…", () => ChangeCaptureTimeAsync(targets)));
         menu.Items.Add(Item("Copy settings", CopySettingsAsync));

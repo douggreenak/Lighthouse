@@ -183,6 +183,34 @@ extension LibraryModel {
     }
 
     /// Another version of each photo, with its own edits, starting from the same ones.
+    /// A 16-bit copy of the photo as edited joins the library and opens in the image editor of your choice.
+    func editInAnotherApp() async {
+        guard let engine, let photo = opened ?? contextPhotos.first else { message = "Select a photo first"; return }
+        await activeEditor?.commit()
+        busyCount += 1
+        defer { busyCount -= 1 }
+        guard let r = try? await engine.call("edit_copy", ["imgid": photo.id]), !r.isError,
+              let d = try? r.decodeJSON() as? [String: Any], let id = d["imgid"] as? Int, let path = d["path"] as? String else {
+            message = "Could not make a copy to edit; is the folder read-only?"
+            return
+        }
+        await reload()
+        if editedOutside.isEmpty {
+            // back in the app: the other program may have saved, so the copies are drawn again
+            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.reload() }
+            }
+        }
+        editedOutside.insert(id)
+        let panel = NSOpenPanel()
+        panel.message = "Choose the app to edit the copy in"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        guard panel.runModal() == .OK, let app = panel.url else { return }
+        _ = try? await NSWorkspace.shared.open([URL(fileURLWithPath: path)], withApplicationAt: app,
+                                               configuration: NSWorkspace.OpenConfiguration())
+    }
+
     func makeVirtualCopy() async {
         let photos = contextPhotos
         guard let engine, !photos.isEmpty else { message = "Select photos first"; return }

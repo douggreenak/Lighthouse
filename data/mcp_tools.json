@@ -848,6 +848,16 @@
     }
   },
   {
+    "name": "edit_copy",
+    "description": "For editing in another app: write a 16-bit ProPhoto TIFF of the photo as edited beside the original, add it to the library and answer {imgid, path}. Thumbnails of a file changed by another program are redrawn.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "imgid": { "type": "integer" } },
+      "required": ["imgid"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "match_exposures",
     "description": "Set each photo's Exposure so it comes out as bright as the reference photo, going by the shutter speed, aperture and ISO each was taken with. Answers {matched, skipped}; photos that do not record all three are skipped.",
     "inputSchema": {

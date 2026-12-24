@@ -348,6 +348,7 @@ struct ContentView: View {
         Button("Open") { library.opened = photo }
         Button("Title, Caption and Keywords…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askInfo() }
         Button("Make Virtual Copy") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.makeVirtualCopy() } }
+        Button("Edit in Another App…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.editInAnotherApp() } }
         Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
         Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
         Menu("Rotate and Flip") {
