@@ -86,7 +86,7 @@ import AppKit
     private static func press(_ label: String) -> Bool {
         var hit: NSAccessibilityProtocol?
         for w in windows() { walk(w, 0) { e, _ in
-            if hit == nil, name(e) == label, [.button, .menuButton, .checkBox, .popUpButton, .radioButton, .disclosureTriangle].contains(e.accessibilityRole()) { hit = e }
+            if name(e) == label, [.button, .menuButton, .checkBox, .popUpButton, .radioButton, .disclosureTriangle].contains(e.accessibilityRole()) { hit = e }
         } }
         guard let hit else { return false }
         DispatchQueue.main.async { _ = hit.accessibilityPerformPress() }      // a panel it opens would hold this up

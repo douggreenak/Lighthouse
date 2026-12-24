@@ -59,6 +59,7 @@ struct SurveyView: View {
         }
         .frame(minWidth: 900, minHeight: 520)
         .focusable()
+        .focusEffectDisabled()
         .focused($focused)
         .onAppear { focused = true }
         .onKeyPress(phases: .down) { press in handle(press) }

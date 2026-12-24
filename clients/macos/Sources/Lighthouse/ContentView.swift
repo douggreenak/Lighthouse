@@ -96,8 +96,10 @@ struct ContentView: View {
                 Divider()
                 HStack { Spacer(); Button("Done") { presetRequest = nil }.keyboardShortcut(.defaultAction) }.padding(10)
             }
+            .padding(.top, 8)
+            .frame(width: 440)
         }
-        .confirmationDialog("Reset the edits of \(resetTargets?.count ?? 0) photo(s)?",
+        .confirmationDialog(resetTargets?.count == 1 ? "Reset the edits of this photo?" : "Reset the edits of \(resetTargets?.count ?? 0) photos?",
                             isPresented: Binding(get: { resetTargets != nil }, set: { if !$0 { resetTargets = nil } })) {
             Button("Reset edits", role: .destructive) {
                 if let t = resetTargets { Task { await library.resetEdits(of: t) } }

@@ -180,7 +180,8 @@ struct PresetsView: View {
             }
             .padding(10)
         }
-        .frame(width: 340, height: 440)
+        .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
+        .frame(height: 440)
         .alert("Save preset", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Save") {

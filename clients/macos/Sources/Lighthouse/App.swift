@@ -231,9 +231,20 @@ struct LighthouseApp: App {
                 Button("iPad and Tablet Companion…") { lib.showCompanion = true }
                 Button("Keyboard Shortcuts…") { lib.showShortcuts = true }.keyboardShortcut("/", modifiers: .command)
             }
-            CommandGroup(replacing: .textEditing) {
-                Button("Select All") { NotificationCenter.default.post(name: .selectAll, object: nil) }
-                    .keyboardShortcut("a", modifiers: .command)
+            CommandGroup(replacing: .textEditing) {}
+            // the system's group has a Select All of its own, which would win and find nothing to select in the grid
+            CommandGroup(replacing: .pasteboard) {
+                Button("Cut") { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) }
+                    .keyboardShortcut("x", modifiers: .command)
+                Button("Copy") { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
+                    .keyboardShortcut("c", modifiers: .command)
+                Button("Paste") { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+                    .keyboardShortcut("v", modifiers: .command)
+                Button("Select All") {
+                    if let text = NSApp.keyWindow?.firstResponder as? NSText { text.selectAll(nil) }
+                    else { NotificationCenter.default.post(name: .selectAll, object: nil) }
+                }
+                .keyboardShortcut("a", modifiers: .command)
             }
             CommandGroup(after: .importExport) {
                 Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }

@@ -8,7 +8,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Editor: more room for the photo. The folder list steps aside in smaller windows, and the photo sits on a neutral gray.
 - Tone curve: a grid and the photo's histogram behind the line, readable in light and dark.
 - Presets: your own come first, then ready-made looks; the hundreds of camera styles are at the end.
-- Mac: Undo covers masks, spots and the tone curve. Pressing Return in the Remove dialog no longer removes photos. Messages no longer push the tools out of the toolbar.
+- Mac: Undo covers masks, spots and the tone curve. Select All and Cmd+A select the photos. Pressing Return in the Remove dialog no longer removes photos. Messages no longer push the tools out of the toolbar.
 - Windows: the Photo menu has title and keywords, virtual copies and stacks.
 - Linux: Fix red or pet eye is back, showing clipping is much faster, and the window fits half a screen.
 - Tablet page: turning the switch on and off quickly could make Lighthouse stop answering. Fixed. Phones show more sliders, and a swipe along the tabs no longer picks one.
