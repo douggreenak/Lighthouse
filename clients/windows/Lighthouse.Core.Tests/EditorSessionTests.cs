@@ -167,6 +167,19 @@ public class EditorSessionTests
     }
 
     [Fact]
+    public void SharpestFirstPutsUnmeasuredAndRejectedLast()
+    {
+        JsonNode Im(int id, double? sharp, bool rejected = false)
+        {
+            var o = new JsonObject { ["imgid"] = id, ["rejected"] = rejected };
+            if (sharp is { } s) o["sharpness"] = s;
+            return o;
+        }
+        var order = new LibraryFilter { Sort = "sharp" }.Order([Im(1, 10), Im(2, null), Im(3, 90), Im(4, 500, true)]);
+        Assert.Equal([3, 1, 2, 4], order.Select(i => i["imgid"]!.GetValue<int>()));
+    }
+
+    [Fact]
     public void AnEyeFixIsARoundMaskLimitedToTheColorClicked()
     {
         var red = LocalAdjustment.Eye([], 0.4, 0.6, 0.04, 200, 20, 30)!;

@@ -427,6 +427,24 @@ public sealed partial class MainWindow : Window
         catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
     }
 
+    private int _measuring;
+
+    /// <summary>Add "sharpness" to each image, a few at a time so the engine stays free for thumbnails in between.</summary>
+    private async Task MeasureSharpnessAsync(List<JsonNode> images)
+    {
+        var mine = ++_measuring;
+        var byId = images.ToDictionary(i => i["imgid"]!.GetValue<int>());
+        var ids = byId.Keys.ToList();
+        for (var start = 0; start < ids.Count && mine == _measuring; start += 8)
+        {
+            if (ids.Count > 40 && start % 40 == 0) ShowToast($"Measuring sharpness: {start} of {ids.Count}", InfoBarSeverity.Informational);
+            var r = await _engine!.CallAsync("score_sharpness",
+                new() { ["imgids"] = new JsonArray(ids.Skip(start).Take(8).Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()) });
+            if (r.IsError || r.Json is not JsonArray rows) return;
+            foreach (var row in rows) byId[row!["imgid"]!.GetValue<int>()]["sharpness"] = row["sharpness"]!.GetValue<double>();
+        }
+    }
+
     private async Task LoadPhotosAsync()
     {
         if (_engine is null) return;
@@ -442,6 +460,7 @@ public sealed partial class MainWindow : Window
             OfferFacet(CameraBox, "camera", view.Camera, all);
             OfferFacet(LensBox, "lens", view.Lens, all);
             OfferFacet(MonthBox, "month", view.Month, all);
+            if (view.Sort == "sharp") await MeasureSharpnessAsync(all);
             var ordered = await Task.Run(() => view.Order(all).ToList());
             var total = ordered.Count;
             var counts = new Dictionary<int, int>();

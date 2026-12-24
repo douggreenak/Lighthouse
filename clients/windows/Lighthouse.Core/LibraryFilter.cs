@@ -36,7 +36,7 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
 
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
-        [("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"), ("type", "File type"), ("rating", "Rating, best first"), ("label", "Color label")];
+        [("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"), ("type", "File type"), ("rating", "Rating, best first"), ("label", "Color label"), ("sharp", "Sharpest first")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
     public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Edited || Unrated || Text.Trim().Length > 0
@@ -102,6 +102,9 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
                 // a rejected photo goes last whatever stars it kept
                 return list.OrderBy(im => im["rejected"]?.GetValue<bool>() ?? false)
                            .ThenByDescending(im => im["rating"]?.GetValue<int>() ?? 0).ThenBy(Id).ToList();
+            case "sharp":     // measured by the engine and put in each answer before this; unmeasured and rejected last
+                return list.OrderBy(im => im["rejected"]?.GetValue<bool>() ?? false)
+                           .ThenByDescending(im => im["sharpness"]?.GetValue<double>() ?? -1).ThenBy(Id).ToList();
             default:
                 return list.OrderBy(Id).ToList();
         }

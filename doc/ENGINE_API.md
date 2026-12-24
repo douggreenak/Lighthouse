@@ -316,6 +316,14 @@ List the photos on a card or folder without importing them: path, and in_library
 | `folder` | string | yes |  |
 | `recursive` | boolean | no | descend into subfolders, default true |
 
+### `score_sharpness`
+
+Measure how much fine detail the sharpest parts of each photo hold, to order a burst best first. Returns [{imgid, sharpness}]; higher is sharper, -1 when the file cannot be read.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

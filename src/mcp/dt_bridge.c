@@ -4697,6 +4697,127 @@ gboolean dt_bridge_source_thumbnail(const char *path, int size, uint8_t **out, s
   return ok;
 }
 
+static int _cmp_double(const void *a, const void *b)
+{
+  const double x = *(const double *)a, y = *(const double *)b;
+  return (x > y) - (x < y);
+}
+
+// how much fine detail the sharpest parts of a picture hold: the variance of its Laplacian per tile, and a high
+// percentile of those, so a sharp subject counts even in front of a soft background. negative when it cannot be read
+static double _sharpness_of(const char *path)
+{
+  uint8_t *rgba = NULL;
+  int32_t w = 0, h = 0;
+  dt_colorspaces_color_profile_type_t space;
+  gchar *data = NULL;
+  gsize len = 0;
+  dt_imageio_jpeg_t jpg;
+  // a JPEG is measured whole: the preview inside it is too small to tell sharp from soft
+  if(g_file_get_contents(path, &data, &len, NULL) && len > 3 && (uint8_t)data[0] == 0xff && (uint8_t)data[1] == 0xd8
+     && !dt_imageio_jpeg_decompress_header(data, len, &jpg))
+  {
+    rgba = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
+    if(rgba && !dt_imageio_jpeg_decompress(&jpg, rgba))
+      w = jpg.width, h = jpg.height;
+    else
+    {
+      dt_free_align(rgba);
+      rgba = NULL;
+    }
+  }
+  g_free(data);
+  if(!rgba && dt_imageio_large_thumbnail(path, &rgba, &w, &h, &space)) return -1.0;
+  if(!rgba || w < 32 || h < 32)
+  {
+    dt_free_align(rgba);
+    return -1.0;
+  }
+  // every picture at the same size, so files of different resolutions compare
+  cairo_surface_t *full = cairo_image_surface_create_for_data(rgba, CAIRO_FORMAT_RGB24, w, h, 4 * w);
+  const double scale = MIN(1.0, 1024.0 / MAX(w, h));
+  const int sw = MAX((int)(w * scale), 16), sh = MAX((int)(h * scale), 16);
+  cairo_surface_t *small = cairo_image_surface_create(CAIRO_FORMAT_RGB24, sw, sh);
+  cairo_t *cr = cairo_create(small);
+  cairo_scale(cr, scale, scale);
+  cairo_set_source_surface(cr, full, 0, 0);
+  cairo_paint(cr);
+  cairo_destroy(cr);
+  cairo_surface_destroy(full);
+  dt_free_align(rgba);
+  cairo_surface_flush(small);
+  const uint8_t *px = cairo_image_surface_get_data(small);
+  const int stride = cairo_image_surface_get_stride(small);
+  // the middle byte is green, which carries most of the brightness
+#define G_AT(x, y) ((int)px[(size_t)(y) * stride + (x) * 4 + 1])
+  enum { GRID = 8 };
+  double tiles[GRID * GRID];
+  int n = 0;
+  for(int ty = 0; ty < GRID; ty++)
+    for(int tx = 0; tx < GRID; tx++)
+    {
+      const int x0 = MAX(sw * tx / GRID, 1), x1 = MIN(sw * (tx + 1) / GRID, sw - 1);
+      const int y0 = MAX(sh * ty / GRID, 1), y1 = MIN(sh * (ty + 1) / GRID, sh - 1);
+      double sum = 0, squares = 0;
+      size_t count = 0;
+      for(int y = y0; y < y1; y++)
+        for(int x = x0; x < x1; x++)
+        {
+          const int l = 4 * G_AT(x, y) - G_AT(x - 1, y) - G_AT(x + 1, y) - G_AT(x, y - 1) - G_AT(x, y + 1);
+          sum += l;
+          squares += (double)l * l;
+          count++;
+        }
+      if(count) tiles[n++] = squares / count - (sum / count) * (sum / count);
+    }
+#undef G_AT
+  cairo_surface_destroy(small);
+  if(!n) return -1.0;
+  qsort(tiles, n, sizeof(double), _cmp_double);
+  return tiles[(n - 1) * 9 / 10];
+}
+
+char *dt_bridge_sharpness_json(void *imgids_jsonarray, char **err)
+{
+  static GHashTable *known = NULL;      // imgid -> score: a file's picture does not change while the engine runs
+  if(!known) known = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+  JsonArray *ids = (JsonArray *)imgids_jsonarray;
+  if(!ids || !json_array_get_length(ids))
+  {
+    _seterr(err, "score_sharpness: need 'imgids'");
+    return NULL;
+  }
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(guint i = 0; i < json_array_get_length(ids); i++)
+  {
+    const dt_imgid_t id = json_array_get_int_element(ids, i);
+    double *score = g_hash_table_lookup(known, GINT_TO_POINTER(id));
+    if(!score)
+    {
+      char path[PATH_MAX] = { 0 };
+      gboolean from_cache = FALSE;
+      dt_image_full_path(id, path, sizeof(path), &from_cache);
+      const double found = *path ? _sharpness_of(path) : -1.0;
+      score = g_malloc(sizeof(double));
+      *score = found;
+      // a file that could not be read may be back later, so only a measurement is kept
+      if(found >= 0) g_hash_table_insert(known, GINT_TO_POINTER(id), score);
+    }
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, id);
+    json_builder_set_member_name(b, "sharpness");
+    json_builder_add_double_value(b, *score);
+    json_builder_end_object(b);
+    if(*score < 0) g_free(score);
+  }
+  json_builder_end_array(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
                                    const char *destination, const char *pattern, const char *backup,
                                    const char *style, void *keywords_jsonarray, char **err)

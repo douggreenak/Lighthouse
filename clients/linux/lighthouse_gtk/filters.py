@@ -10,7 +10,7 @@ from .culling import FLAG_TAG
 
 COLORS = ("red", "yellow", "green", "blue", "purple")
 SORTS = (("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"),
-         ("type", "File type"), ("rating", "Rating, best first"))
+         ("type", "File type"), ("rating", "Rating, best first"), ("sharp", "Sharpest first"))
 
 
 # what the library can be narrowed by besides ratings and labels: the fields of a list_images answer
@@ -113,6 +113,9 @@ class LibraryFilter:
             # a rejected photo goes last whatever stars it kept
             return sorted(images, key=lambda im: (bool(im.get("rejected")), -im.get("rating", 0),
                                                   im["imgid"]))
+        if self.sort == "sharp":
+            # measured by the engine and put in each answer before this; the unmeasured and the rejected go last
+            return sorted(images, key=lambda im: (bool(im.get("rejected")), -im.get("sharpness", -1.0), im["imgid"]))
         return sorted(images, key=lambda im: im["imgid"])
 
 

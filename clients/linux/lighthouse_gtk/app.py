@@ -2264,11 +2264,29 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         def work():
             try:
                 images = fut.result(120).json
+                if self.filter.sort == "sharp":
+                    self._measure_sharpness(seq, images)
             except EngineError as e:
                 GLib.idle_add(self._reload_failed, str(e))
                 return
             GLib.idle_add(self._reloaded, seq, images)
         threading.Thread(target=work, daemon=True).start()
+
+    def _measure_sharpness(self, seq, images):
+        """Add "sharpness" to each image, a few at a time so the engine stays free for thumbnails in between.
+        Runs off the main thread; gives up when a newer listing has been asked for."""
+        by_id = {im["imgid"]: im for im in images}
+        ids = list(by_id)
+        for start in range(0, len(ids), 8):
+            if seq != self._reload_seq:
+                return
+            if len(ids) > 40 and start % 40 == 0:
+                GLib.idle_add(self.toast, "Measuring sharpness: %d of %d" % (start, len(ids)))
+            res = self.engine.call("score_sharpness", imgids=ids[start:start + 8]).result(120)
+            if res.is_error:
+                raise EngineError(res.text)
+            for row in res.json:
+                by_id[row["imgid"]]["sharpness"] = row["sharpness"]
 
     def _reload_failed(self, message):
         if self.stack.get_visible_child_name() == "loading":

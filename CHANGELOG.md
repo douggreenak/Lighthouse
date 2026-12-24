@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.73
+
+- Library: a Sharpest first sort order, to find the best shot of a burst.
+
 ## 1.0.72
 
 - Masks: a Glow slider, to soften and bloom just part of a photo.

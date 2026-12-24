@@ -544,6 +544,13 @@ static JsonNode *_tool_source_thumbnail(JsonObject *args)
   return r;
 }
 
+static JsonNode *_tool_score_sharpness(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_sharpness_json(_arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_detect_level(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
@@ -1089,6 +1096,7 @@ static const mcp_handler_t _handlers[] = {
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },
   { "detect_level",     _tool_detect_level },
+  { "score_sharpness",  _tool_score_sharpness },
   { "source_files",     _tool_source_files },
   { "source_thumbnail", _tool_source_thumbnail },
   { "get_metadata",     _tool_get_metadata },

@@ -16,6 +16,7 @@ final class Photo: Identifiable {
     var stack = 0            // the top photo of the stack it is in, 0 for none
     var edited = false       // it has edits beyond the automatic processing
     var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
+    var sharpness = -1.0     // measured only for the Sharpest First order
     var changed = 0          // when it was last edited, only for ordering
     var camera = ""
     var lens = ""
@@ -59,7 +60,7 @@ struct TagCount: Identifiable, Hashable {
 let labelColors = ["red", "yellow", "green", "blue", "purple"]
 
 enum SortKey: String, CaseIterable, Identifiable {
-    case imported = "Import order", taken = "Date taken", edited = "Last edited", type = "File type", name = "File name", rating = "Rating", label = "Color label"
+    case imported = "Import order", taken = "Date taken", edited = "Last edited", type = "File type", name = "File name", rating = "Rating", label = "Color label", sharp = "Sharpest first"
     var id: String { rawValue }
 }
 
@@ -206,7 +207,10 @@ final class LibraryModel {
         await reload()
     }
     @ObservationIgnored private var editedRefresh: Task<Void, Never>?
-    var sort: SortKey = .imported { didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort") } }
+    var sort: SortKey = .imported { didSet {
+        UserDefaults.standard.set(sort.rawValue, forKey: "sort")
+        if sort == .sharp { Task { await measureSharpness() } }
+    } }
     var ascending = true { didSet { UserDefaults.standard.set(ascending, forKey: "ascending") } }
     var gridSize: Double = 190 { didSet { UserDefaults.standard.set(gridSize, forKey: "gridSize") } }
     var presets: [Preset] = []
@@ -461,6 +465,7 @@ final class LibraryModel {
         case .type: list.sort { (($0.name as NSString).pathExtension.lowercased(), $0.name.lowercased(), $0.id) < (($1.name as NSString).pathExtension.lowercased(), $1.name.lowercased(), $1.id) }
         case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .rating: list.sort { ($0.rejected ? -1 : $0.rating, $0.id) < ($1.rejected ? -1 : $1.rating, $1.id) }
+        case .sharp: list.sort { a, b in a.rejected != b.rejected ? b.rejected : (b.sharpness, a.id) < (a.sharpness, b.id) }
         case .label:
             func rank(_ p: Photo) -> Int { p.labels.compactMap { labelColors.firstIndex(of: $0) }.min() ?? 99 }
             list.sort { (rank($0), $0.id) < (rank($1), $1.id) }
@@ -801,6 +806,23 @@ final class LibraryModel {
         }
     }
 
+    /// Measure the photos not measured yet, a few at a time so the engine stays free for thumbnails in between.
+    /// The order changes once, when all are in.
+    func measureSharpness() async {
+        guard let engine else { return }
+        let todo = allPhotos.filter { $0.sharpness < 0 }
+        var found: [Int: Double] = [:]
+        for start in stride(from: 0, to: todo.count, by: 8) {
+            if sort != .sharp { return }
+            if todo.count > 40 && start % 40 == 0 { message = "Measuring sharpness: \(start) of \(todo.count)" }
+            let ids = todo[start..<min(start + 8, todo.count)].map(\.id)
+            guard let r = try? await engine.call("score_sharpness", ["imgids": ids]), !r.isError,
+                  let rows = (try? r.decodeJSON()) as? [[String: Any]] else { return }
+            for row in rows { if let id = row["imgid"] as? Int, let v = (row["sharpness"] as? NSNumber)?.doubleValue { found[id] = v } }
+        }
+        for p in todo { if let v = found[p.id] { p.sharpness = v } }
+    }
+
     func reload() async {
         guard let engine else { return }
         loadingLibrary = true
@@ -859,6 +881,7 @@ final class LibraryModel {
                 }
                 selection.formIntersection(allPhotos.map(\.id))
                 stackFaces = Stacks.faces(allPhotos.map { (id: $0.id, stack: $0.stack) })
+                if sort == .sharp { Task { await measureSharpness() } }
             }
         } catch {
             alert = error.localizedDescription

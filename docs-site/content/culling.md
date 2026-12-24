@@ -22,3 +22,9 @@ Turn on *Undecided only* in the filters. Only photos with no star rating and not
 ## Side by side
 
 Select a few photos and press `N`, or choose *Compare side by side* from the menu (Lightroom Classic calls these Compare and Survey). Zoom and pan apply to all of them together, so you can compare sharpness or detail. Rate, reject and label from here too.
+
+## Finding the sharpest shot
+
+Set **Sort by** to **Sharpest first** to see the crispest photos at the top, and the blurry ones at the bottom. It
+measures the sharpest part of each picture, so a sharp subject counts even when the background is soft. It is a guide
+for shots of the same scene, not between different ones.
