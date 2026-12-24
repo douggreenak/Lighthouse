@@ -81,6 +81,7 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .tabs { display: -webkit-box; display: -webkit-flex; display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 4px -4px 8px; }
 .tab { -webkit-flex: none; flex: none; padding: 0 14px; height: 44px; line-height: 44px; margin: 0 4px; border-radius: 8px; background: #2a2d33; color: #c4c7cc; }
 .tab.on { background: #3a6ea5; color: #fff; }
+.phone-tab { display: none; }
 .tab.edited:after { content: " \25CF"; color: #ffd24d; font-size: 11px; }
 
 /* a slider: a wide track you can drag anywhere on, with buttons for the small steps */
@@ -106,6 +107,7 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 /* a tablet held upright: room for two columns of sliders under the photo */
 @media (orientation: portrait) and (min-width: 700px) {
   .pane .row { display: inline-block; vertical-align: top; width: 48%; margin-right: 2%; }
+  .tile { width: calc(25% - 8px); height: 23vw; }
 }
 
 /* a phone held upright */
@@ -129,7 +131,7 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   #photo { right: 0; bottom: 56%; }
   #side { top: 44%; left: 0; width: auto; border-left: 0; border-top: 1px solid #2c3036; padding: 8px 10px 48px; }
   .star { width: 34px; font-size: 27px; }
-  .lab { width: 28px; height: 28px; margin-right: 4px; }
+  .lab { width: 32px; height: 32px; margin-right: 8px; }
 }
 
 /* a phone on its side: little height, so a low bar and a narrow panel */
@@ -150,11 +152,25 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   .lab { width: 26px; height: 26px; margin-right: 3px; }
 }
 
+/* any phone */
+@media (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
+  /* the tabs stay on top, and the stars and buttons have a tab of their own */
+  #side { padding-top: 0; }
+  .tabs { position: -webkit-sticky; position: sticky; top: 0; z-index: 2; margin: 0 -8px 4px; padding: 6px; background: #1d2025; }
+  .phone-tab { display: block; -webkit-order: -1; order: -1; }
+  .tab { height: 40px; line-height: 40px; }
+  #side { display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column; }
+  #side > * { -webkit-flex: none; flex: none; }
+  .tabs { -webkit-order: -1; order: -1; }
+  .rate, .actions { display: none; }
+  .rating .rate, .rating .actions { display: -webkit-flex; display: flex; }
+}
+
 /* a computer: a wider panel, bigger thumbnails, and things answer the pointer */
 @media (min-width: 1200px) {
   #photo { right: 420px; }
   #side { width: 420px; padding-left: 18px; padding-right: 18px; }
-  .tile { width: 208px; height: 208px; }
+  .tile { width: calc(12.5% - 8px); height: 11.5vw; }
 }
 @media (hover: hover) {
   .btn:hover, .tab:hover, select:hover { background-color: #343840; }

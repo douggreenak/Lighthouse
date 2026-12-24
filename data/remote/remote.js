@@ -484,16 +484,16 @@
     clear(box); clear(tabs);
     sliderEls = {};
     var i;
-    for (i = 0; i < LH_SECTIONS.length; i++) {
-      (function (sec) {
-        var t = el('div', 'tab', sec.title);
-        t.setAttribute('data-id', sec.id);
-        var tap = function (ev) { ev.preventDefault(); section = sec.id; showSection(); };
-        onTouch(t, 'touchend', tap);
-        t.addEventListener('click', function () { section = sec.id; showSection(); }, false);
-        tabs.appendChild(t);
-      })(LH_SECTIONS[i]);
-    }
+    // a click, not touchend: a swipe along the tabs must not choose the one under the finger
+    var addTab = function (id, title, cls) {
+      var t = el('div', cls, title);
+      t.setAttribute('data-id', id);
+      t.addEventListener('click', function () { section = id; showSection(); }, false);
+      tabs.appendChild(t);
+    };
+    for (i = 0; i < LH_SECTIONS.length; i++) { addTab(LH_SECTIONS[i].id, LH_SECTIONS[i].title, 'tab'); }
+    // only a phone shows this one: the stars and buttons get a tab of their own there, so the sliders keep their room
+    addTab('rate', 'Rate', 'tab phone-tab');
     for (i = 0; i < LH_SECTIONS.length; i++) {
       var sec = LH_SECTIONS[i], pane = el('div', 'pane');
       pane.id = 'pane-' + sec.id;
@@ -513,7 +513,8 @@
     var tabs = $('tabs').childNodes, i;
     for (i = 0; i < tabs.length; i++) { setClass(tabs[i], 'on', tabs[i].getAttribute('data-id') === section); }
     for (i = 0; i < LH_SECTIONS.length; i++) { var p = $('pane-' + LH_SECTIONS[i].id); if (p) { p.style.display = LH_SECTIONS[i].id === section ? 'block' : 'none'; } }
-    $('sliders').scrollTop = 0;
+    setClass($('side'), 'rating', section === 'rate');
+    $('side').scrollTop = 0;
   }
 
   function makeRow(s) {
