@@ -164,6 +164,7 @@ public sealed class LocalAdjustment
         };
         c.Range = Range;
         c.Limit = Limit;
+        c.Erase = Erase?.Clone();
         c.Points.AddRange(Points);
         c.Nodes.AddRange(Nodes.Select(n => (double[])n.Clone()));
         c.Breaks.AddRange(Breaks);
@@ -173,11 +174,29 @@ public sealed class LocalAdjustment
         return c;
     }
 
+    /// <summary>A brush whose strokes are taken away from a gradient, radial or outlined mask.</summary>
+    public LocalAdjustment? Erase { get; set; }
+    /// <summary>A painted mask erases with its own strokes, and a selection (a raster mask) cannot be combined with drawn shapes.</summary>
+    public bool Erasable => !Brush && !Raster && Range is null;
+    public LocalAdjustment Eraser() => Erase ??= new LocalAdjustment(K, false, true);
+
     public double Value(string key) => Values.TryGetValue(key, out var v) ? v : DevelopTable.All.First(p => p.Key == key).Neutral;
 
     public JsonObject Mask()
     {
         var mask = Drawn();
+        if (Erasable && Erase is not null)
+        {
+            var strokes = Erase.Strokes();
+            for (var i = 0; i < strokes.Count; i++)
+            {
+                var pts = new JsonArray();
+                foreach (var (x, y) in strokes[i]) pts.Add(new JsonArray(x, y));
+                var b = Erase.StrokeBrush(i);
+                ((JsonArray)mask["shapes"]!).Add(new JsonObject
+                    { ["type"] = "brush", ["points"] = pts, ["size"] = b.Size, ["hardness"] = b.Hardness, ["density"] = Erase.Flow, ["op"] = "subtract" });
+            }
+        }
         if (Limit is not null)
         {
             var limit = Limit.Json();
@@ -378,6 +397,19 @@ public sealed class LocalAdjustment
                 a.Softness = s[a.Ellipse ? "border" : "compression"]?.GetValue<double>() ?? a.Softness;
                 a.Curvature = s["curvature"]?.GetValue<double>() ?? 0;
             }
+            a.Erase = null;
+            if (a.Erasable)
+                foreach (var sh in (item["mask"]?["shapes"] as JsonArray ?? []).Skip(1))
+                {
+                    if (sh?["type"]?.GetValue<string>() != "brush" || sh["op"]?.GetValue<string>() != "subtract") continue;
+                    var e = a.Eraser();
+                    e.BeginStroke();
+                    foreach (var pt in sh["points"] as JsonArray ?? [])
+                        if (pt is JsonArray { Count: 2 } xy) e.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
+                    e.BrushSize = sh["size"]?.GetValue<double>() ?? e.BrushSize;
+                    e.Hardness = sh["hardness"]?.GetValue<double>() ?? e.Hardness;
+                    e.Cfg[^1] = new BrushStroke(e.BrushSize, e.Hardness, false);
+                }
             a.ActiveOps.Add(op);
             var fields = item["fields"] as JsonObject;
             foreach (var p in Sliders.Where(p => p.Op == op))

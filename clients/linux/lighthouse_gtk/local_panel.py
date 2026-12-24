@@ -48,6 +48,7 @@ class LocalPanel(Gtk.Box):
         self._brush_rows = {}            # id(adjustment) -> {"size": row, "hardness": row}
         self.on_subject = subject
         self.selected = None             # the adjustment whose mask is drawn on the picture
+        self.erasing = False             # the brush takes away from the selected drawn mask
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         add = Gtk.Box(spacing=8)
@@ -101,8 +102,53 @@ class LocalPanel(Gtk.Box):
             row.scale.set_value(value)
             row.quiet = False
 
+    def paint_target(self):
+        """What the picture draws and paints: the selected mask, or its eraser while erasing."""
+        a = self.selected
+        return a.eraser() if a is not None and self.erasing and a.kind in local.ERASABLE else a
+
+    def _erase_rows(self, inner, a):
+        """Paint parts of a gradient, radial or outlined mask away with the brush."""
+        on = a is self.selected and self.erasing
+        toggle = Gtk.ToggleButton(label="Erase with brush", active=on, halign=Gtk.Align.START,
+                                  tooltip_text="Paint on the photo to take parts out of this mask")
+
+        def flipped(b, a=a):
+            self.selected, self.erasing = a, b.get_active()
+            self._rebuild()
+            self.on_selected()
+        toggle.connect("toggled", flipped)
+        inner.append(toggle)
+        if not on:
+            return
+        brush = a.eraser().shape
+        inner.append(Gtk.Label(label="Red is what is taken out. Scroll changes the brush size.", xalign=0, wrap=True,
+                               css_classes=["dim-label"]))
+
+        def set_px(v):
+            brush["px"] = v
+            self.on_selected()
+
+        def set_hard(v):
+            brush["hardness"] = v / 100
+            self.on_selected()
+        size_row = _row("Brush size", 1, 300, 1, min(brush.get("px") or max(1.0, brush["size"] * 800), 300), set_px, 0, " px")
+        hard_row = _row("Hardness", 0, 100, 1, brush["hardness"] * 100, set_hard, 0, "%")
+        self._brush_rows[id(a.eraser())] = {"size": size_row, "hardness": hard_row}
+        inner.append(size_row)
+        inner.append(hard_row)
+        clear = Gtk.Button(label="Bring everything back", css_classes=["flat"], halign=Gtk.Align.START)
+
+        def cleared(_b, a=a):
+            a.erase = local.default_shape("brush")
+            self.on_selected()
+            self.changed()
+        clear.connect("clicked", cleared)
+        inner.append(clear)
+
     def select(self, a):
         if self.selected is not a:
+            self.erasing = False
             self.selected = a
             self._rebuild_styles()
             self.on_selected()
@@ -122,6 +168,7 @@ class LocalPanel(Gtk.Box):
         if a is None:
             return False
         a.invert = invert
+        self.erasing = False
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a
         self._rebuild()
@@ -273,6 +320,8 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
             inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
+        if a.kind in local.ERASABLE:
+            self._erase_rows(inner, a)
         if a.kind not in local.RANGE_KINDS:
             self._limit_rows(inner, a)
         inner.append(_row("Edge feather", 0, 100, 1, a.feather * 100, lambda v: (setattr(a, "feather", v / 100), self.changed()),

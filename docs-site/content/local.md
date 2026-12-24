@@ -32,3 +32,9 @@ colors near the chosen **Hue**. **Range softness** blends the edge of the select
 
 On a gradient, radial, brush or selection, **Limit the mask to** keeps the adjustment to a range inside that shape, for
 example only the bright clouds under a sky gradient. Tick **Leave that range out instead** to do the opposite.
+
+## Erasing part of a mask
+
+On a linear gradient, radial or outlined subject mask, choose **Erase with brush** and paint over what the mask should
+not reach. Red shows what is taken out; **Bring everything back** undoes all of it. A painted mask erases with Alt
+(Option on a Mac). A precise AI selection cannot be erased from; limit it to a range or invert it instead.

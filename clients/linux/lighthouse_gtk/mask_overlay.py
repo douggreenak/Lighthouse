@@ -248,7 +248,7 @@ class MaskOverlay(Gtk.DrawingArea):
                 alt = bool(gesture.get_current_event_state() & Gdk.ModifierType.ALT_MASK)
             except (AttributeError, TypeError):
                 alt = False
-            self._op = "subtract" if alt or self._erase else "add"
+            self._op = "subtract" if (alt or self._erase) and not getattr(a, "adds_only", False) else "add"
             rect = self._rect()
             # the radius in pixels, as set, is this fraction of the photo's width at the zoom now
             a.shape["size"] = min(max(self.brush_px(a.shape) / self._unit(), 0.0002), 0.5)

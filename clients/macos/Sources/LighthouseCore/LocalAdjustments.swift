@@ -31,6 +31,13 @@ public struct LocalAdjustment: Identifiable, Equatable {
     }
     /// The range a `.luminance` or `.color` mask is made of.
     public var range = RangeSpec(.luminance)
+    /// A brush whose strokes are taken away from a gradient, radial or outlined mask: none or one.
+    public var eraser: [LocalAdjustment] = []
+    /// A painted mask erases with its own strokes, and a selection (a raster mask) cannot be combined with drawn shapes.
+    public var erasable: Bool { kind == .gradient || kind == .ellipse || kind == .path }
+    /// The erasing brush, a fresh one when nothing has been erased yet.
+    public var erasing: LocalAdjustment { eraser.first ?? LocalAdjustment(k: k, kind: .brush) }
+
     /// A range that limits a drawn or selected mask.
     public var limit: RangeSpec?
 
@@ -132,6 +139,13 @@ public struct LocalAdjustment: Identifiable, Equatable {
 
     public func mask() -> [String: Any] {
         var out = drawn()
+        if erasable, let brush = eraser.first {
+            let taken: [[String: Any]] = brush.strokes.enumerated().map { i, pts in
+                let b = brush.strokeBrush(i)
+                return ["type": "brush", "points": pts, "size": b.size, "hardness": b.hardness, "density": brush.flow, "op": "subtract"]
+            }
+            out["shapes"] = (out["shapes"] as? [[String: Any]] ?? []) + taken
+        }
         if let limit {
             var extra = limit.json
             extra["op"] = limit.subtract ? "subtract" : "intersect"
@@ -275,6 +289,19 @@ public struct LocalAdjustment: Identifiable, Equatable {
                     a.rotation = (s["rotation"] as? NSNumber)?.doubleValue ?? a.rotation
                     a.softness = (s[a.kind == .gradient ? "compression" : "border"] as? NSNumber)?.doubleValue ?? a.softness
                     a.curvature = (s["curvature"] as? NSNumber)?.doubleValue ?? 0
+                }
+                a.eraser = []
+                if a.erasable {
+                    let drawn = (item["mask"] as? [String: Any])?["shapes"] as? [[String: Any]] ?? []
+                    for sh in drawn.dropFirst() where sh["type"] as? String == "brush" && sh["op"] as? String == "subtract" {
+                        var brush = a.erasing
+                        brush.beginStroke()
+                        brush.points += (sh["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
+                        brush.brushSize = (sh["size"] as? NSNumber)?.doubleValue ?? brush.brushSize
+                        brush.hardness = (sh["hardness"] as? NSNumber)?.doubleValue ?? brush.hardness
+                        brush.cfg[brush.cfg.count - 1] = BrushStroke(size: brush.brushSize, hardness: brush.hardness, subtract: false)
+                        a.eraser = [brush]
+                    }
                 }
                 a.activeOps.insert(op)
                 let fields = item["fields"] as? [String: Any] ?? [:]

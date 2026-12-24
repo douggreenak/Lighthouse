@@ -39,6 +39,9 @@ def mask_model(models):
 
 
 RANGE_KINDS = ("luminance", "color")
+# drawn masks a brush can take away from. a painted mask erases with its own strokes, and a selection (a raster
+# mask) cannot be combined with drawn shapes
+ERASABLE = ("gradient", "ellipse", "path")
 
 
 def default_shape(kind):
@@ -110,9 +113,20 @@ class Adjustment:
     removed: bool = False
     refine: dict | None = None    # a luminance or color range the mask is limited to (or, "op" subtract, kept out of)
 
+    erase: dict | None = None     # a brush whose strokes are taken away from a drawn mask
+
     @property
     def kind(self):
         return self.shape["type"]
+
+    def eraser(self):
+        """The erasing brush as something the picture can be painted on, the same object each time."""
+        if self.erase is None:
+            self.erase = default_shape("brush")
+        found = getattr(self, "_eraser", None)
+        if found is None:
+            found = self._eraser = Eraser(self)
+        return found
 
     def value(self, key):
         return self.values.get(key, _BY_KEY[key].neutral)
@@ -142,6 +156,11 @@ class Adjustment:
                 shapes.append(one)
         else:
             shapes = [dict(self.shape)]
+            if self.erase and self.kind in ERASABLE:
+                for i, pts in enumerate(strokes(self.erase)):
+                    size, hardness = stroke_cfg(self.erase, i)
+                    one = {k: v for k, v in self.erase.items() if k not in ("breaks", "cfg", "px", "op")}
+                    shapes.append(one | {"points": pts, "size": size, "hardness": hardness, "op": "subtract"})
         if self.refine:
             shapes.append(dict({"op": "intersect"}, **self.refine))
         out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
@@ -173,6 +192,28 @@ class Adjustment:
         on = {e["operation"] for e in entries if e.get("enabled", True)}
         off = {e["operation"] for e in entries if not e.get("enabled", True)}
         self.active_ops = (self.active_ops | on) - off
+
+
+class Eraser:
+    """Stands in for an adjustment while its erasing brush is painted: every stroke takes away."""
+
+    adds_only = True             # Alt has nothing further to erase here
+    strengthen = False
+    invert = False
+    values: dict = {}
+    opacity = 100.0
+    feather = 0.0
+    removed = False
+
+    def __init__(self, owner):
+        self.owner = owner
+        self.k = owner.k
+
+    @property
+    def shape(self):
+        return self.owner.erase
+
+    kind = "brush"
 
 
 def stack(adjustments):
@@ -214,6 +255,17 @@ def from_history(history):
                 a.shape["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5),
                                    "op": sh.get("op", "add")} for sh in brushes]
                 a.shape["size"], a.shape["hardness"] = a.shape["cfg"][-1]["size"], a.shape["cfg"][-1]["hardness"]
+            gone = [sh for sh in mask["shapes"][1:] if sh.get("type") == "brush" and sh.get("op") == "subtract"]
+            if a.shape.get("type") in ERASABLE and gone:
+                brush = default_shape("brush")
+                for sh in gone:
+                    begin_stroke(brush)
+                    brush["points"] += [list(p) for p in sh["points"]]
+                    brush["cfg"][-1].update(size=sh.get("size", 0.05), hardness=sh.get("hardness", 0.5))
+                last = brush["cfg"][-1]
+                brush["size"], brush["hardness"] = last["size"], last["hardness"]
+                del brush["px"]        # the on-screen size follows from `size` when it is painted again
+                a.erase = brush
             if a.shape.get("type") == "brush" and len(mask["shapes"]) > 1:
                 # one brush shape per stroke in the engine; one shape with breaks here
                 pts, breaks = [], []

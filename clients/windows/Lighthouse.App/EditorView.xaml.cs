@@ -38,6 +38,8 @@ public sealed partial class EditorView : UserControl
     private int _histSeq;
     private int _pixelWidth, _pixelHeight;
     private LocalAdjustment? _maskLocal;          // the adjustment whose mask is drawn on the picture
+    private LocalAdjustment? _erasingFor;         // the drawn mask the brush is taking parts out of
+    private bool Erasing => _erasingFor is not null && ReferenceEquals(_erasingFor, _maskLocal);
     private string? _maskGrab;
 
     public EditorView(MainWindow host, EngineClient engine, PhotoItem photo)
@@ -895,6 +897,7 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
             card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
         }
+        if (a.Erasable) EraseRows(card, a);
         if (a.Range is null) LimitRows(card, a);
         card.Children.Add(LocalRow("Edge feather", 0, 100, 1, a.Feather * 100, v => a.Feather = v / 100, 0, "%"));
         card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
@@ -1392,8 +1395,34 @@ public sealed partial class EditorView : UserControl
 
     private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
 
+    /// <summary>Paint parts of a gradient, radial or outlined mask away with the brush.</summary>
+    private void EraseRows(StackPanel card, LocalAdjustment a)
+    {
+        var on = ReferenceEquals(_erasingFor, a);
+        var toggle = new ToggleButton { Content = "Erase with brush", IsChecked = on };
+        ToolTipService.SetToolTip(toggle, "Paint on the photo to take parts out of this mask");
+        toggle.Click += (_, _) =>
+        {
+            _maskLocal = a;
+            _erasingFor = toggle.IsChecked == true ? a : null;
+            RebuildLocals();
+            DrawMask();
+        };
+        card.Children.Add(toggle);
+        if (!on) return;
+        var brush = a.Eraser();
+        card.Children.Add(new TextBlock { Text = "Red is what is taken out.", TextWrapping = TextWrapping.Wrap,
+                                          Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        card.Children.Add(LocalRow("Brush size", 1, 50, 1, brush.BrushSize * 100, v => brush.BrushSize = v / 100, 0, "%"));
+        card.Children.Add(LocalRow("Hardness", 0, 100, 1, brush.Hardness * 100, v => brush.Hardness = v / 100, 0, "%"));
+        var back = new Button { Content = "Bring everything back" };
+        back.Click += (_, _) => { brush.ClearStrokes(); RebuildLocals(); _session.LocalsChanged(); DrawMask(); };
+        card.Children.Add(back);
+    }
+
     // -- the selected mask on the picture ---------------------------------
-    private LocalAdjustment? ShownMask => !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a) ? a : null;
+    private LocalAdjustment? ShownMask => !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
+        ? Erasing && a.Erasable ? a.Eraser() : a : null;
 
     private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
 
@@ -1548,7 +1577,7 @@ public sealed partial class EditorView : UserControl
         {
             // a press starts a new stroke; Alt held takes away from the mask
             a.Gap = false;
-            a.BeginStroke(InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+            a.BeginStroke(!Erasing && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
             MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged();
         }
         Scroller.CapturePointer(e.Pointer);

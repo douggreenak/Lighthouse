@@ -285,10 +285,10 @@ struct MaskOverlay: View {
                                         painting = true
                                         model.maskDragging = true
                                         moved.gap = false
-                                        moved.beginStroke(subtract: NSEvent.modifierFlags.contains(.option))
+                                        moved.beginStroke(subtract: model.erasingLocal != cur.k && NSEvent.modifierFlags.contains(.option))
                                     }
                                     MaskGeometry.paint(&moved, at: v.location, in: rect)
-                                    if moved != cur { model.editLocal(cur.k) { $0 = moved } }
+                                    if moved != cur { model.keepShown(moved) }
                                 }
                                 .onEnded { _ in painting = false; model.endMaskDrag() })
                             .onChange(of: held) { _, down in if !down { painting = false; model.endMaskDrag() } }     // a cancelled drag: the next press is a new stroke

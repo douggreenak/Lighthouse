@@ -51,7 +51,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Select subject, sky, background | Yes (subject selection not on Intel Macs) |  |
 | Select objects and people | No | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
 | Range masks (luminance, color, depth) | Partly: luminance and color; no depth, and no eyedropper | [#58](https://github.com/douggreenak/Lighthouse/issues/58) |
-| Add, subtract, intersect masks | Partly: a range can be intersected or subtracted, and the brush erases | [#59](https://github.com/douggreenak/Lighthouse/issues/59) |
+| Add, subtract and intersect masks | Partly: brush add and erase, erase from gradient and radial masks, limit to or exclude a range, invert. Not from a precise AI selection | [#59](https://github.com/douggreenak/Lighthouse/issues/59) |
 | Full slider set inside a mask | Yes, except the tone curve and hue |  |
 | History panel and snapshots | Yes: the History button lists each step and keeps versions by name |  |
 | Before and after side by side | Yes: a split with a line you drag |  |

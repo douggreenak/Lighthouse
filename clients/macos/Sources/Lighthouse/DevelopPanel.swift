@@ -476,6 +476,21 @@ struct LocalCard: View {
         rangeRow("Range softness", \.feather, 0...50, scale: 100, unit: "%", get, set)
     }
 
+    /// Paint parts of a gradient, radial or outlined mask away with the brush.
+    @ViewBuilder
+    private func eraseRows(_ a: LocalAdjustment) -> some View {
+        Toggle("Erase with brush", isOn: Binding(get: { model.erasingLocal == k }, set: { on in
+            model.selectedLocal = k
+            model.erasingLocal = on ? k : nil
+        })).toggleStyle(.button).font(.callout).help("Paint on the photo to take parts out of this mask")
+        if model.erasingLocal == k {
+            Text("Red is what is taken out.").font(.callout).foregroundStyle(.secondary)
+            slider("Brush size", { $0.erasing.brushSize * 100 }, { a, v in var b = a.erasing; b.brushSize = v / 100; a.eraser = [b] }, in: 1...50, unit: "%")
+            slider("Hardness", { $0.erasing.hardness * 100 }, { a, v in var b = a.erasing; b.hardness = v / 100; a.eraser = [b] }, in: 0...100, unit: "%")
+            Button("Bring everything back") { model.editLocal(k) { $0.eraser = [] } }.buttonStyle(.borderless).font(.callout)
+        }
+    }
+
     /// Limit a drawn or selected mask to a range of brightness or color, or keep that range out of it.
     @ViewBuilder
     private func limitRows(_ a: LocalAdjustment) -> some View {
@@ -531,6 +546,7 @@ struct LocalCard: View {
                     slider(a.kind == .gradient ? "Softness" : "Feather", { $0.softness * 100 }, { $0.softness = $1 / 100 },
                            in: a.kind == .gradient ? 1...100 : 0...100, unit: "%")
                 }
+                if a.erasable { eraseRows(a) }
                 if !a.kind.isRange { limitRows(a) }
                 slider("Edge feather", { $0.feather * 100 }, { $0.feather = $1 / 100 }, in: 0...100, unit: "%")
                 slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")

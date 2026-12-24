@@ -182,7 +182,13 @@ final class EditorModel {
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
         guard !zoom100, !placingSpots, let k = selectedLocal else { return nil }
-        return locals.first { $0.k == k && !$0.removed && !$0.kind.isRange }   // a range has no outline to draw
+        guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
+        return erasingLocal == k && a.erasable ? a.erasing : a
+    }
+    var erasingLocal: Int?                 // the drawn mask (its k) the brush is taking parts out of
+    /// What a drag on the photo made of the shown mask: the mask itself, or its eraser.
+    func keepShown(_ moved: LocalAdjustment) {
+        editLocal(moved.k) { if erasingLocal == moved.k && $0.erasable { $0.eraser = [moved] } else { $0 = moved } }
     }
     var redoCount = 0
 

@@ -1091,4 +1091,28 @@ public class BrushRasterTests
         one.BeginStroke(); one.Points.Add((0.5, 0.5));
         Assert.Equal(0.5f, BrushRaster.Coverage(one, 100, 100)[50 * 100 + 50]);
     }
+
+    [Fact]
+    public void ErasingPartOfADrawnMaskSurvivesAReload()
+    {
+        var a = new LocalAdjustment(1, ellipse: true);
+        a.Values["exposure.exposure"] = 1;
+        var brush = a.Eraser();
+        brush.BrushSize = 0.1;
+        brush.BeginStroke();
+        brush.Points.Add((0.5, 0.5));
+        var shapes = (JsonArray)a.Mask()["shapes"]!;
+        Assert.Equal(2, shapes.Count);
+        Assert.Equal("subtract", shapes[1]!["op"]!.GetValue<string>());
+        var history = new JsonArray(new JsonObject
+        {
+            ["operation"] = "exposure", ["multi_priority"] = 1, ["enabled"] = true, ["fields"] = new JsonObject { ["exposure"] = 1.0 },
+            ["mask"] = a.Mask(),
+        });
+        var back = Assert.Single(LocalAdjustment.FromHistory(history));
+        Assert.True(back.Ellipse);
+        Assert.Equal(0.1, back.Erase!.BrushSize, 6);
+        Assert.Single(back.Erase.Strokes());
+        Assert.Equal(2, ((JsonArray)back.Clone().Mask()["shapes"]!).Count);
+    }
 }

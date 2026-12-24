@@ -2022,7 +2022,7 @@ class EditorPage(Gtk.Box):
         if not self.masking or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
             return None
         a = self.local_panel.selected
-        return a if a is not None and not a.removed else None
+        return self.local_panel.paint_target() if a is not None and not a.removed else None
 
     def _mask_selected(self):
         self.mask_view.queue_draw()
