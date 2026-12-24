@@ -41,3 +41,7 @@ not reach. Red shows what is taken out; **Bring everything back** undoes all of 
 
 For a luminance or color range, **Pick from the photo** and then click a spot: the range is set around its brightness
 or its color.
+
+## Glow
+
+The **Glow** slider in a mask softens and blooms only what is under it: a window, a lamp, a sunset sky.

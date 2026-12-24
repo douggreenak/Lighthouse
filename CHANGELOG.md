@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.72
 
+- Masks: a Glow slider, to soften and bloom just part of a photo.
 - Map: save a spot by name and give it to other photos from a list.
 
 ## 1.0.71

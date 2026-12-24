@@ -66,7 +66,7 @@ public sealed class LocalAdjustment
     {
         "channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
         "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
-        "hazeremoval.strength", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
+        "hazeremoval.strength", "soften.amount", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
         "toneequal.whites", "exposure.black", "colorbalancergb.vibrance",
     };
     /// <summary>The masking panel has one row for saturation and vibrance as well as the two of the main panel.</summary>
@@ -87,7 +87,7 @@ public sealed class LocalAdjustment
         ["exposure.exposure"] = "Exposure", ["colorbalancergb.contrast"] = "Contrast", ["shadhi.highlights"] = "Highlights / Whites",
         ["shadhi.shadows"] = "Shadows / Blacks", ["colorbalancergb.saturation_global"] = "Saturation / Vibrance",
         ["contrastntexture.gain_coarse"] = "Clarity", ["contrastntexture.gain_fine"] = "Texture",
-        ["channelmixerrgb.rel_temperature"] = "Temp", ["channelmixerrgb.rel_tint"] = "Tint", ["hazeremoval.strength"] = "Dehaze",
+        ["channelmixerrgb.rel_temperature"] = "Temp", ["channelmixerrgb.rel_tint"] = "Tint", ["hazeremoval.strength"] = "Dehaze", ["soften.amount"] = "Glow",
         ["sharpen.amount"] = "Sharpness", ["nlmeans.luma"] = "Noise reduction", ["nlmeans.chroma"] = "Color noise reduction",
     };
 

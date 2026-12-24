@@ -59,14 +59,14 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public static let maxCount = 6
     public static let keys = ["channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
                               "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
-                              "hazeremoval.strength", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
+                              "hazeremoval.strength", "soften.amount", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
                               "toneequal.whites", "exposure.black", "colorbalancergb.vibrance"]
     /// Set through another's row (see `Develop.localCombined`).
     public static let partners = Set(Develop.localCombined.values.map(\.partner))
     public static let labels = ["exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights / Whites",
                                 "shadhi.shadows": "Shadows / Blacks", "colorbalancergb.saturation_global": "Saturation / Vibrance",
                                 "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture",
-                                "channelmixerrgb.rel_temperature": "Temp", "channelmixerrgb.rel_tint": "Tint", "hazeremoval.strength": "Dehaze",
+                                "channelmixerrgb.rel_temperature": "Temp", "channelmixerrgb.rel_tint": "Tint", "hazeremoval.strength": "Dehaze", "soften.amount": "Glow",
                                 "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction"]
     public static var sliders: [DevParam] { keys.compactMap(Develop.param) }
     private static var ops: [String] { var seen = Set<String>(); return sliders.compactMap { seen.insert($0.op).inserted ? $0.op : nil } }
