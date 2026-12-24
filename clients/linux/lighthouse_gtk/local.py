@@ -226,6 +226,19 @@ def range_around(shape, r, g, b):
         shape["hue"] = round(colorsys.rgb_to_hsv(r, g, b)[0] * 360) % 360
 
 
+# where each color of the mixer sits on the color wheel, for picking one from the photo
+MIXER_HUES = (("Red", 0), ("Orange", 30), ("Yellow", 55), ("Green", 115), ("Aqua", 180), ("Blue", 222), ("Purple", 270),
+              ("Magenta", 315))
+
+
+def mixer_color(r, g, b):
+    """The color mixer's name for a picked color (0 to 1 each), or None for a gray."""
+    hue, saturation, _value = colorsys.rgb_to_hsv(r, g, b)
+    if saturation < 0.08:
+        return None
+    return min(MIXER_HUES, key=lambda c: min(abs(c[1] - hue * 360), 360 - abs(c[1] - hue * 360)))[0]
+
+
 def stack(adjustments):
     return [e for a in adjustments for e in a.entries()]
 

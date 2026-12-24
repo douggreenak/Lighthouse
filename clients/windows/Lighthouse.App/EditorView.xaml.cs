@@ -287,6 +287,34 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- panel ----------------------------------------------------------
+    /// <summary>Click a color on the photo to be shown only that color's sliders.</summary>
+    private StackPanel MixerPicker(List<(string Color, FrameworkElement Row)> rows)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var pick = new Button { Content = "Pick a color on the photo" };
+        ToolTipService.SetToolTip(pick, "Shows only the sliders of the color you click");
+        var every = new Button { Content = "All colors", Visibility = Visibility.Collapsed };
+        void Show(string? name)
+        {
+            foreach (var (color, row) in rows) row.Visibility = name is null || color == name ? Visibility.Visible : Visibility.Collapsed;
+            every.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        pick.Click += (_, _) =>
+        {
+            _pickRange = (r, g, b) =>
+            {
+                var name = MixerColor.Of(r, g, b);
+                if (name is null) StatusText.Text = "That spot is gray; click something with color";
+                Show(name);
+            };
+            StatusText.Text = "Click a spot on the photo";
+        };
+        every.Click += (_, _) => Show(null);
+        line.Children.Add(pick);
+        line.Children.Add(every);
+        return line;
+    }
+
     /// <summary>A menu of light sources; choosing one sets Temp and Tint for it.</summary>
     private ComboBox WhiteBalancePresets()
     {
@@ -313,6 +341,8 @@ public sealed partial class EditorView : UserControl
         foreach (var section in DevelopTable.Sections)
         {
             var inner = new StackPanel { Spacing = 12, Margin = new Thickness(0, 8, 0, 10) };
+            var mixer = section.Id == "hsl" ? new List<(string Color, FrameworkElement Row)>() : null;
+            if (mixer is not null) inner.Children.Add(MixerPicker(mixer));
             foreach (var group in section.Groups)
             {
                 if (group.Title is not null)
@@ -327,6 +357,7 @@ public sealed partial class EditorView : UserControl
                     var control = SliderRow(p);         // a partner's is made and not shown: it is set like any other
                     if (DevelopTable.Hidden.Contains(p.Key)) control.Visibility = Visibility.Collapsed;
                     inner.Children.Add(control);
+                    mixer?.Add((p.Label, (FrameworkElement)control));
                 }
             }
             var dot = new TextBlock
@@ -634,10 +665,8 @@ public sealed partial class EditorView : UserControl
         for (var dy = -1; dy <= 1; dy++)
             for (var dx = -1; dx <= 1; dx++)
                 for (var c = 0; c < 3; c++) sum[c] += px.Rgb[3 * ((y + dy) * px.Width + x + dx) + c];
-        take((byte)(sum[0] / 9), (byte)(sum[1] / 9), (byte)(sum[2] / 9));
         StatusText.Text = "";
-        _session.LocalsChanged();
-        RebuildLocals();
+        take((byte)(sum[0] / 9), (byte)(sum[1] / 9), (byte)(sum[2] / 9));
     }
     private bool _subjectBusy;
     // "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
@@ -945,7 +974,7 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(pick, "Then click a spot on the photo to take its " + (now.Type == "color" ? "color" : "brightness"));
         pick.Click += (_, _) =>
         {
-            _pickRange = (r, g, b) => set(get().Around(r, g, b));
+            _pickRange = (r, g, b) => { set(get().Around(r, g, b)); _session.LocalsChanged(); RebuildLocals(); };
             StatusText.Text = "Click a spot on the photo";
         };
         card.Children.Add(pick);

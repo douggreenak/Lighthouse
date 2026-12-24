@@ -154,9 +154,25 @@ struct SectionView: View {
     private var edited: Bool { section.params.contains { !$0.isNeutral(model.cell($0.key).value) } }
 
     @Environment(\.inPopout) private var inPopout
+    @State private var mixerColor: String?      // the color mixer narrowed to the color picked on the photo
+
+    /// Click a color on the photo to be shown only that color's sliders.
+    private var mixerPicker: some View {
+        HStack {
+            Button("Pick a color on the photo") {
+                model.status = "Click a spot on the photo"
+                model.pickRange = { r, g, b in
+                    mixerColor = MixerColor.of(r, g, b)
+                    if mixerColor == nil { model.status = "That spot is gray; click something with color" }
+                }
+            }.help("Shows only the sliders of the color you click")
+            if mixerColor != nil { Button("All colors") { mixerColor = nil }.buttonStyle(.borderless) }
+        }.font(.callout)
+    }
 
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
+                if section.id == "hsl" { mixerPicker }
                 ForEach(section.groups) { group in
                     VStack(alignment: .leading, spacing: 10) {
                         if let t = group.title {
@@ -171,7 +187,7 @@ struct SectionView: View {
                                 }
                             }.accessibilityLabel("White balance preset")
                         }
-                        ForEach(group.params.filter { !Develop.hidden.contains($0.key) }) { DevSlider(param: $0, model: model) }
+                        ForEach(group.params.filter { !Develop.hidden.contains($0.key) && (mixerColor == nil || $0.label == mixerColor) }) { DevSlider(param: $0, model: model) }
                     }
                 }
             }

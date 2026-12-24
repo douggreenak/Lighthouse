@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.69
 
+- Color mixer: Pick a color on the photo shows only that color's sliders.
 - Range masks: Pick from the photo sets the range from a spot you click.
 - Stacks: keep a burst or bracket under one thumbnail, by hand or all bursts at once.
 - Information: one button fills in your usual creator and copyright.

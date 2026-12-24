@@ -35,7 +35,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Point tone curve, red, green, blue | Yes |  |
 | Parametric tone curve | Not planned: the Highlights, Shadows, Whites and Blacks sliders do its job |  |
 | HSL, black and white mix, color grading | Yes |  |
-| Point color, drag on the photo | No | [#143](https://github.com/douggreenak/Lighthouse/issues/143) |
+| Point color, drag on the photo | Partly: click a color to get its three sliders | [#143](https://github.com/douggreenak/Lighthouse/issues/143) |
 | Sharpening and noise reduction | Yes | [#197](https://github.com/douggreenak/Lighthouse/issues/197) |
 | Lens profile correction, chromatic aberration | Yes: "Correct for the lens", for one photo or many |  |
 | Perspective correction (Upright) | Partly: straighten and perspective sliders, no automatic mode | [#62](https://github.com/douggreenak/Lighthouse/issues/62) |

@@ -1136,4 +1136,12 @@ public class BrushRasterTests
         Assert.Equal(240, LocalAdjustment.RangeSpec.New("color").Around(10, 10, 200).Hue);
         Assert.Equal(215, LocalAdjustment.RangeSpec.New("color").Around(90, 90, 90).Hue);
     }
+
+    [Fact]
+    public void APickedColorIsNamedAsTheMixerNamesIt()
+    {
+        Assert.Equal("Blue", MixerColor.Of(20, 80, 220));
+        Assert.Equal("Red", MixerColor.Of(200, 20, 30));
+        Assert.Null(MixerColor.Of(120, 122, 121));
+    }
 }

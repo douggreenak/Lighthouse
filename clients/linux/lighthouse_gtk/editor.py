@@ -462,6 +462,9 @@ class EditorPage(Gtk.Box):
     def _section(self, sec, expander=True):
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=8,
                         margin_bottom=10)
+        if sec.id == "hsl":
+            self._mixer_rows = {}
+            inner.append(self._mixer_picker())
         for group in sec.groups:
             if group.title:
                 inner.append(Gtk.Label(label=group.title, xalign=0,
@@ -472,6 +475,8 @@ class EditorPage(Gtk.Box):
                 row = self._slider_row(s)          # a partner's is made and not shown: it is set like any other
                 if s.key not in HIDDEN:
                     inner.append(row)
+                if sec.id == "hsl":
+                    self._mixer_rows.setdefault(s.label, []).append(row)
         dot = Gtk.Label(label="\u25cf", css_classes=["accent"], visible=False,
                         tooltip_text="This section has edits")
         dot.update_property([Gtk.AccessibleProperty.LABEL], ["This section has edits"])
@@ -488,6 +493,29 @@ class EditorPage(Gtk.Box):
         if not expander:
             return inner
         return Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
+
+    def _mixer_picker(self):
+        """Click a color on the photo to be shown only that color's sliders."""
+        line = Gtk.Box(spacing=8)
+        pick = Gtk.Button(label="Pick a color on the photo", tooltip_text="Shows only the sliders of the color you click")
+        every = Gtk.Button(label="All colors", css_classes=["flat"], visible=False)
+
+        def show(name):
+            for color, rows in self._mixer_rows.items():
+                for row in rows:
+                    row.set_visible(name is None or color == name)
+            every.set_visible(name is not None)
+
+        def picked(r, g, b):
+            name = local_adj.mixer_color(r, g, b)
+            if name is None:
+                self.status.set_text("That spot is gray; click something with color")
+            show(name)
+        pick.connect("clicked", lambda _b: self._pick_color(picked))
+        every.connect("clicked", lambda _b: show(None))
+        line.append(pick)
+        line.append(every)
+        return line
 
     def reset_section(self, sec):
         """One section's sliders back to their defaults, as one undo step."""
