@@ -1238,6 +1238,7 @@
           "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does",
           "type": "integer"
         },
+        "strip_metadata": { "type": "boolean", "description": "leave all metadata (location, camera, times, keywords) out of the written files" },
         "history_end": {
           "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image",
           "type": "integer"

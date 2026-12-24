@@ -6626,6 +6626,15 @@ static gboolean _ensure_parent_dir(const char *file, char **err)
 
 // write one developed image through a real format module, so every format
 // darktable can write is available rather than cairo's PNG alone
+// an export for publishing carries nothing about where, when or with what it was taken. set by the export tool
+// around its own call, which holds the render lock
+static gboolean _strip_metadata = FALSE;
+
+void dt_bridge_export_strip_metadata(gboolean strip)
+{
+  _strip_metadata = strip;
+}
+
 static gboolean _write_export(dt_imgid_t imgid, const char *filename,
                               dt_imageio_module_format_t *fmt, int quality,
                               int width, int height, int history_end,
@@ -6682,9 +6691,9 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(
       imgid, filename, fmt, fdata,
-      FALSE /*ignore_exif*/, FALSE /*display_byteorder*/, high_quality, upscale,
+      _strip_metadata /*ignore_exif*/, FALSE /*display_byteorder*/, high_quality, upscale,
       FALSE /*is_scaling*/, 1.0, FALSE /*thumbnail*/, NULL /*filter*/,
-      TRUE /*copy_metadata*/, FALSE /*export_masks*/,
+      !_strip_metadata /*copy_metadata*/, FALSE /*export_masks*/,
       icc_type, icc_filename, icc_intent, NULL, NULL,
       1, 1, NULL /*metadata*/, history_end);
 

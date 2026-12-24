@@ -7,6 +7,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - iPad and web controls: sliders move on the tablet and the computer at the same time, and stepping to another photo
   on one steps the other. Before, the computer's sliders did not move and the page looked for changes every 4 seconds.
 - iPad and web controls: layouts for phones, tablets held either way and computer screens.
+- Export can leave out location, camera, dates and keywords.
 - A full documentation site, with a guide for each feature and an honest comparison with Lightroom Classic.
 - Big libraries no longer freeze the window on every refresh (all platforms); Windows no longer re-sorts the
   filmstrip on each arrow key.

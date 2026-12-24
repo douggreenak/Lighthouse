@@ -772,6 +772,7 @@ static JsonNode *_tool_export_images(JsonObject *args)
   char *err = NULL;
   GPtrArray *written = g_ptr_array_new_with_free_func(g_free);
   GPtrArray *skipped = g_ptr_array_new_with_free_func(g_free);
+  dt_bridge_export_strip_metadata(_arg_bool(args, "strip_metadata", FALSE));
   if(!dt_bridge_export_images(path, imgid, w, h, he, out_path,
                               ids, out_dir, _arg_string(args, "format"),
                               _arg_int(args, "quality", 0),

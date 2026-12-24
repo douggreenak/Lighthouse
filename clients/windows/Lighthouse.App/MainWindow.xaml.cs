@@ -1282,7 +1282,8 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel { Spacing = 12, Width = 380 };
         panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with their edits.",
                                            TextWrapping = TextWrapping.Wrap });
-        foreach (var c in new UIElement[] { format, quality, size, folderRow }) panel.Children.Add(c);
+        var strip = new CheckBox { Content = "Remove location, camera, dates and keywords", IsChecked = Prefs.GetBool("export.private") };
+        foreach (var c in new UIElement[] { format, quality, size, folderRow, strip }) panel.Children.Add(c);
         var dialog = new ContentDialog
         {
             Title = "Export", Content = panel, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
@@ -1294,6 +1295,7 @@ public sealed partial class MainWindow : Window
         // being exported, not after the whole batch; the window stays usable throughout
         var (quality_, size_) = ((int)quality.Value, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
         Prefs.Set("export.folder", folder);
+        Prefs.Set("export.private", strip.IsChecked == true);
         Prefs.Set("export.format", f.Id);
         Prefs.Set("export.quality", quality_.ToString());
         Prefs.Set("export.size", size_.ToString());
@@ -1314,6 +1316,7 @@ public sealed partial class MainWindow : Window
             {
                 CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
                 var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
+                if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
                 var res = await _engine.CallAsync("export_images", args);
                 var info = res.IsError ? null : res.Json;
                 if (info?["ok"]?.GetValue<bool>() == true) done += info["exported"]!.GetValue<int>();

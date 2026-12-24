@@ -66,7 +66,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 |---|---|---|
 | Export JPEG, TIFF, PNG and more, resize | Yes (JPEG, PNG, TIFF, WebP, JPEG XL) |  |
 | Export presets, watermark, naming, output sharpening | No | [#71](https://github.com/douggreenak/Lighthouse/issues/71) |
-| Metadata choices on export, email | No | [#199](https://github.com/douggreenak/Lighthouse/issues/199) |
+| Metadata choices on export, email | Partly: all information can be left out; no copyright-only choice or email | [#199](https://github.com/douggreenak/Lighthouse/issues/199) |
 | HDR and panorama merge | Partly: no 32-bit DNG result, projections or HDR panorama | [#66](https://github.com/douggreenak/Lighthouse/issues/66) |
 | Print | Partly: one photo, no layout templates | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Slideshow | Partly: no templates or video export | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |

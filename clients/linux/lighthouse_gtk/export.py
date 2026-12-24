@@ -16,13 +16,15 @@ SIZES = [("Original size", 0), ("3840 px", 3840), ("2560 px", 2560), ("1920 px",
          ("1080 px", 1080)]
 
 
-def export_arguments(imgids, folder, fmt, quality, long_edge):
+def export_arguments(imgids, folder, fmt, quality, long_edge, private=False):
     """The export_images arguments for the chosen options."""
     args = {"imgids": list(imgids), "out_dir": folder, "format": fmt}
     if quality is not None:
         args["quality"] = int(quality)
     if long_edge:
         args["width"] = args["height"] = int(long_edge)   # a bounding box, so the long edge
+    if private:
+        args["strip_metadata"] = True
     return args
 
 
@@ -62,6 +64,9 @@ class ExportDialog(Adw.Dialog):
             self.size_row.set_selected(edges.index(last["size"]))
         self._format_changed()
 
+        self.private_row = Adw.SwitchRow(title="Remove information", subtitle="Location, camera, dates and keywords",
+                                         active=bool(last.get("private")))
+        group.add(self.private_row)
         self.folder_row = Adw.ActionRow(title="Folder", subtitle=self.folder,
                                         subtitle_lines=1)
         choose = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
@@ -101,9 +106,10 @@ class ExportDialog(Adw.Dialog):
         _name, fmt, lossy = FORMATS[self.format_row.get_selected()]
         args = export_arguments([p.imgid for p in self.photos], self.folder, fmt,
                                 self.quality_row.get_value() if lossy else None,
-                                SIZES[self.size_row.get_selected()][1])
+                                SIZES[self.size_row.get_selected()][1], self.private_row.get_active())
         prefs.put("export", {"format": fmt, "quality": int(self.quality_row.get_value()), "folder": self.folder,
-                             "size": SIZES[self.size_row.get_selected()][1]})
+                             "size": SIZES[self.size_row.get_selected()][1],
+                             "private": self.private_row.get_active()})
         # the window does the work in the background and this dialog goes away at once
         self.window.export_photos(args, self.folder)
         self.close()

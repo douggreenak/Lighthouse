@@ -10,6 +10,7 @@ Choose *Export* and pick:
 | Quality | 1 to 100, for the formats that have it |
 | Longest side | Original, 3840, 2560, 1920 or 1080 pixels |
 | Folder | Where the copies go |
+| Remove information | Leaves out location, camera, dates and keywords |
 
 Exports run in the background. *Export again* (`Ctrl+Shift+E`, on macOS `Option+Cmd+E`) repeats the last export on the current selection. Originals are never touched.
 

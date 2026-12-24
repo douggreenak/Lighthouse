@@ -21,6 +21,7 @@ struct ExportSheet: View {
             Picker("Longest side", selection: $options.longEdge) {
                 ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }
             }
+            Toggle("Remove location, camera, dates and keywords", isOn: $options.stripMetadata)
             LabeledContent("Folder") {
                 HStack {
                     Text(options.folder.path).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)

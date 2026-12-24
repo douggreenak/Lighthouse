@@ -237,6 +237,9 @@ gboolean dt_bridge_import_style(const char *path, char **err);
     written_paths and skipped_paths are GPtrArray* of g_malloc'd strings: the
     files written, and the targets left alone by the configured conflict
     policy. either may be NULL */
+/** whether exports leave out all metadata (location, camera, times, keywords) */
+void dt_bridge_export_strip_metadata(gboolean strip);
+
 gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
                                  int width, int height,
                                  int history_end, const char *out_path,
