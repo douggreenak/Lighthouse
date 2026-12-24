@@ -505,6 +505,7 @@ Develop and write image files: one image via input, or several via imgids. names
 | `out_dir` | string | no | destination directory for imgids; each file is named after its source. omit it and every image goes where the engine's own export would put it |
 | `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
+| `strip_metadata` | boolean | no | leave all metadata (location, camera, times, keywords) out of the written files |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image |
 
 ### `remote_start`
