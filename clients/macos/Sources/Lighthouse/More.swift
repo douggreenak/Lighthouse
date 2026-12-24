@@ -69,6 +69,13 @@ extension LibraryModel {
         o.format = format
         o.quality = d.object(forKey: "export.quality") as? Int ?? o.quality
         o.longEdge = d.integer(forKey: "export.size")
+        o.stripMetadata = d.bool(forKey: "export.private")
+        o.nameTemplate = d.string(forKey: "export.name") ?? ""
+        o.colorSpace = d.string(forKey: "export.space") ?? ""
+        o.sharpenFor = d.string(forKey: "export.sharpen") ?? ""
+        o.watermark = d.string(forKey: "export.watermark") ?? ""
+        o.watermarkPosition = d.object(forKey: "export.position") as? Int ?? 8
+        o.maxKB = d.integer(forKey: "export.maxkb")
         let photos = contextPhotos
         Task {
             await activeEditor?.commit()
@@ -82,6 +89,13 @@ extension LibraryModel {
         d.set(o.format.rawValue, forKey: "export.format")
         d.set(o.quality, forKey: "export.quality")
         d.set(o.longEdge, forKey: "export.size")
+        d.set(o.stripMetadata, forKey: "export.private")
+        d.set(o.nameTemplate, forKey: "export.name")
+        d.set(o.colorSpace, forKey: "export.space")
+        d.set(o.sharpenFor, forKey: "export.sharpen")
+        d.set(o.watermark, forKey: "export.watermark")
+        d.set(o.watermarkPosition, forKey: "export.position")
+        d.set(o.maxKB, forKey: "export.maxkb")
     }
 
     var autoAdvance: Bool {

@@ -22,6 +22,20 @@ struct ExportSheet: View {
                 ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }
             }
             Toggle("Remove location, camera, dates and keywords", isOn: $options.stripMetadata)
+            DisclosureGroup("More options") {
+                TextField("File names", text: $options.nameTemplate, prompt: Text("{date}_{seq}"))
+                Picker("Color space", selection: $options.colorSpace) {
+                    ForEach(ExportOptions.colorSpaces, id: \.value) { Text($0.title).tag($0.value) }
+                }
+                Picker("Sharpen for", selection: $options.sharpenFor) {
+                    ForEach(ExportOptions.sharpening, id: \.value) { Text($0.title).tag($0.value) }
+                }
+                TextField("Watermark text", text: $options.watermark)
+                Picker("Watermark position", selection: $options.watermarkPosition) {
+                    ForEach(ExportOptions.positions, id: \.value) { Text($0.title).tag($0.value) }
+                }
+                TextField("Size limit in KB (0: none)", value: $options.maxKB, format: .number)
+            }
             LabeledContent("Folder") {
                 HStack {
                     Text(options.folder.path).lineLimit(1).truncationMode(.head).foregroundStyle(.secondary)

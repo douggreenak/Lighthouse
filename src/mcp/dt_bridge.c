@@ -693,6 +693,26 @@ static uint8_t *_seed_and_apply(dt_iop_module_so_t *so, const void *defaults,
     {
       const char *name = (const char *)it->data;
       dt_introspection_field_t *f = so->get_f(name);
+      // text (a char array) and colors (an array of floats), as the watermark has
+      if(f && f->header.type == DT_INTROSPECTION_TYPE_ARRAY)
+      {
+        JsonNode *node = json_object_get_member(fields, name);
+        void *p = so->get_p(blob, name);
+        if(p && f->Array.type == DT_INTROSPECTION_TYPE_CHAR && JSON_NODE_HOLDS_VALUE(node)
+           && json_node_get_value_type(node) == G_TYPE_STRING)
+        {
+          memset(p, 0, f->header.size);
+          g_strlcpy(p, json_node_get_string(node), f->header.size);
+          continue;
+        }
+        if(p && f->Array.type == DT_INTROSPECTION_TYPE_FLOAT && JSON_NODE_HOLDS_ARRAY(node)
+           && json_array_get_length(json_node_get_array(node)) == f->Array.count)
+        {
+          for(guint k = 0; k < f->Array.count; k++)
+            ((float *)p)[k] = json_array_get_double_element(json_node_get_array(node), k);
+          continue;
+        }
+      }
       if(!f || !_is_scalar(f->header.type))
       {
         _seterr(err, "unknown or non-scalar field '%s' for module '%s'", name, so->op);
@@ -6575,6 +6595,9 @@ static gchar *_resolve_conflict(const char *file, const int action,
 //   neither   darktable's configured pattern
 // the conflict policy applies only to a name we chose, never the caller's.
 // *skipped is the path it left alone, NULL otherwise (caller frees)
+// the choices of the export being served (the engine handles one request at a time)
+static dt_bridge_export_options_t _export_opts = { 0 };
+static gchar *_renamed(const char *pattern, const dt_imgid_t id, const int seq);
 static gchar *_export_target(dt_imgid_t imgid, int seq, const char *out_path,
                              const char *out_dir, const char *ext,
                              GHashTable *claimed, gchar **skipped, char **err)
@@ -6591,6 +6614,19 @@ static gchar *_export_target(dt_imgid_t imgid, int seq, const char *out_path,
     gchar *base = g_path_get_basename(full);
     gchar *dot = g_strrstr(base, ".");
     if(dot) *dot = '\0';
+    if(_export_opts.name_template && *_export_opts.name_template)
+    {
+      gchar *renamed = _renamed(_export_opts.name_template, imgid, seq);
+      gchar *end = renamed ? g_strrstr(renamed, ".") : NULL;
+      if(end) *end = '\0';
+      if(renamed && *renamed)
+      {
+        g_free(base);
+        base = renamed;
+      }
+      else
+        g_free(renamed);
+    }
     gchar *name = g_strconcat(base, ".", ext, NULL);
     candidate = g_build_filename(out_dir, name, NULL);
     g_free(name);
@@ -6630,11 +6666,10 @@ static gboolean _ensure_parent_dir(const char *file, char **err)
 // darktable can write is available rather than cairo's PNG alone
 // an export for publishing carries nothing about where, when or with what it was taken. set by the export tool
 // around its own call, which holds the render lock
-static gboolean _strip_metadata = FALSE;
 
-void dt_bridge_export_strip_metadata(gboolean strip)
+void dt_bridge_export_options(const dt_bridge_export_options_t *options)
 {
-  _strip_metadata = strip;
+  _export_opts = options ? *options : (dt_bridge_export_options_t){ 0 };
 }
 
 static gboolean _write_export(dt_imgid_t imgid, const char *filename,
@@ -6684,8 +6719,14 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
 
   // the same output profile settings darktable's own export reads
   // (libs/export.c:417); -1 on either means the image's own choice stands
-  const dt_colorspaces_color_profile_type_t icc_type =
+  dt_colorspaces_color_profile_type_t icc_type =
     dt_conf_get_int("plugins/lighttable/export/icctype");
+  const char *space = _export_opts.color_space;
+  if(space && *space)
+    icc_type = !strcmp(space, "adobe_rgb") ? DT_COLORSPACE_ADOBERGB
+             : !strcmp(space, "prophoto") ? DT_COLORSPACE_PROPHOTO_RGB
+             : !strcmp(space, "p3") ? DT_COLORSPACE_DISPLAY_P3
+             : DT_COLORSPACE_SRGB;
   gchar *icc_filename = dt_conf_get_string("plugins/lighttable/export/iccprofile");
   const dt_iop_color_intent_t icc_intent =
     dt_conf_get_int("plugins/lighttable/export/iccintent");
@@ -6693,9 +6734,9 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(
       imgid, filename, fmt, fdata,
-      _strip_metadata /*ignore_exif*/, FALSE /*display_byteorder*/, high_quality, upscale,
+      _export_opts.strip_metadata /*ignore_exif*/, FALSE /*display_byteorder*/, high_quality, upscale,
       FALSE /*is_scaling*/, 1.0, FALSE /*thumbnail*/, NULL /*filter*/,
-      !_strip_metadata /*copy_metadata*/, FALSE /*export_masks*/,
+      !_export_opts.strip_metadata /*copy_metadata*/, FALSE /*export_masks*/,
       icc_type, icc_filename, icc_intent, NULL, NULL,
       1, 1, NULL /*metadata*/, history_end);
 
@@ -6703,6 +6744,97 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   fmt->free_params(fmt, fdata);
   if(failed) _seterr(err, "export_images: could not write '%s'", filename);
   return !failed;
+}
+
+// what output sharpening and the watermark add on top of a photo's own edits
+static JsonArray *_export_stack(void)
+{
+  JsonArray *stack = json_array_new();
+  const char *medium = _export_opts.sharpen_for;
+  if(medium && *medium)
+  {
+    const gboolean screen = !strcmp(medium, "screen"), matte = !strcmp(medium, "matte");
+    JsonObject *params = json_object_new(), *entry = json_object_new();
+    json_object_set_double_member(params, "radius", screen ? 0.8 : matte ? 1.4 : 1.1);
+    json_object_set_double_member(params, "amount", screen ? 0.5 : matte ? 1.0 : 0.75);
+    json_object_set_double_member(params, "threshold", 0.5);
+    json_object_set_string_member(entry, "operation", "sharpen");
+    // an instance of its own, so the photo's sharpening stays as it is
+    json_object_set_int_member(entry, "multi_priority", 1);
+    json_object_set_boolean_member(entry, "create", TRUE);
+    json_object_set_object_member(entry, "params", params);
+    json_array_add_object_element(stack, entry);
+  }
+  if(_export_opts.watermark && *_export_opts.watermark)
+  {
+    JsonObject *params = json_object_new(), *entry = json_object_new();
+    json_object_set_string_member(params, "filename", "simple-text.svg");
+    json_object_set_string_member(params, "text", _export_opts.watermark);
+    json_object_set_string_member(params, "font", "Sans");
+    JsonArray *white = json_array_new();
+    for(int k = 0; k < 3; k++) json_array_add_double_element(white, 1.0);
+    json_object_set_array_member(params, "color", white);
+    json_object_set_int_member(params, "alignment", _export_opts.watermark_position);
+    // a little in from the edges it is against
+    const int column = _export_opts.watermark_position % 3, row = _export_opts.watermark_position / 3;
+    json_object_set_double_member(params, "xoffset", column == 0 ? 0.02 : column == 2 ? -0.02 : 0.0);
+    json_object_set_double_member(params, "yoffset", row == 0 ? 0.02 : row == 2 ? -0.02 : 0.0);
+    json_object_set_double_member(params, "opacity", _export_opts.watermark_opacity);
+    json_object_set_double_member(params, "scale", _export_opts.watermark_size);
+    json_object_set_string_member(entry, "operation", "watermark");
+    json_object_set_object_member(entry, "params", params);
+    json_array_add_object_element(stack, entry);
+  }
+  return stack;
+}
+
+// write one photo: from a scratch copy when the export adds to its edits, and at a lower quality until a size limit
+// is met
+static gboolean _write_export_choices(const dt_imgid_t id, const char *target, dt_imageio_module_format_t *fmt,
+                                      int quality, const int width, const int height, const int history_end,
+                                      const gboolean upscale, const gboolean high_quality, char **err)
+{
+  dt_imgid_t from = id;
+  int end = history_end;
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  JsonArray *stack = _export_stack();
+  gboolean ok = TRUE;
+  if(json_array_get_length(stack))
+  {
+    _xmp_mute(&mute);
+    from = dt_image_duplicate(id);
+    ok = dt_is_valid_imgid(from);
+    if(ok)
+    {
+      guint tagid = 0;
+      if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, from, FALSE, FALSE);
+      dt_history_copy_and_paste_on_image(id, from, FALSE, NULL, TRUE, TRUE, FALSE);
+      int committed = history_end;
+      ok = _commit_stack(from, stack, FALSE, &committed, TRUE, err);
+      end = -1;
+    }
+    else
+      _seterr(err, "export_images: could not prepare image %d", id);
+  }
+  json_array_unref(stack);
+
+  const gint64 limit = (gint64)_export_opts.max_kb * 1024;
+  while(ok)
+  {
+    ok = _write_export(from, target, fmt, quality, width, height, end, upscale, high_quality, err);
+    GStatBuf st;
+    if(!ok || limit <= 0 || g_stat(target, &st) || st.st_size <= limit) break;
+    // only the lossy formats have a quality to give up
+    if(strcmp(fmt->plugin_name, "jpeg") && strcmp(fmt->plugin_name, "webp") && strcmp(fmt->plugin_name, "jxl")) break;
+    const int next = (quality > 0 ? quality : 92) - 8;
+    if(next < 20) break;
+    quality = next;
+    g_unlink(target);
+  }
+
+  if(from != id && dt_is_valid_imgid(from)) _remove_image_row(from);
+  if(mute.active) _xmp_unmute(&mute);
+  return ok;
 }
 
 // pick the format module: an explicit name, else the extension the caller put
@@ -6801,7 +6933,8 @@ gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
   GHashTable *claimed = g_hash_table_new_full(g_str_hash, g_str_equal,
                                               g_free, NULL);
   gboolean all_ok = TRUE;
-  int seq = 1;
+  // a client exporting one photo per request says where it is in the batch, for {seq}
+  int seq = MAX(_export_opts.sequence, 1);
   GList *untried = NULL;
   for(GList *i = l; i; i = g_list_next(i), seq++)
   {
@@ -6824,8 +6957,8 @@ gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
     // out to a JPEG
     dt_mcp_pristine_t pr;
     _pristine_hold(sc.active ? NO_IMGID : id, &pr);
-    all_ok = _write_export(id, target, fmt, quality, width, height, history_end,
-                           upscale, high_quality, err);
+    all_ok = _write_export_choices(id, target, fmt, quality, width, height, history_end,
+                                   upscale, high_quality, err);
     _pristine_release(&pr);
     if(!all_ok) { untried = g_list_next(i); g_free(target); break; }
     if(written) g_ptr_array_add(written, g_strdup(target));

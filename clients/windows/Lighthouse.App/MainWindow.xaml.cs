@@ -1283,10 +1283,29 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with their edits.",
                                            TextWrapping = TextWrapping.Wrap });
         var strip = new CheckBox { Content = "Remove location, camera, dates and keywords", IsChecked = Prefs.GetBool("export.private") };
-        foreach (var c in new UIElement[] { format, quality, size, folderRow, strip }) panel.Children.Add(c);
+        var more = JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject ?? new JsonObject();
+        string Kept(string key) => more[key]?.ToString() ?? "";
+        var extra = new StackPanel { Spacing = 12 };
+        var names = new TextBox { Header = "File names", PlaceholderText = "{date}_{seq}", Text = Kept("name_template") };
+        ComboBox Choice(string header, (string Title, string Value)[] choices, string key)
+        {
+            var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch,
+                                     ItemsSource = choices.Select(c => c.Title).ToList(),
+                                     SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Value == Kept(key))) };
+            return box;
+        }
+        var space = Choice("Color space", ExportOptions.ColorSpaces, "color_space");
+        var sharpen = Choice("Sharpen for", ExportOptions.SharpenFor, "sharpen_for");
+        var mark = new TextBox { Header = "Watermark text", Text = Kept("watermark") };
+        var position = Choice("Watermark position", ExportOptions.Positions, "watermark_position");
+        var limit = new NumberBox { Header = "Size limit in KB (0: none)", Minimum = 0, Value = double.TryParse(Kept("max_kb"), out var kb) ? kb : 0 };
+        foreach (var c in new UIElement[] { names, space, sharpen, mark, position, limit }) extra.Children.Add(c);
+        var expander = new Expander { Header = "More options", Content = extra, HorizontalAlignment = HorizontalAlignment.Stretch,
+                                      HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        foreach (var c in new UIElement[] { format, quality, size, folderRow, strip, expander }) panel.Children.Add(c);
         var dialog = new ContentDialog
         {
-            Title = "Export", Content = panel, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
+            Title = "Export", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -1296,6 +1315,9 @@ public sealed partial class MainWindow : Window
         var (quality_, size_) = ((int)quality.Value, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
         Prefs.Set("export.folder", folder);
         Prefs.Set("export.private", strip.IsChecked == true);
+        Prefs.Set("export.more", ExportOptions.More(names.Text.Trim(), ExportOptions.ColorSpaces[Math.Max(0, space.SelectedIndex)].Value,
+            ExportOptions.SharpenFor[Math.Max(0, sharpen.SelectedIndex)].Value, mark.Text.Trim(),
+            ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value).ToJsonString());
         Prefs.Set("export.format", f.Id);
         Prefs.Set("export.quality", quality_.ToString());
         Prefs.Set("export.size", size_.ToString());
@@ -1317,6 +1339,8 @@ public sealed partial class MainWindow : Window
                 CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
                 var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
                 if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
+                ExportOptions.Add(args, JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject);
+                args["sequence"] = i + 1;
                 var res = await _engine.CallAsync("export_images", args);
                 var info = res.IsError ? null : res.Json;
                 if (info?["ok"]?.GetValue<bool>() == true) done += info["exported"]!.GetValue<int>();

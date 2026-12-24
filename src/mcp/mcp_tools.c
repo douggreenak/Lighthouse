@@ -773,7 +773,19 @@ static JsonNode *_tool_export_images(JsonObject *args)
   char *err = NULL;
   GPtrArray *written = g_ptr_array_new_with_free_func(g_free);
   GPtrArray *skipped = g_ptr_array_new_with_free_func(g_free);
-  dt_bridge_export_strip_metadata(_arg_bool(args, "strip_metadata", FALSE));
+  const dt_bridge_export_options_t options = {
+    .strip_metadata = _arg_bool(args, "strip_metadata", FALSE),
+    .name_template = _arg_string(args, "name_template"),
+    .color_space = _arg_string(args, "color_space"),
+    .sharpen_for = _arg_string(args, "sharpen_for"),
+    .watermark = _arg_string(args, "watermark"),
+    .watermark_position = _arg_int(args, "watermark_position", 8),
+    .watermark_opacity = CLAMP(_arg_int(args, "watermark_opacity", 70), 1, 100),
+    .watermark_size = CLAMP(_arg_int(args, "watermark_size", 30), 1, 100),
+    .max_kb = _arg_int(args, "max_kb", 0),
+    .sequence = _arg_int(args, "sequence", 1),
+  };
+  dt_bridge_export_options(&options);
   if(!dt_bridge_export_images(path, imgid, w, h, he, out_path,
                               ids, out_dir, _arg_string(args, "format"),
                               _arg_int(args, "quality", 0),

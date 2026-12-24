@@ -12,6 +12,29 @@ public struct ExportOptions: Sendable {
     public var quality = 92
     public var longEdge = 0      // 0 keeps the original size
     public var stripMetadata = false   // leave out location, camera, dates and keywords
+    // "More options": empty or zero leaves each off
+    public var nameTemplate = ""
+    public var colorSpace = ""
+    public var sharpenFor = ""
+    public var watermark = ""
+    public var watermarkPosition = 8   // 0-8, row by row from the top left
+    public var maxKB = 0
+
+    public static let colorSpaces: [(title: String, value: String)] =
+        [("sRGB", ""), ("Adobe RGB", "adobe_rgb"), ("Display P3", "p3"), ("ProPhoto RGB", "prophoto")]
+    public static let sharpening: [(title: String, value: String)] =
+        [("Off", ""), ("Screen", "screen"), ("Matte paper", "matte"), ("Glossy paper", "glossy")]
+    public static let positions: [(title: String, value: Int)] =
+        [("Bottom right", 8), ("Bottom left", 6), ("Center", 4), ("Top right", 2), ("Top left", 0)]
+
+    /// Put the choices under "More options" into a request.
+    public func add(to args: inout [String: Any]) {
+        if !nameTemplate.isEmpty { args["name_template"] = nameTemplate }
+        if !colorSpace.isEmpty { args["color_space"] = colorSpace }
+        if !sharpenFor.isEmpty { args["sharpen_for"] = sharpenFor }
+        if !watermark.isEmpty { args["watermark"] = watermark; args["watermark_position"] = watermarkPosition }
+        if maxKB > 0 { args["max_kb"] = maxKB }
+    }
     public var folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Lighthouse Exports", isDirectory: true)
     public init() {}

@@ -1218,9 +1218,11 @@ final class LibraryModel {
         var done = 0
         for (i, photo) in photos.enumerated() {
             exportStatus = "Exporting \(i + 1) of \(photos.count)…"
-            let args = exportArguments(imgids: [photo.id], folder: options.folder.path, format: options.format,
+            var args = exportArguments(imgids: [photo.id], folder: options.folder.path, format: options.format,
                                        quality: options.format.isLossy ? options.quality : nil,
                                        longEdge: options.longEdge, stripMetadata: options.stripMetadata)
+            options.add(to: &args)
+            args["sequence"] = i + 1
             do {
                 let r = try await engine.call("export_images", args)
                 guard !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int else {

@@ -506,6 +506,15 @@ Develop and write image files: one image via input, or several via imgids. names
 | `out_dir` | string | no | destination directory for imgids; each file is named after its source. omit it and every image goes where the engine's own export would put it |
 | `width` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
+| `name_template` | string | no | file names for out_dir, with {name} {seq} {date} {year} {month} {day}; the source's name when omitted |
+| `color_space` | string | no | color space of the written files |
+| `sharpen_for` | string | no | output sharpening for where the file will be seen |
+| `watermark` | string | no | text to put on the written files |
+| `watermark_position` | integer | no | 0-8, row by row from the top left; 8 is bottom right |
+| `watermark_opacity` | integer | no | percent, default 70 |
+| `watermark_size` | integer | no | percent of the picture, default 30 |
+| `sequence` | integer | no | the number {seq} starts at, for a batch sent one photo at a time |
+| `max_kb` | integer | no | lower the quality of a lossy format until the file is no larger |
 | `strip_metadata` | boolean | no | leave all metadata (location, camera, times, keywords) out of the written files |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image |
 

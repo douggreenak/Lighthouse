@@ -1865,7 +1865,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             for n, imgid in enumerate(ids, 1):
                 GLib.idle_add(self.count_label.set_text, "Exporting %d of %d…" % (n, len(ids)))
                 try:
-                    res = self.engine.call("export_images", **dict(args, imgids=[imgid])).result(900)
+                    res = self.engine.call("export_images", **dict(args, imgids=[imgid], sequence=n)).result(900)
                     info = res.json if not res.is_error else None
                     if info and info.get("ok"):
                         done += info["exported"]

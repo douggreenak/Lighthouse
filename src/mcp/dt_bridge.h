@@ -237,8 +237,21 @@ gboolean dt_bridge_import_style(const char *path, char **err);
     written_paths and skipped_paths are GPtrArray* of g_malloc'd strings: the
     files written, and the targets left alone by the configured conflict
     policy. either may be NULL */
-/** whether exports leave out all metadata (location, camera, times, keywords) */
-void dt_bridge_export_strip_metadata(gboolean strip);
+/** what an export does besides developing and resizing; strings are borrowed for the call */
+typedef struct dt_bridge_export_options_t
+{
+  gboolean strip_metadata;     // leave out location, camera, times and keywords
+  const char *name_template;   // file names, as rename_images patterns
+  const char *color_space;     // "srgb", "adobe_rgb", "p3", "prophoto"
+  const char *sharpen_for;     // "screen", "matte", "glossy"
+  const char *watermark;       // text to put on the picture
+  int watermark_position;      // 0-8, row by row from the top left
+  double watermark_opacity;    // percent
+  double watermark_size;       // percent of the picture's width
+  int max_kb;                  // lossy formats only: the largest file
+  int sequence;                // the first {seq} of this request
+} dt_bridge_export_options_t;
+void dt_bridge_export_options(const dt_bridge_export_options_t *options);
 
 gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
                                  int width, int height,

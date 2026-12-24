@@ -1242,6 +1242,15 @@
           "description": "bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does",
           "type": "integer"
         },
+        "name_template": { "type": "string", "description": "file names for out_dir, with {name} {seq} {date} {year} {month} {day}; the source's name when omitted" },
+        "color_space": { "type": "string", "enum": ["srgb", "adobe_rgb", "p3", "prophoto"], "description": "color space of the written files" },
+        "sharpen_for": { "type": "string", "enum": ["screen", "matte", "glossy"], "description": "output sharpening for where the file will be seen" },
+        "watermark": { "type": "string", "description": "text to put on the written files" },
+        "watermark_position": { "type": "integer", "description": "0-8, row by row from the top left; 8 is bottom right" },
+        "watermark_opacity": { "type": "integer", "description": "percent, default 70" },
+        "watermark_size": { "type": "integer", "description": "percent of the picture, default 30" },
+        "sequence": { "type": "integer", "description": "the number {seq} starts at, for a batch sent one photo at a time" },
+        "max_kb": { "type": "integer", "description": "lower the quality of a lossy format until the file is no larger" },
         "strip_metadata": { "type": "boolean", "description": "leave all metadata (location, camera, times, keywords) out of the written files" },
         "history_end": {
           "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image",

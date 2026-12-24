@@ -11,6 +11,11 @@ Choose *Export* and pick:
 | Longest side | Original, 3840, 2560, 1920 or 1080 pixels |
 | Folder | Where the copies go |
 | Remove information | Leaves out location, camera, dates and keywords |
+| File names | A pattern such as `{date}_{seq}`; also `{name}`, `{year}`, `{month}`, `{day}` |
+| Color space | sRGB, Adobe RGB, Display P3 or ProPhoto RGB |
+| Sharpen for | Extra sharpening for a screen, matte paper or glossy paper |
+| Watermark | Your text, in white, in a corner or the middle |
+| Size limit | Lowers the quality of JPEG, WebP or JPEG XL until the file fits |
 
 Exports run in the background. *Export again* (`Ctrl+Shift+E`, on macOS `Option+Cmd+E`) repeats the last export on the current selection. Originals are never touched.
 

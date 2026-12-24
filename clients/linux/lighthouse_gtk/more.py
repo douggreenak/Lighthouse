@@ -160,7 +160,7 @@ class MoreActions:
         lossy = last["format"] in ("jpeg", "webp", "jxl")
         args = export_arguments([p.imgid for p in photos], last["folder"], last["format"],
                                 last.get("quality", 92) if lossy else None, last.get("size", 0),
-                                last.get("private", False))
+                                last.get("private", False), last.get("more"))
         self.export_photos(args, last["folder"])
 
     def _ask(self, title, body, label, text, ok, apply):
