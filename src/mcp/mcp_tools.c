@@ -519,6 +519,15 @@ static JsonNode *_tool_set_location(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_stack_images(JsonObject *args)
+{
+  char *err = NULL;
+  const double gap = args && json_object_has_member(args, "burst_seconds")
+                     ? json_object_get_double_member(args, "burst_seconds") : 0.0;
+  char *json = dt_bridge_stack_images_json(_arg_array(args, "imgids"), _arg_bool(args, "remove", FALSE), gap, &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_list_ai_models(JsonObject *args)
 {
   char *err = NULL;
@@ -1035,6 +1044,7 @@ static const mcp_handler_t _handlers[] = {
   { "download_ai_model", _tool_download_ai_model },
   { "segment",          _tool_segment },
   { "set_location",     _tool_set_location },
+  { "stack_images",     _tool_stack_images },
   { "get_metadata",     _tool_get_metadata },
   { "get_conf",         _tool_get_conf },
   { "list_conf",        _tool_list_conf },
@@ -1133,6 +1143,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "match_exposures",  "images" },
   { "edit_copy",        "images,rolls" },
   { "set_location",     "images" },
+  { "stack_images",     "images" },
   { "set_color_label",  "labels" },
   { "apply_style",      "history" },
   { "reset_history",    "history" },

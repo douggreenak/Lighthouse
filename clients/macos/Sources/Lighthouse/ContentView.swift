@@ -348,6 +348,11 @@ struct ContentView: View {
         Button("Open") { library.opened = photo }
         Button("Title, Caption and Keywords…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askInfo() }
         Button("Make Virtual Copy") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.makeVirtualCopy() } }
+        Menu("Stacks") {
+            ForEach([("stack", "Stack the Selected Photos"), ("unstack", "Unstack"), ("bursts", "Stack Bursts (Shots 2 Seconds Apart)")], id: \.0) { how, title in
+                Button(title) { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.stack(how) } }
+            }
+        }
         Button("Edit in Another App…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.editInAnotherApp() } }
         Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
         Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
@@ -562,6 +567,14 @@ struct PhotoCell: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(.black.opacity(0.55))
+        }
+        .overlay(alignment: .topTrailing) {
+            let n = library.stackBadge(photo)
+            if n > 0 {
+                Button("\u{29c9} \(n)") { library.toggleStack(photo) }
+                    .controlSize(.small).padding(5).help("Open or close this stack")
+                    .accessibilityLabel("Stack of \(n) photos")
+            }
         }
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 8))

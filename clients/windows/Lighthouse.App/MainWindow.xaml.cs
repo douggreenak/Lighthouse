@@ -350,6 +350,38 @@ public sealed partial class MainWindow : Window
         if (_seenPictures.FirstOrDefault(p => p.Id == imgId) is { Data: not null } old) _seenPictures.Remove(old);
     }
 
+    private readonly HashSet<int> _openStacks = [];
+
+    private async void OnStackBadge(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not PhotoItem { Stack: > 0 } photo) return;
+        if (!_openStacks.Remove(photo.Stack)) _openStacks.Add(photo.Stack);
+        await LoadPhotosAsync();
+    }
+
+    /// <summary>Stack the photos, take their stacks apart, or stack the bursts among them (or among all in view).</summary>
+    private async Task StackAsync(string how, IReadOnlyList<PhotoItem> picked)
+    {
+        if (_engine is null) return;
+        if (how == "stack" && picked.Count < 2) { ShowToast("Select two or more photos to stack", InfoBarSeverity.Informational); return; }
+        var photos = how == "bursts" && picked.Count < 2 ? _photos.ToList() : picked;
+        var args = new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)JsonValue.Create(p.ImgId)!).ToArray()) };
+        if (how == "unstack") args["remove"] = true;
+        if (how == "bursts") args["burst_seconds"] = 2;
+        try
+        {
+            var r = await _engine.CallAsync("stack_images", args);
+            if (r.IsError) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            if (how == "bursts")
+            {
+                var n = r.Json?["stacks"]?.GetValue<int>() ?? 0;
+                ShowToast(n > 0 ? $"Made {n} stack{(n == 1 ? "" : "s")}" : "No shots within 2 seconds of each other", InfoBarSeverity.Informational);
+            }
+            await LoadPhotosAsync();
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
+    }
+
     private async Task LoadPhotosAsync()
     {
         if (_engine is null) return;
@@ -366,6 +398,9 @@ public sealed partial class MainWindow : Window
             OfferFacet(LensBox, "lens", view.Lens, all);
             OfferFacet(MonthBox, "month", view.Month, all);
             var ordered = await Task.Run(() => view.Order(all).ToList());
+            var total = ordered.Count;
+            var counts = new Dictionary<int, int>();
+            if (!_filter.Active) (ordered, counts) = Stacks.Collapse(ordered, _openStacks);   // a filter is after particular photos
             if (_seenThumbs.Count > SeenThumbs) _seenThumbs.Clear();
             foreach (var p in _photos) if (p.Thumbnail is { } t) _seenThumbs[p.ImgId] = t;
             // a photo already listed keeps its item, so an unchanged library costs nothing to read again
@@ -376,12 +411,13 @@ public sealed partial class MainWindow : Window
                 if (have.TryGetValue(item.ImgId, out var old) && old.Path == item.Path) { old.Refresh(item); item = old; }
                 else if (_seenThumbs.TryGetValue(item.ImgId, out var seen)) item.Reuse(seen);
                 item.Place = place;
+                item.StackCount = counts.GetValueOrDefault(item.ImgId);
                 return item;
             }).ToList();
             _photos.ReplaceAll((_editor is null ? items : ByDateTaken(items)).ToList());      // the grid is the filmstrip while editing
             foreach (var p in _photos)          // the tiles on screen stay, so ask about their pictures here
                 if (PhotoGrid.ContainerFromItem(p) is not null) _ = p.LoadThumbnailAsync(_engine);
-            CountText.Text = $"{_photos.Count} photo{(_photos.Count == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
+            CountText.Text = $"{total} photo{(total == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             FilterButton.Label = _filter.Active ? "Filter •" : "Filter";

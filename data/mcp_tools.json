@@ -399,6 +399,31 @@
     }
   },
   {
+    "name": "stack_images",
+    "description": "Stack photos so a list can show them as one: the first id goes on top. list_images gives stacked photos a `stack` field holding the top photo's id. With remove, take apart every stack the photos belong to. With burst_seconds, stack those of the photos (not yet stacked) taken within that many seconds of the one before.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "library image ids"
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "burst_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "imgids"
+      ]
+    }
+  },
+  {
     "name": "set_location",
     "description": "Give photos a GPS position (a pin dropped on a map), or with `clear` remove it. Written to the library and to each photo's XMP sidecar; the file itself is not touched.",
     "inputSchema": {

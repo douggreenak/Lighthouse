@@ -181,6 +181,9 @@
                                         <ProgressRing IsActive="{x:Bind Loading, Mode=OneWay}" Width="24" Height="24"
                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
                                                       AutomationProperties.Name="Loading thumbnail" />
+                                        <Button Content="{x:Bind StackText, Mode=OneWay}" Visibility="{x:Bind StackShown, Mode=OneWay}"
+                                                Tag="{x:Bind}" Click="OnStackBadge" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                Margin="4" Padding="8,2" FontSize="12" ToolTipService.ToolTip="Open or close this stack" />
                                     </Grid>
                                 </Border>
                                 <Grid Margin="12,6,12,9">

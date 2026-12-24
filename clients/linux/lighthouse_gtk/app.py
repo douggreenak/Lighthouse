@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__  # noqa: E402
+from . import stacks  # noqa: E402
 from . import albums
 from .app_text import describe_photo, rating_text  # noqa: E402
 from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
@@ -71,6 +72,14 @@ SHORTCUTS = [
 ]
 
 
+def stack_menu():
+    menu = Gio.Menu()
+    menu.append("Stack the selected photos", "win.stack-stack")
+    menu.append("Unstack", "win.stack-unstack")
+    menu.append("Stack bursts (shots 2 seconds apart)", "win.stack-bursts")
+    return menu
+
+
 class Photo(GObject.Object):
     # imgid and path are plain attributes: they never change on an object, and a property costs as much to set as
     # everything else here together, which a big library pays thousands of times over
@@ -79,6 +88,7 @@ class Photo(GObject.Object):
     rejected = GObject.Property(type=bool, default=False)
     flagged = GObject.Property(type=bool, default=False)
     texture = GObject.Property(type=object)
+    stack_count = GObject.Property(type=int)     # above 0: stands for, or heads, a stack of this many
     failed = GObject.Property(type=bool, default=False)   # the engine could not make a thumbnail: stop showing the spinner
 
     def __init__(self, imgid, path, rating, labels, rejected=False, flagged=False):
@@ -87,6 +97,7 @@ class Photo(GObject.Object):
         self.rejected = rejected
         self.flagged = flagged
         self.version = 0      # above 0 for a virtual copy
+        self.stack = 0        # the top photo of the stack it is in, 0 for none
         self.texture = None
         self.taken = 0        # when it was taken (only for ordering), 0 when the file does not say
         self.place = 0        # where it comes in the grid's order
@@ -349,6 +360,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append("Auto advance after marking", "win.auto-advance")
         photo_menu.append("Title, caption and keywords… (Ctrl+K)", "win.info")
         photo_menu.append("Make virtual copy (Ctrl+')", "win.virtual-copy")
+        photo_menu.append_submenu("Stacks", stack_menu())
         photo_menu.append("Edit in another app…", "win.edit-external")
         photo_menu.append("Rename files…", "win.rename-photos")
         photo_menu.append("Change capture time…", "win.capture-time")
@@ -409,6 +421,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                               ("check-library", lambda *_a: self.check_library())):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", handler)
+            self.add_action(act)
+        self._open_stacks = set()
+        for how in ("stack", "unstack", "bursts"):
+            act = Gio.SimpleAction.new("stack-" + how, None)
+            act.connect("activate", lambda *_a, how=how: self.stack_action(how))
             self.add_action(act)
         self.setup_more_actions()
         self.sync_group = []
@@ -565,10 +582,15 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         info.append(stars)
         info.append(dots)
         overlay.add_overlay(info)
+        badge = Gtk.Button(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=4, margin_end=4, visible=False,
+                           css_classes=["osd"], tooltip_text="Open or close this stack")
+        badge.connect("clicked", lambda _b: self.toggle_stack(item.get_item()))
+        overlay.add_overlay(badge)
         spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=24, height_request=24)
         overlay.add_overlay(spinner)
         item.set_child(overlay)
         item._widgets = (pic, stars, dots, spinner)
+        item._badge = badge
         overlay._item = item
 
     def _cell_bind(self, _f, item):
@@ -597,8 +619,13 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             pic.update_property([Gtk.AccessibleProperty.LABEL],
                                 [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels, photo.flagged)])
 
+        def stacked(*_a):
+            item._badge.set_visible(photo.stack_count > 0)
+            item._badge.set_label("\u29c9 %d" % photo.stack_count)
+
         render()
         loading()
+        stacked()
         # a key press can change the photo while the cell is on screen
         item._handlers = [
             photo.connect("notify::texture", lambda p, _x, pic=pic: pic.set_paintable(p.texture)),
@@ -608,6 +635,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             photo.connect("notify::rejected", render),
             photo.connect("notify::labels", render),
             photo.connect("notify::flagged", render),
+            photo.connect("notify::stack-count", stacked),
         ]
         self._bound.add(item)
         self._schedule_visible()
@@ -1573,6 +1601,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         menu.append_submenu("Rotate and flip", more.transform_menu())
         menu.append("Title, caption and keywords…", "win.info")
         menu.append("Make virtual copy", "win.virtual-copy")
+        menu.append_submenu("Stacks", stack_menu())
         menu.append("Edit in another app…", "win.edit-external")
         menu.append("Rename files…", "win.rename-photos")
         menu.append("Change capture time…", "win.capture-time")
@@ -1937,6 +1966,42 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             self.toasts.add_toast(t)
         return GLib.SOURCE_REMOVE
 
+    # -- stacks -----------------------------------------------------------
+    def toggle_stack(self, photo):
+        if photo is None or not photo.stack:
+            return
+        self._open_stacks ^= {photo.stack}
+        self.reload()
+
+    def stack_action(self, how):
+        """Stack the picked photos, take their stacks apart, or stack the bursts among them (or among all listed)."""
+        picked = self.picked_photos()
+        if how == "stack" and len(picked) < 2:
+            self.toast("Select two or more photos to stack")
+            return
+        if how == "unstack" and not any(p.stack for p in picked):
+            self.toast("Select a stack to take apart")
+            return
+        photos = picked if how != "bursts" or len(picked) > 1 else self.selected_photos()
+        args = {"imgids": [p.imgid for p in photos]}
+        if how == "unstack":
+            args["remove"] = True
+        elif how == "bursts":
+            args["burst_seconds"] = 2
+        fut = self.engine.call("stack_images", **args)
+
+        def done(f):
+            res = f.result()
+            if res.is_error:
+                GLib.idle_add(self.toast, res.text)
+                return
+            if how == "bursts":
+                n = res.json["stacks"]
+                GLib.idle_add(self.toast, "Made %d stack%s" % (n, "" if n == 1 else "s") if n
+                              else "No shots within 2 seconds of each other")
+            GLib.idle_add(self.reload)
+        fut.add_done_callback(done)
+
     # -- data -----------------------------------------------------------
     def refresh(self, select_roll=None):
         """Re-read the sidebar. The engine answers off the main thread, so a slow answer (a busy
@@ -2165,6 +2230,10 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         images = filters.view_images(images, view)
         self._offer_facets(filters.facets(images))
         images = self.filter.order(images)
+        total = len(images)
+        counts = {}
+        if view is None and not self.filter.active:      # a filter is after particular photos: show every match
+            images, counts = stacks.collapse(images, self._open_stacks)
         # one splice, not an append each: every append makes the grid lay itself out again, which on a big library
         # is most of the wait
         # thumbnails already seen are shown again at once: after a change of folder or view nothing that was on screen
@@ -2197,6 +2266,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                         setattr(p, name, value)     # only a change tells the cell to draw again
             p.taken, p.place = im.get("taken", 0), place
             p.version = im.get("version", 0)
+            p.stack = im.get("stack", 0)
+            if p.stack_count != counts.get(p.imgid, 0):
+                p.stack_count = counts.get(p.imgid, 0)
             p.stale = p.texture is not None
             photos.append(p)
         if self.editor is not None:
@@ -2206,7 +2278,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             self._schedule_visible()        # the cells stay: have the pictures on screen checked again
         else:
             self.store.splice(0, self.store.get_n_items(), photos)
-        n = len(images)
+        n = total                    # photos inside closed stacks count too
         self.count_label.set_text("%d photo%s%s" % (n, "" if n == 1 else "s",
                                                     " (filtered)" if self.filter.active else ""))
         if self.filter.active:

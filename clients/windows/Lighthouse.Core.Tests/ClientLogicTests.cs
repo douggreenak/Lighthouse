@@ -1115,4 +1115,16 @@ public class BrushRasterTests
         Assert.Single(back.Erase.Strokes());
         Assert.Equal(2, ((JsonArray)back.Clone().Mask()["shapes"]!).Count);
     }
+
+    [Fact]
+    public void ClosedStacksShowOnePhoto()
+    {
+        static JsonNode P(int id, int stack) => new JsonObject { ["imgid"] = id, ["stack"] = stack };
+        var listed = new List<JsonNode> { P(1, 2), P(2, 2), P(3, 0), P(4, 9), P(5, 9) };
+        var (shown, counts) = Stacks.Collapse(listed, new HashSet<int>());
+        Assert.Equal([2, 3, 4], shown.Select(i => i["imgid"]!.GetValue<int>()));
+        Assert.Equal(2, counts[2]);
+        Assert.Equal(2, counts[4]);      // the top is not listed: the first stands for the stack
+        Assert.Equal(4, Stacks.Collapse(listed, new HashSet<int> { 2 }).Shown.Count);
+    }
 }

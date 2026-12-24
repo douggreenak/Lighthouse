@@ -255,6 +255,11 @@ public sealed partial class MainWindow
         menu.Items.Add(turn);
         menu.Items.Add(Item("Title, caption and keywords…", () => EditInfoAsync(targets)));
         menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
+        var stacks = new MenuFlyoutSubItem { Text = "Stacks" };
+        stacks.Items.Add(Item("Stack the selected photos", () => StackAsync("stack", targets)));
+        stacks.Items.Add(Item("Unstack", () => StackAsync("unstack", targets)));
+        stacks.Items.Add(Item("Stack bursts (shots 2 seconds apart)", () => StackAsync("bursts", targets)));
+        menu.Items.Add(stacks);
         menu.Items.Add(Item("Edit in another app…", () => EditInAnotherAppAsync(targets.FirstOrDefault())));
         menu.Items.Add(Item("Rename files…", () => RenameFilesAsync(targets)));
         menu.Items.Add(Item("Change capture time…", () => ChangeCaptureTimeAsync(targets)));

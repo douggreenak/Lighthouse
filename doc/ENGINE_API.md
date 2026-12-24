@@ -170,6 +170,16 @@ The photos that have a GPS position (from the file, or set with set_location): i
 |---|---|---|---|
 | `film_roll` | integer | no | only this film roll (see list_film_rolls); omit for the whole library |
 
+### `stack_images`
+
+Stack photos so a list can show them as one: the first id goes on top. list_images gives stacked photos a `stack` field holding the top photo's id. With remove, take apart every stack the photos belong to. With burst_seconds, stack those of the photos (not yet stacked) taken within that many seconds of the one before.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | library image ids |
+| `remove` | boolean | no |  |
+| `burst_seconds` | number | no |  |
+
 ### `set_location`
 
 Give photos a GPS position (a pin dropped on a map), or with `clear` remove it. Written to the library and to each photo's XMP sidecar; the file itself is not touched.

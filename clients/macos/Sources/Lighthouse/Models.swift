@@ -13,6 +13,7 @@ final class Photo: Identifiable {
     var labels: [String]
     var thumbnail: NSImage?
     var version = 0          // above 0 for a virtual copy
+    var stack = 0            // the top photo of the stack it is in, 0 for none
     var edited = false       // it has edits beyond the automatic processing
     var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
     var changed = 0          // when it was last edited, only for ordering
@@ -172,6 +173,38 @@ final class LibraryModel {
     var selection = Set<Int>()
     var anchor: Int?                     // where a shift-click range starts
     var filter = LibraryFilter()
+    var stackFaces: [Int: (face: Int, count: Int)] = [:]
+    var openStacks = Set<Int>()
+
+    /// How many photos the tile of `p` stands for, or heads; 0 when it shows no stack badge.
+    func stackBadge(_ p: Photo) -> Int {
+        guard !filter.isActive, let s = stackFaces[p.stack], s.face == p.id else { return 0 }
+        return s.count
+    }
+
+    func toggleStack(_ p: Photo) {
+        if openStacks.remove(p.stack) == nil { openStacks.insert(p.stack) }
+    }
+
+    /// Stack the photos, take their stacks apart, or stack the bursts among them (or among all in view).
+    func stack(_ how: String) async {
+        let picked = contextPhotos
+        if how == "stack" && picked.count < 2 { message = "Select two or more photos to stack"; return }
+        let chosen = how == "bursts" && picked.count < 2 ? allPhotos : picked
+        guard let engine, !chosen.isEmpty else { message = "Select photos first"; return }
+        var args: [String: Any] = ["imgids": chosen.map(\.id)]
+        if how == "unstack" { args["remove"] = true }
+        if how == "bursts" { args["burst_seconds"] = 2 }
+        do {
+            let r = try await engine.call("stack_images", args)
+            if r.isError { message = r.text; return }
+            if how == "bursts" {
+                let n = ((try? r.decodeJSON()) as? [String: Any])?["stacks"] as? Int ?? 0
+                message = n > 0 ? "Made \(n) stack\(n == 1 ? "" : "s")" : "No shots within 2 seconds of each other"
+            }
+        } catch { message = error.localizedDescription }
+        await reload()
+    }
     @ObservationIgnored private var editedRefresh: Task<Void, Never>?
     var sort: SortKey = .imported { didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort") } }
     var ascending = true { didSet { UserDefaults.standard.set(ascending, forKey: "ascending") } }
@@ -403,7 +436,9 @@ final class LibraryModel {
 
     /// The photos after the filter and sort.
     var photos: [Photo] {
+        let closed = filter.isActive ? [:] : stackFaces.filter { !openStacks.contains($0.key) }   // a filter shows every match
         var list = allPhotos.filter { p in
+            if let s = closed[p.stack], s.face != p.id, p.id != opened?.id { return false }
             if !filter.text.isEmpty, !p.name.localizedCaseInsensitiveContains(filter.text) { return false }
             if filter.minRating > 0, p.rating < filter.minRating || p.rejected { return false }
             if !filter.colors.isEmpty, filter.colors.isDisjoint(with: p.labels) { return false }
@@ -801,6 +836,7 @@ final class LibraryModel {
                     let p = old ?? Photo(id: row.id, path: row.path, rating: row.rating, labels: row.labels,
                                          rejected: row.rejected, flagged: row.flagged)
                     p.version = row.version
+                    p.stack = row.stack
                     if let old {
                         let rejected = row.rejected || row.rating < 0
                         if old.rating != row.rating { old.rating = row.rating }
@@ -822,6 +858,7 @@ final class LibraryModel {
                     return p
                 }
                 selection.formIntersection(allPhotos.map(\.id))
+                stackFaces = Stacks.faces(allPhotos.map { (id: $0.id, stack: $0.stack) })
             }
         } catch {
             alert = error.localizedDescription
@@ -829,7 +866,7 @@ final class LibraryModel {
     }
 
     struct PhotoRow: Sendable {
-        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int, changed: Int, camera: String, lens: String, month: String
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int, changed: Int, camera: String, lens: String, month: String, stack: Int
     }
 
     nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
@@ -839,7 +876,8 @@ final class LibraryModel {
                                   rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false,
                                   taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false,
                                   version: $0["version"] as? Int ?? 0, changed: $0["changed"] as? Int ?? 0,
-                                  camera: $0["camera"] as? String ?? "", lens: $0["lens"] as? String ?? "", month: $0["month"] as? String ?? "") }
+                                  camera: $0["camera"] as? String ?? "", lens: $0["lens"] as? String ?? "", month: $0["month"] as? String ?? "",
+                                  stack: $0["stack"] as? Int ?? 0) }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }

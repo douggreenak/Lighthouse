@@ -47,6 +47,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Flagged = info["flagged"]?.GetValue<bool>() ?? false;
         Taken = info["taken"]?.GetValue<long>() ?? 0;
         Version = info["version"]?.GetValue<int>() ?? 0;
+        Stack = info["stack"]?.GetValue<int>() ?? 0;
         Labels = (info["color_labels"] as JsonArray ?? new JsonArray())
             .Select(l => l?.GetValue<string>()?.ToLowerInvariant() ?? "")
             .Where(LabelColors.ContainsKey).ToList();
@@ -56,6 +57,21 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public long Taken { get; private set; }  // when it was taken, only for ordering; 0 when the file does not say
     public int Version { get; }            // above 0 for a virtual copy
     public int Place { get; set; }          // where it comes in the grid's order
+    public int Stack { get; private set; }  // the top photo of the stack it is in, 0 for none
+    private int _stackCount;
+    /// <summary>Above 0: this tile stands for, or heads, a stack of that many.</summary>
+    public int StackCount
+    {
+        get => _stackCount;
+        set
+        {
+            if (_stackCount == value) return;
+            _stackCount = value;
+            foreach (var n in new[] { nameof(StackText), nameof(StackShown) }) PropertyChanged?.Invoke(this, new(n));
+        }
+    }
+    public string StackText => $"\u29c9 {StackCount}";
+    public Microsoft.UI.Xaml.Visibility StackShown => StackCount > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     public string Path { get; }
     public int Rating { get; private set; }
     public bool Rejected { get; private set; }
@@ -83,6 +99,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public void Refresh(PhotoItem listed)
     {
         Taken = listed.Taken;
+        Stack = listed.Stack;
         if (Rating != listed.Rating || Rejected != listed.Rejected || Flagged != listed.Flagged || !Labels.SequenceEqual(listed.Labels))
             Apply(listed.State);
         _requested = false;

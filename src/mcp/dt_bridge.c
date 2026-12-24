@@ -4888,10 +4888,91 @@ void dt_bridge_lh_tables(void)
     "CREATE TABLE IF NOT EXISTS main.lighthouse_merges ("
     "  result_id INTEGER PRIMARY KEY, mode TEXT NOT NULL, settings TEXT NOT NULL DEFAULT '{}',"
     "  hide_sources INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL DEFAULT 0);"
+    "CREATE TABLE IF NOT EXISTS main.lighthouse_stacks (imgid INTEGER PRIMARY KEY, top INTEGER NOT NULL);"
     "CREATE TABLE IF NOT EXISTS main.lighthouse_merge_sources ("
     "  result_id INTEGER NOT NULL, pos INTEGER NOT NULL, source_id INTEGER NOT NULL,"
     "  PRIMARY KEY (result_id, pos));",
     NULL, NULL, NULL);
+}
+
+// run a statement that takes one or two image ids
+static void _stack_sql(sqlite3 *db, const char *sql, const int a, const int b)
+{
+  sqlite3_stmt *st = NULL;
+  if(sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) return;
+  sqlite3_bind_int(st, 1, a);
+  if(sqlite3_bind_parameter_count(st) > 1) sqlite3_bind_int(st, 2, b);
+  sqlite3_step(st);
+  sqlite3_finalize(st);
+}
+
+// put `id` under `top`; a stack `id` was on top of comes along
+static void _stack_put(sqlite3 *db, const int id, const int top)
+{
+  _stack_sql(db, "UPDATE main.lighthouse_stacks SET top = ?2 WHERE top = ?1", id, top);
+  _stack_sql(db, "INSERT OR REPLACE INTO main.lighthouse_stacks (imgid, top) VALUES (?1, ?2)", id, top);
+}
+
+char *dt_bridge_stack_images_json(void *ids_jsonarray, const gboolean remove, const double burst_seconds, char **err)
+{
+  JsonArray *ids = ids_jsonarray;
+  const int n = ids ? json_array_get_length(ids) : 0;
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(n < 1 || !db) { _seterr(err, "stack_images: imgids is required"); return NULL; }
+  dt_bridge_lh_tables();
+  int made = 0;
+  if(remove)
+  {
+    // taking any photo out takes its whole stack apart
+    for(int i = 0; i < n; i++)
+    {
+      const int id = json_array_get_int_element(ids, i);
+      _stack_sql(db, "DELETE FROM main.lighthouse_stacks WHERE top IN"
+                     " (SELECT top FROM main.lighthouse_stacks WHERE imgid = ?1)", id, 0);
+    }
+  }
+  else if(burst_seconds > 0)
+  {
+    // shots among the given ones, in the order taken, each within the gap of the one before it
+    GString *q = g_string_new("SELECT id, datetime_taken FROM main.images WHERE datetime_taken > 0"
+                              " AND id NOT IN (SELECT imgid FROM main.lighthouse_stacks) AND id IN (0");
+    for(int i = 0; i < n; i++) g_string_append_printf(q, ",%d", (int)json_array_get_int_element(ids, i));
+    g_string_append(q, ") ORDER BY datetime_taken, id");
+    sqlite3_stmt *st = NULL;
+    if(sqlite3_prepare_v2(db, q->str, -1, &st, NULL) == SQLITE_OK)
+    {
+      int top = 0, members = 0;
+      gint64 last = 0;
+      while(sqlite3_step(st) == SQLITE_ROW)
+      {
+        const int id = sqlite3_column_int(st, 0);
+        const gint64 taken = sqlite3_column_int64(st, 1);
+        if(top && taken - last <= (gint64)(burst_seconds * G_TIME_SPAN_SECOND))
+        {
+          if(members == 1) { _stack_put(db, top, top); made++; }
+          _stack_put(db, id, top);
+          members++;
+        }
+        else
+        {
+          top = id;
+          members = 1;
+        }
+        last = taken;
+      }
+      sqlite3_finalize(st);
+    }
+    g_string_free(q, TRUE);
+  }
+  else
+  {
+    if(n < 2) { _seterr(err, "stack_images: give at least two photos"); return NULL; }
+    const int top = json_array_get_int_element(ids, 0);
+    _stack_sql(db, "DELETE FROM main.lighthouse_stacks WHERE imgid = ?1", top, 0);
+    for(int i = 0; i < n; i++) _stack_put(db, json_array_get_int_element(ids, i), top);
+    made = 1;
+  }
+  return g_strdup_printf("{\"ok\":true,\"stacks\":%d}", made);
 }
 
 // the folder merged pictures are kept in: inside the project, so they travel with it and nothing is written beside the
@@ -5134,7 +5215,8 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
     "                AND (h.auto_hash IS NULL OR h.current_hash != h.auto_hash)),"
     "       i.change_timestamp,"
     "       (SELECT COALESCE(NULLIF(c.alias, ''), TRIM(c.maker || ' ' || c.model)) FROM main.cameras c WHERE c.id = i.camera_id),"
-    "       (SELECT l.name FROM main.lens l WHERE l.id = i.lens_id)"
+    "       (SELECT l.name FROM main.lens l WHERE l.id = i.lens_id),"
+    "       (SELECT s.top FROM main.lighthouse_stacks s WHERE s.imgid = i.id)"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -5213,6 +5295,11 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       {
         json_builder_set_member_name(b, "flagged");
         json_builder_add_boolean_value(b, TRUE);
+      }
+      if(sqlite3_column_int(st, 13) > 0)
+      {
+        json_builder_set_member_name(b, "stack");
+        json_builder_add_int_value(b, sqlite3_column_int(st, 13));
       }
       // when the photo was taken, in microseconds: only for ordering, absent when the file says nothing
       if(sqlite3_column_int64(st, 8) > 0)

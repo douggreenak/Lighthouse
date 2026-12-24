@@ -89,3 +89,10 @@ photo that matches now, including ones imported since: what Lightroom Classic ca
 If a phone or GPS recorded a track while you were shooting, select the photos, choose **Add locations from a GPS
 track** and pick the GPX file. Each photo is placed where the track was when it was taken; photos taken outside the
 track are left alone. The camera clock is taken to be set to this computer's time zone.
+
+## Stacks
+
+Select the shots of a burst or bracket, right-click and choose **Stacks, Stack the selected photos**. They become one
+thumbnail with a count on it; click the count to open or close the stack. **Stack bursts** does this for every group of
+shots taken within 2 seconds of each other. **Unstack** puts them back. A search or filter always shows every match,
+inside a stack or not. Stacks live in the library; they are not written to sidecar files.
