@@ -419,6 +419,14 @@ struct ContentView: View {
 struct FilterBar: View {
     @Environment(LibraryModel.self) private var library
 
+    /// One thing to narrow the library by: a submenu of its values with how many photos each has.
+    private func facet(_ title: String, _ chosen: Binding<String?>, _ found: [(value: String, count: Int)]) -> some View {
+        Picker(title, selection: chosen) {
+            Text("Any").tag(String?.none)
+            ForEach(found, id: \.value) { c in Text("\(c.value) (\(c.count))").tag(String?.some(c.value)) }
+        }.pickerStyle(.menu)
+    }
+
     var body: some View {
         @Bindable var library = library
         HStack(spacing: 14) {
@@ -451,6 +459,11 @@ struct FilterBar: View {
                 ForEach(RejectFilter.allCases) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden().fixedSize().controlSize(.small)
+            Menu("Camera and date") {
+                facet("Camera", $library.filter.camera, library.choices { $0.camera })
+                facet("Lens", $library.filter.lens, library.choices { $0.lens })
+                facet("Month taken", $library.filter.month, library.choices({ $0.month }, newestFirst: true))
+            }.fixedSize().controlSize(.small)
             Toggle("Cull", isOn: $library.filter.undecided).toggleStyle(.button).controlSize(.small)
                 .help("Show only photos with no rating or reject yet; a photo leaves the list once you decide, and the editor moves on to the next one")
             if library.filter.isActive {

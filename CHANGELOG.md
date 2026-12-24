@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.67
 
+- Filter the library by camera, lens or month taken, with counts.
 - Sort the library by date taken, last edited or file type.
 - Compare: before and after side by side with a line you drag (Y). "Before" now keeps your crop, rotation and
   lens correction, so the two line up.

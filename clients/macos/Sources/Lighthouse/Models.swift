@@ -16,6 +16,9 @@ final class Photo: Identifiable {
     var edited = false       // it has edits beyond the automatic processing
     var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
     var changed = 0          // when it was last edited, only for ordering
+    var camera = ""
+    var lens = ""
+    var month = ""
     @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
     @ObservationIgnored var thumbnailTries = 0
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
@@ -71,6 +74,9 @@ struct LibraryFilter: Equatable {
     var rejects = RejectFilter.all
     var edited = false             // the sidebar's Edited quick filter
     var undecided = false          // cull mode: only photos with no stars and no reject
+    var camera: String?            // only photos from this camera, lens or month ("2026-12")
+    var lens: String?
+    var month: String?
     var isActive: Bool { self != LibraryFilter() }
 }
 
@@ -339,6 +345,13 @@ final class LibraryModel {
 
     // MARK: - what the grid shows
 
+    /// The cameras, lenses or months (newest first) of the photos at hand, with how many each has.
+    func choices(_ of: (Photo) -> String, newestFirst: Bool = false) -> [(value: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for p in allPhotos where !of(p).isEmpty { counts[of(p), default: 0] += 1 }
+        return counts.map { (value: $0.key, count: $0.value) }.sorted { newestFirst ? $0.value > $1.value : $0.value < $1.value }
+    }
+
     /// The photos after the filter and sort.
     var photos: [Photo] {
         var list = allPhotos.filter { p in
@@ -347,6 +360,9 @@ final class LibraryModel {
             if !filter.colors.isEmpty, filter.colors.isDisjoint(with: p.labels) { return false }
             if filter.edited, !p.edited, p.id != opened?.id { return false }   // the open one stays while it is open
             if filter.undecided, p.rating > 0 || p.rejected { return false }
+            if let c = filter.camera, p.camera != c { return false }
+            if let l = filter.lens, p.lens != l { return false }
+            if let m = filter.month, p.month != m { return false }
             switch filter.rejects {
             case .all: break
             case .hide: if p.rejected { return false }
@@ -752,6 +768,7 @@ final class LibraryModel {
                     }
                     p.taken = row.taken
                     p.changed = row.changed
+                    p.camera = row.camera; p.lens = row.lens; p.month = row.month
                     if p.edited != row.edited { p.edited = row.edited }
                     return p
                 }
@@ -763,7 +780,7 @@ final class LibraryModel {
     }
 
     struct PhotoRow: Sendable {
-        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int, changed: Int
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int, changed: Int, camera: String, lens: String, month: String
     }
 
     nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
@@ -772,7 +789,8 @@ final class LibraryModel {
                                   rating: $0["rating"] as? Int ?? 0, labels: $0["color_labels"] as? [String] ?? [],
                                   rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false,
                                   taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false,
-                                  version: $0["version"] as? Int ?? 0, changed: $0["changed"] as? Int ?? 0) }
+                                  version: $0["version"] as? Int ?? 0, changed: $0["changed"] as? Int ?? 0,
+                                  camera: $0["camera"] as? String ?? "", lens: $0["lens"] as? String ?? "", month: $0["month"] as? String ?? "") }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }

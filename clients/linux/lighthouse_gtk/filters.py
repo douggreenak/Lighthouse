@@ -13,6 +13,22 @@ SORTS = (("import", "Import order"), ("taken", "Date taken"), ("edited", "Last e
          ("type", "File type"), ("rating", "Rating, best first"))
 
 
+# what the library can be narrowed by besides ratings and labels: the fields of a list_images answer
+FACETS = ("camera", "lens", "month")
+
+
+def facets(images):
+    """{"camera": [(value, count), ...], "lens": ..., "month": newest first} for what is in `images`."""
+    out = {}
+    for field in FACETS:
+        counts = {}
+        for im in images:
+            if im.get(field):
+                counts[im[field]] = counts.get(im[field], 0) + 1
+        out[field] = sorted(counts.items(), reverse=field == "month")
+    return out
+
+
 def natural_key(name):
     """File names as people count them: IMG_2 before IMG_10 (plain text order puts IMG_10 first). Numbers are padded so
     the rest of the comparison stays ordinary text order."""
@@ -32,11 +48,15 @@ class LibraryFilter:
     unrated: bool = False      # cull mode: only photos with no decision yet (no stars, not rejected)
     sort: str = "import"
     text: str = ""             # part of the file name, any case
+    camera: str | None = None  # only photos from this camera, lens or month ("2026-12")
+    lens: str | None = None
+    month: str | None = None
 
     @property
     def active(self):
         """True when some photos may be hidden; sorting alone hides nothing."""
-        return bool(self.rating or self.color or self.rejected or self.unrated or self.text.strip())
+        return bool(self.rating or self.color or self.rejected or self.unrated or self.text.strip()
+                    or self.camera or self.lens or self.month)
 
     def query(self, film_roll=None, tag=None):
         """Arguments for the engine's list_images."""
@@ -60,6 +80,10 @@ class LibraryFilter:
             images = [im for im in images if needle in os.path.basename(im["path"]).lower()]
         if self.unrated:
             images = [im for im in images if not im.get("rating") and not im.get("rejected")]
+        for field in FACETS:
+            want = getattr(self, field)
+            if want:
+                images = [im for im in images if im.get(field) == want]
         if self.sort == "taken":          # oldest first, undated last
             return sorted(images, key=lambda im: (not im.get("taken"), im.get("taken", 0),
                                                   natural_key(os.path.basename(im["path"])), im["imgid"]))

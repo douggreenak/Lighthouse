@@ -5,14 +5,27 @@ namespace Lighthouse.Core;
 /// <summary>The library filter and sort: what to ask the engine for, and how to order the answer.</summary>
 public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Rejected = false, string Sort = "import", bool Unrated = false,
     string Text = "", bool Ascending = true, bool Flagged = false,
-    bool Edited = false)
+    bool Edited = false, string? Camera = null, string? Lens = null, string? Month = null)
 {
+    /// <summary>What the library can be narrowed by besides ratings and labels: the fields of a list_images answer.</summary>
+    public static readonly (string Field, string Title)[] Facets = [("camera", "Camera"), ("lens", "Lens"), ("month", "Month taken")];
+
+    /// <summary>The values of one of the Facets among the images, with how many have each; months newest first.</summary>
+    public static List<(string Value, int Count)> Choices(IEnumerable<JsonNode> images, string field)
+    {
+        var found = images.Select(im => im[field]?.GetValue<string>()).Where(v => !string.IsNullOrEmpty(v))
+                          .GroupBy(v => v!).Select(g => (Value: g.Key, Count: g.Count()));
+        return (field == "month" ? found.OrderByDescending(c => c.Value, StringComparer.Ordinal)
+                                 : found.OrderBy(c => c.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
         [("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"), ("type", "File type"), ("rating", "Rating, best first"), ("label", "Color label")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
-    public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Edited || Unrated || Text.Trim().Length > 0;
+    public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Edited || Unrated || Text.Trim().Length > 0
+                          || Camera is not null || Lens is not null || Month is not null;
 
     /// <summary>Arguments for the engine's list_images.</summary>
     public JsonObject Query(int? filmRoll = null, string? tag = null)
@@ -45,6 +58,8 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
         // part of the file name, any case
         if (Text.Trim() is { Length: > 0 } needle)
             list = list.Where(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var (field, want) in new[] { ("camera", Camera), ("lens", Lens), ("month", Month) })
+            if (want is not null) list = list.Where(im => im[field]?.GetValue<string>() == want).ToList();
         var sorted = Sorted(list);
         if (!Ascending) sorted.Reverse();
         return sorted;

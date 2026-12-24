@@ -2122,7 +2122,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if seq != self._reload_seq:
             return GLib.SOURCE_REMOVE
         view = getattr(self, "_view", None)
-        images = self.filter.order(filters.view_images(images, view))
+        images = filters.view_images(images, view)
+        self._offer_facets(filters.facets(images))
+        images = self.filter.order(images)
         # one splice, not an append each: every append makes the grid lay itself out again, which on a big library
         # is most of the wait
         # thumbnails already seen are shown again at once: after a change of folder or view nothing that was on screen
@@ -2210,6 +2212,18 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             sort=SORTS[w.get_selected()][0]))
         row("Rating", rating)
         row("Color label", color)
+        self._facet_rows = {}
+        for field, title in (("camera", "Camera"), ("lens", "Lens"), ("month", "Month taken")):
+            drop = Gtk.DropDown.new_from_strings(["Any"])
+            drop.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            line = Gtk.Box(spacing=12, visible=False)        # shown once there is more than one to choose from
+            line.append(Gtk.Label(label=title, xalign=0, hexpand=True))
+            line.append(drop)
+            box.append(line)
+            values = []
+            handler = drop.connect("notify::selected", lambda w, _p, f=field, v=values: self._set_filter(
+                **{f: v[w.get_selected() - 1] if 0 < w.get_selected() <= len(v) else None}))
+            self._facet_rows[field] = (line, drop, values, handler)
         row("Rejected only", rejected)
         row("Cull mode (undecided only)", unrated)
         box.append(Gtk.Separator())
@@ -2222,9 +2236,29 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             color.set_selected(0)
             rejected.set_active(False)
             unrated.set_active(False)
+            for _line, drop, _values, _handler in self._facet_rows.values():
+                drop.set_selected(0)
         clear.connect("clicked", reset)
         box.append(clear)
         return Gtk.Popover(child=box)
+
+    def _offer_facets(self, found):
+        """Put the cameras, lenses and months of the photos at hand in the filter's menus, with how many each has."""
+        for field, (line, drop, values, handler) in self._facet_rows.items():
+            want = getattr(self.filter, field)
+            choices = dict(found[field])
+            if want and want not in choices:
+                choices[want] = 0            # still the filter in force: it must stay visible to be cleared
+            keys = [k for k, _n in found[field]] + ([want] if want and want not in dict(found[field]) else [])
+            labels = ["Any"] + ["%s (%d)" % (k, choices[k]) for k in keys]
+            model = drop.get_model()
+            if [model.get_string(i) for i in range(model.get_n_items())] != labels:
+                drop.handler_block(handler)
+                values[:] = keys
+                drop.set_model(Gtk.StringList.new(labels))
+                drop.set_selected(keys.index(want) + 1 if want else 0)
+                drop.handler_unblock(handler)
+            line.set_visible(len(keys) > 1 or bool(want))
 
     def _set_filter(self, **changes):
         for key, value in changes.items():

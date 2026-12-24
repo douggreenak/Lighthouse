@@ -361,8 +361,11 @@ public sealed partial class MainWindow : Window
             var view = ViewFilter();
             var result = await _engine.CallAsync("list_images", view.Query(_roll, _tag));
             // a big library is a big JSON document: parse and sort it off the UI thread, build the cells here
-            var ordered = await Task.Run(() =>
-                view.Order(((result.Json as JsonArray) ?? new JsonArray()).Where(i => i is not null).Select(i => i!)).ToList());
+            var all = ((result.Json as JsonArray) ?? new JsonArray()).Where(i => i is not null).Select(i => i!).ToList();
+            OfferFacet(CameraBox, "camera", view.Camera, all);
+            OfferFacet(LensBox, "lens", view.Lens, all);
+            OfferFacet(MonthBox, "month", view.Month, all);
+            var ordered = await Task.Run(() => view.Order(all).ToList());
             if (_seenThumbs.Count > SeenThumbs) _seenThumbs.Clear();
             foreach (var p in _photos) if (p.Thumbnail is { } t) _seenThumbs[p.ImgId] = t;
             // a photo already listed keeps its item, so an unchanged library costs nothing to read again
@@ -415,6 +418,24 @@ public sealed partial class MainWindow : Window
         _syncingFilter = false;
     }
 
+    /// <summary>Put the cameras, lenses or months of the photos at hand in a filter menu; shown once there is a choice.</summary>
+    private void OfferFacet(ComboBox box, string field, string? want, List<JsonNode> images)
+    {
+        var found = LibraryFilter.Choices(images, field);
+        if (want is not null && found.All(c => c.Value != want)) found.Add((want, 0));      // still in force: keep it clearable
+        var titles = new[] { "Any" }.Concat(found.Select(c => $"{c.Value} ({c.Count})")).ToList();
+        box.Visibility = found.Count > 1 || want is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (box.ItemsSource is List<string> now && now.SequenceEqual(titles)) return;
+        _syncingFilter = true;
+        box.Tag = found.Select(c => c.Value).ToList();
+        box.ItemsSource = titles;
+        box.SelectedIndex = want is null ? 0 : found.FindIndex(c => c.Value == want) + 1;
+        _syncingFilter = false;
+    }
+
+    private static string? Chosen(ComboBox box) =>
+        box.SelectedIndex > 0 && box.Tag is List<string> values && box.SelectedIndex <= values.Count ? values[box.SelectedIndex - 1] : null;
+
     private async void OnFilterChanged(object sender, object e)
     {
         if (_syncingFilter) return;
@@ -423,7 +444,8 @@ public sealed partial class MainWindow : Window
             ColorBox.SelectedIndex > 0 ? LibraryFilter.Colors[ColorBox.SelectedIndex - 1] : null,
             RejectedSwitch.IsOn,
             LibraryFilter.Sorts[Math.Max(0, SortBox.SelectedIndex)].Id,
-            UnratedSwitch.IsOn, SearchBox.Text, !DescendingSwitch.IsOn);
+            UnratedSwitch.IsOn, SearchBox.Text, !DescendingSwitch.IsOn,
+            Camera: Chosen(CameraBox), Lens: Chosen(LensBox), Month: Chosen(MonthBox));
         await LoadPhotosAsync();
     }
 
@@ -431,6 +453,7 @@ public sealed partial class MainWindow : Window
     {
         _syncingFilter = true;
         RatingBox.SelectedIndex = 0; ColorBox.SelectedIndex = 0; RejectedSwitch.IsOn = false; UnratedSwitch.IsOn = false; SortBox.SelectedIndex = 0; SearchBox.Text = ""; DescendingSwitch.IsOn = false;
+        foreach (var box in new[] { CameraBox, LensBox, MonthBox }) if (box.Items.Count > 0) box.SelectedIndex = 0;
         _syncingFilter = false;
         OnFilterChanged(this, e);
     }

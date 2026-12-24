@@ -27,6 +27,7 @@ def listing():
 
 
 ids = {os.path.basename(im["path"]): im["imgid"] for im in listing()}
+assert set(ids) == {"a.jpg", "b.jpg", "c.jpg"}, listing()
 for name in ("b.jpg", "c.jpg"):
     res = eng.call("render", input={"imgid": ids[name]}, width=64, height=64, commit=True,
                    stack=[{"operation": "exposure", "params": {"exposure": 0.5}}]).result(120)

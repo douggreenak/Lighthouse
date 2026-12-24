@@ -5010,7 +5010,9 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
     "                AND h.current_hash IS NOT NULL"
     "                AND (h.basic_hash IS NULL OR h.current_hash != h.basic_hash)"
     "                AND (h.auto_hash IS NULL OR h.current_hash != h.auto_hash)),"
-    "       i.change_timestamp"
+    "       i.change_timestamp,"
+    "       (SELECT COALESCE(NULLIF(c.alias, ''), TRIM(c.maker || ' ' || c.model)) FROM main.cameras c WHERE c.id = i.camera_id),"
+    "       (SELECT l.name FROM main.lens l WHERE l.id = i.lens_id)"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -5095,6 +5097,21 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       {
         json_builder_set_member_name(b, "taken");
         json_builder_add_int_value(b, sqlite3_column_int64(st, 8));
+        // the month, "2026-12", for the library's date filter
+        char when[DT_DATETIME_LENGTH] = { 0 };
+        if(dt_datetime_gtimespan_to_exif(when, sizeof(when), sqlite3_column_int64(st, 8)) && strlen(when) > 7)
+        {
+          char month[8] = { when[0], when[1], when[2], when[3], '-', when[5], when[6], 0 };
+          json_builder_set_member_name(b, "month");
+          json_builder_add_string_value(b, month);
+        }
+      }
+      for(int c = 11; c <= 12; c++)
+      {
+        const char *v = (const char *)sqlite3_column_text(st, c);
+        if(!v || !v[0]) continue;
+        json_builder_set_member_name(b, c == 11 ? "camera" : "lens");
+        json_builder_add_string_value(b, v);
       }
       if(sqlite3_column_int(st, 9))
       {

@@ -34,7 +34,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Texture, clarity, dehaze, vibrance, saturation | Yes |  |
 | Auto tone | Yes |  |
 | Point tone curve, red, green, blue | Yes |  |
-| Parametric tone curve | No | [#142](https://github.com/douggreenak/Lighthouse/issues/142) |
+| Parametric tone curve | Not planned: the Highlights, Shadows, Whites and Blacks sliders do its job |  |
 | HSL, black and white mix, color grading | Yes |  |
 | Point color, drag on the photo | No | [#143](https://github.com/douggreenak/Lighthouse/issues/143) |
 | Sharpening and noise reduction | Yes | [#197](https://github.com/douggreenak/Lighthouse/issues/197) |

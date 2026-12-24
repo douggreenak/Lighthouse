@@ -71,3 +71,8 @@ carry all of it, unless you choose to remove information.
 
 **Sort by** in the filter menu orders the grid by import order, date taken (oldest first), last edited (latest
 first), file name, file type or rating. The filmstrip in the editor always runs by date taken.
+
+## Camera, lens and date
+
+The filter menu also narrows the grid to one camera, lens or month, showing how many photos each has. A menu appears
+only when there is more than one to choose from.
