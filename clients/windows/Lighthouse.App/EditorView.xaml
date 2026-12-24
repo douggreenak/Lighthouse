@@ -208,6 +208,16 @@
                 <Canvas x:Name="CropCanvas" Background="Transparent" Visibility="Collapsed"
                         PointerPressed="OnCropPressed" PointerMoved="OnCropMoved" PointerReleased="OnCropReleased"
                         PointerCanceled="OnCropReleased" PointerCaptureLost="OnCropReleased" />
+                <Border x:Name="AmountBar" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12" Padding="14,6"
+                        CornerRadius="10" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="Preset amount" VerticalAlignment="Center" />
+                        <Slider x:Name="AmountSlider" Width="240" Minimum="0" Maximum="200" StepFrequency="5" Value="100"
+                                VerticalAlignment="Center" ValueChanged="OnAmount" AutomationProperties.Name="Preset amount" />
+                        <Button Content="Done" Click="OnAmountDone" />
+                    </StackPanel>
+                </Border>
                 <Border x:Name="ToolPopout" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Margin="0,12,12,0" Width="340" MaxHeight="560" CornerRadius="12" Padding="14,8,14,10"
                         Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"

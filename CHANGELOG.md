@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.71
+
+- Presets: an Amount slider appears after applying one, to make it weaker or up to twice as strong.
+
 ## 1.0.70
 
 - Import: Choose photos shows what is on the card, so you can tick the ones to bring in.

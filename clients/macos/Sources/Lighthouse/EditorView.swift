@@ -38,6 +38,18 @@ struct EditorView: View {
         _tool = State(initialValue: start)
     }
 
+    private var amountBar: some View {
+        HStack(spacing: 10) {
+            Text("Preset Amount")
+            Slider(value: Binding(get: { model.presetAmount }, set: { model.setAmount($0) }), in: 0...200)
+                .frame(width: 220).accessibilityLabel("Preset amount")
+            Text("\(Int(model.presetAmount.rounded()))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+            Button("Done") { model.endAmount() }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 7)
+        .background(.regularMaterial, in: Capsule())
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if model.cropping { CropBar(model: model).padding(.vertical, 8) }     // above the photo, not over it
@@ -49,7 +61,13 @@ struct EditorView: View {
                         .padding(14)
                         .transition(.opacity)
                 }
-                if !model.cropping { RatingBar(photo: photo).padding(.bottom, 14) }
+                if !model.cropping {
+                    VStack(spacing: 8) {
+                        if !model.amountEnds.isEmpty { amountBar }
+                        RatingBar(photo: photo)
+                    }
+                    .padding(.bottom, 14)
+                }
             }
             Filmstrip(current: photo, onOpen: onOpen)
         }

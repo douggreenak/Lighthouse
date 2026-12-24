@@ -15,3 +15,9 @@ Copy the settings of one photo and paste them on others: Photo menu, or `Ctrl+Sh
 - **Previous** (`Ctrl+Alt+V`) applies the settings of the photo you edited before this one.
 - **Sync** (`Ctrl+Shift+S`) puts this photo's settings on the other selected photos.
 - **Auto sync** keeps the selected photos following while you edit.
+
+## Amount
+
+After you apply a preset in the editor, an **Amount** slider appears under the photo. At 100% the preset is as saved;
+turn it down to make it gentler or up to 200% to make it stronger. It scales the slider changes the preset made, not
+masks, curves or crop. It goes away once you change something else, or press **Done**.

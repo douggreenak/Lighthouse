@@ -56,7 +56,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | History panel and snapshots | Yes: the History button lists each step and keeps versions by name |  |
 | Before and after side by side | Yes: a split with a line you drag |  |
 | Reference view (another photo beside the one you edit) | Not planned: rarely used |  |
-| Presets, copy, paste, sync, auto sync, previous | Yes |  |
+| Presets, copy, paste, sync, auto sync, previous | Yes, with a preset Amount slider |  |
 | Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
 | AI Denoise, Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
 | Histogram and clipping | Yes |  |

@@ -73,6 +73,11 @@ public sealed partial class EditorView : UserControl
         };
         _session.ValuesReset += OnValuesReset;
         _session.LiveMoved += OnLiveMoved;
+        _session.AmountOffered += on =>
+        {
+            if (on) AmountSlider.Value = 100;
+            AmountBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        };
         _session.ExtrasRestored += () =>
         {
             _applying = true;
@@ -1218,6 +1223,9 @@ public sealed partial class EditorView : UserControl
         _host.CloseEditor();
     }
 
+    private void OnAmount(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        => _session?.SetAmount(e.NewValue);
+    private void OnAmountDone(object sender, RoutedEventArgs e) => _session.EndAmount();
     private async void OnUndo(object sender, RoutedEventArgs e) => await _session.UndoAsync();
     private async void OnRedo(object sender, RoutedEventArgs e) => await _session.RedoAsync();
 

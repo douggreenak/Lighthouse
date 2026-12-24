@@ -310,6 +310,7 @@ class EditorPage(Gtk.Box):
         view.add_top_bar(header)
         view.add_top_bar(tools)
         view.add_top_bar(self._build_crop_bar())
+        view.add_bottom_bar(self._build_amount_bar())
         view.set_vexpand(True)
         self.append(view)
         keys = Gtk.EventControllerKey()
@@ -889,6 +890,7 @@ class EditorPage(Gtk.Box):
         # no length, no way to cut the history back: the step then undoes sliders only
         tag = (preset.name, n_before) if n_before >= 0 else None
         self._checkpoint_now(tag)
+        self._amount_from = dict(self.values)
         self._send_preset(preset.name, preset.title)
         return GLib.SOURCE_REMOVE
 
@@ -910,11 +912,13 @@ class EditorPage(Gtk.Box):
 
     def _preset_failed(self, text):
         self._loading = False
+        self._amount_from = None
         self.status.set_text(text)
         return GLib.SOURCE_REMOVE
 
     def _checkpoint_now(self, tag=None):
         """An undo step of its own, never merged with a slider move."""
+        self._end_amount()
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
@@ -968,6 +972,9 @@ class EditorPage(Gtk.Box):
         self._update_dots()
         self._loading = False
         self._live_sent = dict(self.values)
+        if self._amount_from is not None:
+            before, self._amount_from = self._amount_from, None
+            self._offer_amount(before)
         self._request_preview()
         return GLib.SOURCE_REMOVE
 
@@ -1176,6 +1183,7 @@ class EditorPage(Gtk.Box):
     # -- undo -----------------------------------------------------------
     def _checkpoint(self):
         """Remember the values as they are, unless this change joins an open step."""
+        self._end_amount()
         if self._group_id:
             GLib.source_remove(self._group_id)
         else:
@@ -1235,6 +1243,7 @@ class EditorPage(Gtk.Box):
 
     def _restore(self, values, preset=None, extras=None):
         """Put the sliders back. `preset` is ("revert"|"again", (name, history length before))."""
+        self._end_amount()
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
@@ -1603,6 +1612,58 @@ class EditorPage(Gtk.Box):
         """A tool that changes the framing, or draws on the picture, takes over from before and after."""
         self.compare_btn.set_active(False)
         self.before_btn.set_active(False)
+
+    # -- how strongly a preset applies -------------------------------------
+    def _build_amount_bar(self):
+        self._amount_from = None      # slider values from just before the preset being applied
+        self._amount_ends = None      # {key: (without the preset, with all of it)}
+        self.amount = Gtk.Scale(adjustment=Gtk.Adjustment(value=100, lower=0, upper=200, step_increment=5, page_increment=25),
+                                draw_value=True, digits=0, value_pos=Gtk.PositionType.RIGHT, width_request=260)
+        self.amount.set_format_value_func(lambda _s, v: "%d%%" % round(v))
+        self.amount.add_mark(100, Gtk.PositionType.BOTTOM, None)
+        scalekeys.attach(self.amount)
+        self.amount.update_property([Gtk.AccessibleProperty.LABEL], ["Preset amount"])
+        self.amount.connect("value-changed", self._amount_changed)
+        done = Gtk.Button(label="Done")
+        done.connect("clicked", lambda _b: self._end_amount())
+        self.amount_bar = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=4, margin_bottom=4, visible=False)
+        for w in (Gtk.Label(label="Preset amount"), self.amount, done):
+            self.amount_bar.append(w)
+        return self.amount_bar
+
+    def _offer_amount(self, before):
+        ends = {k: (before[k], v) for k, v in self.values.items()
+                if k in before and before[k] != v and not k.startswith(("ashift.", "crop.", "clipping.", "flip."))}
+        if not ends:
+            return
+        self.amount.set_value(100)
+        self._amount_ends = ends
+        self.amount_bar.set_visible(True)
+
+    def _end_amount(self):
+        self._amount_ends = None
+        self.amount_bar.set_visible(False)
+
+    def _amount_changed(self, scale):
+        if not self._amount_ends or self._loading:
+            return
+        share = scale.get_value() / 100.0
+        self._loading = True
+        for key, (without, full) in self._amount_ends.items():
+            v = without + (full - without) * share
+            if key in self._scales:
+                slider, label, s = self._scales[key]
+                slider.set_value(v)          # which keeps it inside the slider's range
+                v = slider.get_value()
+                label.set_text(s.show(v))
+                self._dirty_ops.add(s.op)
+            self.values[key] = v
+        self._loading = False
+        self._update_dots()
+        self._send_live()
+        self._drag_preview()
+        self._schedule_settle()
+        self._schedule_commit()
 
     # -- the crop tool --------------------------------------------------
     def _build_crop_bar(self):

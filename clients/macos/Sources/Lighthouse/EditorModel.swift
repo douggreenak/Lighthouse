@@ -313,8 +313,42 @@ final class EditorModel {
 
     // MARK: - editing
 
+    // MARK: - how strongly a preset applies
+
+    /// Set after a preset that moved sliders: each one's value without the preset and with all of it.
+    private(set) var amountEnds: [String: (without: Double, full: Double)] = [:]
+    var presetAmount = 100.0
+
+    private func offerAmount(before: [String: Double]) {
+        var ends: [String: (without: Double, full: Double)] = [:]
+        for (key, full) in values where before[key] != nil && before[key] != full
+            && !["ashift.", "crop.", "clipping.", "flip."].contains(where: { key.hasPrefix($0) }) {
+            ends[key] = (before[key]!, full)
+        }
+        presetAmount = 100
+        amountEnds = ends
+    }
+
+    func endAmount() { if !amountEnds.isEmpty { amountEnds = [:] } }
+
+    /// The preset's slider changes at `percent` of what it asked for, 0 to 200.
+    func setAmount(_ percent: Double) {
+        presetAmount = percent
+        guard loaded, !amountEnds.isEmpty else { return }
+        var next = values
+        for (key, end) in amountEnds {
+            var v = end.without + (end.full - end.without) * percent / 100
+            if let p = Develop.param(key) { v = min(max(v, p.lo), p.hi) }
+            next[key] = v
+            dirtyOps.insert(String(key.prefix { $0 != "." }))
+        }
+        values = next
+        changed()
+    }
+
     /// Remember the values before a change, so Undo can come back to them.
     func checkpoint() {
+        endAmount()
         if undoStack.last.map({ $0.preset != nil || $0.values != values }) ?? true {
             undoStack.append(UndoStep(values: values, preset: nil))
             if undoStack.count > 200 { undoStack.removeFirst() }
@@ -461,6 +495,7 @@ final class EditorModel {
     }
 
     func undo() {
+        endAmount()
         guard let step = undoStack.popLast() else { return }
         redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move))
         values = step.values; sync()
@@ -469,6 +504,7 @@ final class EditorModel {
     }
 
     func redo() {
+        endAmount()
         guard let step = redoStack.popLast() else { return }
         if let move = step.move { Task { await changeHistory(move, redoing: true) }; sync(); return }
         if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
@@ -1104,8 +1140,11 @@ final class EditorModel {
            let history = try? r.decodeJSON() as? [Any] { nBefore = history.count }
         undoStack.append(UndoStep(values: values, preset: nBefore >= 0 ? (preset.name, nBefore) : nil))
         redoStack.removeAll(); sync()
+        endAmount()
+        let before = values
         await library.apply(preset, to: [photo])
         await reloadFromHistory()
+        offerAmount(before: before)
     }
 
     func saveAsPreset(_ name: String) async -> Bool {

@@ -137,6 +137,23 @@ public class EditorSessionTests
     }
 
     [Fact]
+    public async Task APresetsAmountScalesTheSlidersItMoved()
+    {
+        var e = new StubEngine();
+        var s = Make(e);
+        var offered = new List<bool>();
+        s.AmountOffered += offered.Add;
+        await s.LoadAsync();
+        e.History = (JsonArray)JsonNode.Parse("""[{"operation":"exposure","enabled":true,"multi_priority":0,"fields":{"exposure":1.0}}]""")!;
+        await s.ApplyPresetAsync(Preset.Parse("Warm"));
+        Assert.Equal([true], offered);
+        s.SetAmount(50);
+        Assert.Equal(0.5, s.Values["exposure.exposure"], 3);
+        s.SetValue("exposure.exposure", 0.2);          // any other change ends it
+        Assert.Equal([true, false], offered);
+    }
+
+    [Fact]
     public async Task UndoingAPresetOnAnUneditedPhotoResetsHistory()
     {
         var e = new StubEngine();

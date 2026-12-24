@@ -251,6 +251,7 @@ public sealed class EditorSession
         _extrasUntil = 0;
         _liveSent = new(Values);
         ValuesReset?.Invoke();
+        OfferAmount();
         RequestPreview();
     }
 
@@ -553,10 +554,56 @@ public sealed class EditorSession
         ScheduleCommit();
     }
 
+    // -- how strongly a preset applies ----------------------------------
+    private Dictionary<string, double>? _amountFrom;       // slider values from just before the preset being applied
+    private Dictionary<string, (double Without, double Full)>? _amountEnds;
+
+    /// <summary>True when the last preset moved sliders and its amount can be turned, false when that is over.</summary>
+    public event Action<bool>? AmountOffered;
+
+    private void OfferAmount()
+    {
+        if (_amountFrom is not { } before) return;
+        _amountFrom = null;
+        var ends = Values.Where(v => before.TryGetValue(v.Key, out var was) && was != v.Value
+                                     && !v.Key.StartsWith("ashift.") && !v.Key.StartsWith("crop.")
+                                     && !v.Key.StartsWith("clipping.") && !v.Key.StartsWith("flip."))
+                         .ToDictionary(v => v.Key, v => (before[v.Key], v.Value));
+        if (ends.Count == 0) return;
+        _amountEnds = ends;
+        AmountOffered?.Invoke(true);
+    }
+
+    public void EndAmount()
+    {
+        if (_amountEnds is null) return;
+        _amountEnds = null;
+        AmountOffered?.Invoke(false);
+    }
+
+    /// <summary>The preset's slider changes at <paramref name="percent"/> of what it asked for, 0 to 200.</summary>
+    public void SetAmount(double percent)
+    {
+        if (_amountEnds is null || _loading) return;
+        foreach (var (key, (without, full)) in _amountEnds)
+        {
+            var v = without + (full - without) * percent / 100;
+            if (DevelopTable.All.FirstOrDefault(p => p.Key == key) is { } slider) v = Math.Clamp(v, slider.Lo, slider.Hi);
+            Values[key] = v;
+            _dirtyOps.Add(key.Split('.')[0]);
+        }
+        LiveMoved?.Invoke(_amountEnds.Keys.ToList());
+        SendLive();
+        DragPreview();
+        ScheduleSettle();
+        ScheduleCommit();
+    }
+
     // -- undo -----------------------------------------------------------
     /// <summary>Remember the values as they are, unless this change joins an open step.</summary>
     private void Checkpoint()
     {
+        EndAmount();
         var open = _group is not null;
         _group?.Cancel();
         if (!open) Push(null);
@@ -581,6 +628,7 @@ public sealed class EditorSession
     /// <summary>An undo step of its own, never merged with a slider move.</summary>
     private void CheckpointNow((string Name, int NBefore)? preset)
     {
+        EndAmount();
         _group?.Cancel();
         _group = null;
         Push(preset);
@@ -588,6 +636,7 @@ public sealed class EditorSession
 
     public Task UndoAsync()
     {
+        EndAmount();
         if (_undo.Count == 0) return Task.CompletedTask;
         var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras(), step.Move));
@@ -596,6 +645,7 @@ public sealed class EditorSession
 
     public Task RedoAsync()
     {
+        EndAmount();
         if (_redo.Count == 0) return Task.CompletedTask;
         var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
         if (step.Move is { } move) return MoveAsync(move, redoing: true);
@@ -663,6 +713,7 @@ public sealed class EditorSession
         catch (EngineException) { }
         // no length, no way to cut the history back: the step then undoes sliders only
         CheckpointNow(n >= 0 ? (preset.Name, n) : null);
+        _amountFrom = new(Values);
         await SendPresetAsync(preset.Name, preset.Title);
     }
 
@@ -674,9 +725,9 @@ public sealed class EditorSession
             {
                 ["name"] = name, ["imgids"] = new JsonArray(JsonValue.Create(ImgId)),
             });
-            if (r.IsError) { _loading = false; Status?.Invoke("Could not apply " + (title ?? name)); return; }
+            if (r.IsError) { _loading = false; _amountFrom = null; Status?.Invoke("Could not apply " + (title ?? name)); return; }
         }
-        catch (EngineException e) { _loading = false; Status?.Invoke(e.Message); return; }
+        catch (EngineException e) { _loading = false; _amountFrom = null; Status?.Invoke(e.Message); return; }
         await ReloadHistoryAsync();
         Edited?.Invoke();
     }
