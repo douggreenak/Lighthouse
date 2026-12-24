@@ -9,6 +9,32 @@ namespace Lighthouse.Core;
 /// </summary>
 public sealed class LocalAdjustment
 {
+    /// <summary>A range of brightness or color: a mask by itself, or a limit on a drawn one (Subtract keeps it out instead).</summary>
+    public sealed record RangeSpec(string Type, double Low = 0.5, double High = 1, double Hue = 215, double Width = 60,
+                                   double Feather = 0.1, bool Subtract = false)
+    {
+        public static RangeSpec New(string type) => type == "color" ? new("color", Feather: 0.05) : new("luminance");
+        public JsonObject Json()
+        {
+            var o = new JsonObject { ["type"] = Type, ["feather"] = Feather };
+            if (Type == "color") { o["hue"] = Hue; o["width"] = Width; }
+            else o["range"] = new JsonArray(Low, High);
+            return o;
+        }
+        public static RangeSpec? From(JsonNode? s)
+        {
+            var type = s?["type"]?.GetValue<string>();
+            if (type is not ("luminance" or "color")) return null;
+            var r = New(type) with { Feather = s!["feather"]?.GetValue<double>() ?? 0.1, Subtract = s["op"]?.GetValue<string>() == "subtract" };
+            if (type == "color") return r with { Hue = s["hue"]?.GetValue<double>() ?? r.Hue, Width = s["width"]?.GetValue<double>() ?? r.Width };
+            return s["range"] is JsonArray { Count: 2 } a ? r with { Low = a[0]!.GetValue<double>(), High = a[1]!.GetValue<double>() } : r;
+        }
+    }
+    /// <summary>Set when the whole mask is a range; null for a drawn or selected one.</summary>
+    public RangeSpec? Range { get; set; }
+    /// <summary>A range that limits a drawn or selected mask.</summary>
+    public RangeSpec? Limit { get; set; }
+
     public const int MaxCount = 6;
     public static readonly string[] Keys =
     {
@@ -133,6 +159,8 @@ public sealed class LocalAdjustment
             Softness = Softness, RadiusX = RadiusX, RadiusY = RadiusY, Curvature = Curvature, Opacity = Opacity,
             Invert = Invert, Removed = Removed,
         };
+        c.Range = Range;
+        c.Limit = Limit;
         c.Points.AddRange(Points);
         c.Nodes.AddRange(Nodes.Select(n => (double[])n.Clone()));
         c.Breaks.AddRange(Breaks);
@@ -146,6 +174,20 @@ public sealed class LocalAdjustment
 
     public JsonObject Mask()
     {
+        var mask = Drawn();
+        if (Limit is not null)
+        {
+            var limit = Limit.Json();
+            limit["op"] = Limit.Subtract ? "subtract" : "intersect";
+            ((JsonArray)mask["shapes"]!).Add(limit);
+        }
+        return mask;
+    }
+
+    private JsonObject Drawn()
+    {
+        if (Range is not null)
+            return new JsonObject { ["shapes"] = new JsonArray(Range.Json()), ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
         if (Raster)
             return new JsonObject
             {
@@ -292,6 +334,9 @@ public sealed class LocalAdjustment
             if (!(item["enabled"]?.GetValue<bool>() ?? false)) continue;
             if (item["mask"]?["shapes"] is JsonArray { Count: > 0 } shapes && shapes[0] is JsonObject s)
             {
+                // a range after the first shape limits the mask; it is not another stroke
+                a.Limit = shapes.Count > 1 ? RangeSpec.From(shapes[^1]) : null;
+                a.Range = RangeSpec.From(s);
                 a.Ellipse = s["type"]?.GetValue<string>() == "ellipse";
                 a.Brush = s["type"]?.GetValue<string>() == "brush";
                 a.Feather = item["mask"]!["feather"]?.GetValue<double>() ?? 0;

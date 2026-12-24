@@ -169,7 +169,7 @@ final class EditorModel {
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
         guard !zoom100, !placingSpots, let k = selectedLocal else { return nil }
-        return locals.first { $0.k == k && !$0.removed }
+        return locals.first { $0.k == k && !$0.removed && !$0.kind.isRange }   // a range has no outline to draw
     }
     var redoCount = 0
 

@@ -575,6 +575,14 @@ public sealed partial class EditorView : UserControl
         endRow.Children.Add(cancel);
         endRow.Children.Add(done);
         inner.Children.Add(endRow);
+                add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        foreach (var (type, text, column) in new[] { ("luminance", "Add luminance range", 0), ("color", "Add color range", 1) })
+        {
+            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
+            b.Click += (_, _) => AddRange(type);
+            Grid.SetRow(b, 3); Grid.SetColumn(b, column);
+            add.Children.Add(b);
+        }
         inner.Children.Add(add);
         inner.Children.Add(_localCards);
         AddTool("Masking", inner);
@@ -699,6 +707,16 @@ public sealed partial class EditorView : UserControl
         _session.LocalsChanged();
     }
 
+    private void AddRange(string type)
+    {
+        if (LocalAdjustment.New(false, _session.Locals) is not { } a) return;
+        a.Range = LocalAdjustment.RangeSpec.New(type);
+        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
+        _session.Locals.Add(a);
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
     private void AddLocal(bool ellipse, bool brush = false)
     {
         if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
@@ -794,7 +812,7 @@ public sealed partial class EditorView : UserControl
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
-        var title = (a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var title = (a.Range is { } named ? (named.Type == "color" ? "Color range " : "Luminance range ") : a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
@@ -802,7 +820,11 @@ public sealed partial class EditorView : UserControl
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
         head.Children.Add(remove);
         card.Children.Add(head);
-        if (a.Raster)
+        if (a.Range is not null)
+        {
+            RangeRows(card, a, () => a.Range!, r => a.Range = r);
+        }
+        else if (a.Raster)
         {
             card.Children.Add(new TextBlock
             {
@@ -846,12 +868,13 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Width", 1, 100, 1, a.RadiusX * 100, v => a.RadiusX = v / 100, 0, "%"));
             card.Children.Add(LocalRow("Height", 1, 100, 1, a.RadiusY * 100, v => a.RadiusY = v / 100, 0, "%"));
         }
-        if (!a.Brush && !a.Path && !a.Raster)
+        if (!a.Brush && !a.Path && !a.Raster && a.Range is null)
         {
             var angle = a.Ellipse ? a.Rotation % 180 : (a.Rotation > 180 ? a.Rotation - 360 : a.Rotation);
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
             card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
         }
+        if (a.Range is null) LimitRows(card, a);
         card.Children.Add(LocalRow("Edge feather", 0, 100, 1, a.Feather * 100, v => a.Feather = v / 100, 0, "%"));
         card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
         var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
@@ -867,6 +890,43 @@ public sealed partial class EditorView : UserControl
             Child = card, CornerRadius = new CornerRadius(8),
             Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
         };
+    }
+
+    /// <summary>The sliders of a luminance or color range.</summary>
+    private void RangeRows(StackPanel card, LocalAdjustment a, Func<LocalAdjustment.RangeSpec> get, Action<LocalAdjustment.RangeSpec> set)
+    {
+        var now = get();
+        if (now.Type == "color")
+        {
+            card.Children.Add(LocalRow("Hue (0 red, 120 green, 240 blue)", 0, 360, 1, now.Hue, v => set(get() with { Hue = v }), 0, "\u00b0"));
+            card.Children.Add(LocalRow("Hue width", 5, 180, 1, now.Width, v => set(get() with { Width = v }), 0, "\u00b0"));
+        }
+        else
+        {
+            card.Children.Add(LocalRow("Darkest", 0, 100, 1, now.Low * 100, v => set(get() with { Low = v / 100 }), 0, "%"));
+            card.Children.Add(LocalRow("Brightest", 0, 100, 1, now.High * 100, v => set(get() with { High = v / 100 }), 0, "%"));
+        }
+        card.Children.Add(LocalRow("Range softness", 0, 50, 1, now.Feather * 100, v => set(get() with { Feather = v / 100 }), 0, "%"));
+    }
+
+    /// <summary>Limit a drawn or selected mask to a range of brightness or color, or keep that range out of it.</summary>
+    private void LimitRows(StackPanel card, LocalAdjustment a)
+    {
+        var box = new ComboBox { Header = "Limit the mask to", HorizontalAlignment = HorizontalAlignment.Stretch,
+                                 ItemsSource = new[] { "Everything in the mask", "Only a luminance range", "Only a color range" },
+                                 SelectedIndex = a.Limit is null ? 0 : a.Limit.Type == "color" ? 2 : 1 };
+        box.SelectionChanged += (_, _) =>
+        {
+            a.Limit = box.SelectedIndex switch { 1 => LocalAdjustment.RangeSpec.New("luminance"), 2 => LocalAdjustment.RangeSpec.New("color"), _ => null };
+            _session.LocalsChanged();
+            DispatcherQueue.TryEnqueue(RebuildLocals);
+        };
+        card.Children.Add(box);
+        if (a.Limit is null) return;
+        RangeRows(card, a, () => a.Limit!, r => a.Limit = r);
+        var outside = new CheckBox { Content = "Leave that range out instead", IsChecked = a.Limit.Subtract };
+        outside.Click += (_, _) => { a.Limit = a.Limit! with { Subtract = outside.IsChecked == true }; _session.LocalsChanged(); };
+        card.Children.Add(outside);
     }
 
     private UIElement SliderRow(DevParam p)
@@ -1244,7 +1304,7 @@ public sealed partial class EditorView : UserControl
     private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
 
     // -- the selected mask on the picture ---------------------------------
-    private LocalAdjustment? ShownMask => !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false } a && _session.Locals.Contains(a) ? a : null;
+    private LocalAdjustment? ShownMask => !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a) ? a : null;
 
     private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
 

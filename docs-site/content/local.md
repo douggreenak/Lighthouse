@@ -24,3 +24,11 @@ Drag the handles on the photo, or use the keyboard with the mask selected:
 | Add `Ctrl` (`Cmd`) | Smaller steps. |
 
 Masks are drawn with the whole photo in view: zoom to Fit to see them.
+
+## Luminance and color ranges
+
+**Add luminance range** adjusts only the tones between **Darkest** and **Brightest**. **Add color range** adjusts only
+colors near the chosen **Hue**. **Range softness** blends the edge of the selection.
+
+On a gradient, radial, brush or selection, **Limit the mask to** keeps the adjustment to a range inside that shape, for
+example only the bright clouds under a sky gradient. Tick **Leave that range out instead** to do the opposite.

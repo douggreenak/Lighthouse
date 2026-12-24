@@ -4,7 +4,35 @@ import Foundation
 /// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
 /// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
 public struct LocalAdjustment: Identifiable, Equatable {
-    public enum Kind: String { case gradient, ellipse, brush, path, raster }
+    public enum Kind: String { case gradient, ellipse, brush, path, raster, luminance, color
+        public var isRange: Bool { self == .luminance || self == .color }
+    }
+
+    /// A range of brightness or color: a mask by itself, or a limit on a drawn one (`subtract` keeps it out instead).
+    public struct RangeSpec: Equatable {
+        public var type: Kind
+        public var low = 0.5, high = 1.0, hue = 215.0, width = 60.0, feather = 0.1
+        public var subtract = false
+        public init(_ type: Kind) { self.type = type; if type == .color { feather = 0.05 } }
+        public var json: [String: Any] {
+            type == .color ? ["type": "color", "hue": hue, "width": width, "feather": feather]
+                           : ["type": "luminance", "range": [low, high], "feather": feather]
+        }
+        public init?(json s: [String: Any]) {
+            guard let t = Kind(rawValue: s["type"] as? String ?? ""), t.isRange else { return nil }
+            self.init(t)
+            func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+            feather = num(s["feather"]) ?? feather
+            hue = num(s["hue"]) ?? hue
+            width = num(s["width"]) ?? width
+            if let r = s["range"] as? [NSNumber], r.count == 2 { low = r[0].doubleValue; high = r[1].doubleValue }
+            subtract = s["op"] as? String == "subtract"
+        }
+    }
+    /// The range a `.luminance` or `.color` mask is made of.
+    public var range = RangeSpec(.luminance)
+    /// A range that limits a drawn or selected mask.
+    public var limit: RangeSpec?
 
     public static let maxCount = 6
     public static let keys = ["exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
@@ -100,8 +128,20 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public var isEmpty: Bool { kind == .brush && !strokes.indices.contains { !strokeBrush($0).subtract } }
 
     public func mask() -> [String: Any] {
+        var out = drawn()
+        if let limit {
+            var extra = limit.json
+            extra["op"] = limit.subtract ? "subtract" : "intersect"
+            out["shapes"] = (out["shapes"] as? [[String: Any]] ?? []) + [extra]
+        }
+        return out
+    }
+
+    private func drawn() -> [String: Any] {
         var shape: [String: Any]
-        if kind == .raster {
+        if kind.isRange {
+            shape = range.json
+        } else if kind == .raster {
             shape = ["type": "raster", "matte": matte]
         } else if kind == .path {
             shape = ["type": "path", "nodes": nodes, "border": pathBorder]
@@ -197,6 +237,10 @@ public struct LocalAdjustment: Identifiable, Equatable {
             var a = found[k] ?? LocalAdjustment(k: k, kind: .gradient)
             if item["enabled"] as? Bool == true {
                 if let m = item["mask"] as? [String: Any], let s = (m["shapes"] as? [[String: Any]])?.first {
+                    // a range after the first shape limits the mask; it is not another stroke
+                    let all = m["shapes"] as? [[String: Any]] ?? []
+                    a.limit = all.count > 1 ? all.last.flatMap { RangeSpec(json: $0) } : nil
+                    if let own = RangeSpec(json: s) { a.range = own }
                     a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
                     a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
                     a.invert = m["invert"] as? Bool ?? false

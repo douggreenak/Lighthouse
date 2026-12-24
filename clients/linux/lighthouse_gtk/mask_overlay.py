@@ -288,7 +288,7 @@ class MaskOverlay(Gtk.DrawingArea):
     def nudge(self, dx, dy, resize=False, fine=False):
         """Move or turn the selected mask one keyboard step. False when there is nothing to move."""
         a = self.get_adjustment()
-        if a is None or a.shape["type"] == "brush":
+        if a is None or a.shape["type"] in ("brush", "luminance", "color"):
             return False
         shape = geo.nudge(a.shape, dx, dy, resize, fine)
         a.shape.clear()
@@ -455,6 +455,8 @@ class MaskOverlay(Gtk.DrawingArea):
         if shape["type"] == "brush":
             self._draw_brush(cr, a, shape, rect)
             return
+        if shape["type"] in ("luminance", "color"):
+            return          # a range has no outline: the picture shows what it selects
         if shape["type"] == "raster":
             # washed red while nothing is changed through it yet, afterwards just the line around it
             edge = any(abs(v - local.neutral(k)) > 1e-9 for k, v in a.values.items())

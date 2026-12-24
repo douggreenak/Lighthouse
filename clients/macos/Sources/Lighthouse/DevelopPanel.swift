@@ -383,6 +383,10 @@ struct LocalSection: View {
                         Button("Add radial") { model.addLocal(.ellipse) }
                     }
                     GridRow {
+                        Button("Add luminance range") { model.addLocal(.luminance) }
+                        Button("Add color range") { model.addLocal(.color) }
+                    }
+                    GridRow {
                         Button("Add brush") { model.addLocal(.brush) }
                         Button("Select subject") { model.startSubject() }
                             .help("Click the subject and Lighthouse outlines it (runs on this computer)")
@@ -442,17 +446,58 @@ struct LocalCard: View {
         }
     }
 
+    private func rangeRow(_ label: String, _ path: WritableKeyPath<LocalAdjustment.RangeSpec, Double>, _ range: ClosedRange<Double>,
+                          scale: Double = 1, unit: String,
+                          _ get: @escaping (LocalAdjustment) -> LocalAdjustment.RangeSpec,
+                          _ set: @escaping (inout LocalAdjustment, LocalAdjustment.RangeSpec) -> Void) -> some View {
+        slider(label, { get($0)[keyPath: path] * scale }, { a, v in var r = get(a); r[keyPath: path] = v / scale; set(&a, r) },
+               in: range, unit: unit)
+    }
+
+    /// The sliders of a luminance or color range.
+    @ViewBuilder
+    private func rangeRows(_ get: @escaping (LocalAdjustment) -> LocalAdjustment.RangeSpec,
+                           _ set: @escaping (inout LocalAdjustment, LocalAdjustment.RangeSpec) -> Void) -> some View {
+        if let a, get(a).type == .color {
+            rangeRow("Hue (0 red, 120 green, 240 blue)", \.hue, 0...360, unit: "°", get, set)
+            rangeRow("Hue width", \.width, 5...180, unit: "°", get, set)
+        } else {
+            rangeRow("Darkest", \.low, 0...100, scale: 100, unit: "%", get, set)
+            rangeRow("Brightest", \.high, 0...100, scale: 100, unit: "%", get, set)
+        }
+        rangeRow("Range softness", \.feather, 0...50, scale: 100, unit: "%", get, set)
+    }
+
+    /// Limit a drawn or selected mask to a range of brightness or color, or keep that range out of it.
+    @ViewBuilder
+    private func limitRows(_ a: LocalAdjustment) -> some View {
+        Picker("Limit the mask to", selection: Binding(
+            get: { a.limit?.type },
+            set: { kind in model.editLocal(k) { $0.limit = kind.map { LocalAdjustment.RangeSpec($0) } } })) {
+            Text("Everything in the mask").tag(LocalAdjustment.Kind?.none)
+            Text("Only a luminance range").tag(LocalAdjustment.Kind?.some(.luminance))
+            Text("Only a color range").tag(LocalAdjustment.Kind?.some(.color))
+        }.font(.callout)
+        if a.limit != nil {
+            rangeRows({ $0.limit ?? LocalAdjustment.RangeSpec(.luminance) }, { $0.limit = $1 })
+            Toggle("Leave that range out instead", isOn: Binding(get: { a.limit?.subtract ?? false }, set: { v in model.editLocal(k) { $0.limit?.subtract = v } }))
+                .font(.callout)
+        }
+    }
+
     var body: some View {
         if let a {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(a.kind == .raster ? "Selection \(k)" : a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
+                    Text(a.kind == .luminance ? "Luminance range \(k)" : a.kind == .color ? "Color range \(k)" : a.kind == .raster ? "Selection \(k)" : a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
                     Spacer()
                     Button { model.removeLocal(k) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless).help("Remove this adjustment")
                         .accessibilityLabel("Remove \(a.kind == .raster ? "selection" : a.kind == .path ? "subject" : a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
                 }
-                if a.kind == .raster {
+                if a.kind.isRange {
+                    rangeRows({ $0.range }, { $0.range = $1 })
+                } else if a.kind == .raster {
                     Text("What was selected, down to the pixel. Red on the photo until you move a slider, then only a line around it. Invert adjusts everything else.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else if a.kind == .path {
@@ -478,6 +523,7 @@ struct LocalCard: View {
                     slider(a.kind == .gradient ? "Softness" : "Feather", { $0.softness * 100 }, { $0.softness = $1 / 100 },
                            in: a.kind == .gradient ? 1...100 : 0...100, unit: "%")
                 }
+                if !a.kind.isRange { limitRows(a) }
                 slider("Edge feather", { $0.feather * 100 }, { $0.feather = $1 / 100 }, in: 0...100, unit: "%")
                 slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")
                 Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))

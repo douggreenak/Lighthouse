@@ -2,7 +2,7 @@
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import local  # noqa: E402
 from . import scalekeys  # noqa: E402
@@ -51,10 +51,11 @@ class LocalPanel(Gtk.Box):
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         add = Gtk.Box(spacing=8)
+        ranges = Gtk.Box(spacing=8)       # their own row: five buttons side by side widen the whole panel
         for kind, label in local.KINDS:
             b = Gtk.Button(label="Add " + label.lower(), css_classes=["flat"])
             b.connect("clicked", lambda _b, kind=kind: self._add(kind))
-            add.append(b)
+            (ranges if kind in local.RANGE_KINDS else add).append(b)
         ai = Gtk.Box(spacing=8)
         if subject:
             pick = Gtk.Button(label="Select subject", css_classes=["flat"],
@@ -70,6 +71,7 @@ class LocalPanel(Gtk.Box):
             bg.connect("clicked", lambda _b: self.on_subject("background"))
             ai.append(bg)
         self.append(add)
+        self.append(ranges)
         if subject:
             self.append(ai)
         self.append(self.cards)
@@ -155,6 +157,49 @@ class LocalPanel(Gtk.Box):
             if card is not None:
                 (card.add_css_class if a is self.selected else card.remove_css_class)("local-selected")
 
+    def _range_rows(self, inner, shape):
+        """The sliders of a luminance or color range."""
+        def put(key, scale=1.0, index=None):
+            def apply(v):
+                if index is None:
+                    shape[key] = v * scale
+                else:
+                    shape[key][index] = v * scale
+                self.changed()
+            return apply
+        if shape["type"] == "luminance":
+            inner.append(_row("Darkest", 0, 100, 1, shape["range"][0] * 100, put("range", 0.01, 0), 0, "%"))
+            inner.append(_row("Brightest", 0, 100, 1, shape["range"][1] * 100, put("range", 0.01, 1), 0, "%"))
+        else:
+            inner.append(_row("Hue (0 red, 120 green, 240 blue)", 0, 360, 1, shape["hue"], put("hue"), 0, "°"))
+            inner.append(_row("Hue width", 5, 180, 1, shape["width"], put("width"), 0, "°"))
+        inner.append(_row("Range softness", 0, 50, 1, shape.get("feather", 0.1) * 100, put("feather", 0.01), 0, "%"))
+
+    def _limit_rows(self, inner, a):
+        """Limit a drawn or selected mask to a range of brightness or color, or keep that range out of it."""
+        choices = [(None, "Everything in the mask"), ("luminance", "Only a luminance range"),
+                   ("color", "Only a color range")]
+        drop = Gtk.DropDown.new_from_strings([c[1] for c in choices])
+        drop.set_selected([c[0] for c in choices].index(a.refine["type"] if a.refine else None))
+        drop.update_property([Gtk.AccessibleProperty.LABEL], ["Limit the mask to"])
+
+        def chosen(d, _p):
+            kind = choices[d.get_selected()][0]
+            a.refine = local.default_shape(kind) if kind else None
+            self.changed()
+            GLib.idle_add(self._rebuild)
+        drop.connect("notify::selected", chosen)
+        inner.append(drop)
+        if a.refine:
+            self._range_rows(inner, a.refine)
+            out = Gtk.CheckButton(label="Leave that range out instead", active=a.refine.get("op") == "subtract")
+
+            def flip(b):
+                a.refine["op"] = "subtract" if b.get_active() else "intersect"
+                self.changed()
+            out.connect("toggled", flip)
+            inner.append(out)
+
     def _card(self, a):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card"],
                        margin_top=2, margin_bottom=2)
@@ -165,7 +210,8 @@ class LocalPanel(Gtk.Box):
         pick.connect("pressed", lambda *_a: self.select(a))
         card.add_controller(pick)
         head = Gtk.Box(spacing=8)
-        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d", "raster": "Selection %d"}[a.kind] % a.k
+        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d", "raster": "Selection %d",
+                 "luminance": "Luminance range %d", "color": "Color range %d"}[a.kind] % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
         rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
         rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
@@ -205,6 +251,8 @@ class LocalPanel(Gtk.Box):
             clear = Gtk.Button(label="Clear the stroke", css_classes=["flat"], halign=Gtk.Align.START)
             clear.connect("clicked", lambda _b: (a.shape["points"].clear(), a.shape.pop("breaks", None), a.shape.pop("cfg", None), self.refresh(), self.on_selected(), self.changed()))
             inner.append(clear)
+        elif a.kind in local.RANGE_KINDS:
+            self._range_rows(inner, a.shape)
         elif a.kind == "raster":
             inner.append(Gtk.Label(label="What was selected, down to the pixel. Red on the photo until you move a slider, "
                                          "then only a line around it. Invert adjusts everything else.",
@@ -218,13 +266,15 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Angle", -180, 180, 1, a.shape["rotation"] - (360 if a.shape["rotation"] > 180 else 0),
                               shape("rotation"), 0, "°"))
             inner.append(_row("Softness", 1, 100, 1, a.shape["compression"] * 100, shape("compression", None, 0.01), 0, "%"))
-        else:
+        elif a.kind == "ellipse":
             inner.append(_row("Center across", 0, 100, 1, a.shape["center"][0] * 100, shape("center", 0, 0.01), 0, "%"))
             inner.append(_row("Center down", 0, 100, 1, a.shape["center"][1] * 100, shape("center", 1, 0.01), 0, "%"))
             inner.append(_row("Width", 1, 100, 1, a.shape["radius"][0] * 100, shape("radius", 0, 0.01), 0, "%"))
             inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
             inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
+        if a.kind not in local.RANGE_KINDS:
+            self._limit_rows(inner, a)
         inner.append(_row("Edge feather", 0, 100, 1, a.feather * 100, lambda v: (setattr(a, "feather", v / 100), self.changed()),
                           0, "%"))
         inner.append(_row("Mask strength", 0, 100, 1, a.opacity, lambda v: (setattr(a, "opacity", v), self.changed()), 0, "%"))

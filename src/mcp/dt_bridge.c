@@ -28,6 +28,7 @@
 #include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
+#include "common/colorspaces_inline_conversions.h"
 #include "common/darktable.h"
 #include "control/conf.h"
 #include "common/database.h"
@@ -1501,6 +1502,102 @@ static void _group_add(dt_masks_form_t *owner, dt_masks_form_t *member, const gb
   owner->points = g_list_append(owner->points, pt);
 }
 
+// a range member keeps what the client asked for here, in a slot no channel is switched on for, so it reads back exactly
+#define _RANGE_KEPT 15
+
+// the hue a saturated color of hue `degrees` (as in HSL: 0 red, 120 green) has in a blend color space, 0..1
+static float _blend_hue(const int cst, const float degrees)
+{
+  const float h = fmodf(fmodf(degrees, 360.0f) + 360.0f, 360.0f) / 60.0f;
+  if(cst == DEVELOP_BLEND_CS_RGB_DISPLAY) return h / 6.0f;
+  const float x = 1.0f - fabsf(fmodf(h, 2.0f) - 1.0f);
+  const float rgb[3] = { h < 1 || h >= 5 ? 1.0f : h < 2 || h >= 4 ? x : 0.0f,
+                         h >= 1 && h < 3 ? 1.0f : h < 1 || h < 4 ? x : 0.0f,
+                         h >= 3 && h < 5 ? 1.0f : h < 2 ? 0.0f : x };
+  float lin[3];
+  for(int k = 0; k < 3; k++) lin[k] = powf(rgb[k], 2.2f);
+  dt_aligned_pixel_t XYZ = { 0.4124f * lin[0] + 0.3576f * lin[1] + 0.1805f * lin[2],
+                             0.2126f * lin[0] + 0.7152f * lin[1] + 0.0722f * lin[2],
+                             0.0193f * lin[0] + 0.1192f * lin[1] + 0.9505f * lin[2], 0.0f };
+  if(cst == DEVELOP_BLEND_CS_LAB)
+  {
+    dt_aligned_pixel_t Lab;
+    dt_XYZ_to_Lab(XYZ, Lab);
+    const float turn = atan2f(Lab[2], Lab[1]) / (2.0f * (float)M_PI);
+    return turn < 0.0f ? turn + 1.0f : turn;
+  }
+  dt_aligned_pixel_t Jab, JCh;
+  dt_XYZ_2_JzAzBz(XYZ, Jab);
+  dt_JzAzBz_2_JzCzhz(Jab, JCh);
+  return JCh[2];
+}
+
+static void _trapezoid(float *p, const float a, const float b, const float c, const float d)
+{
+  p[0] = a; p[1] = b; p[2] = c; p[3] = d;
+}
+
+// {type:"luminance", range:[low, high], feather} or {type:"color", hue, width, feather}, as a parametric member
+static dt_masks_form_t *_range_form(JsonObject *s, const gboolean color, const int cst, char **err)
+{
+  if(cst != DEVELOP_BLEND_CS_LAB && cst != DEVELOP_BLEND_CS_RGB_DISPLAY && cst != DEVELOP_BLEND_CS_RGB_SCENE)
+  {
+    _seterr(err, "this adjustment cannot be masked by a range");
+    return NULL;
+  }
+  dt_masks_point_parametric_t *p = calloc(1, sizeof(*p));
+  p->colorspace = cst;
+  for(int i = 0; i < DEVELOP_BLENDIF_SIZE; i++) _trapezoid(p->blendif_parameters + 4 * i, 0, 0, 1, 1);
+  if(cst == DEVELOP_BLEND_CS_RGB_SCENE)
+    p->blendif_boost_factors[DEVELOP_BLENDIF_Jz_in] = p->blendif_boost_factors[DEVELOP_BLENDIF_Cz_in] = -6.64385619f;
+  const float feather = CLAMP((float)_num(s, "feather", color ? 0.05 : 0.1), 0.001f, 0.5f);
+  float *kept = p->blendif_parameters + 4 * _RANGE_KEPT;
+  if(!color)
+  {
+    float range[2];
+    if(!_pair(s, "range", range, err)) { free(p); return NULL; }
+    const float lo = CLAMP(range[0], 0.0f, 1.0f), hi = CLAMP(range[1], lo, 1.0f);
+    _trapezoid(kept, lo, hi, feather, 0);
+    float v[4] = { MAX(lo - feather, 0.0f), lo, hi, MIN(hi + feather, 1.0f) };
+    // the scene-referred channel is linear light: the range is given as the eye sees it
+    if(cst == DEVELOP_BLEND_CS_RGB_SCENE)
+      for(int k = 0; k < 4; k++) v[k] = powf(v[k], 2.2f);
+    p->channel = 0;
+    p->blendif = 1u << DEVELOP_BLENDIF_GRAY_in;     // L in Lab, gray otherwise: both are slot 0
+    _trapezoid(p->blendif_parameters, v[0], v[1], v[2], v[3]);
+  }
+  else
+  {
+    const float degrees = (float)_num(s, "hue", 0.0);
+    const float half = CLAMP((float)_num(s, "width", 40.0), 2.0f, 300.0f) / 720.0f;
+    const float soft = MIN(feather, 0.49f - half);
+    _trapezoid(kept, degrees, half * 720.0f, feather, 0);
+    const int hue = cst == DEVELOP_BLEND_CS_RGB_SCENE ? DEVELOP_BLENDIF_hz_in
+                    : cst == DEVELOP_BLEND_CS_LAB ? DEVELOP_BLENDIF_h_in : DEVELOP_BLENDIF_H_in;
+    const int chroma = cst == DEVELOP_BLEND_CS_RGB_SCENE ? DEVELOP_BLENDIF_Cz_in
+                       : cst == DEVELOP_BLEND_CS_LAB ? DEVELOP_BLENDIF_C_in : DEVELOP_BLENDIF_S_in;
+    p->channel = cst == DEVELOP_BLEND_CS_RGB_SCENE ? 6 : 4;
+    p->blendif = (1u << hue) | (1u << chroma);
+    const float c = _blend_hue(cst, degrees);
+    float lo = c - half, hi = c + half;
+    if(lo - soft >= 0.0f && hi + soft <= 1.0f)
+      _trapezoid(p->blendif_parameters + 4 * hue, lo - soft, lo, hi, hi + soft);
+    else
+    {
+      // the range runs through 0: select everything but what is outside it
+      if(lo - soft < 0.0f) { lo += 1.0f; } else { hi -= 1.0f; }
+      _trapezoid(p->blendif_parameters + 4 * hue, MAX(hi, 0.0f), MIN(hi + soft, 1.0f), MAX(lo - soft, 0.0f),
+                 MIN(lo, 1.0f));
+      p->blendif |= 1u << (hue + 16);
+    }
+    // gray has a hue too, a meaningless one: ask for some color
+    _trapezoid(p->blendif_parameters + 4 * chroma, 0.04f, 0.12f, 1.0f, 1.0f);
+  }
+  dt_masks_form_t *form = dt_masks_create(DT_MASKS_PARAMETRIC);
+  form->points = g_list_append(NULL, p);
+  return form;
+}
+
 static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
 {
   JsonArray *shapes = json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
@@ -1637,6 +1734,16 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
         form->points = g_list_append(form->points, pp);
       }
     }
+    else if(type && (!strcmp(type, "luminance") || !strcmp(type, "color")))
+    {
+      form = _range_form(s, !strcmp(type, "color"), mod->blend_params->blend_cst, err);
+      if(!form)
+      {
+        g_list_free(built);
+        g_list_free(subtract);
+        return FALSE;
+      }
+    }
     else if(type && !strcmp(type, "raster"))
     {
       // a precise selection (from `segment`): the matte named here, through an "external raster masks" instance
@@ -1655,16 +1762,18 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
     }
     else
     {
-      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse', 'brush', 'path' or 'raster'", i);
+      _seterr(err, "mask shape %u: type must be 'gradient', 'ellipse', 'brush', 'path', 'raster', 'luminance' or 'color'", i);
       return FALSE;
     }
     dt_masks_assign_unique_name(dev, form);
     dev->forms = g_list_append(dev->forms, form);
-    // "op": "subtract" takes this shape away from what was drawn before it (erasing with a brush)
+    // "op": "subtract" takes this shape away from what was drawn before it (erasing with a brush), "intersect" keeps
+    // of it only what this shape covers too
     const char *op = json_object_has_member(s, "op") ? json_object_get_string_member(s, "op") : NULL;
+    const int kind = !op ? 0 : !strcmp(op, "subtract") ? 1 : !strcmp(op, "intersect") ? 2 : 0;
     built = g_list_append(built, form);
-    subtract = g_list_append(subtract, GINT_TO_POINTER(op && !strcmp(op, "subtract") ? 1 : 0));
-    any_sub |= op && !strcmp(op, "subtract");
+    subtract = g_list_append(subtract, GINT_TO_POINTER(kind));
+    any_sub |= kind != 0;
   }
   // "strengthen": strokes that overlap add up (each pass makes the mask stronger); otherwise the strongest one counts
   const gboolean strengthen = json_object_has_member(mask, "strengthen") && json_object_get_boolean_member(mask, "strengthen");
@@ -1677,7 +1786,7 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
   }
   else
   {
-    // drawn in order: a run of added shapes, then a run of subtracted ones, and so on. Each run is a group that folds
+    // drawn in order: a run of added shapes, then a run of subtracted or intersected ones, and so on. Each run is a group that folds
     // everything before it (a group holding the earlier result) with its own shapes: "difference" keeps the first member
     // less the others. The mask's own group holds the last of them
     dt_masks_form_t *acc = NULL;
@@ -1694,15 +1803,19 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
     }
     for(GList *l = built; l;)
     {
-      const gboolean sub = GPOINTER_TO_INT(sl->data);
-      if(!acc && sub) { l = g_list_next(l); sl = g_list_next(sl); continue; }   // nothing to take away from yet
+      const int kind = GPOINTER_TO_INT(sl->data);
+      // nothing to take away from yet; a first shape to intersect with is simply the first shape
+      if(!acc && kind == 1) { l = g_list_next(l); sl = g_list_next(sl); continue; }
       dt_masks_form_t *g = dt_masks_create(DT_MASKS_GROUP);
       if(!g) break;
       g_snprintf(g->name, sizeof(g->name), "group #%d", ++runs);
-      g->points = g_list_append(NULL, dt_masks_marker_new(dev->forms, g, sub ? DT_MASKS_STATE_FLEXI_DIFFERENCE : add_op));
+      g->points = g_list_append(NULL, dt_masks_marker_new(dev->forms, g,
+                                                       kind == 1 ? DT_MASKS_STATE_FLEXI_DIFFERENCE
+                                                       : kind == 2 && acc ? DT_MASKS_STATE_FLEXI_PRODUCT : add_op));
       dev->forms = g_list_append(dev->forms, g);
       if(acc) _group_add(g, acc, TRUE);
-      while(l && GPOINTER_TO_INT(sl->data) == sub)
+      const gboolean first = !acc;
+      while(l && (GPOINTER_TO_INT(sl->data) == kind || (first && GPOINTER_TO_INT(sl->data) == 0)))
       {
         _group_add(g, l->data, FALSE);
         l = g_list_next(l);
@@ -5034,7 +5147,7 @@ typedef struct { int id, type, count; GBytes *pts; } _hrow_t;
 // the shapes under group `gid` in the order they were drawn, nested groups followed down. `sub` is set for a shape the
 // mask subtracts: a member after the first of a "difference" group. `*sum` is set when a group adds its members up
 // (the mask is strengthened where strokes overlap)
-static void _collect_shapes(const GArray *rows, const int gid, const gboolean sub, GArray *members, GArray *subs,
+static void _collect_shapes(const GArray *rows, const int gid, const int sub, GArray *members, GArray *subs,
                             gboolean *sum, const int depth)
 {
   if(depth > DT_MASKS_NESTING_MAX + 1) return;
@@ -5045,20 +5158,21 @@ static void _collect_shapes(const GArray *rows, const int gid, const gboolean su
     gsize len = 0;
     const char *p = g_bytes_get_data(r->pts, &len);
     const int n = (int)MIN((gsize)r->count, len / sizeof(dt_masks_point_group_t));
-    gboolean diff = FALSE;
+    int how = 0;   // what this group does to its members after the first: 1 subtract, 2 intersect
     for(int k = 0; k < n; k++)
     {
       const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
       if(!dt_masks_point_is_marker(pt)) continue;
       if(pt->state & DT_MASKS_STATE_FLEXI_SUM) *sum = TRUE;
-      if(pt->state & DT_MASKS_STATE_FLEXI_DIFFERENCE) diff = TRUE;
+      if(pt->state & DT_MASKS_STATE_FLEXI_DIFFERENCE) how = 1;
+      if(pt->state & DT_MASKS_STATE_FLEXI_PRODUCT) how = 2;
     }
     int nth = 0;
     for(int k = 0; k < n; k++)
     {
       const dt_masks_point_group_t *pt = (const dt_masks_point_group_t *)(p + k * sizeof(dt_masks_point_group_t));
       if(dt_masks_point_is_marker(pt)) continue;
-      const gboolean s = sub || (diff && nth > 0);
+      const int s = sub ? sub : nth > 0 ? how : 0;
       nth++;
       const _hrow_t *child = NULL;
       for(guint j = 0; j < rows->len && !child; j++)
@@ -5122,7 +5236,7 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
     g_array_append_val(rows, r);
   }
   sqlite3_finalize(st);
-  _collect_shapes(rows, (int)gid, FALSE, members, subs, &strengthen, 0);
+  _collect_shapes(rows, (int)gid, 0, members, subs, &strengthen, 0);
   gboolean opened = FALSE;
   const gboolean conv = members->len && _frame_for_image(imgid);   // shapes leave in the picture's frame, see _frame_t
   for(guint m = 0; m < members->len; m++)
@@ -5139,7 +5253,8 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       char matte[256] = "";
       if((r->type & DT_MASKS_RASTER) && len >= sizeof(dt_masks_point_raster_t))
         _history_matte(db, imgid, num, ((const dt_masks_point_raster_t *)p)->instance, matte, sizeof(matte));
-      if(!grad && !ell && !brush && !path && !matte[0]) continue;
+      const gboolean range = (r->type & DT_MASKS_PARAMETRIC) && len >= sizeof(dt_masks_point_parametric_t);
+      if(!grad && !ell && !brush && !path && !range && !matte[0]) continue;
       if(!opened)
       {
         json_builder_set_member_name(b, "mask");
@@ -5161,7 +5276,31 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       }
       json_builder_begin_object(b);
       json_builder_set_member_name(b, "type");
-      if(matte[0])
+      if(range)
+      {
+        const dt_masks_point_parametric_t *held = p;
+        const float *kept = held->blendif_parameters + 4 * _RANGE_KEPT;
+        const gboolean color = held->channel != 0;
+        json_builder_add_string_value(b, color ? "color" : "luminance");
+        if(color)
+        {
+          json_builder_set_member_name(b, "hue");
+          json_builder_add_double_value(b, kept[0]);
+          json_builder_set_member_name(b, "width");
+          json_builder_add_double_value(b, kept[1]);
+        }
+        else
+        {
+          json_builder_set_member_name(b, "range");
+          json_builder_begin_array(b);
+          json_builder_add_double_value(b, kept[0]);
+          json_builder_add_double_value(b, kept[1]);
+          json_builder_end_array(b);
+        }
+        json_builder_set_member_name(b, "feather");
+        json_builder_add_double_value(b, kept[2]);
+      }
+      else if(matte[0])
       {
         json_builder_add_string_value(b, "raster");
         json_builder_set_member_name(b, "matte");
@@ -5253,7 +5392,7 @@ static void _history_mask_json(sqlite3 *db, const int imgid, const int num, cons
       if(g_array_index(subs, int, m))
       {
         json_builder_set_member_name(b, "op");
-        json_builder_add_string_value(b, "subtract");
+        json_builder_add_string_value(b, g_array_index(subs, int, m) == 2 ? "intersect" : "subtract");
       }
       json_builder_end_object(b);
     }

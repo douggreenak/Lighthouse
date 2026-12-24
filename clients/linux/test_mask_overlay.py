@@ -170,7 +170,10 @@ class App(Adw.Application):
         ed._local_changed()
         pump(2500)
         ed.reset_btn.emit("clicked")
-        pump(3000)
+        for _ in range(60):     # behind the previews of thousands of painted points, which takes a while
+            pump(200)
+            if not ed.local_panel.adjustments and not ed._loading:
+                break
         assert ed.values["exposure.exposure"] == 0 and not ed.local_panel.adjustments, (ed.values["exposure.exposure"], ed.local_panel.adjustments)
         ed.undo()
         pump(3000)

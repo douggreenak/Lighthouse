@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from .develop import ALL, EXTRA, FIXED, LOCAL_COMBINED, follow, neutral_values
 
 MAX_ADJUSTMENTS = 6
-KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brush"))
+KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brush"), ("luminance", "Luminance range"),
+         ("color", "Color range"))
 KEYS = ("exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
         "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
         "toneequal.whites", "exposure.black", "colorbalancergb.vibrance")
@@ -34,7 +35,14 @@ def mask_model(models):
     return next((m for m in ours if m.get("default")), ours[0] if ours else None)
 
 
+RANGE_KINDS = ("luminance", "color")
+
+
 def default_shape(kind):
+    if kind == "luminance":
+        return {"type": "luminance", "range": [0.5, 1.0], "feather": 0.1}
+    if kind == "color":
+        return {"type": "color", "hue": 215.0, "width": 60.0, "feather": 0.05}
     if kind == "brush":
         # points are what the user painted, as fractions of the image; size is the brush radius as a fraction of the width
         # "px" is the brush radius on screen: what the user sets, whatever the zoom. A stroke is stored with the
@@ -97,6 +105,7 @@ class Adjustment:
     values: dict = field(default_factory=dict)    # slider key -> value, neutral when missing
     active_ops: set = field(default_factory=set)  # modules already switched on in the image's history
     removed: bool = False
+    refine: dict | None = None    # a luminance or color range the mask is limited to (or, "op" subtract, kept out of)
 
     @property
     def kind(self):
@@ -130,6 +139,8 @@ class Adjustment:
                 shapes.append(one)
         else:
             shapes = [dict(self.shape)]
+        if self.refine:
+            shapes.append(dict({"op": "intersect"}, **self.refine))
         out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
         if self.feather > 0:
             out["feather"] = self.feather
@@ -189,6 +200,10 @@ def from_history(history):
             continue
         mask = item.get("mask")
         if mask and mask.get("shapes"):
+            mask = dict(mask, shapes=list(mask["shapes"]))
+            # a range after the first shape limits the mask; it is not another stroke
+            if len(mask["shapes"]) > 1 and mask["shapes"][-1].get("type") in RANGE_KINDS:
+                a.refine = dict(mask["shapes"].pop())
             a.shape = dict(mask["shapes"][0])
             a.shape.pop("op", None)             # per stroke, in cfg
             if a.shape.get("type") == "brush":
