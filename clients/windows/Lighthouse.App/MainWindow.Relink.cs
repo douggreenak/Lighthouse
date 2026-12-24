@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         });
         body.Children.Add(box);
         var dlg = new ContentDialog { Title = "Rename", XamlRoot = Content.XamlRoot, PrimaryButtonText = "Rename", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = body };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dlg.ShowInTurnAsync() != ContentDialogResult.Primary) return;
         await _engine.CallAsync("rename_film_roll", new JsonObject { ["film_roll"] = roll.Id, ["name"] = box.Text });
         await RefreshAsync();
     }
@@ -140,7 +140,7 @@ public sealed partial class MainWindow
         body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 300 });
         body.Children.Add(all1);
         dlg = new ContentDialog { Title = "Photos not found", XamlRoot = Content.XamlRoot, CloseButtonText = "Not now", DefaultButton = ContentDialogButton.Close, Content = body };
-        await dlg.ShowAsync();
+        await dlg.ShowInTurnAsync();
         if (done.Count > 0) { await RefreshAsync(); await CheckMissingRollsAsync(); }
     }
 
@@ -158,7 +158,7 @@ public sealed partial class MainWindow
         body.Children.Add(new TextBlock { Text = "A new name makes a new collection." });
         body.Children.Add(box);
         var dlg = new ContentDialog { Title = "Add to collection", XamlRoot = Content.XamlRoot, PrimaryButtonText = "Add", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = body };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dlg.ShowInTurnAsync() != ContentDialogResult.Primary) return;
         // "|" would make it a nested one
         var name = string.Join(' ', box.Text.Replace('|', '/').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (name.Length > 0) await CollectAsync(CollectionPrefix + name);
@@ -199,7 +199,7 @@ public sealed partial class MainWindow
                        + "Moving to the Recycle Bin also puts the files there, where they can be got back from.",
             },
         };
-        var answer = await dlg.ShowAsync();
+        var answer = await dlg.ShowInTurnAsync();
         if (answer == ContentDialogResult.None) return;
         var trash = answer == ContentDialogResult.Secondary;
         var ids = new JsonArray();
@@ -235,7 +235,7 @@ public sealed partial class MainWindow
                        + "The photos themselves are not changed, and your edits stay in the project either way.",
             },
         };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dlg.ShowInTurnAsync() != ContentDialogResult.Primary) return;
         var ids = new JsonArray();
         foreach (var p in photos) ids.Add(p.ImgId);
         try

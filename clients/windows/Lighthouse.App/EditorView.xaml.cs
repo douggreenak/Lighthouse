@@ -680,11 +680,17 @@ public sealed partial class EditorView : UserControl
         AddTool("Masking", inner);
     }
 
+    private int _localsShown;
+
     private void RebuildLocals()
     {
         if (_localCards is null) return;
         _localCards.Children.Clear();
         foreach (var a in _session.Locals.Where(a => !a.Removed)) _localCards.Children.Add(LocalCard(a));
+        // a new mask is added below the others, often past the edge of the panel: bring its sliders into view
+        if (_localCards.IsLoaded && _localCards.Children.Count > _localsShown && _localCards.Children[^1] is FrameworkElement added)
+            added.Loaded += (_, _) => added.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = true });
+        _localsShown = _localCards.Children.Count;
         if (_maskLocal is null || !_session.Locals.Contains(_maskLocal) || _maskLocal.Removed)
             _maskLocal = _session.Locals.FirstOrDefault(a => !a.Removed);
         DrawMask();
@@ -736,7 +742,7 @@ public sealed partial class EditorView : UserControl
                         Text = "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.",
                     },
                 };
-                if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+                if (await ask.ShowInTurnAsync() != ContentDialogResult.Primary) return;
                 StatusText.Text = "Downloading the model\u2026 this takes a minute";
                 var d = await Working(() => _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = m.Id }));
                 if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
@@ -995,7 +1001,16 @@ public sealed partial class EditorView : UserControl
             clear.Click += (_, _) => { a.ClearStrokes(); RebuildLocals(); _session.LocalsChanged(); };
             card.Children.Add(clear);
         }
-        else
+        // the adjustments come before the numbers of the shape, which is mostly set on the photo itself; a brush and a range
+        // have to be described first
+        void Heading(string text) => card.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                                                                       Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        if (a.Brush || a.Range is not null) Heading("Adjust");
+        foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
+            card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
+                                       v => a.Set(p.Key, v), p.Decimals, p.Unit));
+        Heading("Mask");
+        if (!a.Brush && !a.Path && !a.Raster && a.Range is null)
         {
             card.Children.Add(LocalRow(a.Ellipse ? "Center across" : "Position across", 0, 100, 1, a.X * 100, v => a.X = v / 100, 0, "%"));
             card.Children.Add(LocalRow(a.Ellipse ? "Center down" : "Position down", 0, 100, 1, a.Y * 100, v => a.Y = v / 100, 0, "%"));
@@ -1018,11 +1033,6 @@ public sealed partial class EditorView : UserControl
         var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
         invert.Click += (_, _) => { a.Invert = invert.IsChecked == true; _session.LocalsChanged(); };
         card.Children.Add(invert);
-        card.Children.Add(new TextBlock { Text = "Adjust", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-                                          Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-        foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
-            card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
-                                       v => a.Set(p.Key, v), p.Decimals, p.Unit));
         return new Border
         {
             Child = card, CornerRadius = new CornerRadius(8),

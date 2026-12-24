@@ -85,7 +85,7 @@ public sealed partial class MainWindow
         if (!rec.CanRedo)
         {
             await new ContentDialog { Title = "Cannot make this merge again", XamlRoot = Content.XamlRoot, CloseButtonText = "OK",
-                Content = new TextBlock { Text = "Some of the photos it was made from are no longer in the project.", TextWrapping = TextWrapping.Wrap } }.ShowAsync();
+                Content = new TextBlock { Text = "Some of the photos it was made from are no longer in the project.", TextWrapping = TextWrapping.Wrap } }.ShowInTurnAsync();
             return;
         }
         var answer = await new MergeDialog(Content.XamlRoot, rec.Mode, rec.Sources, rec.Settings, rec.HideSources, true).AskAsync();

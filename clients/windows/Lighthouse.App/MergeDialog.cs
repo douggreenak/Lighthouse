@@ -72,7 +72,7 @@ public sealed class MergeDialog
     /// <summary>The settings and whether to hide the sources, or null when the user cancelled.</summary>
     public async Task<(Dictionary<string, double> Settings, bool Hide)?> AskAsync()
     {
-        if (await _dialog.ShowAsync() != ContentDialogResult.Primary) return null;
+        if (await _dialog.ShowInTurnAsync() != ContentDialogResult.Primary) return null;
         var chosen = new Dictionary<string, double>();
         foreach (var f in MergeSettings.Fields(_mode))
             chosen[f.Key] = _inputs[f.Key] switch { ToggleSwitch t => t.IsOn ? 1 : 0, Slider s => Math.Round(s.Value, 3), _ => f.Initial };

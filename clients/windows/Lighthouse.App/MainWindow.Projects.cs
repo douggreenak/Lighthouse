@@ -165,7 +165,7 @@ public sealed partial class MainWindow
             var note = await Task.Run(() => ProjectSync.Prepare(project, text => DispatcherQueue.TryEnqueue(() => ShowToast(text, InfoBarSeverity.Informational))));
             if (note is not null)
                 await new ContentDialog { Title = "Project changed on the share", XamlRoot = Content.XamlRoot, CloseButtonText = "OK",
-                    Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap } }.ShowAsync();
+                    Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap } }.ShowInTurnAsync();
             return true;
         }
         catch (ProjectException e) { ShowWelcome(e.Message); return false; }

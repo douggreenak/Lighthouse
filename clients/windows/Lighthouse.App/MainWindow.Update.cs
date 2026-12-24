@@ -46,7 +46,7 @@ public sealed partial class MainWindow
                     },
                 },
             };
-            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ask.ShowInTurnAsync() != ContentDialogResult.Primary) return;
 
             var bar = new ProgressBar { Minimum = 0, Maximum = 1, Width = 360 };
             var progress = new ContentDialog { Title = "Downloading the update…", Content = bar, XamlRoot = Content.XamlRoot };
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             progress.CloseButtonText = "Cancel";
             progress.CloseButtonClick += (_, _) => cts.Cancel();
             var work = Path.Combine(Path.GetTempPath(), "lighthouse-update");
-            var shown = progress.ShowAsync();
+            var shown = progress.ShowInTurnAsync();
             try
             {
                 var install = AppContext.BaseDirectory.TrimEnd('\\', '/');
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
                 Updater.StageInstaller(setup, install, "Lighthouse.exe", Environment.ProcessId, work);
             }
             catch (OperationCanceledException) { return; }
-            finally { progress.Hide(); }
+            finally { progress.HideInTurn(); }
             Application.Current.Exit();
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or System.Text.Json.JsonException or InvalidOperationException)

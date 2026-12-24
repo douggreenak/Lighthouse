@@ -207,7 +207,7 @@ public sealed partial class MainWindow
         body.Children.Add(new TextBlock { Text = info, TextWrapping = TextWrapping.Wrap });
         body.Children.Add(box);
         var dlg = new ContentDialog { Title = title, Content = body, PrimaryButtonText = ok, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot };
-        return await dlg.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
+        return await dlg.ShowInTurnAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
     }
 
     /// <summary>Rename or re-date: then the list is read again, names and order included.</summary>
@@ -266,7 +266,7 @@ public sealed partial class MainWindow
             panel.Children.Add(words);
             var dialog = new ContentDialog { Title = "Information", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel",
                                              DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await dialog.ShowInTurnAsync() != ContentDialogResult.Primary) return;
             var set = new JsonObject();
             foreach (var (key, box) in boxes)
                 if (box.Text.Trim() != (info[key]?.GetValue<string>() ?? "")) set[key] = box.Text.Trim();

@@ -317,7 +317,7 @@ public sealed partial class MainWindow : Window
                 Content = "It is taken off every photo, with anything filed under it. The photos stay.",
                 PrimaryButtonText = "Delete", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot,
             };
-            if (await ask.ShowAsync() == ContentDialogResult.Primary) await ChangeTagAsync(tag, null);
+            if (await ask.ShowInTurnAsync() == ContentDialogResult.Primary) await ChangeTagAsync(tag, null);
         };
         menu.Items.Add(rename);
         menu.Items.Add(delete);
@@ -798,14 +798,14 @@ public sealed partial class MainWindow : Window
                     Text = $"The library will go back to how it was in this backup ({count} photos). Photos imported and edits made since then disappear from the catalog; the files themselves are not touched. The current library is kept beside the backups, and Lighthouse exits so you can open it again.",
                 },
             };
-            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ask.ShowInTurnAsync() != ContentDialogResult.Primary) return;
             await _engine.DisposeAsync();
             var kept = LibraryRestore.Restore(library, backup);
             await new ContentDialog
             {
                 Title = "Library restored", CloseButtonText = "Close", XamlRoot = Content.XamlRoot,
                 Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = $"The library you had is kept as {kept}. Open Lighthouse again to use the restored one." },
-            }.ShowAsync();
+            }.ShowInTurnAsync();
             Application.Current.Exit();
         }
         catch (Exception ex) when (ex is LibraryRestore.RestoreException or IOException or EngineException)
@@ -845,7 +845,7 @@ public sealed partial class MainWindow : Window
                 PrimaryButtonText = "Find the folder…", CloseButtonText = "Close",
                 DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await dialog.ShowInTurnAsync() != ContentDialogResult.Primary) return;
             var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
             picker.FileTypeFilter.Add("*");
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
@@ -1080,7 +1080,7 @@ public sealed partial class MainWindow : Window
             }
         }
         await new ContentDialog { Title = "Keyboard shortcuts", XamlRoot = Content.XamlRoot, CloseButtonText = "Done",
-            Content = new ScrollViewer { Content = body, MaxHeight = 480 } }.ShowAsync();
+            Content = new ScrollViewer { Content = body, MaxHeight = 480 } }.ShowInTurnAsync();
     }
 
     private static readonly (string, (string, string)[])[] Shortcuts =
@@ -1497,7 +1497,7 @@ public sealed partial class MainWindow : Window
             Title = "Import with options", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Import", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
         };
-        var answer = await dialog.ShowAsync();
+        var answer = await dialog.ShowInTurnAsync();
         var picked = cards.Visibility == Visibility.Visible
             ? cards.SelectedItems.OfType<FrameworkElement>().Select(i => (string)i.Tag).ToList() : null;
         listing++;
@@ -1637,7 +1637,7 @@ public sealed partial class MainWindow : Window
             Title = "Export", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await dialog.ShowInTurnAsync() != ContentDialogResult.Primary) return;
         var f = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)];
         // one photo per request, so a preview or a list asked for in between is answered after the photo
         // being exported, not after the whole batch; the window stays usable throughout
@@ -1764,7 +1764,7 @@ public sealed partial class MainWindow : Window
                     Text = (summary.Length > 0 ? summary : "Nothing to import") + (log.Length > 0 ? "\n\n" + log : ""),
                     IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap } },
             };
-            await dialog.ShowAsync();
+            await dialog.ShowInTurnAsync();
         }
         catch (Exception e) when (e is EngineException or IOException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -1776,7 +1776,7 @@ public sealed partial class MainWindow : Window
     // -- messages --------------------------------------------------------
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _toastTimer;
 
-    private void ShowToast(string message, InfoBarSeverity severity)
+    internal void ShowToast(string message, InfoBarSeverity severity)
     {
         Toast.ActionButton = null;      // the card toast's Import button belongs to that toast only
         Toast.Message = message;
@@ -1887,6 +1887,6 @@ public sealed partial class MainWindow : Window
             CloseButtonText = "OK",
             XamlRoot = Content.XamlRoot,
         };
-        await dialog.ShowAsync();
+        await dialog.ShowInTurnAsync();
     }
 }

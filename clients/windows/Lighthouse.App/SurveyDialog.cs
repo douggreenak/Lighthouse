@@ -49,7 +49,7 @@ public sealed class SurveyDialog
         _dialog.Resources["ContentDialogMaxWidth"] = 2400.0;
         _dialog.KeyDown += OnKey;
         Build();
-        await _dialog.ShowAsync();
+        await _dialog.ShowInTurnAsync();
     }
 
     private void Build()

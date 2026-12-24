@@ -164,7 +164,7 @@ public sealed partial class MainWindow
         timer.Interval = TimeSpan.FromSeconds(3);
         timer.Tick += async (_, _) => { if (status.Running) await Ask("remote_status"); };
         timer.Start();
-        try { await dlg.ShowAsync(); }
+        try { await dlg.ShowInTurnAsync(); }
         finally { timer.Stop(); }
     }
 }
