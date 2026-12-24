@@ -29,6 +29,21 @@ def facets(images):
     return out
 
 
+# what a saved filter keeps, and what each is when not set
+SAVED = {"rating": 0, "color": None, "rejected": False, "text": "", "camera": None, "lens": None, "month": None,
+         "sort": "import"}
+
+
+def snapshot(f):
+    """A filter as a saved filter keeps it: only what differs from no filter at all."""
+    return {k: getattr(f, k) for k, unset in SAVED.items() if getattr(f, k) != unset}
+
+
+def restore(saved):
+    """Every saved field for a saved filter, so that applying it leaves nothing of the filter before."""
+    return {k: saved.get(k, unset) for k, unset in SAVED.items()}
+
+
 def natural_key(name):
     """File names as people count them: IMG_2 before IMG_10 (plain text order puts IMG_10 first). Numbers are padded so
     the rest of the comparison stays ordinary text order."""

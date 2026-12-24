@@ -57,6 +57,9 @@
                         <AppBarButton.Flyout>
                             <Flyout Placement="BottomEdgeAlignedLeft">
                                 <StackPanel Width="260" Spacing="10">
+                                    <ComboBox x:Name="SavedBox" Header="Saved filters" PlaceholderText="Choose one" Visibility="Collapsed"
+                                              HorizontalAlignment="Stretch" SelectionChanged="OnSavedFilterChosen" />
+                                    <Button x:Name="ForgetButton" Content="Forget this saved filter" Visibility="Collapsed" Click="OnForgetFilter" />
                                     <ComboBox x:Name="RatingBox" Header="Rating" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnFilterChanged" />
                                     <ComboBox x:Name="ColorBox" Header="Color label" HorizontalAlignment="Stretch"
@@ -73,6 +76,8 @@
                                     <ComboBox x:Name="SortBox" Header="Sort by" HorizontalAlignment="Stretch"
                                               SelectionChanged="OnFilterChanged" />
                                     <ToggleSwitch x:Name="DescendingSwitch" Header="Reverse the order" Toggled="OnFilterChanged" />
+                                    <Button Content="Save this filter…" Click="OnSaveFilter"
+                                            ToolTipService.ToolTip="Keep this filter by name; new photos that match appear in it" />
                                     <Button Content="Clear filters" Click="OnClearFilters" />
                                 </StackPanel>
                             </Flyout>

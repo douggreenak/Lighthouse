@@ -416,6 +416,64 @@ public sealed partial class MainWindow : Window
         SortBox.ItemsSource = LibraryFilter.Sorts.Select(s => s.Title).ToList();
         SortBox.SelectedIndex = 0;
         _syncingFilter = false;
+        ShowSavedFilters(null);
+    }
+
+    // -- saved filters: a filter kept by name ------------------------------
+    private static JsonArray SavedFilters() => JsonNode.Parse(Prefs.GetString("savedFilters", "[]")) as JsonArray ?? [];
+
+    private void ShowSavedFilters(string? chosen)
+    {
+        var names = SavedFilters().Select(f => f!["name"]!.GetValue<string>()).ToList();
+        var was = _syncingFilter;
+        _syncingFilter = true;
+        SavedBox.ItemsSource = names;
+        SavedBox.SelectedIndex = chosen is null ? -1 : names.IndexOf(chosen);
+        _syncingFilter = was;
+        SavedBox.Visibility = names.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ForgetButton.Visibility = SavedBox.SelectedIndex >= 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void KeepSavedFilters(IEnumerable<JsonNode> all) =>
+        Prefs.Set("savedFilters", new JsonArray(all.OrderBy(f => f["name"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase)
+                                                   .Select(f => f.DeepClone()).ToArray()).ToJsonString());
+
+    private async void OnSaveFilter(object sender, RoutedEventArgs e)
+    {
+        var kept = _filter.Snapshot();
+        FilterButton.Flyout.Hide();
+        if (kept.Count == 0) { await ShowErrorAsync("Set a filter first, then save it."); return; }
+        var name = await AskTextAsync("Save this filter", "Using an existing name replaces it.", "", "Save");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        KeepSavedFilters(SavedFilters().Select(f => f!).Where(f => f["name"]!.GetValue<string>() != name)
+                                       .Append(new JsonObject { ["name"] = name, ["filter"] = kept }));
+        ShowSavedFilters(name);
+    }
+
+    private void OnForgetFilter(object sender, RoutedEventArgs e)
+    {
+        if (SavedBox.SelectedItem is not string name) return;
+        KeepSavedFilters(SavedFilters().Select(f => f!).Where(f => f["name"]!.GetValue<string>() != name));
+        ShowSavedFilters(null);
+    }
+
+    private async void OnSavedFilterChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingFilter || SavedBox.SelectedItem is not string name) return;
+        if (SavedFilters().FirstOrDefault(f => f!["name"]!.GetValue<string>() == name)?["filter"] is not JsonObject f) return;
+        string? Text(string key) => f[key]?.GetValue<string>();
+        _syncingFilter = true;
+        RatingBox.SelectedIndex = f["rating"]?.GetValue<int>() ?? 0;
+        ColorBox.SelectedIndex = Text("color") is { } c ? Array.IndexOf(LibraryFilter.Colors, c) + 1 : 0;
+        RejectedSwitch.IsOn = f["rejected"]?.GetValue<bool>() ?? false;
+        UnratedSwitch.IsOn = false;
+        SortBox.SelectedIndex = Math.Max(0, Array.FindIndex(LibraryFilter.Sorts, s => s.Id == (Text("sort") ?? "import")));
+        SearchBox.Text = Text("text") ?? "";
+        _syncingFilter = false;
+        _filter = new LibraryFilter(Math.Max(0, RatingBox.SelectedIndex), Text("color"), RejectedSwitch.IsOn,
+            Text("sort") ?? "import", false, SearchBox.Text, !DescendingSwitch.IsOn, Camera: Text("camera"), Lens: Text("lens"), Month: Text("month"));
+        ForgetButton.Visibility = Visibility.Visible;
+        await LoadPhotosAsync();          // the camera, lens and month menus are set from the filter as the list is read
     }
 
     /// <summary>Put the cameras, lenses or months of the photos at hand in a filter menu; shown once there is a choice.</summary>
@@ -425,7 +483,15 @@ public sealed partial class MainWindow : Window
         if (want is not null && found.All(c => c.Value != want)) found.Add((want, 0));      // still in force: keep it clearable
         var titles = new[] { "Any" }.Concat(found.Select(c => $"{c.Value} ({c.Count})")).ToList();
         box.Visibility = found.Count > 1 || want is not null ? Visibility.Visible : Visibility.Collapsed;
-        if (box.ItemsSource is List<string> now && now.SequenceEqual(titles)) return;
+        if (box.ItemsSource is List<string> now && now.SequenceEqual(titles))
+        {
+            var at = want is null ? 0 : found.FindIndex(c => c.Value == want) + 1;
+            if (box.SelectedIndex == at) return;
+            _syncingFilter = true;          // a saved filter set it: the menu follows
+            box.SelectedIndex = at;
+            _syncingFilter = false;
+            return;
+        }
         _syncingFilter = true;
         box.Tag = found.Select(c => c.Value).ToList();
         box.ItemsSource = titles;

@@ -10,6 +10,21 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
     /// <summary>What the library can be narrowed by besides ratings and labels: the fields of a list_images answer.</summary>
     public static readonly (string Field, string Title)[] Facets = [("camera", "Camera"), ("lens", "Lens"), ("month", "Month taken")];
 
+    /// <summary>What a saved filter keeps: only what differs from no filter at all. The same names as on Linux.</summary>
+    public JsonObject Snapshot()
+    {
+        var o = new JsonObject();
+        if (Rating > 0) o["rating"] = Rating;
+        if (Color is not null) o["color"] = Color;
+        if (Rejected) o["rejected"] = true;
+        if (Text.Length > 0) o["text"] = Text;
+        if (Camera is not null) o["camera"] = Camera;
+        if (Lens is not null) o["lens"] = Lens;
+        if (Month is not null) o["month"] = Month;
+        if (Sort != "import") o["sort"] = Sort;
+        return o;
+    }
+
     /// <summary>The values of one of the Facets among the images, with how many have each; months newest first.</summary>
     public static List<(string Value, int Count)> Choices(IEnumerable<JsonNode> images, string field)
     {

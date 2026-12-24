@@ -9,9 +9,9 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Import: add, copy, rename, keywords, preset, second copy | Yes |  |
 | Import preview with checkboxes, watched folder, move | No | [#72](https://github.com/douggreenak/Lighthouse/issues/72) |
 | Star ratings, color labels, pick and reject flags | Yes |  |
-| Filter and sort | Partly: stars, label, rejected, undecided, name search. No camera, lens or date filter | [#68](https://github.com/douggreenak/Lighthouse/issues/68) |
+| Filter and sort | Yes: stars, label, rejected, undecided, name, camera, lens and month |  |
 | Collections and Quick Collection | Yes |  |
-| Smart collections made in the app | No (simple ones are imported from Lightroom) | [#68](https://github.com/douggreenak/Lighthouse/issues/68) |
+| Smart collections made in the app | Yes: "Save this filter" |  |
 | Keywords | Partly: add and remove on any photos; no keyword list to reorganize | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
 | Metadata panel, copyright templates | Partly: title, caption, creator and copyright; no saved templates | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
 | Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |

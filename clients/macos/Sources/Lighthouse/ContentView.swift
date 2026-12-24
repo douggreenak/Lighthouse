@@ -459,6 +459,22 @@ struct FilterBar: View {
                 ForEach(RejectFilter.allCases) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden().fixedSize().controlSize(.small)
+            Menu("Saved filters") {
+                ForEach(library.savedFilters.compactMap { $0["name"] as? String }, id: \.self) { name in
+                    Button(name) {
+                        if let f = library.savedFilters.first(where: { $0["name"] as? String == name })?["filter"] as? [String: Any] {
+                            library.filter = LibraryFilter(saved: f)
+                        }
+                    }
+                }
+                Divider()
+                Button("Save This Filter…") { library.saveFilter() }
+                Menu("Forget") {
+                    ForEach(library.savedFilters.compactMap { $0["name"] as? String }, id: \.self) { name in
+                        Button(name) { library.savedFilters.removeAll { $0["name"] as? String == name } }
+                    }
+                }.disabled(library.savedFilters.isEmpty)
+            }.fixedSize().controlSize(.small)
             Menu("Camera and date") {
                 facet("Camera", $library.filter.camera, library.choices { $0.camera })
                 facet("Lens", $library.filter.lens, library.choices { $0.lens })

@@ -76,3 +76,8 @@ first), file name, file type or rating. The filmstrip in the editor always runs 
 
 The filter menu also narrows the grid to one camera, lens or month, showing how many photos each has. A menu appears
 only when there is more than one to choose from.
+
+## Saved filters
+
+Set up a filter, choose **Save this filter** and give it a name. Choosing it again from the filter menu shows every
+photo that matches now, including ones imported since: what Lightroom Classic calls a smart collection.

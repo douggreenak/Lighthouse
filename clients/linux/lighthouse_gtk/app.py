@@ -2195,6 +2195,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             line.append(widget)
             box.append(line)
 
+        self._saved_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.append(self._saved_box)
         rating = Gtk.DropDown.new_from_strings(
             ["Any"] + ["%d star%s or more" % (n, "" if n == 1 else "s") for n in range(1, 6)])
         rating.connect("notify::selected", lambda w, _p: self._set_filter(rating=w.get_selected()))
@@ -2228,6 +2230,12 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         row("Cull mode (undecided only)", unrated)
         box.append(Gtk.Separator())
         row("Sort by", sort)
+        save = Gtk.Button(label="Save this filter\u2026", halign=Gtk.Align.START,
+                          tooltip_text="Keep this filter by name, at the top of this menu; new photos that match appear in it")
+        save.add_css_class("flat")
+        save.connect("clicked", lambda _b: self.ask_save_filter())
+        box.append(save)
+        self._filter_widgets = {"rating": rating, "color": color, "rejected": rejected, "sort": sort}
         clear = Gtk.Button(label="Clear filter", halign=Gtk.Align.END)
         clear.add_css_class("flat")
 
@@ -2240,7 +2248,71 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 drop.set_selected(0)
         clear.connect("clicked", reset)
         box.append(clear)
-        return Gtk.Popover(child=box)
+        self._filter_popover = Gtk.Popover(child=box)
+        self._show_saved_filters()
+        return self._filter_popover
+
+    def _show_saved_filters(self):
+        """The saved filters, each a button to apply it and one to forget it."""
+        while (child := self._saved_box.get_first_child()) is not None:
+            self._saved_box.remove(child)
+        saved = prefs.get("saved_filters") or []
+        if not saved:
+            return
+        self._saved_box.append(Gtk.Label(label="Saved filters", xalign=0, css_classes=["heading", "dim-label"]))
+        for item in saved:
+            line = Gtk.Box(spacing=4)
+            use = Gtk.Button(label=item["name"], hexpand=True, css_classes=["flat"])
+            use.connect("clicked", lambda _b, f=item: self.apply_saved_filter(f["filter"]))
+            drop = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat"], tooltip_text="Forget this saved filter")
+            drop.update_property([Gtk.AccessibleProperty.LABEL], ["Forget " + item["name"]])
+            drop.connect("clicked", lambda _b, n=item["name"]: self.forget_filter(n))
+            line.append(use)
+            line.append(drop)
+            self._saved_box.append(line)
+        self._saved_box.append(Gtk.Separator())
+
+    def ask_save_filter(self):
+        if not filters.snapshot(self.filter):
+            self.toast("Set a filter first, then save it")
+            return
+        entry = Gtk.Entry(placeholder_text="Name of the filter", activates_default=True)
+        dlg = Adw.AlertDialog(heading="Save this filter", body="Using an existing name replaces it.", extra_child=entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("save", "Save")
+        dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("save")
+        dlg.connect("response", lambda _d, r: r == "save" and self.save_filter(entry.get_text()))
+        self._filter_popover.popdown()
+        dlg.present(self)
+
+    def save_filter(self, name):
+        name = " ".join(name.split())
+        if not name:
+            return
+        kept = [f for f in prefs.get("saved_filters") or [] if f["name"] != name]
+        kept.append({"name": name, "filter": filters.snapshot(self.filter)})
+        prefs.put("saved_filters", sorted(kept, key=lambda f: f["name"].lower()))
+        self._show_saved_filters()
+        self.toast("Saved \u201c%s\u201d in the filter menu" % name)
+
+    def forget_filter(self, name):
+        prefs.put("saved_filters", [f for f in prefs.get("saved_filters") or [] if f["name"] != name])
+        self._show_saved_filters()
+
+    def apply_saved_filter(self, saved):
+        """Set the filter to a saved one and have the controls say so."""
+        want = filters.restore(saved)
+        for key, value in want.items():
+            setattr(self.filter, key, value)
+        widgets = self._filter_widgets
+        widgets["rating"].set_selected(want["rating"])
+        widgets["color"].set_selected(COLORS.index(want["color"]) + 1 if want["color"] in COLORS else 0)
+        widgets["rejected"].set_active(want["rejected"])
+        widgets["sort"].set_selected(next((i for i, (k, _l) in enumerate(SORTS) if k == want["sort"]), 0))
+        self.search_entry.set_text(want["text"])
+        self._filter_popover.popdown()
+        self.reload()
 
     def _offer_facets(self, found):
         """Put the cameras, lenses and months of the photos at hand in the filter's menus, with how many each has."""
@@ -2257,6 +2329,10 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 values[:] = keys
                 drop.set_model(Gtk.StringList.new(labels))
                 drop.set_selected(keys.index(want) + 1 if want else 0)
+                drop.handler_unblock(handler)
+            elif drop.get_selected() != (keys.index(want) + 1 if want in keys else 0):
+                drop.handler_block(handler)          # a saved filter set it: the menu follows
+                drop.set_selected(keys.index(want) + 1 if want in keys else 0)
                 drop.handler_unblock(handler)
             line.set_visible(len(keys) > 1 or bool(want))
 

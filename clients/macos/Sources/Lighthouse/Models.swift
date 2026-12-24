@@ -68,6 +68,29 @@ enum RejectFilter: String, CaseIterable, Identifiable {
 }
 
 struct LibraryFilter: Equatable {
+    /// What a saved filter keeps: only what differs from no filter at all. The same names as on Linux.
+    var snapshot: [String: Any] {
+        var o: [String: Any] = [:]
+        if !text.isEmpty { o["text"] = text }
+        if minRating > 0 { o["rating"] = minRating }
+        if !colors.isEmpty { o["colors"] = colors.sorted() }
+        if rejects != .all { o["rejects"] = rejects.rawValue }
+        if let camera { o["camera"] = camera }
+        if let lens { o["lens"] = lens }
+        if let month { o["month"] = month }
+        return o
+    }
+    init() {}
+    init(saved: [String: Any]) {
+        text = saved["text"] as? String ?? ""
+        minRating = saved["rating"] as? Int ?? 0
+        colors = Set(saved["colors"] as? [String] ?? [])
+        rejects = RejectFilter(rawValue: saved["rejects"] as? String ?? "") ?? .all
+        camera = saved["camera"] as? String
+        lens = saved["lens"] as? String
+        month = saved["month"] as? String
+    }
+
     var text = ""
     var minRating = 0
     var colors = Set<String>()
@@ -344,6 +367,29 @@ final class LibraryModel {
     }
 
     // MARK: - what the grid shows
+
+    /// Filters kept by name: a name and the filter's snapshot.
+    var savedFilters: [[String: Any]] = UserDefaults.standard.array(forKey: "savedFilters") as? [[String: Any]] ?? [] {
+        didSet { UserDefaults.standard.set(savedFilters, forKey: "savedFilters") }
+    }
+
+    func saveFilter() {
+        let kept = filter.snapshot
+        guard !kept.isEmpty else { message = "Set a filter first, then save it"; return }
+        let ask = NSAlert()
+        ask.messageText = "Save this filter"
+        ask.informativeText = "Using an existing name replaces it."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "Name of the filter"
+        ask.accessoryView = field
+        ask.addButton(withTitle: "Save"); ask.addButton(withTitle: "Cancel")
+        ask.window.initialFirstResponder = field
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        let title = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        savedFilters = (savedFilters.filter { $0["name"] as? String != title } + [["name": title, "filter": kept]])
+            .sorted { ($0["name"] as? String ?? "").localizedStandardCompare($1["name"] as? String ?? "") == .orderedAscending }
+    }
 
     /// The cameras, lenses or months (newest first) of the photos at hand, with how many each has.
     func choices(_ of: (Photo) -> String, newestFirst: Bool = false) -> [(value: String, count: Int)] {

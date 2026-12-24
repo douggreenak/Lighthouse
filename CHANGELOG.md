@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.68
+
+- Saved filters: keep a filter by name and bring it back from the filter menu; new photos that match appear in it.
+
 ## 1.0.67
 
 - Lens correction: fix a lens's distortion, dark corners and color fringes from the rotate menu or the right-click
