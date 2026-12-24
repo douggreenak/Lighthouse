@@ -45,7 +45,7 @@ public sealed class SurveyDialog
         var panel = new StackPanel { MinWidth = 1000, MinHeight = 520 };
         panel.Children.Add(hint);
         panel.Children.Add(_row);
-        _dialog = new ContentDialog { Content = panel, CloseButtonText = "Done", XamlRoot = root, Title = "Survey" };
+        _dialog = new ContentDialog { Content = panel, CloseButtonText = "Done", XamlRoot = root, Title = "Side by side" };
         _dialog.Resources["ContentDialogMaxWidth"] = 2400.0;
         _dialog.KeyDown += OnKey;
         Build();

@@ -90,7 +90,7 @@
                     <AppBarButton Icon="Edit" Label="Photo">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
-                                <MenuFlyoutItem Text="Survey selected photos (N)" Click="OnSurvey" />
+                                <MenuFlyoutItem Text="Compare side by side (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Invert selection" Click="OnInvertSelection" />
                                 <MenuFlyoutItem Text="Undo rating change" Click="OnUndoCull" />
                                 <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />

@@ -1,6 +1,6 @@
-# Survey, slideshow, map and full screen
+# Side by side, slideshow, map and full screen
 
-## Survey
+## Side by side
 
 Select a few photos and press `N`. They are shown side by side, zoom and pan together, and can be rated and rejected there. Good for picking the sharpest.
 

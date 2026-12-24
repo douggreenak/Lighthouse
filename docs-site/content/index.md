@@ -23,7 +23,7 @@ Lighthouse is a photo library and non-destructive raw editor for Linux, Windows 
 | [Masks](local.html) | [Select subject, sky, background](subject.html) |
 | [Spot removal](spots.html) | [Presets and syncing](presets.html) |
 | [HDR and panoramas](merge.html) | [Export and print](more.html) |
-| [Survey, slideshow, map](views.html) | [Control from an iPad or phone](tablet.html) |
+| [Side by side, slideshow, map](views.html) | [Control from an iPad or phone](tablet.html) |
 | [Projects, backups, updates](projects.html) | [Compared with Lightroom Classic](comparison.html) |
 
 All of it runs on your computer. Nothing is uploaded; the only downloads are the app's updates and, if you choose Select subject, sky or background, one model file.

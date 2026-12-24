@@ -19,6 +19,6 @@ The pick flag is stored as the tag `Lighthouse|Flagged`, so it is kept with the 
 
 Turn on *Undecided only* in the filters. Only photos with no star rating and not rejected are shown. When you rate or reject one it leaves the list, and an open photo moves on to the next undecided one, so you can work through a shoot with the keyboard.
 
-## Survey
+## Side by side
 
-Select a few photos and press `N`, or choose *Survey* from the menu, to see them side by side. Zoom and pan apply to all of them together, so you can compare sharpness or detail. Rate, reject and label from here too.
+Select a few photos and press `N`, or choose *Compare side by side* from the menu (Lightroom Classic calls these Compare and Survey). Zoom and pan apply to all of them together, so you can compare sharpness or detail. Rate, reject and label from here too.

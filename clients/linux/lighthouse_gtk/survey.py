@@ -22,7 +22,7 @@ class SurveyPage(Adw.NavigationPage):
     label it as in the grid; Delete takes it out of the survey, Escape goes back."""
 
     def __init__(self, window, photos):
-        super().__init__(title="Survey")
+        super().__init__(title="Side by side")
         self.window = window
         self.photos = list(photos[:MAX_PHOTOS])
         self.current = 0

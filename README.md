@@ -55,7 +55,7 @@ All three clients do the same things: a welcome screen with recent projects; a l
 | Presets | Presets, plus copy and paste of settings |
 | Collections, Folders, Keywords | The sidebar |
 | Library filter bar | The rating, color label and flag filters above the grid |
-| Survey and Compare | Survey view, and cull mode for undecided photos |
+| Survey and Compare | Side-by-side view with linked zoom, and cull mode for undecided photos |
 | Map, Print, Slideshow | Map, print and slideshow |
 | Tethered capture | Not planned |
 

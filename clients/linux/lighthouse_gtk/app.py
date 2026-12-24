@@ -62,7 +62,7 @@ SHORTCUTS = [
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
     ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
                  ("L", "Lights out"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
-                 ("N", "Survey the selected photos"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
+                 ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
                 ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"),
@@ -333,7 +333,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         lr_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Bring in Lightroom edits"])
         header.pack_start(lr_btn)
         photo_menu = Gio.Menu()
-        photo_menu.append("Survey selected photos", "win.survey")
+        photo_menu.append("Compare side by side", "win.survey")
         photo_menu.append("Merge selected to HDR", "win.merge-hdr")
         photo_menu.append("Stitch selected into a panorama", "win.merge-pano")
         photo_menu.append("Merge settings\u2026", "win.merge-settings")
@@ -959,7 +959,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
     def survey(self):
         photos = self.picked_photos()
         if len(photos) < 2:
-            self.toast("Select two or more photos to survey")
+            self.toast("Select two or more photos to compare")
             return
         self.nav.push(SurveyPage(self, photos))
 

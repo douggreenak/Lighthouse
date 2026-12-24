@@ -10,7 +10,7 @@ On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt
 | `X` | Reject or unreject. |
 | `P` | Flag or unflag as a pick. |
 | `6` `7` `8` `9` | Color label red, yellow, green, blue (toggle). |
-| `N` | Survey the selected photos. |
+| `N` | Compare the selected photos side by side. |
 | `B` | Add to the Quick Collection. |
 | `Delete` | Remove the selected photos, or move them to the trash. |
 | `Ctrl+[`, `Ctrl+]` | Rotate left, right. |
