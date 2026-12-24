@@ -21,7 +21,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Face detection, People view | No | [#200](https://github.com/douggreenak/Lighthouse/issues/200) |
 | Video files | No | [#151](https://github.com/douggreenak/Lighthouse/issues/151) |
 | Catalog check and backup | Yes |  |
-| Export as catalog, import another catalog | No | [#202](https://github.com/douggreenak/Lighthouse/issues/202) |
+| Export as catalog, import another catalog | Yes: copy originals with their edits, import them anywhere | [#202](https://github.com/douggreenak/Lighthouse/issues/202) |
 
 ## Develop
 

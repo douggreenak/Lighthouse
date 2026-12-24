@@ -324,6 +324,15 @@ Measure how much fine detail the sharpest parts of each photo hold, to order a b
 |---|---|---|---|
 | `imgids` | array of integer | yes |  |
 
+### `copy_with_edits`
+
+Copy photos' original files into a folder, each with an .xmp file holding its edits, rating, labels and keywords (virtual copies too), so that importing the folder anywhere brings them along. Files are never overwritten. Returns {photos, edit_files, missing}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `destination` | string | yes | full path of the folder |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

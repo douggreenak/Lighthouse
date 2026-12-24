@@ -126,6 +126,7 @@
                                 <MenuFlyoutItem Text="Rename files…" Click="OnRenameFilesMenu" />
                                 <MenuFlyoutItem Text="Change capture time…" Click="OnCaptureTimeMenu" />
                                 <MenuFlyoutItem Text="Write XMP files for selected photos…" Click="OnWriteXmp" />
+                                <MenuFlyoutItem Text="Copy originals with edits…" Click="OnCopyWithEdits" />
                                 <MenuFlyoutItem Text="Remove or move to the Recycle Bin… (Delete)" Click="OnRemovePhotos" />
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />

@@ -350,6 +350,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append("Merge settings\u2026", "win.merge-settings")
         photo_menu.append("Photos not found\u2026", "win.relink")
         photo_menu.append("Write XMP files for selected photos", "win.write-xmp")
+        photo_menu.append("Copy originals with edits…", "win.copy-with-edits")
         photo_menu.append("Close project…", "win.close-project")
         photo_menu.append_submenu("Rotate and flip", more.transform_menu())
         photo_menu.append("Apply previous settings (Ctrl+Alt+V)", "win.previous-settings")
@@ -405,6 +406,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                               ("merge-settings", lambda *_a: self.merge_settings_action()),
                               ("relink", lambda *_a: self.show_relink()),
                               ("write-xmp", lambda *_a: self.write_xmp_selected()),
+                              ("copy-with-edits", lambda *_a: self.copy_with_edits()),
                               ("print", lambda *_a: self.print_selected()),
                               ("map", lambda *_a: self.show_map()), ("gpx", lambda *_a: self.ask_gpx()),
                               ("slideshow", lambda *_a: self.slideshow()),
@@ -754,6 +756,37 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             fut.add_done_callback(done)
         dlg.connect("response", answered)
         dlg.present(self)
+
+    def copy_with_edits(self):
+        """The selected photos and their edits into a folder that imports anywhere, to move work to another computer."""
+        photos = self.selected_photos() if self.picked_photos() else []
+        if not photos:
+            self.toast("Select the photos to copy")
+            return
+        dlg = Gtk.FileDialog(title="Copy %d photo%s with edits to" % (len(photos), "" if len(photos) == 1 else "s"))
+
+        def chosen(d, r):
+            try:
+                folder = d.select_folder_finish(r).get_path()
+            except GLib.Error:
+                return
+            fut = self.engine.call("copy_with_edits", imgids=[p.imgid for p in photos], destination=folder)
+
+            def done(f):
+                try:
+                    res = f.result()
+                    if res.is_error:
+                        message = res.text
+                    else:
+                        n, missing = res.json["photos"], res.json["missing"]
+                        message = "Copied %d photo%s with edits. Import that folder to bring them in." % (n, "" if n == 1 else "s")
+                        if missing:
+                            message += " %d could not be found." % missing
+                except EngineError as e:
+                    message = str(e)
+                GLib.idle_add(self.toast, message)
+            self.busy_for(fut).add_done_callback(done)
+        dlg.select_folder(self, None, chosen)
 
     def ask_collection(self):
         """Put the selected photos in a collection, new or already there."""

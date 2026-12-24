@@ -247,4 +247,27 @@ public sealed partial class MainWindow
         }
         catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
     }
+
+    /// <summary>The selected photos and their edits into a folder that imports anywhere, to move work to another computer.</summary>
+    private async void OnCopyWithEdits(object sender, RoutedEventArgs e)
+    {
+        if (_engine is null) return;
+        var photos = SelectedPhotos();
+        if (photos.Count == 0) { ShowToast("Select the photos to copy.", InfoBarSeverity.Informational); return; }
+        if (await PickFolderAsync() is not { } folder) return;
+        var ids = new JsonArray();
+        foreach (var p in photos) ids.Add(p.ImgId);
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync("copy_with_edits", new JsonObject { ["imgids"] = ids, ["destination"] = folder });
+            if (r.IsError) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            var n = (int?)r.Json?["photos"] ?? 0;
+            var missing = (int?)r.Json?["missing"] ?? 0;
+            ShowToast($"Copied {n} photo{(n == 1 ? "" : "s")} with edits. Import that folder to bring them in."
+                      + (missing > 0 ? $" {missing} could not be found." : ""), InfoBarSeverity.Success);
+        }
+        catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
 }

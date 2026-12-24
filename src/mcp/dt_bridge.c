@@ -6646,6 +6646,99 @@ char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err)
   return out;
 }
 
+char *dt_bridge_copy_with_edits_json(void *imgids_jsonarray, const char *destination, char **err)
+{
+  if(!destination || !*destination || !g_path_is_absolute(destination))
+  {
+    _seterr(err, "copy_with_edits: 'destination' must be a full folder path");
+    return NULL;
+  }
+  if(g_mkdir_with_parents(destination, 0755))
+  {
+    _seterr(err, "copy_with_edits: cannot make the folder '%s'", destination);
+    return NULL;
+  }
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return NULL;
+  // source file -> the name it was given in the folder, so a photo and its virtual copies share one file
+  GHashTable *copied = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  int n_files = 0, n_edits = 0, n_skipped = 0;
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(i->data);
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(id, path, sizeof(path), &from_cache);
+    if(!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+    {
+      n_skipped++;
+      continue;
+    }
+    const char *name = g_hash_table_lookup(copied, path);
+    if(!name)
+    {
+      // two shots of the same name from different folders must not overwrite each other, nor anything already there
+      gchar *base = g_path_get_basename(path);
+      const char *dot = strrchr(base, '.');
+      const int stem = dot ? (int)(dot - base) : (int)strlen(base);
+      gchar *free_name = g_strdup(base);
+      for(int n = 2; ; n++)
+      {
+        gchar *at = g_build_filename(destination, free_name, NULL);
+        const gboolean taken = g_file_test(at, G_FILE_TEST_EXISTS);
+        g_free(at);
+        if(!taken) break;
+        g_free(free_name);
+        free_name = g_strdup_printf("%.*s-%d%s", stem, base, n, dot ? dot : "");
+      }
+      g_free(base);
+      gboolean did = FALSE;
+      gchar *to = _ingest_copy(path, destination, free_name, &did, err);
+      if(!to)
+      {
+        g_free(free_name);
+        g_hash_table_destroy(copied);
+        g_list_free(l);
+        return NULL;
+      }
+      g_free(to);
+      n_files++;
+      g_hash_table_insert(copied, g_strdup(path), free_name);
+      name = free_name;
+    }
+    int version = 0;
+    const dt_image_t *img = dt_image_cache_get(id, 'r');
+    if(img)
+    {
+      version = img->version;
+      dt_image_cache_read_release(img);
+    }
+    // the names darktable looks for on import: photo.ext.xmp, and photo_01.ext.xmp for a virtual copy
+    gchar *sidecar = NULL;
+    const char *dot = strrchr(name, '.');
+    if(version > 0 && dot)
+      sidecar = g_strdup_printf("%s/%.*s_%02d%s.xmp", destination, (int)(dot - name), name, version, dot);
+    else
+      sidecar = g_strdup_printf("%s/%s.xmp", destination, name);
+    if(!dt_exif_xmp_write(id, sidecar, TRUE)) n_edits++;
+    g_free(sidecar);
+  }
+  g_hash_table_destroy(copied);
+  g_list_free(l);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "photos");
+  json_builder_add_int_value(b, n_files);
+  json_builder_set_member_name(b, "edit_files");
+  json_builder_add_int_value(b, n_edits);
+  json_builder_set_member_name(b, "missing");
+  json_builder_add_int_value(b, n_skipped);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
                               gboolean reject, char **err)
 {

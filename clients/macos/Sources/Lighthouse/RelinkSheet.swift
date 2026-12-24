@@ -210,6 +210,24 @@ extension LibraryModel {
         }
     }
 
+    /// The selected photos and their edits into a folder that imports anywhere, to move work to another computer.
+    func copyWithEdits() async {
+        let photos = contextPhotos
+        guard !photos.isEmpty else { message = "Select the photos to copy"; return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Copy Here"
+        guard panel.runModal() == .OK, let folder = panel.url, let engine else { return }
+        guard let r = try? await engine.call("copy_with_edits", ["imgids": photos.map(\.id), "destination": folder.path]) else { return }
+        if r.isError { alert = r.text; return }
+        let j = (try? r.decodeJSON()) as? [String: Any]
+        let n = j?["photos"] as? Int ?? 0, missing = j?["missing"] as? Int ?? 0
+        message = "Copied \(n) photo\(n == 1 ? "" : "s") with edits. Import that folder to bring them in."
+            + (missing > 0 ? " \(missing) could not be found." : "")
+    }
+
     /// Edits live in the project and no .xmp file is made beside the photos unless asked: this asks.
     func writeXmpForSelected() async {
         let photos = contextPhotos

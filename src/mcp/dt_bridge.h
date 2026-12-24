@@ -157,6 +157,8 @@ char *dt_bridge_get_merge_json(int imgid, char **err);
 char *dt_bridge_remerge_json(int imgid, void *settings_jsonobject, int hide_sources, char **err);
 /** the project's own tables (made when first needed) and its folder for merged pictures */
 void dt_bridge_lh_tables(void);
+/** The originals with their edit files, copied into a folder that imports anywhere with the edits intact. */
+char *dt_bridge_copy_with_edits_json(void *imgids_jsonarray, const char *destination, char **err);
 /** How sharp each photo's sharpest parts are, to put the best of a burst first. */
 char *dt_bridge_sharpness_json(void *imgids_jsonarray, char **err);
 /** What a card or folder holds, before any of it is imported, and the picture inside one of those files. */

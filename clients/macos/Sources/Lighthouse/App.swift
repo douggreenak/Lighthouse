@@ -212,6 +212,7 @@ struct LighthouseApp: App {
                 Button("Check Library for Missing Photos…") { Task { await LibraryModel.shared.checkLibrary() } }
                 Button("Restore Library from a Backup…") { Task { await LibraryModel.shared.restoreLibrary() } }
                 Button("Write XMP Files for Selected Photos…") { Task { await lib.writeXmpForSelected() } }
+                Button("Copy Originals with Edits…") { Task { await lib.copyWithEdits() } }
                 Button("Add to Collection…") { Task { await lib.askCollection(for: lib.contextPhotos) } }
                 Button("Remove or Move to Trash…") { Task { await lib.removePhotos(lib.contextPhotos) } }
                     .keyboardShortcut(.delete, modifiers: .command)
