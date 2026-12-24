@@ -2,7 +2,7 @@
 
 Press *Heal*.
 
-1. Turn on *Place spots on the photo* and click a blemish.
+1. Click a blemish. *Place spots on the photo* is already on; turn it off to look around.
 2. Choose **Heal** (blends with the surroundings) or **Clone** (copies exactly).
 3. A dashed circle shows where the spot copies from. Drag it to choose a better source.
 
@@ -17,6 +17,6 @@ show as small white dots. Place spots as usual, then turn it off again; it chang
 
 ## Red eye and pet eye
 
-In **Spot removal**, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
+In **Heal**, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
 leaving the skin or fur around it alone. **Spot size** sets how big an area it covers. The fix is an ordinary mask, so
 you can open **Masks** to adjust its exposure or size, or remove it.

@@ -1,13 +1,13 @@
 # Masks: changing part of a photo
 
-Press *Masks*. The panel on the right shows the masks instead of the other sliders. *Done* keeps your work; *Cancel* puts it back as it was when you opened the panel. A photo can have six masks.
+Press *Masks*. The masks take the place of the sliders on the right, under the histogram. *Done* keeps your work; *Cancel* puts it back as it was when you opened the panel. A photo can have six masks.
 
 ## Kinds of mask
 
 - **Linear gradient:** move and turn a soft-edged line. Good for skies.
 - **Radial:** an oval with a feather.
 - **Brush:** paint on the photo. Size, hardness, and *strengthen by overlapping*. Hold `Alt` (`Option`) to erase.
-- **Select subject, sky or background:** the computer outlines it; see [Select subject](subject.html).
+- **Subject, Sky or Background,** under *Find for me*: the computer outlines it; see [Select subject](subject.html).
 
 ## Sliders
 
@@ -27,7 +27,7 @@ Masks are drawn with the whole photo in view: zoom to Fit to see them.
 
 ## Luminance and color ranges
 
-**Add luminance range** adjusts only the tones between **Darkest** and **Brightest**. **Add color range** adjusts only
+**Luminance range** adjusts only the tones between **Darkest** and **Brightest**. **Color range** adjusts only
 colors near the chosen **Hue**. **Range softness** blends the edge of the selection.
 
 On a gradient, radial, brush or selection, **Limit the mask to** keeps the adjustment to a range inside that shape, for

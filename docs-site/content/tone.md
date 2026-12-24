@@ -20,7 +20,7 @@
 
 ## Tone curve
 
-Open *Curve*. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve, and the kind of line. *Reset curve* straightens it.
+Open *Curve*. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve, and the kind of line. *Reset curve* straightens it.
 
 ## Tone Equalizer
 

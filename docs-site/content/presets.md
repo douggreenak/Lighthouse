@@ -2,7 +2,7 @@
 
 ## Presets
 
-*Presets* lists the built-in styles and your own, with a search box. Click one to apply it. Type a name and choose *Save current* to keep this photo's settings. On Windows you can also import a darktable `.dtstyle` file.
+*Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Click one to apply it. Type a name and choose *Save current* to keep this photo's settings. On Windows you can also import a darktable `.dtstyle` file.
 
 Lightroom presets (`.xmp`, `.lrtemplate`) can be applied from the Photo menu, under *Edit settings*.
 

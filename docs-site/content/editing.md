@@ -20,7 +20,7 @@ Edits are saved as you go. The original file is never changed.
 | Compare | Before on the left, after on the right; drag the line (Y). |
 | Clipping | Show blown highlights and crushed shadows (`J`). |
 | Masks, Curve, Heal, Color, Grading | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
-| More | Previous settings, sync, HDR and panorama merge, reset, QR code. |
+| More | Previous settings, sync, HDR and panorama merge, QR code. |
 
 The exact layout differs a little by system, because each app uses the system's own controls.
 
@@ -38,6 +38,13 @@ The histogram is at the top; click it to show clipping. `Tab` or `F8` hides the 
 - A dot marks a section with edits. Each section has its own reset.
 - A changed slider shows a reset arrow. Double-clicking its name does the same.
 - `Ctrl+U` (`Cmd+U`) runs Auto. Running it again gives the same answer.
+
+## Tools
+
+*Masks*, *Curve*, *Heal*, *Color* and *Grading* open in the panel on the right, in place of the sliders. One is open at a
+time, and the histogram stays above it. Press *Done* or `Esc` to go back to the sliders. *Crop* works on the photo itself.
+
+In a small window the folder list steps aside while you edit, to leave more room for the photo.
 
 ## Undo, redo, reset
 

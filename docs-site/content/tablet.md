@@ -22,7 +22,7 @@ Both devices must be on the same network.
 
 When the editor is open on the computer, the two stay together: sliders move on both at once, and stepping to another photo on one steps the other.
 
-The layout adapts to phones (upright or sideways), tablets and computer screens.
+The layout adapts to phones (upright or sideways), tablets and computer screens. On a phone, the stars, labels, Auto, Reset and presets are under the **Rate** tab.
 
 ## Safety
 
