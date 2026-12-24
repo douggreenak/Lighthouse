@@ -162,6 +162,7 @@ struct LighthouseApp: App {
                 Button("Apply Previous Settings") { Task { await lib.applyPrevious() } }
                     .keyboardShortcut("v", modifiers: [.command, .option])
                 Button("Sync Settings to Selection") { Task { await lib.syncSettings() } }
+                Button("Match Exposure Across the Selection") { Task { await lib.matchExposure() } }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
                 Button("Export Again") { lib.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.command, .option])

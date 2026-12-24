@@ -107,6 +107,35 @@ public sealed partial class MainWindow
         await CopyOntoAsync(source, targets, "Synced the settings");
     }
 
+    /// <summary>Make the selected photos as bright as the open (or first selected) one, going by how each was shot.</summary>
+    private async void OnMatchExposure(object sender, RoutedEventArgs e)
+    {
+        var picked = SelectedPhotos();
+        var source = _editor?.Photo ?? picked.FirstOrDefault();
+        var targets = picked.Where(p => p.ImgId != source?.ImgId).ToList();
+        if (_engine is null || source is null || targets.Count == 0)
+        {
+            ShowToast("Select the photos to match (Ctrl+click or Shift+click).", InfoBarSeverity.Informational);
+            return;
+        }
+        if (_editor is not null) await _editor.SaveNowAsync();
+        BusyBegin();
+        try
+        {
+            var r = await _engine.CallAsync("match_exposures", new JsonObject
+            {
+                ["reference"] = source.ImgId, ["imgids"] = new JsonArray(targets.Select(p => (JsonNode)p.ImgId).ToArray()),
+            });
+            if (r.IsError || r.Json is null) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
+            var (matched, skipped) = (r.Json["matched"]!.GetValue<int>(), r.Json["skipped"]!.GetValue<int>());
+            AfterEdit(targets);
+            ShowToast($"Matched the exposure of {matched} photo{(matched == 1 ? "" : "s")}"
+                      + (skipped > 0 ? $", {skipped} without shooting details left alone." : "."), InfoBarSeverity.Success);
+        }
+        catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+    }
+
     /// <summary>Export with the format, size and folder used last time; asks when nothing was exported yet.</summary>
     public async Task ExportAgainAsync()
     {

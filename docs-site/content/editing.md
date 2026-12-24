@@ -65,3 +65,9 @@ photo. Undo takes you back from either.
 
 To keep a look you may want again, type a name under **Saved versions** and press Enter (Lightroom Classic calls these
 snapshots). Saved versions stay with the library on this computer.
+
+## Match exposure
+
+Shots of one scene taken with different settings can be brought to the same brightness: select them, starting with the
+one that looks right, and choose **Match exposure across the selection**. Each photo's Exposure is set from its
+shutter speed, aperture and ISO (Lightroom Classic calls this Match Total Exposures).

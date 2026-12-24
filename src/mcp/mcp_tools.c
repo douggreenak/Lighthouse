@@ -753,6 +753,13 @@ static JsonNode *_tool_change_history(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_match_exposures(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_match_exposures_json(_arg_int(args, "reference", 0), _arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_import_style(JsonObject *args)
 {
   char *err = NULL;
@@ -993,6 +1000,7 @@ static const mcp_handler_t _handlers[] = {
   { "reset_history",    _tool_reset_history },
   { "list_history",     _tool_list_history },
   { "change_history",   _tool_change_history },
+  { "match_exposures",  _tool_match_exposures },
   { "list_film_rolls",  _tool_list_film_rolls },
   { "check_library",    _tool_check_library },
   { "list_library_backups", _tool_list_library_backups },
@@ -1113,6 +1121,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "set_info",         "images" },
   { "set_rating",       "ratings" },
   { "change_history",   "images" },
+  { "match_exposures",  "images" },
   { "set_location",     "images" },
   { "set_color_label",  "labels" },
   { "apply_style",      "history" },

@@ -60,6 +60,25 @@ extension LibraryModel {
         await copy(from: source, to: targets, done: "Synced the settings")
     }
 
+    /// Make the selected photos as bright as the open (or first selected) one, going by how each was shot.
+    func matchExposure() async {
+        let source = opened ?? selectedPhotos.first
+        let targets = selectedPhotos.filter { $0.id != source?.id }
+        guard let engine, let source, !targets.isEmpty else { message = "Select the photos to match (⌘-click or ⇧-click)"; return }
+        await activeEditor?.commit()
+        busyCount += 1
+        defer { busyCount -= 1 }
+        guard let r = try? await engine.call("match_exposures", ["reference": source.id, "imgids": targets.map(\.id)]), !r.isError,
+              let d = try? r.decodeJSON() as? [String: Any], let matched = d["matched"] as? Int else {
+            message = "That photo does not say its shutter speed, aperture and ISO"
+            return
+        }
+        await editsChanged(targets)
+        let skipped = d["skipped"] as? Int ?? 0
+        message = "Matched the exposure of \(matched) photo\(matched == 1 ? "" : "s")"
+            + (skipped > 0 ? ", \(skipped) without shooting details left alone" : "")
+    }
+
     private func copy(from source: Photo, to targets: [Photo], done: String) async {
         guard let engine else { return }
         await activeEditor?.commit()

@@ -343,6 +343,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append_submenu("Rotate and flip", more.transform_menu())
         photo_menu.append("Apply previous settings (Ctrl+Alt+V)", "win.previous-settings")
         photo_menu.append("Sync settings to the selection (Ctrl+Shift+S)", "win.sync-settings")
+        photo_menu.append("Match exposure across the selection", "win.match-exposure")
         photo_menu.append("Export again (Ctrl+Shift+E)", "win.export-again")
         photo_menu.append("Lights out (L)", "win.lights-out")
         photo_menu.append("Auto advance after marking", "win.auto-advance")

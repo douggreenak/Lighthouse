@@ -37,7 +37,7 @@ class MoreActions:
             act.connect("activate", lambda _a, _p, op=op: self.transform(op))
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
-                              ("sync-settings", self.sync_settings), ("lights-out", self.lights_out),
+                              ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure), ("lights-out", self.lights_out),
                               ("virtual-copy", self.make_virtual_copy), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
@@ -148,6 +148,31 @@ class MoreActions:
         if self.editor is not None:
             self.editor.save_now()
         self._copy_from(source, targets, "Synced the settings")
+
+    def match_exposure(self):
+        """Make the selected photos as bright as the open (or first selected) one, going by how each was shot."""
+        picked = self.picked_photos()
+        source = self.editor.photo if self.editor is not None else (picked[0] if picked else None)
+        targets = [p for p in picked if source is not None and p.imgid != source.imgid]
+        if not targets:
+            self.toast("Select the photos to match (Ctrl+click or Shift+click)")
+            return
+        if self.editor is not None:
+            self.editor.save_now()
+
+        def done(f):
+            try:
+                res = f.result()
+                said = res.text if res.is_error else (
+                    "Matched the exposure of %d photo%s" % (res.json["matched"], "" if res.json["matched"] == 1 else "s")
+                    + (", %d without shooting details left alone" % res.json["skipped"] if res.json["skipped"] else ""))
+            except (EngineError, ValueError) as e:
+                said = str(e)
+            GLib.idle_add(self.toast, said)
+            GLib.idle_add(self._after_edit, targets)
+
+        self.busy_for(self.engine.call("match_exposures", reference=source.imgid,
+                                       imgids=[p.imgid for p in targets])).add_done_callback(done)
 
     def export_again(self):
         photos = self._targets()

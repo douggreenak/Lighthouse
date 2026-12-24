@@ -201,6 +201,9 @@ char *dt_bridge_list_conf_json(const char *prefix);
     darktable auto-applies the first time it renders an undeveloped image */
 void dt_bridge_set_read_only(const gboolean on);
 
+/** set each photo's exposure so it comes out as bright as `ref`, going by shutter, aperture and ISO */
+char *dt_bridge_match_exposures_json(int ref, void *imgids_jsonarray, char **err);
+
 /** the steps of a photo's history and its named saved versions; see the list_history and change_history tools */
 char *dt_bridge_list_history_json(int imgid, char **err);
 char *dt_bridge_change_history_json(int imgid, const char *action, int end, const char *name, char **err);

@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.68
 
+- Match exposure: make the selected photos as bright as the current one, from each shot's shutter, aperture and ISO.
 - Crop: Level. Draw a line along the horizon or an upright edge and the photo is straightened to it.
 - Export: remove only the location and keep the rest of the information.
 - History: see every step of a photo's edit by name, go back to any of them, and keep versions by name (snapshots).

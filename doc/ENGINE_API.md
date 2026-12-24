@@ -368,6 +368,15 @@ List images in the library with their rating, color labels `flagged` (a photo ta
 | `rejected` | boolean | no | only images flagged as rejected |
 | `include_hidden` | boolean | no | also list the sources of merges made with hide_sources, which are otherwise left out (they stay in the project) |
 
+### `match_exposures`
+
+Set each photo's Exposure so it comes out as bright as the reference photo, going by the shutter speed, aperture and ISO each was taken with. Answers {matched, skipped}; photos that do not record all three are skipped.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `reference` | integer | yes | the photo to match |
+| `imgids` | array of integer | yes |  |
+
 ### `list_history`
 
 The steps of a photo's edit history by plain name, which one is current, and its named saved versions: {steps: [{name, end}], current, versions: [name]}.

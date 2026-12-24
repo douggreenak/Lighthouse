@@ -6782,6 +6782,91 @@ gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, cha
   return TRUE;
 }
 
+// -- match total exposures ----------------------------------------------------
+
+// how bright the camera recorded the scene, in stops: shutter time x ISO / aperture^2. FALSE without all three
+static gboolean _recorded_stops(const int imgid, double *stops)
+{
+  const dt_image_t *img = dt_image_cache_get((dt_imgid_t)imgid, 'r');
+  if(!img) return FALSE;
+  const double t = img->exif_exposure, n = img->exif_aperture, iso = img->exif_iso;
+  dt_image_cache_read_release(img);
+  if(!(t > 0.0) || !(n > 0.0) || !(iso > 0.0)) return FALSE;
+  *stops = log2(t * iso / (n * n));
+  return TRUE;
+}
+
+// the Exposure slider as the photo's history has it now
+static double _exposure_slider(const int imgid)
+{
+  char *json = dt_bridge_get_history_json(imgid, NULL);
+  double value = 0.0;
+  JsonParser *parser = json_parser_new();
+  if(json && json_parser_load_from_data(parser, json, -1, NULL) && JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser)))
+  {
+    JsonArray *steps = json_node_get_array(json_parser_get_root(parser));
+    for(guint i = 0; i < json_array_get_length(steps); i++)
+    {
+      JsonObject *o = json_array_get_object_element(steps, i);
+      if(g_strcmp0(json_object_get_string_member_with_default(o, "operation", ""), "exposure")
+         || json_object_get_int_member_with_default(o, "multi_priority", 0) != 0
+         || !json_object_has_member(o, "fields"))
+        continue;
+      value = json_object_get_double_member_with_default(json_object_get_object_member(o, "fields"), "exposure", 0.0);
+    }
+  }
+  g_object_unref(parser);
+  g_free(json);
+  return value;
+}
+
+// set each photo's Exposure so that it comes out as bright as `ref`, going by what the camera recorded
+char *dt_bridge_match_exposures_json(int ref, void *imgids_jsonarray, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot change exposures");
+    return NULL;
+  }
+  if(!_require_image(ref, "match_exposures", err)) return NULL;
+  double ref_stops = 0.0;
+  if(!_recorded_stops(ref, &ref_stops))
+  {
+    _seterr(err, "the photo to match does not say its shutter speed, aperture and ISO");
+    return NULL;
+  }
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return NULL;
+  const double target = _exposure_slider(ref) + ref_stops;
+  int matched = 0, unknown = 0;
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    const int id = GPOINTER_TO_INT(i->data);
+    if(id == ref) continue;
+    double stops = 0.0;
+    if(!_recorded_stops(id, &stops))
+    {
+      unknown++;
+      continue;
+    }
+    JsonObject *params = json_object_new(), *entry = json_object_new();
+    json_object_set_double_member(params, "exposure", CLAMP(target - stops, -5.0, 5.0));
+    json_object_set_string_member(entry, "operation", "exposure");
+    json_object_set_object_member(entry, "params", params);
+    JsonArray *stack = json_array_new();
+    json_array_add_object_element(stack, entry);
+    char *why = NULL;
+    if(dt_bridge_commit_edit(id, stack, &why))
+      matched++;
+    else
+      unknown++;
+    g_free(why);
+    json_array_unref(stack);
+  }
+  g_list_free(l);
+  return g_strdup_printf("{\"matched\":%d,\"skipped\":%d}", matched, unknown);
+}
+
 // -- history and saved versions ----------------------------------------------
 
 // plain names for the steps; a module that is not here is plumbing and only shows once it has been changed

@@ -848,6 +848,19 @@
     }
   },
   {
+    "name": "match_exposures",
+    "description": "Set each photo's Exposure so it comes out as bright as the reference photo, going by the shutter speed, aperture and ISO each was taken with. Answers {matched, skipped}; photos that do not record all three are skipped.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "reference": { "type": "integer", "description": "the photo to match" },
+        "imgids": { "type": "array", "items": { "type": "integer" } }
+      },
+      "required": ["reference", "imgids"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "list_history",
     "description": "The steps of a photo's edit history by plain name, which one is current, and its named saved versions: {steps: [{name, end}], current, versions: [name]}.",
     "inputSchema": {
