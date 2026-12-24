@@ -53,7 +53,7 @@ class SurveyPage(Adw.NavigationPage):
         for i, photo in enumerate(self.photos):
             pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, hexpand=True, vexpand=True)
             pic.update_property([Gtk.AccessibleProperty.LABEL], [os.path.basename(photo.path)])
-            caption = Gtk.Label(xalign=0, ellipsize=3)
+            caption = Gtk.Label(xalign=0, ellipsize=3, margin_start=10, margin_end=10, margin_top=2, margin_bottom=8)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["card"])
             scroll = Gtk.ScrolledWindow(hexpand=True, vexpand=True, hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
                                         vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)

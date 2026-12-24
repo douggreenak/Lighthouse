@@ -17,7 +17,7 @@ class SpotPanel(Gtk.Box):
         self.on_dust = lambda: None      # the picture needs drawing again, nothing was edited
         self.on_toggled = toggled or (lambda: None)
         self.spots = spots_mod.SpotSet()
-        self.place = Gtk.ToggleButton(label="Place spots on the photo", css_classes=["flat"],
+        self.place = Gtk.ToggleButton(label="Place spots on the photo",
                                       tooltip_text="Click a blemish to remove it; drag the dot of its source circle to choose what it copies")
         self.place.connect("toggled", lambda _b: self.on_toggled())
         self.append(self.place)
@@ -30,15 +30,15 @@ class SpotPanel(Gtk.Box):
             ai.connect("clicked", lambda _b: (self.place.set_active(False), ai_remove("remove")))
             self.append(ai)
         if fix_eye:
-            eye = Gtk.Button(label="Fix red or pet eye", css_classes=["flat"],
+            eye = Gtk.Button(label="Fix red or pet eye",
                              tooltip_text="Click the glowing pupil. Spot size sets how big an area is fixed")
             eye.connect("clicked", lambda _b: (self.place.set_active(False), fix_eye()))
             self.append(eye)
-        self.dust = Gtk.ToggleButton(label="Make dust easy to see", css_classes=["flat"],
+        self.dust = Gtk.ToggleButton(label="Make dust easy to see",
                                      tooltip_text="Shows edges only, white on black, so faint sensor spots stand out")
         self.dust.connect("toggled", lambda _b: self.on_dust())
         self.append(self.dust)
-        modes = Gtk.Box(spacing=8)
+        modes = Gtk.Box(css_classes=["linked"], homogeneous=True)
         first = None
         for algo, label in spots_mod.ALGOS:
             b = Gtk.ToggleButton(label=label, group=first, active=algo == "heal")
@@ -49,7 +49,7 @@ class SpotPanel(Gtk.Box):
         self.append(_row("Spot size", 1, 20, 1, spots_mod.DEFAULT_RADIUS * 100, lambda v: setattr(self.spots, "radius", v / 100), 0, "%"))
         self.count = Gtk.Label(xalign=0, css_classes=["dim-label"])
         self.append(self.count)
-        self.clear = Gtk.Button(label="Remove all spots", css_classes=["flat"], halign=Gtk.Align.START)
+        self.clear = Gtk.Button(label="Remove all spots")
         self.clear.connect("clicked", lambda _b: self._clear())
         self.append(self.clear)
         self.refresh()

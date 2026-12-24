@@ -23,6 +23,22 @@ def describe_photo(name, rating, rejected, labels, flagged=False):
     return ", ".join(parts)
 
 
+def shot_line(meta):
+    """How the photo was taken in a few words: shutter, aperture, focal length, ISO. Empty when the file does not say."""
+    exif = (meta or {}).get("exif") or {}
+    shot = []
+    t = exif.get("exposure") or 0
+    if t > 0:
+        shot.append("1/%d s" % round(1 / t) if t < 0.5 else "%g s" % round(t, 1))
+    if (exif.get("aperture") or 0) > 0:
+        shot.append("f/%g" % round(exif["aperture"], 1))
+    if (exif.get("focal_length") or 0) > 0:
+        shot.append("%g mm" % round(exif["focal_length"]))
+    if (exif.get("iso") or 0) > 0:
+        shot.append("ISO %d" % round(exif["iso"]))
+    return "  ·  ".join(shot)
+
+
 def info_lines(meta):
     """The lines of the photo-info overlay from an engine get_metadata answer: the file, the camera, the exposure and
     when it was taken. Fields the file does not have (zeros, empty text) are left out."""
@@ -40,18 +56,7 @@ def info_lines(meta):
         lines.append(body)
     if cam.get("lens"):
         lines.append(cam["lens"])
-    shot = []
-    t = exif.get("exposure") or 0
-    if t > 0:
-        shot.append("1/%d s" % round(1 / t) if t < 0.5 else "%g s" % round(t, 1))
-    if (exif.get("aperture") or 0) > 0:
-        shot.append("f/%g" % round(exif["aperture"], 1))
-    if (exif.get("focal_length") or 0) > 0:
-        shot.append("%g mm" % round(exif["focal_length"]))
-    if (exif.get("iso") or 0) > 0:
-        shot.append("ISO %d" % round(exif["iso"]))
-    if shot:
-        lines.append("  ·  ".join(shot))
+    lines.append(shot_line(meta))
     when = exif.get("datetime_taken") or ""
     if when and not when.startswith("0000"):
         lines.append(when[:19].replace(":", "-", 2))

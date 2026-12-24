@@ -71,7 +71,11 @@ class CropOverlay(Gtk.DrawingArea):
     def _image_rect(self):
         p = self.picture.get_paintable()
         w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
-        return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+        ok, box = self.picture.compute_bounds(self)       # it has a margin while cropping, for the handles
+        if not ok:
+            return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+        x, y, fw, fh = geo.fit_rect(box.get_width(), box.get_height(), w, h)
+        return (box.get_x() + x, box.get_y() + y, fw, fh)
 
     def _unit(self, rect, x, y):
         return (min(max((x - rect[0]) / rect[2], 0.0), 1.0), min(max((y - rect[1]) / rect[3], 0.0), 1.0))

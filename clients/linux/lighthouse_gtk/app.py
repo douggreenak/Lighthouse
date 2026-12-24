@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from . import __version__  # noqa: E402
 from . import stacks  # noqa: E402
@@ -38,24 +38,33 @@ from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_colle
 APP_ID = "io.github.douggreenak.Lighthouse"
 THUMB = 256
 
+TIGHT_TILE = 110       # thumbnails smaller than this get smaller stars, or a label beside them cuts the stars off
 THUMB_BAR = 24         # the height of the stars bar over the bottom of a thumbnail
 LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
              "blue": "#3584e4", "purple": "#9141ac"}
 
-CSS = b"""
+CSS = """
 .tool-row button { padding-left: 8px; padding-right: 8px; }   /* the editor's tools fit one row on a laptop screen */
 .thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
-.thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 8px;
+.thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 6px;
               border-radius: 0 0 8px 8px; }
 .stars { letter-spacing: 1px; font-size: 0.85em; }
-.viewer-surface { background: @view_bg_color; }
+.tight .stars { letter-spacing: 0; font-size: 0.68em; }
+/* neutral and in between: a white or colored surround changes how the photo itself looks */
+.viewer-surface { background: #3c3c3c; }
+.mini { min-width: 22px; min-height: 22px; padding: 0; }
+.slim { padding-top: 3px; padding-bottom: 3px; }
+.slim marks { margin-top: 0; margin-bottom: 0; }
+.slim mark indicator { min-height: 4px; }
+.side-row { min-height: 0; }
+.side-row > box.header { min-height: 36px; }
 .slideshow { background: black; }
 .loading-badge { color: white; background: rgba(0,0,0,0.6); border-radius: 999px; padding: 5px 14px 5px 10px; }
 .slideshow-caption { color: rgba(255,255,255,0.8); background: rgba(0,0,0,0.45); border-radius: 6px; padding: 4px 10px; }
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
-.label-dot { min-width: 10px; min-height: 10px; border-radius: 5px; }
-"""
+.label-dot { min-width: 9px; min-height: 9px; border-radius: 5px; }
+""" + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items())
 
 
 SHORTCUTS = [
@@ -296,6 +305,15 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         wkeys.connect("key-pressed", self._on_window_key)
         self.add_controller(wkeys)
         self.split = split
+        self._sidebar_hidden = False       # by Tab
+        self._room = "wide"
+        # a sidebar beside a photo and an edit panel leaves the photo too little in a small window
+        for condition, room in (("max-width: 1360px", "editor"), ("max-width: 960px", "narrow")):
+            point = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(condition))
+            point.connect("apply", lambda _b, room=room: self._fit_sidebar(room))
+            point.connect("unapply", lambda _b: self._fit_sidebar("wide"))
+            self.add_breakpoint(point)
+        self.set_size_request(800, 520)
         self.refresh()
         if not os.environ.get("LIGHTHOUSE_NO_UPDATE_CHECK"):
             GLib.timeout_add_seconds(2, lambda: self._update_result() or GLib.SOURCE_REMOVE)
@@ -304,6 +322,22 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             GLib.timeout_add_seconds(4 * 3600, lambda: self.check_updates(silent=True) or GLib.SOURCE_CONTINUE)
 
     # -- layout ---------------------------------------------------------
+    def _fit_sidebar(self, room=None):
+        """The sidebar steps aside while editing in a smaller window, and in a narrow one always."""
+        if room is not None:
+            self._room = room
+            small = room != "wide"                   # both are in the Photo menu too
+            self.qr_btn.set_visible(not small)
+            self.update_btn.set_visible(not small or self.update_btn.has_css_class("suggested-action"))
+            self.count_label.set_visible(not small)
+            self.search_entry.set_width_chars(8 if small else 16)
+            self.size_scale.set_size_request(80 if small else 110, -1)
+        away = self._sidebar_hidden or self._room == "narrow" or self._room == "editor" and self.editor is not None
+        if away != self.split.get_collapsed():
+            if away:
+                self.split.set_show_content(True)
+            self.split.set_collapsed(away)
+
     def _build_sidebar(self):
         header = Adw.HeaderBar()
         header.set_title_widget(Adw.WindowTitle(title="Lighthouse", subtitle=""))
@@ -334,7 +368,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export the selected photos (or all)")
         export_btn.connect("clicked", self._on_export)
         header.pack_start(export_btn)
-        header.pack_start(companion.qr_button(self))
+        self.qr_btn = companion.qr_button(self)
+        header.pack_start(self.qr_btn)
         menu = Gio.Menu()
         menu.append("Import with copy, rename and preset…", "win.ingest")
         menu.append("Watch a folder for new photos", "win.watch-folder")
@@ -568,6 +603,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             overlay = cell.get_first_child()
             if isinstance(overlay, Gtk.Overlay):
                 overlay.set_size_request(px, px)
+                (overlay.add_css_class if px < TIGHT_TILE else overlay.remove_css_class)("tight")
                 if overlay.get_child() is not None:
                     overlay.get_child().set_size_request(px, px - THUMB_BAR)
             cell = cell.get_next_sibling()
@@ -577,15 +613,17 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         overlay = Gtk.Overlay(width_request=self.tile_px, height_request=self.tile_px,
                               margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         overlay.add_css_class("thumb")
+        if self.tile_px < TIGHT_TILE:
+            overlay.add_css_class("tight")
         # the picture is centered in the room above the stars bar, so the empty space is even above and below it
         pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, margin_bottom=THUMB_BAR)
         pic.set_size_request(self.tile_px, self.tile_px - THUMB_BAR)
         overlay.set_child(pic)
-        info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=6)
+        info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=2)
         info.add_css_class("thumb-info")
-        stars = Gtk.Label(xalign=0, hexpand=True)
+        stars = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)   # a wider bar would widen the tile
         stars.add_css_class("stars")
-        dots = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        dots = Gtk.Box(spacing=2, valign=Gtk.Align.CENTER)
         info.append(stars)
         info.append(dots)
         overlay.add_overlay(info)
@@ -616,12 +654,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 dots.remove(child)
                 child = nxt
             for name in photo.labels or []:
-                dot = Gtk.Box()
-                dot.add_css_class("label-dot")
-                prov = Gtk.CssProvider()
-                prov.load_from_string("box { background: %s; }" % LABEL_CSS.get(name, "gray"))
-                dot.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-                dots.append(dot)
+                dots.append(Gtk.Box(css_classes=["label-dot", "label-" + name], valign=Gtk.Align.CENTER))
             pic.set_opacity(0.45 if photo.rejected else 1.0)   # a rejected photo is dimmed
             pic.update_property([Gtk.AccessibleProperty.LABEL],
                                 [describe_photo(os.path.basename(photo.path), photo.rating, photo.rejected, photo.labels, photo.flagged)])
@@ -1337,8 +1370,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                     return True
         if keyval == Gdk.KEY_Tab and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK) \
                 and self.editor is None and self._focus_in_grid():
-            self.split.set_collapsed(not self.split.get_collapsed())
-            self.split.set_show_content(True)
+            self._sidebar_hidden = not self.split.get_collapsed()
+            if self._room == "narrow" and not self._sidebar_hidden:
+                self.split.set_show_content(False)       # no room beside the photos: the folders come instead of them
+                return True
+            self._fit_sidebar()
             GLib.idle_add(self.grid.grab_focus)      # else the focus lands on the search box and the next Tab walks on
             return True
         return False
@@ -1795,6 +1831,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.editor_slot.set_child(self.editor)
         self.editor_slot.set_visible(True)
         self.content_header.set_visible(False)     # the editor has its own bar; one set of window buttons
+        self._fit_sidebar()
         self.stack.set_vexpand(False)
         self._set_strip(True)
         if os.environ.get("LIGHTHOUSE_DEBUG_LAYOUT"):
@@ -1835,6 +1872,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.editor_slot.set_child(None)
         self.editor_slot.set_visible(False)
         self.content_header.set_visible(True)
+        self._fit_sidebar()
         self._set_strip(False)
         self.stack.set_vexpand(True)
         self.grid.grab_focus()
@@ -2030,7 +2068,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         fut = self.engine.call("stack_images", **args)
 
         def done(f):
-            res = f.result()
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
             if res.is_error:
                 GLib.idle_add(self.toast, res.text)
                 return
@@ -2113,7 +2155,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         total = sum(r["images"] for r in self.rolls)
         for label, count, roll in [("All Photos", total, None)] + [
                 (r["name"], r["images"], r["film_roll"]) for r in self.rolls]:
-            row = Adw.ActionRow(title=GLib.markup_escape_text(label))
+            row = Adw.ActionRow(title=GLib.markup_escape_text(label), title_lines=2, css_classes=["side-row"])
             row.add_suffix(Gtk.Label(label=str(count), css_classes=["dim-label"]))
             row.roll, row.tag, row.view = roll, None, None
             row.rolldata = next((r for r in self.rolls if r["film_roll"] == roll), None)
@@ -2133,7 +2175,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             quick = [("Edited", "edited"), ("Flagged", "flagged"), ("Rejected", "rejected")] + [(c.capitalize() + " label", "label:" + c) for c in filters.COLORS] + \
                     [("\u2605" * n + (" & up" if n < 5 else ""), "stars:%d" % n) for n in range(5, 0, -1)]
             for title, view in quick:
-                row = Adw.ActionRow(title=GLib.markup_escape_text(title))
+                row = Adw.ActionRow(title=GLib.markup_escape_text(title), title_lines=2, css_classes=["side-row"])
                 row.count_label = Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"])
                 row.add_suffix(row.count_label)
                 row.roll, row.tag, row.view = None, None, view
@@ -2146,7 +2188,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             head.update_property([Gtk.AccessibleProperty.LABEL], ["Collections and keywords"])
             self.roll_list.append(head)
             for t in tags:
-                row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")))
+                row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")), title_lines=2, css_classes=["side-row"])
                 row.add_suffix(Gtk.Label(label=str(t["count"]), css_classes=["dim-label"]))
                 row.roll, row.tag, row.view = None, t["name"], None
                 click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
@@ -2223,7 +2265,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         fut = self.engine.call("change_tag", **args)
 
         def done(f):
-            res = f.result()
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
             if res.is_error:
                 GLib.idle_add(self.toast, res.text)
             GLib.idle_add(self.refresh)
@@ -2276,6 +2322,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         dlg.present(self)
 
     def _on_roll_selected(self, _lb, row):
+        self.split.set_show_content(True)          # one at a time in a narrow window: now the photos
         if row is None:
             return
         if not hasattr(row, "tag") or (row.roll is None and row.tag is None and not isinstance(row, Adw.ActionRow)):
@@ -2466,9 +2513,11 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                           tooltip_text="Keep this filter by name, at the top of this menu; new photos that match appear in it")
         save.add_css_class("flat")
         save.connect("clicked", lambda _b: self.ask_save_filter())
-        box.append(save)
+        ends = Gtk.Box(spacing=12)
+        ends.append(save)
+        box.append(ends)
         self._filter_widgets = {"rating": rating, "color": color, "rejected": rejected, "sort": sort}
-        clear = Gtk.Button(label="Clear filter", halign=Gtk.Align.END)
+        clear = Gtk.Button(label="Clear filter", halign=Gtk.Align.END, hexpand=True)
         clear.add_css_class("flat")
 
         def reset(_b):
@@ -2479,7 +2528,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             for _line, drop, _values, _handler in self._facet_rows.values():
                 drop.set_selected(0)
         clear.connect("clicked", reset)
-        box.append(clear)
+        ends.append(clear)
         self._filter_popover = Gtk.Popover(child=box)
         self._show_saved_filters()
         return self._filter_popover
@@ -2771,6 +2820,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self._offered = rel["tag"]
         self._offered_rel = rel
         self.update_btn.add_css_class("suggested-action")
+        self.update_btn.set_visible(True)
         self.update_btn.set_label("Update to %s" % ".".join(map(str, rel["version"])))
         self.update_btn.set_tooltip_text("A newer version is available: click to update")
         installed = updater.installed_dir()
@@ -2947,7 +2997,7 @@ class LighthouseApp(Adw.Application):
     def _on_activate(self, _app):
         Gtk.Window.set_default_icon_name(APP_ID)
         css = Gtk.CssProvider()
-        css.load_from_data(CSS)
+        css.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         if self.project_path:

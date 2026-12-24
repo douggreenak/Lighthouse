@@ -2,6 +2,9 @@
 import gi
 
 gi.require_version("Gtk", "4.0")
+import math  # noqa: E402
+
+import cairo  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 
 from . import curve  # noqa: E402
@@ -21,6 +24,7 @@ class CurvePanel(Gtk.Box):
         self.store = {c: ([list(p) for p in curve.IDENTITY], "monotone") for c in curve.CHANNELS}
         self._grab = None
         self._quiet = False
+        self.hist = None               # drawn behind the curve
         self.area = Gtk.DrawingArea(content_width=240, content_height=240, hexpand=True, css_classes=["card"])
         self.area.set_draw_func(self._draw)
         self.area.set_focusable(True)
@@ -152,7 +156,33 @@ class CurvePanel(Gtk.Box):
         self.changed()
         return True
 
+    def set_histogram(self, hist):
+        self.hist = hist
+        self.area.queue_draw()
+
     def _draw(self, _area, cr, w, h):
+        # a dark ground of its own, in both themes: the lines on it are light
+        r = 9
+        for x, y, start in ((w - r, r, -math.pi / 2), (w - r, h - r, 0), (r, h - r, math.pi / 2), (r, r, math.pi)):
+            cr.arc(x, y, r, start, start + math.pi / 2)
+        cr.close_path()
+        cr.set_source_rgb(0.13, 0.13, 0.14)
+        cr.fill()
+        if self.hist is not None:
+            shown = {c: getattr(self.hist, c) for c in ("red", "green", "blue")}
+            if self.channel in shown:
+                shown = {self.channel: shown[self.channel]}
+            peak = max(max(c[1:255]) for c in shown.values()) or self.hist.max_count or 1
+            cr.set_operator(cairo.OPERATOR_ADD)
+            for name, counts in shown.items():
+                cr.move_to(0, h)
+                for i, c in enumerate(counts):
+                    cr.line_to(i * w / 255, h - min(1.0, c / peak) * (h - 4))
+                cr.line_to(w, h)
+                cr.close_path()
+                cr.set_source_rgba(*{"red": (0.95, 0.2, 0.2), "green": (0.2, 0.8, 0.3), "blue": (0.25, 0.4, 1.0)}[name], 0.3)
+                cr.fill()
+            cr.set_operator(cairo.OPERATOR_OVER)
         cr.set_source_rgba(1, 1, 1, 0.12)
         cr.set_line_width(1)
         for k in range(1, 4):

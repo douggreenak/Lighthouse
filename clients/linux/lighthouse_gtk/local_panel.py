@@ -52,30 +52,31 @@ class LocalPanel(Gtk.Box):
         self.pick_color = lambda done: None     # ask for a click on the photo: done(r, g, b)
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        add = Gtk.Box(spacing=8)
-        ranges = Gtk.Box(spacing=8)       # their own row: five buttons side by side widen the whole panel
-        for kind, label in local.KINDS:
-            b = Gtk.Button(label="Add " + label.lower(), css_classes=["flat"])
-            b.connect("clicked", lambda _b, kind=kind: self._add(kind))
-            (ranges if kind in local.RANGE_KINDS else add).append(b)
-        ai = Gtk.Box(spacing=8)
+        def group(title, buttons):
+            self.append(Gtk.Label(label=title, xalign=0, css_classes=["caption-heading", "dim-label"], margin_top=4))
+            grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+            for i, b in enumerate(buttons):
+                grid.attach(b, i % 2, i // 2, 1, 1)
+            self.append(grid)
+
+        def adder(kind, label):
+            b = Gtk.Button(label=label, tooltip_text="Add a mask: " + label.lower())
+            b.update_property([Gtk.AccessibleProperty.LABEL], ["Add " + label.lower()])
+            b.connect("clicked", lambda _b: self._add(kind))
+            return b
         if subject:
-            pick = Gtk.Button(label="Select subject", css_classes=["flat"],
-                              tooltip_text="Click the subject and Lighthouse outlines it (runs on this computer)")
-            pick.connect("clicked", lambda _b: self.on_subject("subject"))
-            ai.append(pick)
-            sky = Gtk.Button(label="Select sky", css_classes=["flat"],
-                             tooltip_text="Lighthouse finds the sky and outlines it (runs on this computer)")
-            sky.connect("clicked", lambda _b: self.on_subject("sky"))
-            ai.append(sky)
-            bg = Gtk.Button(label="Select background", css_classes=["flat"],
-                            tooltip_text="Click the subject; the adjustment applies to everything else")
-            bg.connect("clicked", lambda _b: self.on_subject("background"))
-            ai.append(bg)
-        self.append(add)
-        self.append(ranges)
-        if subject:
-            self.append(ai)
+            finders = []
+            for label, what, tip in (
+                    ("Subject", "subject", "Click the subject and Lighthouse outlines it (runs on this computer)"),
+                    ("Sky", "sky", "Lighthouse finds the sky and outlines it (runs on this computer)"),
+                    ("Background", "background", "Click the subject; the adjustment applies to everything else")):
+                b = Gtk.Button(label=label, tooltip_text=tip)
+                b.update_property([Gtk.AccessibleProperty.LABEL], ["Select " + label.lower()])
+                b.connect("clicked", lambda _b, what=what: self.on_subject(what))
+                finders.append(b)
+            group("Find for me", finders)
+        group("Draw", [adder(k, label) for k, label in local.KINDS if k not in local.RANGE_KINDS])
+        group("By range", [adder(k, label) for k, label in local.KINDS if k in local.RANGE_KINDS])
         self.append(self.cards)
 
     def set_adjustments(self, adjustments):

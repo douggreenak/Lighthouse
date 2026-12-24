@@ -201,7 +201,7 @@ SECTIONS = (
 FIXED = {"channelmixerrgb": {"illuminant": "DT_ILLUMINANT_D"}}
 
 # fields written with the sliders so a module does only what its sliders say, but not checked when reading history back
-# (an older edit has the module's own value there). The vignette's own default also drains the colour from the corners,
+# (an older edit has the module's own value there). The vignette's own default also drains the color from the corners,
 # and the tone equalizer's own width makes a band reach across the whole range, with the opposite sign beyond its
 # neighbours: a narrower one keeps "Blacks" to the blacks.
 EXTRA = {"vignette": {"saturation": 0.0}, "toneequal": {"smoothing": 0.6}}

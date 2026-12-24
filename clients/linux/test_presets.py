@@ -23,7 +23,7 @@ def test_search_and_sections():
     assert [p.title for p in matching(ps, " warm ")] == ["Warm look"]
     assert [p.title for p in matching(ps, "canon")] == ["EOS 5D"]    # by group too
     s = sections(ps)
-    assert s[0][0] == "My presets" and s[1][0] == "camera styles / Canon"
+    assert s[0][0] == "My presets" and s[1][0] == "Camera styles / Canon"
     assert sections(ps, "zzz") == []
 
 

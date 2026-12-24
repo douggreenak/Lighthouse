@@ -341,9 +341,12 @@ class MoreActions:
 
         def work():
             made = 0
-            for p in photos:
-                res = self.engine.call("duplicate_image", imgid=p.imgid, copy_edits=True).result(60)
-                made += not res.is_error
+            try:
+                for p in photos:
+                    made += not self.engine.call("duplicate_image", imgid=p.imgid, copy_edits=True).result(60).is_error
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
             GLib.idle_add(done, made)
 
         def done(made):

@@ -50,7 +50,7 @@ class App(Adw.Application):
 
     def _run(self):
         w = A.LibraryWindow(self, eng)
-        w.set_default_size(1200, 800)
+        w.set_default_size(1500, 850)          # narrower windows keep it in the menu until there is an update
         w.present()
         pump(3000)
         btn = w.update_btn

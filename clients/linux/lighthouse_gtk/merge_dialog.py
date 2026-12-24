@@ -11,14 +11,14 @@ from . import prefs  # noqa: E402
 # key, label, help, low, high, step, default, digits
 HDR_WEIGHTS = (
     ("contrast", "Detail", "How much sharp, detailed areas count when choosing between the exposures", 0, 2, 0.1, 1.0, 1),
-    ("saturation", "Colour", "How much rich colours count", 0, 2, 0.1, 1.0, 1),
+    ("saturation", "Color", "How much rich colors count", 0, 2, 0.1, 1.0, 1),
     ("exposure", "Well exposed", "How much areas that are neither too dark nor too bright count", 0, 2, 0.1, 0.0, 1),
 )
 PANO_SCALES = (
     ("confidence", "Join eagerness", "Lower joins photos even when they have little in common; higher is stricter", 0.1, 1.0, 0.05, 0.6, 2),
 )
-KEEP = "Keep them in the filmstrip"
-HIDE = "Hide them (they stay in the project)"
+KEEP = "Keep them in view"
+HIDE = "Hide them"
 
 
 def defaults(mode):

@@ -24,14 +24,20 @@ def crop_for_aspect(ratio, frame):
 
 def clip_paint(pixels, n_channels):
     """A copy of RGB(A) pixel bytes with clipped highlights painted red and clipped shadows blue."""
-    out = bytearray(pixels)
-    step = n_channels
-    for i in range(0, len(out) - step + 1, step):
-        r, g, b = out[i], out[i + 1], out[i + 2]
-        if r == 255 or g == 255 or b == 255:
-            out[i], out[i + 1], out[i + 2] = 255, 0, 0
-        elif r == 0 and g == 0 and b == 0:
-            out[i], out[i + 1], out[i + 2] = 0, 0, 255
+    out = bytearray(pixels[:len(pixels) - len(pixels) % n_channels])
+    # whole channels at once, as one long number each: a loop over the pixels held the window up for half a second
+    planes = [bytes(out[c::n_channels]) for c in range(3)]
+    n = len(planes[0])
+    full, none = bytes(255) + b"\xff", b"\xff" + bytes(255)      # 255 only where a value is 255, or 0
+    r, g, b = (int.from_bytes(p, "little") for p in planes)
+    high = low = None
+    for p in planes:
+        h, z = int.from_bytes(p.translate(full), "little"), int.from_bytes(p.translate(none), "little")
+        high = h if high is None else high | h
+        low = z if low is None else low & z
+    keep = int.from_bytes(b"\xff" * n, "little") ^ (high | low)
+    for c, v in enumerate((r & keep | high, g & keep, b & keep | low)):
+        out[c::n_channels] = v.to_bytes(n, "little")
     return bytes(out)
 
 

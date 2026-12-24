@@ -32,8 +32,19 @@ def matching(presets, query=""):
     return [p for p in presets if not q or q in p.title.lower() or q in p.group.lower()]
 
 
+def is_camera(heading):
+    """The styles that copy a camera maker's look: hundreds, so a list folds them away."""
+    return heading.lower().startswith("camera styles")
+
+
+def heading_for(group):
+    """A built-in group's name as shown: "examples / spot color" is "Spot color"."""
+    name = group.split(" / ", 1)[1] if group.startswith("examples / ") else group
+    return name[:1].upper() + name[1:] if name else "Built in"
+
+
 def sections(presets, query=""):
-    """[(heading, [Preset])]: the user's own first, then built-ins by group."""
+    """[(heading, [Preset])]: the user's own first, then built-ins by group, the camera styles last."""
     shown = matching(presets, query)
     out = []
     mine = [p for p in shown if not p.built_in]
@@ -44,8 +55,8 @@ def sections(presets, query=""):
         if p.built_in:
             groups.setdefault(p.group, []).append(p)
     limit = BUILT_IN_SHOWN if not query.strip() else 400
-    for g in sorted(groups):
-        out.append((g or "Built in", groups[g][:limit]))
+    for g in sorted(groups, key=lambda g: (is_camera(g), g)):
+        out.append((heading_for(g), groups[g][:limit]))
     return out
 
 
