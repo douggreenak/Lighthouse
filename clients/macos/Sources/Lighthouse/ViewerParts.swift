@@ -315,6 +315,12 @@ struct MaskOverlay: View {
                 }
                 .coordinateSpace(name: "mask")
             }
+            if model.pickRange != nil, rect.width > 0 {
+                Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .onTapGesture(coordinateSpace: .local) { p in model.pickedRange(Double(p.x / rect.width), Double(p.y / rect.height)) }
+                    .accessibilityLabel("Click a spot on the photo")
+            }
         }
     }
 

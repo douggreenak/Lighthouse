@@ -466,6 +466,10 @@ struct LocalCard: View {
     @ViewBuilder
     private func rangeRows(_ get: @escaping (LocalAdjustment) -> LocalAdjustment.RangeSpec,
                            _ set: @escaping (inout LocalAdjustment, LocalAdjustment.RangeSpec) -> Void) -> some View {
+        Button("Pick from the photo") {
+            model.status = "Click a spot on the photo"
+            model.pickRange = { r, g, b in model.editLocal(k) { set(&$0, get($0).around(r, g, b)) } }
+        }.buttonStyle(.borderless).font(.callout).help("Then click a spot on the photo to take its range")
         if let a, get(a).type == .color {
             rangeRow("Hue (0 red, 120 green, 240 blue)", \.hue, 0...360, unit: "°", get, set)
             rangeRow("Hue width", \.width, 5...180, unit: "°", get, set)

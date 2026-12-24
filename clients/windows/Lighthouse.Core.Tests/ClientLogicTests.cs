@@ -1127,4 +1127,13 @@ public class BrushRasterTests
         Assert.Equal(2, counts[4]);      // the top is not listed: the first stands for the stack
         Assert.Equal(4, Stacks.Collapse(listed, new HashSet<int> { 2 }).Shown.Count);
     }
+
+    [Fact]
+    public void ARangePickedFromThePhotoTakesItsBrightnessOrHue()
+    {
+        var light = LocalAdjustment.RangeSpec.New("luminance").Around(128, 128, 128);
+        Assert.Equal((0.35, 0.65), (light.Low, light.High));
+        Assert.Equal(240, LocalAdjustment.RangeSpec.New("color").Around(10, 10, 200).Hue);
+        Assert.Equal(215, LocalAdjustment.RangeSpec.New("color").Around(90, 90, 90).Hue);
+    }
 }

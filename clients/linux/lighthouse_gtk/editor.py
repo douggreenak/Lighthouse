@@ -283,6 +283,7 @@ class EditorPage(Gtk.Box):
                                      self._brush_resized)
         self._mattes = {}
         self.mask_view.matte = self._matte_picture
+        self._range_pick = None
         overlay.add_overlay(self.mask_view)
         overlay.add_controller(self.mask_view.gesture)
         overlay.add_controller(self.mask_view.motion)
@@ -360,6 +361,7 @@ class EditorPage(Gtk.Box):
         self.curve_panel = CurvePanel(self._curve_changed)
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
+        self.local_panel.pick_color = self._pick_color
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start)
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: self.mask_btn.set_active(True)
@@ -1380,14 +1382,42 @@ class EditorPage(Gtk.Box):
             self.status.set_text("Click something in the photo that should be grey or white")
 
     def _wb_click(self, gesture, _n, x, y):
-        if not self.wb_btn.get_active():
+        if not (self.wb_btn.get_active() or self._range_pick):
             return
         rx, ry, rw, rh = self.mask_view._rect()
         ok, point = self._overlay_box.compute_point(self.mask_view, Graphene.Point().init(x, y))
         if not ok or rw <= 0 or rh <= 0 or not (rx <= point.x <= rx + rw and ry <= point.y <= ry + rh):
             return
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        if self._range_pick:
+            self._picked_color((point.x - rx) / rw, (point.y - ry) / rh)
+            return
         self.pick_white_balance((point.x - rx) / rw, (point.y - ry) / rh)
+
+    def _pick_color(self, done):
+        """The next click on the photo hands the color there to `done(r, g, b)`."""
+        self.wb_btn.set_active(False)
+        self._range_pick = done
+        self.picture.set_cursor_from_name("crosshair")
+        self.status.set_text("Click a spot on the photo")
+
+    def _picked_color(self, fx, fy):
+        done, self._range_pick = self._range_pick, None
+        self.picture.set_cursor_from_name(None)
+        self.status.set_text("")
+        if self._last_png is None:
+            return
+        loader = GdkPixbuf.PixbufLoader()      # the preview is a JPEG, or a PNG while clipping is shown
+        loader.write(self._last_png)
+        loader.close()
+        shot = loader.get_pixbuf()
+        data, stride, step = shot.get_pixels(), shot.get_rowstride(), shot.get_n_channels()
+        w, h = shot.get_width(), shot.get_height()
+        # the average of a few pixels, so one speck of noise does not decide
+        spot = [y * stride + x * step for x in range(max(int(fx * w) - 1, 0), min(int(fx * w) + 2, w))
+                for y in range(max(int(fy * h) - 1, 0), min(int(fy * h) + 2, h))]
+        r, g, b = (sum(data[at + c] for at in spot) / len(spot) / 255 for c in range(3))
+        done(r, g, b)
 
     def _wb_presets(self):
         """A menu of light sources; choosing one sets Temp and Tint for it."""

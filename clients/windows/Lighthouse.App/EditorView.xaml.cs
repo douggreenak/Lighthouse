@@ -622,6 +622,23 @@ public sealed partial class EditorView : UserControl
 
     // -- select subject -----------------------------------------------------
     private bool _pickingSubject;
+    private Action<byte, byte, byte>? _pickRange;      // the next click on the photo gives a range its color
+
+    private async Task PickRange(double fx, double fy)
+    {
+        var take = _pickRange;
+        _pickRange = null;
+        if (take is null || await PhotoPixelsAsync(640) is not { } px) return;
+        int x = Math.Clamp((int)(fx * px.Width), 1, px.Width - 2), y = Math.Clamp((int)(fy * px.Height), 1, px.Height - 2);
+        var sum = new int[3];
+        for (var dy = -1; dy <= 1; dy++)
+            for (var dx = -1; dx <= 1; dx++)
+                for (var c = 0; c < 3; c++) sum[c] += px.Rgb[3 * ((y + dy) * px.Width + x + dx) + c];
+        take((byte)(sum[0] / 9), (byte)(sum[1] / 9), (byte)(sum[2] / 9));
+        StatusText.Text = "";
+        _session.LocalsChanged();
+        RebuildLocals();
+    }
     private bool _subjectBusy;
     // "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
     private string _subjectMode = "subject";
@@ -924,6 +941,14 @@ public sealed partial class EditorView : UserControl
     private void RangeRows(StackPanel card, LocalAdjustment a, Func<LocalAdjustment.RangeSpec> get, Action<LocalAdjustment.RangeSpec> set)
     {
         var now = get();
+        var pick = new Button { Content = "Pick from the photo" };
+        ToolTipService.SetToolTip(pick, "Then click a spot on the photo to take its " + (now.Type == "color" ? "color" : "brightness"));
+        pick.Click += (_, _) =>
+        {
+            _pickRange = (r, g, b) => set(get().Around(r, g, b));
+            StatusText.Text = "Click a spot on the photo";
+        };
+        card.Children.Add(pick);
         if (now.Type == "color")
         {
             card.Children.Add(LocalRow("Hue (0 red, 120 green, 240 blue)", 0, 360, 1, now.Hue, v => set(get() with { Hue = v }), 0, "\u00b0"));
@@ -1570,6 +1595,15 @@ public sealed partial class EditorView : UserControl
             if (q.X < rect.X || q.X > rect.X + rect.W || q.Y < rect.Y || q.Y > rect.Y + rect.H) return false;
             e.Handled = true;
             _ = PickSubject((q.X - rect.X) / rect.W, (q.Y - rect.Y) / rect.H);
+            return true;
+        }
+        if (_pickRange is not null && _pixelWidth > 0)
+        {
+            var q = e.GetCurrentPoint(Scroller).Position;
+            var rect = MaskRect();
+            if (q.X < rect.X || q.X > rect.X + rect.W || q.Y < rect.Y || q.Y > rect.Y + rect.H) return false;
+            e.Handled = true;
+            _ = PickRange((q.X - rect.X) / rect.W, (q.Y - rect.Y) / rect.H);
             return true;
         }
         if (ShownMask is not { } a) return false;

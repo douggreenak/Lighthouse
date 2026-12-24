@@ -3,6 +3,7 @@
 Each adjustment is its own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all
 sharing one mask. Free of GTK so it can be tested without a display. Coordinates are fractions of the image.
 """
+import colorsys
 from dataclasses import dataclass, field
 
 from .develop import ALL, EXTRA, FIXED, LOCAL_COMBINED, follow, neutral_values
@@ -214,6 +215,15 @@ class Eraser:
         return self.owner.erase
 
     kind = "brush"
+
+
+def range_around(shape, r, g, b):
+    """Center a luminance or color range on a color picked from the photo (0 to 1 each)."""
+    if shape["type"] == "luminance":
+        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        shape["range"] = [round(max(y - 0.15, 0), 2), round(min(y + 0.15, 1), 2)]
+    elif max(r, g, b) > min(r, g, b):      # gray has no hue to pick
+        shape["hue"] = round(colorsys.rgb_to_hsv(r, g, b)[0] * 360) % 360
 
 
 def stack(adjustments):

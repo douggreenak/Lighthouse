@@ -21,6 +21,19 @@ public sealed class LocalAdjustment
             else o["range"] = new JsonArray(Low, High);
             return o;
         }
+        /// <summary>The range around one color picked on the photo: its brightness, or its hue.</summary>
+        public RangeSpec Around(byte r, byte g, byte b)
+        {
+            if (Type != "color")
+            {
+                var y = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+                return this with { Low = Math.Round(Math.Max(y - 0.15, 0), 2), High = Math.Round(Math.Min(y + 0.15, 1), 2) };
+            }
+            double max = Math.Max(r, Math.Max(g, b)), span = max - Math.Min(r, Math.Min(g, b));
+            if (span == 0) return this;      // gray has no hue to pick
+            var sector = max == r ? (g - b) / span : max == g ? 2 + (b - r) / span : 4 + (r - g) / span;
+            return this with { Hue = Math.Round((sector * 60 + 360) % 360) };
+        }
         public static RangeSpec? From(JsonNode? s)
         {
             var type = s?["type"]?.GetValue<string>();

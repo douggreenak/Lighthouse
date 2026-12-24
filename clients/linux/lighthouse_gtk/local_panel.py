@@ -49,6 +49,7 @@ class LocalPanel(Gtk.Box):
         self.on_subject = subject
         self.selected = None             # the adjustment whose mask is drawn on the picture
         self.erasing = False             # the brush takes away from the selected drawn mask
+        self.pick_color = lambda done: None     # ask for a click on the photo: done(r, g, b)
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         add = Gtk.Box(spacing=8)
@@ -214,6 +215,16 @@ class LocalPanel(Gtk.Box):
                     shape[key][index] = v * scale
                 self.changed()
             return apply
+        pick = Gtk.Button(label="Pick from the photo", halign=Gtk.Align.START,
+                          tooltip_text="Then click a spot on the photo to take its "
+                                       + ("color" if shape["type"] == "color" else "brightness"))
+
+        def picked(r, g, b):
+            local.range_around(shape, r, g, b)
+            self.changed()
+            self._rebuild()
+        pick.connect("clicked", lambda _b: self.pick_color(picked))
+        inner.append(pick)
         if shape["type"] == "luminance":
             inner.append(_row("Darkest", 0, 100, 1, shape["range"][0] * 100, put("range", 0.01, 0), 0, "%"))
             inner.append(_row("Brightest", 0, 100, 1, shape["range"][1] * 100, put("range", 0.01, 1), 0, "%"))

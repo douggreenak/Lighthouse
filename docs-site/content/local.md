@@ -38,3 +38,6 @@ example only the bright clouds under a sky gradient. Tick **Leave that range out
 On a linear gradient, radial or outlined subject mask, choose **Erase with brush** and paint over what the mask should
 not reach. Red shows what is taken out; **Bring everything back** undoes all of it. A painted mask erases with Alt
 (Option on a Mac). A precise AI selection cannot be erased from; limit it to a range or invert it instead.
+
+For a luminance or color range, **Pick from the photo** and then click a spot: the range is set around its brightness
+or its color.

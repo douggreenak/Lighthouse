@@ -18,6 +18,21 @@ public struct LocalAdjustment: Identifiable, Equatable {
             type == .color ? ["type": "color", "hue": hue, "width": width, "feather": feather]
                            : ["type": "luminance", "range": [low, high], "feather": feather]
         }
+        /// The range around one color picked on the photo: its brightness, or its hue.
+        public func around(_ r: Double, _ g: Double, _ b: Double) -> RangeSpec {      // 0 to 1
+            var out = self
+            if type != .color {
+                let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                out.low = (max(y - 0.15, 0) * 100).rounded() / 100
+                out.high = (min(y + 0.15, 1) * 100).rounded() / 100
+                return out
+            }
+            let top = max(r, g, b), span = top - min(r, g, b)
+            if span == 0 { return out }      // gray has no hue to pick
+            let sector = top == r ? (g - b) / span : top == g ? 2 + (b - r) / span : 4 + (r - g) / span
+            out.hue = (sector * 60 + 360).truncatingRemainder(dividingBy: 360).rounded()
+            return out
+        }
         public init?(json s: [String: Any]) {
             guard let t = Kind(rawValue: s["type"] as? String ?? ""), t.isRange else { return nil }
             self.init(t)

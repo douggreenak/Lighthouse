@@ -562,6 +562,25 @@ final class EditorModel {
     }
     private var busyWithSubject = false
 
+    var pickRange: ((Double, Double, Double) -> Void)?     // the next click on the photo gives a range its color
+
+    /// The user clicked at (`fx`, `fy`) while picking a range: hand it the color there.
+    func pickedRange(_ fx: Double, _ fy: Double) {
+        let take = pickRange
+        pickRange = nil
+        status = ""
+        guard let take, let data = lastData, let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let whole = CGImageSourceCreateImageAtIndex(src, 0, nil),
+              let spot = whole.cropping(to: CGRect(x: Int(fx * Double(whole.width)) - 1, y: Int(fy * Double(whole.height)) - 1, width: 3, height: 3)),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.interpolationQuality = .medium
+        ctx.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))     // the average of the spot
+        guard let p = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        take(Double(p[0]) / 255, Double(p[1]) / 255, Double(p[2]) / 255)
+    }
+
     func downloadSubjectModel() {
         guard let id = subjectOffer else { return }
         subjectOffer = nil
