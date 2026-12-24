@@ -60,7 +60,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
 | AI Denoise, Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
 | Histogram and clipping | Yes |  |
-| Navigator, color readout, grid overlay | No | [#64](https://github.com/douggreenak/Lighthouse/issues/64) |
+| Navigator, color readout under the pointer, loupe grid | Not planned: rarely used (the crop tool has its own grids) |  |
 
 ## Output
 
@@ -69,7 +69,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Export JPEG, TIFF, PNG and more, resize | Yes (JPEG, PNG, TIFF, WebP, JPEG XL) |  |
 | Export presets, watermark, naming, output sharpening | Partly: saved presets, naming, text watermark, sharpening; no image watermark | [#71](https://github.com/douggreenak/Lighthouse/issues/71) |
 | Metadata choices on export | Yes: remove the location, or all information. Emailing from the app was left out |  |
-| HDR and panorama merge | Partly: no 32-bit DNG result, projections or HDR panorama | [#66](https://github.com/douggreenak/Lighthouse/issues/66) |
+| HDR and panorama merge | Yes. Projection choices, boundary warp and a 32-bit DNG result were left out |  |
 | Print | Partly: one photo, no layout templates | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Slideshow | Partly: no templates or video export | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Web galleries | No | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
