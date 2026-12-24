@@ -246,6 +246,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "kelvin": { "type": "number", "description": "instead of x and y: a preset light color temperature, 0 for as shot" },
+        "tint": { "type": "integer", "description": "with kelvin: the preset's tint" },
         "imgid": {
           "type": "integer"
         },
@@ -262,11 +264,7 @@
           }
         }
       },
-      "required": [
-        "imgid",
-        "x",
-        "y"
-      ]
+      "required": ["imgid"]
     }
   },
   {

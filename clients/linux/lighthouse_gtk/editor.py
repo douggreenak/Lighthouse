@@ -21,7 +21,7 @@ from .crop_overlay import CropOverlay  # noqa: E402
 gi.require_version("Graphene", "1.0")
 from gi.repository import Graphene  # noqa: E402
 
-from .develop import (COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
+from .develop import (WB_PRESETS, COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, values_from_history)
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
@@ -446,6 +446,8 @@ class EditorPage(Gtk.Box):
             if group.title:
                 inner.append(Gtk.Label(label=group.title, xalign=0,
                                        css_classes=["heading", "dim-label"]))
+            if group.title == "White balance":
+                inner.append(self._wb_presets())
             for s in group.sliders:
                 row = self._slider_row(s)          # a partner's is made and not shown: it is set like any other
                 if s.key not in HIDDEN:
@@ -1319,6 +1321,23 @@ class EditorPage(Gtk.Box):
             return
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         self.pick_white_balance((point.x - rx) / rw, (point.y - ry) / rh)
+
+    def _wb_presets(self):
+        """A menu of light sources; choosing one sets Temp and Tint for it."""
+        drop = Gtk.DropDown.new_from_strings(["Preset\u2026"] + [p[0] for p in WB_PRESETS])
+        drop.update_property([Gtk.AccessibleProperty.LABEL], ["White balance preset"])
+
+        def chosen(d, _p):
+            i = d.get_selected()
+            if i == 0:
+                return
+            d.set_selected(0)          # the sliders say where things stand; the menu only sets them
+            _name, kelvin, tint = WB_PRESETS[i - 1]
+            fut = self.window.busy_for(self.engine.call("pick_white_balance", imgid=self.photo.imgid,
+                                                        kelvin=kelvin, tint=tint))
+            fut.add_done_callback(lambda f: GLib.idle_add(self._wb_done, f))
+        drop.connect("notify::selected", chosen)
+        return drop
 
     def pick_white_balance(self, x, y):
         """Set Temp and Tint so that the point at these fractions of the picture comes out grey."""

@@ -409,9 +409,18 @@ final class EditorModel {
     func pickWhiteBalance(_ x: Double, _ y: Double) async {
         pickingWhite = false
         let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        await applyWhiteBalance(["imgid": photo.id, "x": x, "y": y, "stack": stack])
+    }
+
+    /// Set Temp and Tint for a light of this color temperature; 0 is the picture as shot.
+    func whiteBalancePreset(_ kelvin: Int, _ tint: Int) async {
+        await applyWhiteBalance(["imgid": photo.id, "kelvin": kelvin, "tint": tint])
+    }
+
+    private func applyWhiteBalance(_ args: [String: Any]) async {
         working += 1
         defer { working -= 1 }
-        guard let r = try? await engine.call("pick_white_balance", ["imgid": photo.id, "x": x, "y": y, "stack": stack]) else {
+        guard let r = try? await engine.call("pick_white_balance", args) else {
             status = "Could not read the white balance there"
             return
         }

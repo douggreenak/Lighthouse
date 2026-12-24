@@ -119,9 +119,11 @@ The white balance that turns one point of a photo grey (an eyedropper): returns 
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `kelvin` | number | no | instead of x and y: a preset light color temperature, 0 for as shot |
+| `tint` | integer | no | with kelvin: the preset's tint |
 | `imgid` | integer | yes |  |
-| `x` | number | yes |  |
-| `y` | number | yes |  |
+| `x` | number | no |  |
+| `y` | number | no |  |
 | `stack` | array of object | no |  |
 
 ### `preview`

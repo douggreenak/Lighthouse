@@ -284,6 +284,24 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- panel ----------------------------------------------------------
+    /// <summary>A menu of light sources; choosing one sets Temp and Tint for it.</summary>
+    private ComboBox WhiteBalancePresets()
+    {
+        (string Name, int Kelvin, int Tint)[] presets = [("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0),
+            ("Shade", 7500, 0), ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0)];
+        var box = new ComboBox { PlaceholderText = "Preset\u2026", ItemsSource = presets.Select(p => p.Name).ToList(),
+                                 HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "White balance preset");
+        box.SelectionChanged += async (_, _) =>
+        {
+            if (box.SelectedIndex < 0 || _session is null) return;
+            var chosen = presets[box.SelectedIndex];
+            box.SelectedIndex = -1;      // the sliders say where things stand; the menu only sets them
+            await _session.WhiteBalancePresetAsync(chosen.Kelvin, chosen.Tint);
+        };
+        return box;
+    }
+
     /// <summary>The develop panel that starts open (the screenshot options pick another).</summary>
     public static string InitialSection { get; set; } = "basic";
 
@@ -300,6 +318,7 @@ public sealed partial class EditorView : UserControl
                         Text = group.Title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                     });
+                if (group.Title == "White balance") inner.Children.Add(WhiteBalancePresets());
                 foreach (var p in group.Params)
                 {
                     var control = SliderRow(p);         // a partner's is made and not shown: it is set like any other

@@ -29,7 +29,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Lightroom Classic feature | In Lighthouse | Issue |
 |---|---|---|
 | Temp, Tint, eyedropper | Yes |  |
-| White balance presets | No | [#196](https://github.com/douggreenak/Lighthouse/issues/196) |
+| White balance presets | Yes | [#196](https://github.com/douggreenak/Lighthouse/issues/196) |
 | Exposure, contrast, highlights, shadows, whites, blacks | Yes (highlights with whites, shadows with blacks, on one slider each) |  |
 | Texture, clarity, dehaze, vibrance, saturation | Yes |  |
 | Auto tone | Yes |  |
@@ -72,7 +72,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Print | Partly: one photo, no layout templates | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Slideshow | Partly: no templates or video export | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Web galleries | No | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
-| Book, publish services | No | [#203](https://github.com/douggreenak/Lighthouse/issues/203) |
+| Book, publish services | Not planned: rarely used |  |
+| Quick Develop panel, Painter tool, plug-ins | Not planned: rarely used, or one control already does it |  |
 | Map | Partly: place photos; no track log sync | [#201](https://github.com/douggreenak/Lighthouse/issues/201) |
 
 ## Workspace

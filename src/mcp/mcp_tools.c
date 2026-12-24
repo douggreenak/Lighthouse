@@ -362,6 +362,13 @@ static JsonNode *_json_text_or_err(char *json, char *err);
 static JsonNode *_tool_pick_white_balance(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
+  if(imgid > 0 && args && json_object_has_member(args, "kelvin"))
+  {
+    char *why = NULL;
+    char *json = dt_bridge_white_balance_preset_json(imgid, json_object_get_double_member(args, "kelvin"),
+                                                     _arg_int(args, "tint", 0), &why);
+    return _json_text_or_err(json, why);
+  }
   if(imgid <= 0 || !args || !json_object_has_member(args, "x") || !json_object_has_member(args, "y"))
     return _text_result("pick_white_balance: imgid, x and y are required", TRUE);
   const double x = json_object_get_double_member(args, "x"), y = json_object_get_double_member(args, "y");

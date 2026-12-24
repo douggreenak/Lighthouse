@@ -95,6 +95,8 @@ void dt_bridge_preview_set_jpeg_quality(int q);
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);
 
+/** slider values for a light of `kelvin` (0: as shot) on this photo */
+char *dt_bridge_white_balance_preset_json(int imgid, double kelvin, double tint, char **err);
 /** the white balance that turns the point (x, y) of the preview, as fractions of its width and height, grey:
     {"rel_temperature":K,"rel_tint":t}, the values of the clients' two sliders. `stack` is the edit as it is
     shown; nothing is saved. NULL with `err` set for a point too dark or blown out to tell */

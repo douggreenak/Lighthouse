@@ -163,6 +163,14 @@ struct SectionView: View {
                             Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         if group.title == "Crop" { CropControls(model: model) }
+                        if group.title == "White balance" {
+                            Menu("Preset…") {
+                                ForEach([("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0), ("Shade", 7500, 0),
+                                         ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0)], id: \.0) { name, kelvin, tint in
+                                    Button(name) { Task { await model.whiteBalancePreset(kelvin, tint) } }
+                                }
+                            }.accessibilityLabel("White balance preset")
+                        }
                         ForEach(group.params.filter { !Develop.hidden.contains($0.key) }) { DevSlider(param: $0, model: model) }
                     }
                 }

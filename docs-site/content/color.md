@@ -20,3 +20,8 @@ In the **Effects** panel: a hue and saturation for shadows and highlights, with 
 
 In the **Effects** section, the **Calibration** sliders shift the hue and strength of the camera's red, green and blue
 primaries. They change every color built from that primary, which is useful for a whole-picture color look.
+
+## White balance presets
+
+Above **Temp** and **Tint**, choose **Preset** to set them for a kind of light: As shot, Daylight, Cloudy, Shade,
+Tungsten, Fluorescent or Flash.

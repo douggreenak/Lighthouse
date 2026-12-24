@@ -206,6 +206,10 @@ FIXED = {"channelmixerrgb": {"illuminant": "DT_ILLUMINANT_D"}}
 # neighbours: a narrower one keeps "Blacks" to the blacks.
 EXTRA = {"vignette": {"saturation": 0.0}, "toneequal": {"smoothing": 0.6}}
 
+# white balance presets: (name, color temperature of the light, tint); 0 is the picture as shot
+WB_PRESETS = (("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0), ("Shade", 7500, 0),
+              ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0))
+
 ALL = tuple(s for sec in SECTIONS for s in sec.sliders)
 
 # Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like the Temp

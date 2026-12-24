@@ -6204,6 +6204,24 @@ char *dt_bridge_pick_white_balance_json(int imgid, double x, double y, void *sta
                          (int)(round(1e6 / (base + best[0]) / 50.0) * 50.0), (int)round(best[1]));
 }
 
+// a white balance preset (a light's color temperature) as the slider values that give it on this photo
+char *dt_bridge_white_balance_preset_json(int imgid, double kelvin, double tint, char **err)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img)
+  {
+    _seterr(err, "pick_white_balance: no image %d", imgid);
+    return NULL;
+  }
+  const float as_shot = _as_shot_cct(img);
+  dt_image_cache_read_release(img);
+  // 0 asks for the picture as shot
+  double rel = REL_TEMPERATURE_NEUTRAL;
+  if(kelvin > 0.0) rel = _abs_to_rel_temperature(CLAMP(kelvin, 2000.0, 25000.0), as_shot);
+  return g_strdup_printf("{\"rel_temperature\":%d,\"rel_tint\":%d}", (int)(round(CLAMP(rel, 2000.0, 11000.0) / 50.0) * 50.0),
+                         (int)round(kelvin > 0.0 ? CLAMP(tint, -TINT_LIMIT, TINT_LIMIT) : 0.0));
+}
+
 // the new file name of a photo, without its folder; NULL when the pattern leaves nothing usable
 static gchar *_renamed(const char *pattern, const dt_imgid_t id, const int seq)
 {
