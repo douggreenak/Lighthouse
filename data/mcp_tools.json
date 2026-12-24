@@ -667,6 +667,25 @@
     }
   },
   {
+    "name": "change_tag",
+    "description": "Rename a keyword or collection, with everything below it in its hierarchy; a name already in use merges the two. Without `to`, delete it from the library (the photos stay).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string",
+          "description": "the new name; leave out to delete"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
     "name": "tag_images",
     "description": "Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.",
     "inputSchema": {

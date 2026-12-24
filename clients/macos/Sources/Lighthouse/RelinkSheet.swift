@@ -96,6 +96,43 @@ extension LibraryModel {
         if gone.isEmpty { message = "No photos are missing" } else { relinkRolls = gone }
     }
 
+    /// Rename a keyword or collection; a name already in use joins the two.
+    func renameTag(_ tag: String) {
+        // a collection is renamed without the prefix that marks it as one
+        let prefix = tag.hasPrefix(LibraryModel.collectionPrefix) ? LibraryModel.collectionPrefix : ""
+        let alert = NSAlert()
+        alert.messageText = "Rename"
+        alert.informativeText = "A name already in use joins the two together."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.stringValue = String(tag.dropFirst(prefix.count))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let typed = field.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "| "))
+        if !typed.isEmpty, prefix + typed != tag { changeTag(tag, to: prefix + typed) }
+    }
+
+    func deleteTag(_ tag: String) {
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(tag.replacingOccurrences(of: LibraryModel.collectionPrefix, with: ""))”?"
+        alert.informativeText = "It is taken off every photo, with anything filed under it. The photos stay."
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn { changeTag(tag, to: nil) }
+    }
+
+    private func changeTag(_ tag: String, to: String?) {
+        guard let engine else { return }
+        var args: [String: Any] = ["name": tag]
+        if let to { args["to"] = to }
+        Task {
+            if let r = try? await engine.call("change_tag", args), r.isError { message = r.text }
+            if selectedTag == tag { selectedTag = nil }
+            await reload()
+        }
+    }
+
     /// Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched).
     func renameRoll(_ roll: FilmRoll) {
         let alert = NSAlert()

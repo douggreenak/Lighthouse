@@ -2105,6 +2105,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 row = Adw.ActionRow(title=GLib.markup_escape_text(t["name"].replace("|", " \u203a ")))
                 row.add_suffix(Gtk.Label(label=str(t["count"]), css_classes=["dim-label"]))
                 row.roll, row.tag, row.view = None, t["name"], None
+                click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+                click.connect("pressed", lambda g, _n, x, y, row=row: self._tag_menu(row, x, y))
+                row.add_controller(click)
                 self.roll_list.append(row)
         self.roll_list.select_row(self.roll_list.get_row_at_index(0))
         relink.check_and_ask(self, self.rolls)
@@ -2153,6 +2156,56 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             box.append(b)
         pop.set_child(box)
         pop.popup()
+
+    def _tag_menu(self, row, x, y):
+        """Rename or delete a keyword or collection from its sidebar row."""
+        pop = Gtk.Popover(has_arrow=False)
+        pop.set_parent(row)
+        pop.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4, margin_start=4, margin_end=4)
+        for label, fn in (("Rename…", self.ask_rename_tag), ("Delete…", self.ask_delete_tag)):
+            b = Gtk.Button(label=label, css_classes=["flat"])
+            b.connect("clicked", lambda _b, fn=fn: (pop.popdown(), fn(row.tag)))
+            box.append(b)
+        pop.set_child(box)
+        pop.popup()
+
+    def change_tag(self, **args):
+        fut = self.engine.call("change_tag", **args)
+
+        def done(f):
+            res = f.result()
+            if res.is_error:
+                GLib.idle_add(self.toast, res.text)
+            GLib.idle_add(self.refresh)
+            GLib.idle_add(self.reload)
+        fut.add_done_callback(done)
+
+    def ask_rename_tag(self, tag):
+        # a collection is renamed without the prefix that marks it as one
+        prefix = albums.PREFIX if tag.startswith(albums.PREFIX) else ""
+        entry = Gtk.Entry(text=tag[len(prefix):], activates_default=True, width_chars=32)
+        dlg = Adw.AlertDialog(heading="Rename", body="A name already in use joins the two together.", extra_child=entry)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("rename", "Rename")
+        dlg.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("rename")
+
+        def answered(_d, r):
+            new = entry.get_text().strip().strip("|")
+            if r == "rename" and new and prefix + new != tag:
+                self.change_tag(name=tag, to=prefix + new)
+        dlg.connect("response", answered)
+        dlg.present(self)
+
+    def ask_delete_tag(self, tag):
+        dlg = Adw.AlertDialog(heading="Delete “%s”?" % tag.removeprefix(albums.PREFIX).replace("|", " › "),
+                              body="It is taken off every photo, with anything filed under it. The photos stay.")
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("delete", "Delete")
+        dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.connect("response", lambda _d, r: r == "delete" and self.change_tag(name=tag))
+        dlg.present(self)
 
     def rename_roll(self, rd):
         """Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched)."""

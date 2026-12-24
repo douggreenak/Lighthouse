@@ -280,6 +280,15 @@ The tags (keywords) in the library with how many photos carry each. A hierarchy 
 
 No arguments.
 
+### `change_tag`
+
+Rename a keyword or collection, with everything below it in its hierarchy; a name already in use merges the two. Without `to`, delete it from the library (the photos stay).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `to` | string | no | the new name; leave out to delete |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

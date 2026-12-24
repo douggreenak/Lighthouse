@@ -278,11 +278,13 @@ public sealed partial class MainWindow : Window
             foreach (var t in tags)
             {
                 var name = t!["name"]!.GetValue<string>();
-                Nav.MenuItems.Add(new NavigationViewItem
+                var item = new NavigationViewItem
                 {
                     Content = name.Replace("|", " \u203A "), Tag = name, Icon = new SymbolIcon(Symbol.Tag),
                     InfoBadge = new InfoBadge { Value = t["count"]!.GetValue<int>() },
-                });
+                };
+                if (!name.StartsWith("Lighthouse|", StringComparison.Ordinal)) AttachTagMenu(item, name);
+                Nav.MenuItems.Add(item);
             }
         }
         var same = keepPlace ? Nav.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(i => Equals(i.Tag, here)) : null;
@@ -291,6 +293,49 @@ public sealed partial class MainWindow : Window
         Nav.SelectedItem = same;
         _rebuildingNav = false;
         await LoadPhotosAsync();
+    }
+
+    /// <summary>Rename or delete a keyword or collection from its sidebar row.</summary>
+    private void AttachTagMenu(NavigationViewItem item, string tag)
+    {
+        var menu = new MenuFlyout();
+        var rename = new MenuFlyoutItem { Text = "Rename…" };
+        rename.Click += async (_, _) =>
+        {
+            // a collection is renamed without the prefix that marks it as one
+            var prefix = tag.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? CollectionPrefix : "";
+            var typed = (await AskTextAsync("Rename", "A name already in use joins the two together.", tag[prefix.Length..], "Rename"))?.Trim().Trim('|');
+            if (!string.IsNullOrEmpty(typed) && prefix + typed != tag) await ChangeTagAsync(tag, prefix + typed);
+        };
+        var delete = new MenuFlyoutItem { Text = "Delete…" };
+        delete.Click += async (_, _) =>
+        {
+            var ask = new ContentDialog
+            {
+                Title = $"Delete “{tag.Replace(CollectionPrefix, "").Replace("|", " \u203A ")}”?",
+                Content = "It is taken off every photo, with anything filed under it. The photos stay.",
+                PrimaryButtonText = "Delete", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot,
+            };
+            if (await ask.ShowAsync() == ContentDialogResult.Primary) await ChangeTagAsync(tag, null);
+        };
+        menu.Items.Add(rename);
+        menu.Items.Add(delete);
+        item.ContextFlyout = menu;
+    }
+
+    private async Task ChangeTagAsync(string tag, string? to)
+    {
+        if (_engine is null) return;
+        var args = new JsonObject { ["name"] = tag };
+        if (to is not null) args["to"] = to;
+        try
+        {
+            var r = await _engine.CallAsync("change_tag", args);
+            if (r.IsError) ShowToast(r.Text, InfoBarSeverity.Error);
+            if (_tag == tag) _tag = null;
+            await RefreshAsync();
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
     }
 
     private static NavigationViewItem RollItem(string name, int? roll, int count) => new()

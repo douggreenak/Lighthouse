@@ -167,6 +167,10 @@ struct ContentView: View {
                 Section("Collections and keywords") {
                     ForEach(library.tags) { t in
                         Label(t.title, systemImage: "tag").badge(t.count).tag(SidebarItem.tag(t.name))
+                            .contextMenu {
+                                Button("Rename…") { library.renameTag(t.name) }
+                                Button("Delete…") { library.deleteTag(t.name) }
+                            }
                     }
                 }
             }

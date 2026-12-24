@@ -157,6 +157,8 @@ char *dt_bridge_get_merge_json(int imgid, char **err);
 char *dt_bridge_remerge_json(int imgid, void *settings_jsonobject, int hide_sources, char **err);
 /** the project's own tables (made when first needed) and its folder for merged pictures */
 void dt_bridge_lh_tables(void);
+/** Rename a keyword or collection and everything below it (merging into one that exists), or delete it (`to` NULL). */
+char *dt_bridge_change_tag_json(const char *name, const char *to, char **err);
 /** Stack photos under the first one, take stacks apart, or stack those taken within `burst_seconds` of each other. */
 char *dt_bridge_stack_images_json(void *ids_jsonarray, gboolean remove, double burst_seconds, char **err);
 char *dt_bridge_merged_dir(void);

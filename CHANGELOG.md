@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.70
+
+- Keywords and collections: right-click one in the sidebar to rename or delete it.
+
 ## 1.0.69
 
 - Color mixer: Pick a color on the photo shows only that color's sliders.

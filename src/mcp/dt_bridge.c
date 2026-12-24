@@ -4703,6 +4703,73 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
   return g_strdup_printf("{\"changed\":%d}", changed);
 }
 
+char *dt_bridge_change_tag_json(const char *name, const char *to, char **err)
+{
+  if(_read_only) { _seterr(err, "server is --read-only: cannot change keywords"); return NULL; }
+  if(!name || !*name || g_str_has_prefix(name, "darktable|") || g_str_has_prefix(name, "Lighthouse|")
+     || (to && (g_str_has_prefix(to, "darktable|") || g_str_has_prefix(to, "Lighthouse|"))))
+  {
+    _seterr(err, "change_tag: 'name' must be a keyword or collection of yours");
+    return NULL;
+  }
+  // the tag and everything below it in its hierarchy
+  GList *ids = NULL, *names = NULL, *images = NULL;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT id, name FROM data.tags WHERE name = ?1 OR substr(name, 1, length(?1) + 1) = ?1 || '|'",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, name, -1, SQLITE_TRANSIENT);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    ids = g_list_append(ids, GINT_TO_POINTER(sqlite3_column_int(stmt, 0)));
+    names = g_list_append(names, g_strdup((const char *)sqlite3_column_text(stmt, 1)));
+  }
+  sqlite3_finalize(stmt);
+  if(!ids) { _seterr(err, "change_tag: there is no such keyword"); return NULL; }
+
+  int n = 0;
+  for(GList *t = ids, *u = names; t; t = g_list_next(t), u = g_list_next(u))
+  {
+    const guint tagid = GPOINTER_TO_INT(t->data);
+    GList *tagged = NULL;
+    DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                                "SELECT imgid FROM main.tagged_images WHERE tagid = ?1", -1, &stmt, NULL);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, tagid);
+    while(sqlite3_step(stmt) == SQLITE_ROW) tagged = g_list_prepend(tagged, GINT_TO_POINTER(sqlite3_column_int(stmt, 0)));
+    sqlite3_finalize(stmt);
+
+    if(to && *to)
+    {
+      gchar *renamed = g_strconcat(to, (const char *)u->data + strlen(name), NULL);
+      guint other = 0;
+      if(!dt_tag_exists(renamed, &other))
+        dt_tag_rename(tagid, renamed);
+      else if(other != tagid)
+      {
+        // the new name is taken: the two become one
+        for(GList *l = tagged; l; l = g_list_next(l))
+          if(!dt_is_tag_attached(other, GPOINTER_TO_INT(l->data)))
+            dt_tag_attach(other, GPOINTER_TO_INT(l->data), FALSE, FALSE);
+        dt_tag_remove(tagid, TRUE);
+      }
+      g_free(renamed);
+    }
+    else
+      dt_tag_remove(tagid, TRUE);
+    images = g_list_concat(images, tagged);
+    n++;
+  }
+  // the sidecars carry keywords; write each photo's once
+  GHashTable *done = g_hash_table_new(NULL, NULL);
+  for(const GList *l = images; l; l = g_list_next(l))
+    if(g_hash_table_add(done, l->data)) dt_image_write_sidecar_file(GPOINTER_TO_INT(l->data));
+  g_hash_table_destroy(done);
+  g_list_free(images);
+  g_list_free(ids);
+  g_list_free_full(names, g_free);
+  return g_strdup_printf("{\"changed\":%d}", n);
+}
+
 // the descriptive fields a photographer types, and the names the tools give them
 static const struct { const char *name, *key; } _info_fields[] = {
   { "title", "Xmp.dc.title" }, { "caption", "Xmp.dc.description" },
