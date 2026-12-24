@@ -386,6 +386,14 @@ public sealed class EditorSession
         catch (EngineException e) { Status?.Invoke(e.Message); }
     }
 
+    /// <summary>The turn that levels the picture from its own lines, or null when it has no clear ones.</summary>
+    public async Task<double?> DetectLevelAsync()
+    {
+        var r = await _engine.CallAsync("detect_level", new JsonObject { ["imgid"] = ImgId, ["stack"] = FullStack() });
+        if (r.IsError || r.Json?["found"]?.GetValue<bool>() != true) return null;
+        return r.Json["tilt"]!.GetValue<double>();
+    }
+
     public void ApplyValues(IReadOnlyDictionary<string, double> values)
     {
         Checkpoint();

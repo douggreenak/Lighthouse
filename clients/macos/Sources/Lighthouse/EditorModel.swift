@@ -816,6 +816,20 @@ final class EditorModel {
         set("ashift.rotation", to: min(max((values["ashift.rotation"] ?? 0) + turn, -45), 45))
     }
 
+    /// Straighten from the picture's own lines.
+    func autoLevel() async {
+        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        let id = photo.id
+        guard let r = try? await engine.call("detect_level", ["imgid": id, "stack": stack]), photo.id == id, cropping else { return }
+        if !r.isError, let found = (try? r.decodeJSON()) as? [String: Any], found["found"] as? Bool == true,
+           let tilt = (found["tilt"] as? NSNumber)?.doubleValue {
+            status = ""
+            level(by: tilt)
+        } else {
+            status = r.isError ? r.text : "No clear horizon or upright line; use Level and draw one"
+        }
+    }
+
     var cropping = false {
         didSet {
             guard cropping != oldValue else { return }

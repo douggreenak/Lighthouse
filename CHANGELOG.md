@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.70
 
+- Crop: Auto level straightens a tilted horizon or upright in one click.
 - Keywords and collections: right-click one in the sidebar to rename or delete it.
 
 ## 1.0.69

@@ -3426,8 +3426,96 @@ static void _dust_view(cairo_surface_t *surf)
   cairo_surface_mark_dirty(surf);
 }
 
+// measure the next preview's tilt in place of encoding it
+static gboolean _preview_level = FALSE;
+static double _preview_tilt = NAN;
+
+#define LEVEL_SPAN 10.0      // degrees either way that count as meant to be level or upright
+#define LEVEL_BINS 201       // one per tenth of a degree
+
+// how far the picture's near-level and near-upright edges are turned, in degrees (positive: the right end of a level
+// line sits lower), or NAN when too few edges agree to say
+static double _tilt_of(cairo_surface_t *surf)
+{
+  cairo_surface_flush(surf);
+  const uint8_t *data = cairo_image_surface_get_data(surf);
+  const int w = cairo_image_surface_get_width(surf), h = cairo_image_surface_get_height(surf);
+  const int stride = cairo_image_surface_get_stride(surf);
+  if(w < 16 || h < 16) return NAN;
+  float *gray = g_try_new(float, (size_t)w * h), *soft = g_try_new(float, (size_t)w * h);
+  if(!gray || !soft)
+  {
+    g_free(gray);
+    g_free(soft);
+    return NAN;
+  }
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const uint8_t *p = data + (size_t)y * stride + 4 * x;
+      gray[(size_t)y * w + x] = (p[0] + 2 * p[1] + p[2]) / 4.0f;
+    }
+  memcpy(soft, gray, sizeof(float) * w * h);
+  // a 3x3 blur, so the stair steps of a slanted edge do not read as level and upright pieces
+  for(int y = 1; y < h - 1; y++)
+    for(int x = 1; x < w - 1; x++)
+    {
+      const float *p = gray + (size_t)y * w + x;
+      soft[(size_t)y * w + x] = (4 * p[0] + 2 * (p[-1] + p[1] + p[-w] + p[w])
+                                 + p[-w - 1] + p[-w + 1] + p[w - 1] + p[w + 1]) / 16.0f;
+    }
+  double hist[LEVEL_BINS] = { 0 }, all = 0.0;
+  for(int y = 2; y < h - 2; y++)
+    for(int x = 2; x < w - 2; x++)
+    {
+      const float *p = soft + (size_t)y * w + x;
+      // Scharr: its direction is much closer to the true one than Sobel's
+      const float gx = 3 * (p[-w + 1] - p[-w - 1]) + 10 * (p[1] - p[-1]) + 3 * (p[w + 1] - p[w - 1]);
+      const float gy = 3 * (p[w - 1] - p[-w - 1]) + 10 * (p[w] - p[-w]) + 3 * (p[w + 1] - p[-w + 1]);
+      const double power = (double)gx * gx + (double)gy * gy;
+      if(power < 200.0 * 200.0) continue;      // flat areas and noise
+      all += power;
+      // the edge runs across the gradient; fold level and upright together
+      double turn = atan2(gy, gx) * 180.0 / G_PI;
+      turn -= 90.0 * floor((turn + 45.0) / 90.0);
+      if(fabs(turn) <= LEVEL_SPAN) hist[(int)lround((turn + LEVEL_SPAN) * (LEVEL_BINS - 1) / (2 * LEVEL_SPAN))] += power;
+    }
+  g_free(gray);
+  g_free(soft);
+  int best = -1;
+  double best_sum = 0.0;
+  for(int i = 0; i < LEVEL_BINS; i++)
+  {
+    double sum = 0.0;
+    for(int k = MAX(i - 7, 0); k <= MIN(i + 7, LEVEL_BINS - 1); k++) sum += hist[k] * (8 - abs(k - i));
+    if(sum > best_sum) best_sum = sum, best = i;
+  }
+  if(best < 0) return NAN;
+  double near = 0.0, moment = 0.0;
+  for(int k = MAX(best - 7, 0); k <= MIN(best + 7, LEVEL_BINS - 1); k++) near += hist[k], moment += hist[k] * k;
+  // edges in every direction put about a sixtieth of their strength into any 1.5 degrees
+  if(near < 0.05 * all) return NAN;
+  return moment / near * (2 * LEVEL_SPAN) / (LEVEL_BINS - 1) - LEVEL_SPAN;
+}
+
 static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                              uint8_t **png_out, size_t *png_len, char **err);
+
+char *dt_bridge_detect_level_json(int imgid, void *stack_jsonarray, char **err)
+{
+  uint8_t *png = NULL;
+  size_t len = 0;
+  _preview_level = TRUE;
+  _preview_tilt = NAN;
+  const gboolean ok = dt_bridge_preview_png(imgid, 1200, stack_jsonarray, TRUE, &png, &len, err);
+  _preview_level = FALSE;
+  g_free(png);
+  if(!ok) return NULL;
+  if(isnan(_preview_tilt)) return g_strdup("{\"found\":false}");
+  char deg[G_ASCII_DTOSTR_BUF_SIZE];
+  g_ascii_formatd(deg, sizeof(deg), "%.2f", _preview_tilt);
+  return g_strdup_printf("{\"found\":true,\"tilt\":%s}", deg);
+}
 
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                                uint8_t **png_out, size_t *png_len, char **err)
@@ -3528,6 +3616,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
     g_atomic_int_set(&_live_stopped, 1);
     return FALSE;
   }
+  if(_preview_level) _preview_tilt = _tilt_of(surf);
   if(_preview_dust) _dust_view(surf);
   gboolean ok = FALSE;
   if(jpeg)

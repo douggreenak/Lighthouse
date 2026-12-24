@@ -1636,7 +1636,9 @@ class EditorPage(Gtk.Box):
         self.level_btn = Gtk.ToggleButton(label="Level", tooltip_text="Draw a line along the horizon or an upright edge "
                                                                       "and the photo is straightened to it")
         self.level_btn.connect("toggled", self._set_leveling)
-        for w in (self.crop_shape_btn, swap, guide, self.level_btn, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
+        auto_level = Gtk.Button(label="Auto level", tooltip_text="Straighten the photo from the lines in it")
+        auto_level.connect("clicked", lambda _b: self._auto_level())
+        for w in (self.crop_shape_btn, swap, guide, self.level_btn, auto_level, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
             self.crop_bar.append(w)
         return self.crop_bar
 
@@ -1647,6 +1649,21 @@ class EditorPage(Gtk.Box):
     def _level(self, turn):
         self.level_btn.set_active(False)
         self.crop_angle.set_value(max(-45.0, min(45.0, self.values.get("ashift.rotation", 0.0) + turn)))
+
+    def _auto_level(self):
+        photo = self.photo
+        fut = self.engine.call("detect_level", imgid=photo.imgid, stack=self._shown_stack())
+
+        def done(res):
+            if self.photo is not photo or not self.cropping:
+                return False
+            if res.is_error or not res.json.get("found"):
+                self.status.set_text(res.text if res.is_error else "No clear horizon or upright line; use Level and draw one")
+            else:
+                self.status.set_text("")
+                self._level(res.json["tilt"])
+            return False
+        fut.add_done_callback(lambda f: GLib.idle_add(done, f.result()))
 
     def _set_cropping(self, on):
         if not on:

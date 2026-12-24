@@ -157,6 +157,8 @@ char *dt_bridge_get_merge_json(int imgid, char **err);
 char *dt_bridge_remerge_json(int imgid, void *settings_jsonobject, int hide_sources, char **err);
 /** the project's own tables (made when first needed) and its folder for merged pictures */
 void dt_bridge_lh_tables(void);
+/** How far the picture as edited is from level, from its own near-level and near-upright edges. */
+char *dt_bridge_detect_level_json(int imgid, void *stack_jsonarray, char **err);
 /** Rename a keyword or collection and everything below it (merging into one that exists), or delete it (`to` NULL). */
 char *dt_bridge_change_tag_json(const char *name, const char *to, char **err);
 /** Stack photos under the first one, take stacks apart, or stack those taken within `burst_seconds` of each other. */

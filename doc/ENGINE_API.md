@@ -289,6 +289,15 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
 
+### `detect_level`
+
+How far the picture, with the stack applied, is from level, judged by its near-level and near-upright edges. Answers {found, tilt}: tilt in degrees to add to the straightening angle.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `stack` | array of object | no | as for preview |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

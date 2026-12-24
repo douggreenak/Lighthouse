@@ -686,6 +686,28 @@
     }
   },
   {
+    "name": "detect_level",
+    "description": "How far the picture, with the stack applied, is from level, judged by its near-level and near-upright edges. Answers {found, tilt}: tilt in degrees to add to the straightening angle.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {
+          "type": "integer"
+        },
+        "stack": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "as for preview"
+        }
+      },
+      "required": [
+        "imgid"
+      ]
+    }
+  },
+  {
     "name": "tag_images",
     "description": "Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.",
     "inputSchema": {

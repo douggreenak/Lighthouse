@@ -112,6 +112,7 @@ struct CropBar: View {
                 .accessibilityLabel("Crop guides")
             Toggle("Level", isOn: $model.leveling).toggleStyle(.button)
                 .help("Draw a line along the horizon or an upright edge and the photo is straightened to it")
+            Button("Auto Level") { Task { await model.autoLevel() } }.help("Straighten the photo from the lines in it")
             Divider().frame(height: 22)
             DevSlider(param: angle, model: model).frame(width: 230)
             Text(model.cropSizeText).monospacedDigit().foregroundStyle(.secondary)

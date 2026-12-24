@@ -519,6 +519,16 @@ static JsonNode *_tool_set_location(JsonObject *args)
   return _text_result("{\"ok\":true}", FALSE);
 }
 
+static JsonNode *_tool_detect_level(JsonObject *args)
+{
+  const int imgid = _arg_int(args, "imgid", 0);
+  if(imgid <= 0) return _text_result("detect_level: imgid is required", TRUE);
+  dt_bridge_preview_set_dust(FALSE);
+  char *err = NULL;
+  char *json = dt_bridge_detect_level_json(imgid, _arg_array(args, "stack"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_change_tag(JsonObject *args)
 {
   char *err = NULL;
@@ -1053,6 +1063,7 @@ static const mcp_handler_t _handlers[] = {
   { "set_location",     _tool_set_location },
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },
+  { "detect_level",     _tool_detect_level },
   { "get_metadata",     _tool_get_metadata },
   { "get_conf",         _tool_get_conf },
   { "list_conf",        _tool_list_conf },

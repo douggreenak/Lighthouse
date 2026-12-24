@@ -17,3 +17,8 @@ Drag **Angle**, or turn the mouse wheel over it for fine steps (with `Shift`, fa
 
 In the crop tool, choose **Level** and drag along the horizon, or along something that should stand upright. The
 photo turns so that the line is level.
+
+## Straightening
+
+**Auto level** reads the horizon or the upright lines in the photo and turns it to match. When a photo has no clear
+line, use **Level** and draw one along something that should be level or upright.

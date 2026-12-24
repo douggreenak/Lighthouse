@@ -153,6 +153,21 @@ public sealed partial class EditorView : UserControl
         DrawCrop();
     }
 
+    private async void OnAutoLevel(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (await _session.DetectLevelAsync() is { } turn && _session.CropActive)
+            {
+                LevelButton.IsChecked = false;
+                CropAngle.Value = Math.Clamp(CropAngle.Value + turn, -45, 45);
+                StatusText.Text = "";
+            }
+            else StatusText.Text = "No clear horizon or upright line; use Level and draw one";
+        }
+        catch (EngineException ex) { StatusText.Text = ex.Message; }
+    }
+
     private void OnNextGuide(object sender, RoutedEventArgs e) => NextGuide();
 
     private void TurnCrop()
