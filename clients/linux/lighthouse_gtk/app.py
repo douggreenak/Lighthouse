@@ -66,7 +66,7 @@ SHORTCUTS = [
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
                 ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"),
-                ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("J", "Show clipping"), ("\\", "Before and after"),
+                ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("J", "Show clipping"), ("\\", "Before"), ("Y", "Compare before and after"),
                 ("I", "Photo information"), ("Tab or F8", "Hide or show the edit panel"), ("Ctrl+U", "Auto tone")]),
 ]
 

@@ -89,6 +89,8 @@
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <ToggleButton x:Name="BeforeButton" Content="Before" Click="OnBeforeClick"
                               ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
+                <ToggleButton x:Name="CompareButton" Content="Compare" Click="OnCompareClick"
+                              ToolTipService.ToolTip="Before and after side by side; drag the line (Y)" />
                 <ToggleButton x:Name="ClipButton" Content="Clipping" Click="OnClipClick"
                               ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
                 <ToggleButton x:Name="CropButton" Content="Crop" Click="OnCropClick"
@@ -182,6 +184,8 @@
                            VerticalAlignment="Center" />
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
+                <Canvas x:Name="CompareCanvas" Background="Transparent" Visibility="Collapsed" AutomationProperties.Name="Before and after: drag to move the line"
+                        PointerPressed="OnComparePointer" PointerMoved="OnComparePointer" />
                 <Border x:Name="InfoOverlay" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="12,8"
                         CornerRadius="8" IsHitTestVisible="False" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}">
                     <TextBlock x:Name="InfoText" FontSize="12" LineHeight="18" />

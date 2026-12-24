@@ -56,7 +56,20 @@ final class EditorModel {
     @ObservationIgnored var traceNote = ""
     private static let tracePath = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"]
     var before: NSImage? { didSet { pushPicture() } }
-    var showBefore = false { didSet { pushPicture(); if showBefore { Task { await loadBefore() } } } }
+    var showBefore = false {
+        didSet {
+            if showBefore { comparing = false; Task { await loadBefore() } } else if !comparing { before = nil }   // the framing may change
+            pushPicture()
+        }
+    }
+    /// Before and after side by side: the original left of a line that can be dragged.
+    var comparing = false {
+        didSet {
+            guard comparing != oldValue else { return }
+            if comparing { showBefore = false; zoom100 = false; Task { await loadBefore() } } else if !showBefore { before = nil }
+        }
+    }
+    var compareAt = 0.5        // where the line is, as a fraction of the photo's width
 
     /// The picture on screen goes straight to a layer (see `PictureLayer`), not through SwiftUI: a picture arrives many times a
     /// second while a slider moves, and having SwiftUI diff and redraw its views for each one is what made the interface stutter.
@@ -165,7 +178,7 @@ final class EditorModel {
     }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var spotSet = SpotSet()                // spot removal: heal and clone circles
-    var placingSpots = false               // a click or drag on the photo places spots
+    var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
         guard !zoom100, !placingSpots, let k = selectedLocal else { return nil }
@@ -400,6 +413,7 @@ final class EditorModel {
     var pickingWhite = false {
         didSet {
             guard pickingWhite, !oldValue else { return }
+            comparing = false
             cropping = false
             zoom100 = false
             status = "Click something in the photo that should be grey or white"
@@ -506,6 +520,7 @@ final class EditorModel {
     }
 
     func addLocal(_ kind: LocalAdjustment.Kind) {
+        comparing = false
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         locals.removeAll { $0.removed && $0.k == a.k }
         locals.append(a)
@@ -768,7 +783,7 @@ final class EditorModel {
     var cropping = false {
         didSet {
             guard cropping != oldValue else { return }
-            if cropping { zoom100 = false }
+            if cropping { zoom100 = false; comparing = false; showBefore = false }
             forgetMattes()                 // drawn for the crop as it was
             requestPreview()
         }
@@ -976,7 +991,7 @@ final class EditorModel {
     private func loadBefore() async {
         guard before == nil else { return }
         if let r = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 1600, "height": 1600,
-                                                      "history_end": 0]),
+                                                      "unedited": true]),
            let data = r.imageData { before = NSImage(data: data) }
     }
 

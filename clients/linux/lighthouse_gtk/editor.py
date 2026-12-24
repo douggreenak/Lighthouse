@@ -14,6 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
+from .split_view import SplitView  # noqa: E402
 from .app_text import info_lines, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
@@ -206,6 +207,9 @@ class EditorPage(Gtk.Box):
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
         tools.pack_start(self.before_btn)
+        self.compare_btn = Gtk.ToggleButton(label="Compare", tooltip_text="Before and after side by side; drag the line (Y)")
+        self.compare_btn.connect("toggled", self._on_compare)
+        tools.pack_start(self.compare_btn)
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
         tools.pack_start(self.clip_btn)
@@ -262,6 +266,10 @@ class EditorPage(Gtk.Box):
         pick = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         pick.connect("pressed", self._wb_click)
         overlay.add_controller(pick)
+        self.split_view = SplitView(self.picture)
+        overlay.add_overlay(self.split_view)
+        for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
+            adj.connect("value-changed", lambda *_a: self.split_view.queue_draw())
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released,
@@ -392,6 +400,8 @@ class EditorPage(Gtk.Box):
 
     def _masking_toggled(self, btn):
         on = btn.get_active()
+        if on:
+            self._end_compare()
         if on and not self.masking:
             self._mask_start = (self._extras(), len(self._undo))      # what Cancel goes back to
         self.masking = on
@@ -1308,6 +1318,8 @@ class EditorPage(Gtk.Box):
 
     # -- white balance eyedropper ---------------------------------------
     def _wb_toggled(self, btn):
+        if btn.get_active():
+            self._end_compare()
         self.picture.set_cursor_from_name("crosshair" if btn.get_active() else None)
         if btn.get_active():
             self.status.set_text("Click something in the photo that should be grey or white")
@@ -1422,27 +1434,62 @@ class EditorPage(Gtk.Box):
         btn.set_label("After" if btn.get_active() else "Before")
         btn.set_tooltip_text("Show the edited photo again (backslash key)" if btn.get_active()
                              else "Show the photo without any edits (backslash key)")
-        if btn.get_active() and self._before_png is None:
-            fut = self.engine.call("render", input={"imgid": self.photo.imgid}, width=1600, height=1600, history_end=0)
-
-            def done(f):
-                try:
-                    self._before_png = f.result().image_bytes
-                except EngineError:
-                    self._before_png = None
-                GLib.idle_add(self._before_ready)
-
-            fut.add_done_callback(done)
-            return
-        self._show_preview()
-
-    def _before_ready(self):
-        if self._before_png is None:
-            self.before_btn.set_active(False)
-            self.status.set_text("could not render the unedited photo")
+        if btn.get_active():
+            self.compare_btn.set_active(False)
+            self._fetch_before(self._show_preview)
         else:
+            self._before_png = None          # the framing may change before it is asked for again
             self._show_preview()
-        return GLib.SOURCE_REMOVE
+
+    def _on_compare(self, btn):
+        if btn.get_active():
+            self.before_btn.set_active(False)
+            self._fetch_before(self._show_split)
+        else:
+            self._before_png = None
+            self.split_view.set_visible(False)
+            self.split_view.texture = None
+
+    def _show_split(self):
+        if not self.compare_btn.get_active():
+            return
+        try:
+            self.split_view.texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(self._before_png))
+        except GLib.Error:
+            self.status.set_text("could not show the unedited photo")
+            return
+        self.split_view.set_visible(True)
+        self.split_view.queue_draw()
+
+    def _fetch_before(self, show):
+        """Ask for the photo without its edits, framed as it is now, then `show` it."""
+        if self._before_png is not None:
+            show()
+            return
+        photo = self.photo
+        fut = self.engine.call("render", input={"imgid": photo.imgid}, width=1600, height=1600, unedited=True)
+
+        def ready(f):
+            if self.photo is not photo:
+                return GLib.SOURCE_REMOVE
+            try:
+                self._before_png = f.result().image_bytes
+            except EngineError:
+                self._before_png = None
+            if self._before_png is None:
+                self.before_btn.set_active(False)
+                self.compare_btn.set_active(False)
+                self.status.set_text("could not render the unedited photo")
+            elif self.before_btn.get_active() or self.compare_btn.get_active():
+                show()
+            return GLib.SOURCE_REMOVE
+
+        fut.add_done_callback(lambda f: GLib.idle_add(ready, f))
+
+    def _end_compare(self):
+        """A tool that changes the framing, or draws on the picture, takes over from before and after."""
+        self.compare_btn.set_active(False)
+        self.before_btn.set_active(False)
 
     # -- the crop tool --------------------------------------------------
     def _build_crop_bar(self):
@@ -1478,6 +1525,8 @@ class EditorPage(Gtk.Box):
         return self.crop_bar
 
     def _set_cropping(self, on):
+        if on:
+            self._end_compare()
         if on == self.cropping:
             return
         self.cropping = on
@@ -1763,6 +1812,8 @@ class EditorPage(Gtk.Box):
             self.toggle_info()
         elif keyval == Gdk.KEY_F8 or (keyval == Gdk.KEY_Tab and self._focus_free()):
             self.panel_btn.set_active(not self.panel_btn.get_active())
+        elif keyval in (Gdk.KEY_y, Gdk.KEY_Y) and not state & Gdk.ModifierType.CONTROL_MASK:
+            self.compare_btn.set_active(not self.compare_btn.get_active())
         elif keyval == Gdk.KEY_backslash:
             self.before_btn.set_active(not self.before_btn.get_active())
         elif keyval == Gdk.KEY_Escape:
@@ -1873,6 +1924,8 @@ class EditorPage(Gtk.Box):
         self._schedule_commit()
 
     def _spot_tool_toggled(self):
+        if self.spot_panel.placing:
+            self._end_compare()
         self.mask_view.queue_draw()
         self.spot_view.queue_draw()
 

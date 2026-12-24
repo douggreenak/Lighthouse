@@ -203,6 +203,10 @@
           "description": "switch off whichever tone mapper the engine auto-applies, as set by plugins/darkroom/workflow, so that a tone mapper you add in the stack owns the tone curve. WARNING: this is written to the image's history and its sidecar like any other edit, so it outlives the request; reset_history undoes it",
           "type": "boolean"
         },
+        "unedited": {
+          "type": "boolean",
+          "description": "with input.imgid: the photo without any edits but framed as it is now (crop, rotation, lens), for before and after. other edit arguments are ignored"
+        },
         "history_end": {
           "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. applied before `stack`, so the two compose: history_end picks the base state and stack adds edits on top of it. WARNING: combined with a stack this rewrites the image's history -- entries past history_end are dropped for good. on its own it changes nothing",
           "type": "integer"

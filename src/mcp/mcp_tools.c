@@ -212,7 +212,9 @@ static JsonNode *_tool_render(JsonObject *args)
   uint8_t *png = NULL;
   size_t len = 0;
   char *err = NULL;
-  if(!dt_bridge_render_png(path, imgid, w, h, stack, dtm, he, &png, &len, &err))
+  const gboolean before = imgid > 0 && _arg_bool(args, "unedited", FALSE);
+  if(before ? !dt_bridge_render_before_png(imgid, w, h, &png, &len, &err)
+            : !dt_bridge_render_png(path, imgid, w, h, stack, dtm, he, &png, &len, &err))
   {
     JsonNode *r = _text_result(err ? err : "render failed", TRUE);
     g_free(err);

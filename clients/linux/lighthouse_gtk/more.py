@@ -86,6 +86,7 @@ class MoreActions:
             return
         if self.editor is not None:
             self.editor.save_now()
+            self.editor._end_compare()       # the unedited picture was framed the old way
         fut = self.busy_for(self.engine.call("transform_images", imgids=[p.imgid for p in photos], op=op))
 
         def done(f):

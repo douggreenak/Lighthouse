@@ -150,6 +150,7 @@ struct EditorView: View {
         }
         switch press.characters {
         case "\\": model.showBefore.toggle(); return .handled
+        case "y", "Y": model.comparing.toggle(); return .handled
         case "j", "J": model.showClipping.toggle(); return .handled
         case "z", "Z": model.zoom100.toggle(); return .handled
         case "c", "C", "r", "R": model.cropping.toggle(); return .handled
@@ -182,6 +183,8 @@ struct EditorView: View {
         ToolbarItemGroup {
             Toggle(isOn: $model.showBefore) { Label(model.showBefore ? "After" : "Before", systemImage: "rectangle.lefthalf.inset.filled") }
                 .help("Show the original (\\)")
+            Toggle(isOn: $model.comparing) { Label("Compare", systemImage: "square.split.2x1") }
+                .help("Before and after side by side; drag the line (Y)")
             Toggle(isOn: $model.showClipping) { Label("Clipping", systemImage: "exclamationmark.triangle") }
                 .help("Show clipped shadows in blue and highlights in red (J)")
             Picker("Zoom", selection: $model.zoom100) {
@@ -321,6 +324,7 @@ struct EditorCanvas: View {
             if model.cropping { CropOverlay(model: model, imageSize: model.displayedAspect) }
             else { MaskOverlay(model: model, imageSize: model.displayedAspect) }
         }
+        .overlay { if model.comparing, let before = model.before { CompareOverlay(model: model, before: before) } }
         .padding(12)
         .background(GeometryReader { geo in
             Color.clear.onChange(of: geo.size, initial: true) { _, size in model.updateFit(size) }
@@ -380,5 +384,27 @@ final class PictureNSView: NSView {
         CATransaction.setDisableActions(true)
         layer?.contents = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         CATransaction.commit()
+    }
+}
+
+/// The original over the edit, left of a line that can be dragged.
+struct CompareOverlay: View {
+    let model: EditorModel
+    let before: NSImage
+
+    var body: some View {
+        GeometryReader { geo in
+            let line = geo.size.width * model.compareAt
+            ZStack(alignment: .topLeading) {
+                Image(nsImage: before).resizable().frame(width: geo.size.width, height: geo.size.height)
+                    .mask(alignment: .leading) { Rectangle().frame(width: line) }
+                Rectangle().fill(.white).frame(width: 2, height: geo.size.height).offset(x: line - 1)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                model.compareAt = min(1, max(0, g.location.x / max(1, geo.size.width)))
+            })
+        }
+        .accessibilityLabel("Before and after: drag to move the line")
     }
 }

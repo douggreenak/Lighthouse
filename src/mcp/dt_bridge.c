@@ -7261,3 +7261,48 @@ gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
   g_free(ext);
   return all_ok;
 }
+
+// the photo as it was imported but framed as it is now, so that before and after line up: rendered from a scratch
+// duplicate whose only edits are the geometry ones
+gboolean dt_bridge_render_before_png(int imgid, int width, int height, uint8_t **png_out, size_t *png_len, char **err)
+{
+  if(!_require_image(imgid, "render", err)) return FALSE;
+  static const char *const framing[] = { "flip", "lens", "ashift", "clipping", "crop", NULL };
+  dt_mcp_xmp_mute_t mute = { NULL, FALSE };
+  _xmp_mute(&mute);
+  const dt_imgid_t dup = dt_image_duplicate(imgid);
+  gboolean ok = dt_is_valid_imgid(dup);
+  if(!ok) _seterr(err, "render: could not prepare image %d", imgid);
+  if(ok)
+  {
+    guint tagid = 0;
+    if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, dup, FALSE, FALSE);
+
+    dt_develop_t now, plain;
+    dt_dev_init(&now, FALSE);
+    dt_dev_load_image(&now, imgid);
+    dt_dev_pop_history_items_ext(&now, now.history_end);
+    dt_dev_init(&plain, FALSE);
+    dt_dev_load_image(&plain, dup);
+    dt_dev_pop_history_items_ext(&plain, plain.history_end);
+    for(int i = 0; framing[i]; i++)
+    {
+      dt_iop_module_t *from = dt_iop_get_module_by_op_priority(now.iop, framing[i], 0);
+      dt_iop_module_t *to = dt_iop_get_module_by_op_priority(plain.iop, framing[i], 0);
+      if(!from || !to) continue;
+      if(from->enabled == to->enabled && !memcmp(from->params, to->params, to->params_size)) continue;
+      memcpy(to->params, from->params, to->params_size);
+      to->enabled = from->enabled;
+      dt_dev_add_history_item_ext(&plain, to, from->enabled, TRUE);
+    }
+    dt_dev_write_history_ext(&plain, dup);
+    dt_dev_cleanup(&now);
+    dt_dev_cleanup(&plain);
+
+    ok = dt_bridge_render_png(NULL, dup, width, height, NULL, FALSE, -1, png_out, png_len, err);
+    _remove_image_row(dup);
+  }
+  _xmp_unmute(&mute);
+  return ok;
+}
+

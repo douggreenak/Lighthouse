@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.67
+
+- Compare: before and after side by side with a line you drag (Y). "Before" now keeps your crop, rotation and
+  lens correction, so the two line up.
+
 ## 1.0.66
 
 - Fixed: the engine could crash while making thumbnails of photos that have masks.

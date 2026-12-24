@@ -16,7 +16,8 @@ Edits are saved as you go. The original file is never changed.
 | Eyedropper | [White balance](tone.html#white-balance) from a grey point. |
 | Crop, Rotate | [Crop and straighten](crop.html), turn and flip. |
 | Fit | Fit or 100% zoom. |
-| Before | The photo without your edits (backslash key). |
+| Before | The photo without your edits (backslash key). Your crop and rotation are kept. |
+| Compare | Before on the left, after on the right; drag the line (Y). |
 | Clipping | Show blown highlights and crushed shadows (`J`). |
 | Masks, Curve, Heal, Color, Grading | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
 | More | Previous settings, sync, HDR and panorama merge, reset, QR code. |

@@ -41,6 +41,9 @@ char *dt_bridge_decode_params_json(const char *op, const char *blob_hex, char **
     header light), and return a hex op_params blob */
 char *dt_bridge_encode_params_hex(const char *op, void *fields_jsonobject, char **err);
 
+/** the photo without edits but framed (cropped, turned, lens-corrected) as it is now */
+gboolean dt_bridge_render_before_png(int imgid, int width, int height, uint8_t **png_out, size_t *png_len, char **err);
+
 /** render a raw (by path or imgid) through the base pipeline plus an optional
     module `stack` (JsonArray*), on a throwaway duplicate so the source is
     untouched; on success hands back a g_malloc'd PNG in png_out / png_len */

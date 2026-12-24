@@ -54,7 +54,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Add, subtract, intersect masks | Partly: a range can be intersected or subtracted, and the brush erases | [#59](https://github.com/douggreenak/Lighthouse/issues/59) |
 | Full slider set inside a mask | Partly | [#60](https://github.com/douggreenak/Lighthouse/issues/60) |
 | History panel and snapshots | Partly: undo and redo | [#61](https://github.com/douggreenak/Lighthouse/issues/61) |
-| Before and after side by side, Reference view | Partly: toggle only | [#198](https://github.com/douggreenak/Lighthouse/issues/198) |
+| Before and after side by side | Yes: a split with a line you drag |  |
+| Reference view (another photo beside the one you edit) | Not planned: rarely used |  |
 | Presets, copy, paste, sync, auto sync, previous | Yes |  |
 | Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
 | AI Denoise, Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |

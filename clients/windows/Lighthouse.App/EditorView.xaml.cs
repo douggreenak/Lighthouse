@@ -165,6 +165,7 @@ public sealed partial class EditorView : UserControl
 
     private async void OnTransform(object sender, RoutedEventArgs e)
     {
+        EndCompare();
         if (sender is FrameworkElement { Tag: string op }) await _host.TransformAsync(op, [Photo]);
     }
 
@@ -738,6 +739,7 @@ public sealed partial class EditorView : UserControl
 
     private void AddLocal(bool ellipse, bool brush = false)
     {
+        EndCompare();
         if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
@@ -758,7 +760,7 @@ public sealed partial class EditorView : UserControl
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
         _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo" };
         ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it; drag the dashed circle to choose what it copies");
-        _spotTool.Click += (_, _) => DrawMask();
+        _spotTool.Click += (_, _) => { EndCompare(); DrawMask(); };
         inner.Children.Add(_spotTool);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var (algo, text) in new[] { ("heal", "Heal"), ("clone", "Clone") })
@@ -1095,6 +1097,7 @@ public sealed partial class EditorView : UserControl
 
     private void OnPickWhiteBalance(object sender, RoutedEventArgs e)
     {
+        EndCompare();
         if (WbButton.IsChecked != true) return;
         if (_session.CropActive) SetCropping(false);
         StatusText.Text = "Click something in the photo that should be grey or white";
@@ -1349,6 +1352,7 @@ public sealed partial class EditorView : UserControl
 
     private void DrawMask()
     {
+        DrawCompare();          // it follows the picture the same way
         DrawCrop();
         MaskCanvas.Children.Clear();
         MaskCanvas.Width = Scroller.ActualWidth;
@@ -1633,17 +1637,76 @@ public sealed partial class EditorView : UserControl
         return wb;
     }
 
+    // -- before and after -------------------------------------------------
+    private double _compareAt = 0.5;          // where the line is, as a fraction of the photo's width
+    private BitmapSource? _compareBefore;
+
+    /// <summary>The photo without its edits, framed as it is now, or null.</summary>
+    private async Task<byte[]?> BeforePngAsync()
+    {
+        var r = await _engine.CallAsync("render", new JsonObject
+        {
+            ["input"] = new JsonObject { ["imgid"] = Photo.ImgId }, ["width"] = 1600, ["height"] = 1600, ["unedited"] = true,
+        });
+        if (r.IsError) StatusText.Text = "could not render the unedited photo";
+        return r.IsError ? null : r.ImageBytes;
+    }
+
+    private async void OnCompareClick(object sender, RoutedEventArgs e)
+    {
+        if (CompareButton.IsChecked != true) { EndCompare(); return; }
+        if (BeforeButton.IsChecked == true) { BeforeButton.IsChecked = false; OnBeforeClick(this, e); }
+        var png = await BeforePngAsync();
+        if (CompareButton.IsChecked != true) return;
+        if (png is null) { CompareButton.IsChecked = false; return; }
+        _compareBefore = await MakeBitmapAsync(png, false);
+        CompareCanvas.Visibility = Visibility.Visible;
+        DrawCompare();
+    }
+
+    private void EndCompare()
+    {
+        CompareButton.IsChecked = false;
+        CompareCanvas.Visibility = Visibility.Collapsed;
+        CompareCanvas.Children.Clear();
+        _compareBefore = null;
+    }
+
+    /// <summary>The original left of the line, over the edit.</summary>
+    private void DrawCompare()
+    {
+        if (CompareCanvas.Visibility != Visibility.Visible || _compareBefore is null) return;
+        CompareCanvas.Children.Clear();
+        var r = MaskRect();
+        if (r.W <= 0 || r.H <= 0) return;
+        var line = r.W * _compareAt;
+        var before = new Image { Source = _compareBefore, Width = r.W, Height = r.H, Stretch = Stretch.Fill,
+                                 Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, line, r.H) } };
+        Canvas.SetLeft(before, r.X); Canvas.SetTop(before, r.Y);
+        var divider = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 3, Height = r.H, Fill = new SolidColorBrush(Microsoft.UI.Colors.White) };
+        Canvas.SetLeft(divider, r.X + line - 1.5); Canvas.SetTop(divider, r.Y);
+        CompareCanvas.Children.Add(before);
+        CompareCanvas.Children.Add(divider);
+    }
+
+    private void OnComparePointer(object sender, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(CompareCanvas);
+        var r = MaskRect();
+        if (!p.Properties.IsLeftButtonPressed || r.W <= 0) return;
+        _compareAt = Math.Clamp((p.Position.X - r.X) / r.W, 0, 1);
+        DrawCompare();
+    }
+
     private async void OnBeforeClick(object sender, RoutedEventArgs e)
     {
+        if (BeforeButton.IsChecked == true) EndCompare();
         BeforeButton.Content = BeforeButton.IsChecked == true ? "After" : "Before";     // names what a click shows next
-        if (BeforeButton.IsChecked == true && _beforePng is null)
+        if (BeforeButton.IsChecked != true) _beforePng = null;        // the framing may change before it is asked for again
+        else if (_beforePng is null)
         {
-            var r = await _engine.CallAsync("render", new JsonObject
-            {
-                ["input"] = new JsonObject { ["imgid"] = Photo.ImgId }, ["width"] = 1600, ["height"] = 1600, ["history_end"] = 0,
-            });
-            _beforePng = r.IsError ? null : r.ImageBytes;
-            if (_beforePng is null) { BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; StatusText.Text = "could not render the unedited photo"; return; }
+            _beforePng = await BeforePngAsync();
+            if (_beforePng is null) { BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; return; }
         }
         await ShowAsync();
     }
@@ -1686,6 +1749,7 @@ public sealed partial class EditorView : UserControl
 
     public void SetCropping(bool on)
     {
+        if (on) { EndCompare(); BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; _beforePng = null; }
         if (on && _session.Zoomed) SetZoom(false);
         CropButton.IsChecked = on;
         _session.SetCropActive(on);
@@ -1980,6 +2044,7 @@ public sealed partial class EditorView : UserControl
         {
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
             case VirtualKey.I: e.Handled = true; InfoButton.IsChecked = InfoButton.IsChecked != true; OnInfoClick(this, new RoutedEventArgs()); break;
+            case VirtualKey.Y: e.Handled = true; CompareButton.IsChecked = CompareButton.IsChecked != true; OnCompareClick(this, e); break;
             case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
             case VirtualKey.C or VirtualKey.R: e.Handled = true; SetCropping(!_session.CropActive); break;

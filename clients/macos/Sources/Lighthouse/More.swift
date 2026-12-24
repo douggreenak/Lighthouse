@@ -10,6 +10,7 @@ extension LibraryModel {
     func transform(_ op: String, _ photos: [Photo]) async {
         guard let engine, !photos.isEmpty else { message = "Select photos first"; return }
         await activeEditor?.commit()
+        activeEditor?.comparing = false      // the unedited picture was framed the old way
         busyCount += 1
         defer { busyCount -= 1 }
         let r = try? await engine.call("transform_images", ["imgids": photos.map(\.id), "op": op])
