@@ -21,7 +21,7 @@ eng.call("import_images", folder=tmp + "/photos").result(120)
 
 
 def stack(ev):
-    return [{"operation": "exposure", "enabled": True, "fields": {"exposure": ev}}]
+    return [{"operation": "exposure", "enabled": True, "params": {"exposure": ev}}]
 
 
 done = []
