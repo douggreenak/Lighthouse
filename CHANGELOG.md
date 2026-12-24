@@ -2,6 +2,17 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.65
+
+- iPad and web controls: sliders move on the tablet and the computer at the same time, and stepping to another photo
+  on one steps the other. Before, the computer's sliders did not move and the page looked for changes every 4 seconds.
+- iPad and web controls: layouts for phones, tablets held either way and computer screens.
+- A full documentation site, with a guide for each feature and an honest comparison with Lightroom Classic.
+- Big libraries no longer freeze the window on every refresh (all platforms); Windows no longer re-sorts the
+  filmstrip on each arrow key.
+- Editor tool bar: previous settings, sync, merge and reset are in a More menu (all platforms); on Linux the tools
+  are named and fit one row on a laptop screen.
+
 ## 1.0.64
 
 - Rename the files of imported photos (with their sidecars) from a pattern, and correct capture times.

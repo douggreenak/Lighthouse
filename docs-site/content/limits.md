@@ -9,16 +9,8 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 - **Preview speed.** Measured on Linux: once a photo is open, a preview takes about 14 ms at 512 px, 51 ms at 1024 px and 126 ms at 1600 px (a 24-megapixel raw-sized file); the first preview after opening takes under a second. A real compressed raw will take longer to decode the first time, and Windows has not been measured. Exports and thumbnails run in the background and do not hold up edits.
 - **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and one Windows PC.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
 
-## Compared with Lightroom Classic and the old darktable window
+## Compared with Lightroom Classic
 
-Lighthouse does not yet match every feature of either. What is known to be missing (checked against the code of all three apps):
+Lighthouse does not have every Lightroom Classic feature. The full list is on [Compared with Lightroom Classic](comparison.html).
 
-- **Masks:** no luminance or colour range masks; masks cannot be added, subtracted or intersected yet.
-- **Merge:** HDR is exposure fusion (no raw merge into a 32-bit file); the panorama stitcher is automatic (no manual control points, no projection choice, no fill of the empty corners).
-- **Library:** no delete or move of photos from inside the app, no virtual copies you can make yourself (they only arrive with a Lightroom import), no filter by camera, lens or date, no export presets, no watermark.
-- **Develop:** no history list to step back through, no snapshots on macOS and Windows, no soft proofing, no red-eye or chromatic-aberration tool, no readout of the colour under the pointer.
-- **Old darktable modules** without a control (filmic, channel mixer, color calibration, retouch, liquify and many more) still run in the engine when a photo was edited elsewhere, but have no sliders here.
-
-These are the next things to build, roughly in this order: masks, library management, then merge.
-
-The plan for what comes next is in the [roadmap](https://github.com/douggreenak/Lighthouse/blob/main/ROADMAP.md).
+The old darktable modules without a control (filmic, channel mixer, color calibration, liquify and many more) still run when a photo was edited elsewhere, but have no sliders here.

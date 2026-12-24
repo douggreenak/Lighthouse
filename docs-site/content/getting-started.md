@@ -37,6 +37,8 @@ Edits are saved as you go, in the library. The original file is never changed. *
 ## Next
 
 - [Culling photos](culling.html)
-- [Editing in depth](editing.html)
-- [Local adjustments](local.html)
+- [Developing a photo](editing.html)
+- [The library](library.html)
+- [Control from an iPad](tablet.html)
+- [Masks](local.html)
 - [Moving from Lightroom](lightroom.html)

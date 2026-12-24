@@ -12,13 +12,19 @@ Lighthouse is a photo library and non-destructive raw editor for Linux, Windows 
 - [Keyboard shortcuts](shortcuts.html).
 - [Troubleshooting](troubleshooting.html).
 
-## What it does
+## Guides
 
-- **Library:** a grid with star ratings, color labels, a pick flag, search, filters and sorting; drag and drop import; named import presets that rename, add keywords, apply a preset and copy to a second drive; put a camera card in and Lighthouse offers to import what is new.
-- **Culling:** rate, reject, flag and label from the keyboard; a cull mode that shows only undecided photos; a survey view to compare photos side by side.
-- **Editing:** the Basic panel and six more panels (81 sliders), a histogram, a tone curve, HSL, before and after, a clipping overlay, crop shapes, undo and redo, presets, copy and paste settings, auto sync.
-- **Local adjustments:** linear gradients, radial masks, brush strokes, and a subject, sky or background the computer outlines for you, each with its own sliders. Spot removal heals or clones.
-- **And:** a map of geotagged photos, slideshow, print, export, projects, library backups and restore, in-app updates, and import of Lightroom edits, collections and presets.
+| | |
+|---|---|
+| [Importing photos](import.html) | [The library](library.html) |
+| [Culling](culling.html) | [Developing a photo](editing.html) |
+| [Tone and white balance](tone.html) | [Color](color.html) |
+| [Detail, effects and geometry](detail.html) | [Crop and straighten](crop.html) |
+| [Masks](local.html) | [Select subject, sky, background](subject.html) |
+| [Spot removal](spots.html) | [Presets and syncing](presets.html) |
+| [HDR and panoramas](merge.html) | [Export and print](more.html) |
+| [Survey, slideshow, map](views.html) | [Control from an iPad or phone](tablet.html) |
+| [Projects, backups, updates](projects.html) | [Compared with Lightroom Classic](comparison.html) |
 
 All of it runs on your computer. Nothing is uploaded; the only downloads are the app's updates and, if you choose Select subject, sky or background, one model file.
 

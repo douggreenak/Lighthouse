@@ -1,0 +1,56 @@
+# The library
+
+The library is the grid of every photo in the project.
+
+![The library](assets/guide_library.jpg)
+
+## The sidebar
+
+- **All Photos** and one entry for each imported folder. Right-click a folder to rename it in Lighthouse; the folder on disk keeps its name.
+- **Collections and keywords:** choose one to see its photos.
+- **Quick filters:** Edited, Flagged, Rejected, each color label and each star rating, with counts.
+
+`Tab` hides the sidebar.
+
+## Finding and ordering
+
+- Type part of a file name in the search box.
+- **Filter** narrows by minimum stars, color label, rejected, or undecided photos.
+- **Sort** by import order, file name or rating.
+- The size slider changes the thumbnails.
+
+## Selecting
+
+Click a photo, `Ctrl+click` to add one, `Shift+click` for a range (`Cmd` on macOS). `Ctrl+A` selects all. On Linux, `Ctrl+Shift+A` selects none and `Ctrl+I` inverts.
+
+## Right-click a photo
+
+Open, rate and label, rotate, rename, change capture time, copy and paste settings, reset edits, export, show in folder, copy the file path, add to a collection, remove.
+
+## Collections
+
+- *Add to collection* (Photo menu or right-click) puts the selected photos in a collection you name.
+- `B` adds them to the **Quick Collection**, a scratch set for later.
+- While a collection is shown, *Remove from this collection* takes photos out. The photos themselves are not touched.
+
+## Rename files and change capture times
+
+Both are in the Photo menu.
+
+- **Rename files** renames the real files, with their `.xmp` sidecars, from a pattern: `{name}`, `{ext}`, `{seq}`, `{date}`, `{year}`, `{month}`, `{day}`.
+- **Change capture time** corrects the time a photo was taken, for example after a camera with a wrong clock.
+
+## Remove photos
+
+Press `Delete` or choose *Remove or move to trash*. You choose whether to take the photos out of the library only, or also move the files and their sidecars to the trash.
+
+## Rotate and flip
+
+`Ctrl+[` and `Ctrl+]` turn the selected photos left and right. The menu also flips them. Original files are not rewritten.
+
+## Missing photos and XMP
+
+- *Photos not found* asks where each missing folder went, or one folder that holds them all.
+- *Write XMP files* saves ratings, labels, keywords and edits beside the selected photos.
+
+See also [Culling photos](culling.html) and [Backups and projects](projects.html).

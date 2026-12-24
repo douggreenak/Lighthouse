@@ -1,30 +1,26 @@
-# Local adjustments
+# Masks: changing part of a photo
 
-A local adjustment changes only part of a photo. You can have up to six on one photo. Open the **Local adjustments** section of the editor panel.
+Press *Masks*. The panel on the right shows the masks instead of the other sliders. *Done* keeps your work; *Cancel* puts it back as it was when you opened the panel. A photo can have six masks.
 
-## Kinds
+## Kinds of mask
 
-- **Linear gradient:** a line you move and turn on the photo, with a soft edge. Good for skies.
-- **Radial:** an oval with a feather. Good for a face or a vignette.
-- **Brush:** paint on the photo with the mouse. Size, hardness and flow are sliders.
-- **Subject:** click *Select subject* and then the subject on the photo; see [Select subject](subject.html). *Select sky* and *Select background* work the same way.
+- **Linear gradient:** move and turn a soft-edged line. Good for skies.
+- **Radial:** an oval with a feather.
+- **Brush:** paint on the photo. Size, hardness, and *strengthen by overlapping*. Hold `Alt` (`Option`) to erase.
+- **Select subject, sky or background:** the computer outlines it; see [Select subject](subject.html).
 
-Each adjustment has sliders for exposure, contrast, highlights, shadows, saturation, clarity and texture, plus **mask strength** (how strongly the mask applies) and **Invert the mask** (adjust everything but the shape).
+## Sliders
+
+Each mask has exposure, contrast, highlights / whites, shadows / blacks, saturation / vibrance, clarity and texture, plus **edge feather**, **mask strength** and **Invert the mask**.
 
 ## Moving a mask
 
-Drag the handles drawn on the photo: the anchor and angle of a gradient, the center and radii of a radial mask. Or use the keyboard with a mask selected:
+Drag the handles on the photo, or use the keyboard with the mask selected:
 
 | Keys | What it does |
 |---|---|
 | `Alt` + arrows (`Option` on macOS) | Move the mask. |
-| `Alt` + `Shift` + arrows | Turn it (left and right); make a radial mask bigger or smaller (up and down). |
-| Add `Ctrl` (`Cmd` on macOS) | Smaller steps. |
+| `Alt` + `Shift` + arrows | Turn it, or make a radial mask bigger or smaller. |
+| Add `Ctrl` (`Cmd`) | Smaller steps. |
 
-## Spot removal
-
-Open **Spot removal**, turn on *Place spots on the photo*, and click a blemish. Choose *Heal* or *Clone*. A dashed circle shows where it copies from; drag it to choose a better source.
-
-## Zoomed in
-
-Masks are drawn and edited with the whole photo in view. Zoom out to Fit to see them.
+Masks are drawn with the whole photo in view: zoom to Fit to see them.

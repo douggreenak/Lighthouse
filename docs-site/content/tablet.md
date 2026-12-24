@@ -1,0 +1,29 @@
+# Control from an iPad, phone or another computer
+
+Lighthouse can serve a web page that works as a control surface for the open project. It runs on your own network and needs no app on the tablet. It works on an iPad Air 1 (Safari 12) and newer browsers.
+
+![The controls on a tablet](assets/guide_tablet.jpg)
+
+## Switch it on
+
+1. In Lighthouse, press **QR** (or Photo menu, *iPad and tablet companion*).
+2. Scan the QR code with the tablet, or type the address shown and enter the PIN.
+
+Both devices must be on the same network.
+
+## What you can do
+
+- Browse the library and filter by folder or stars.
+- Move every develop slider, use `+` and `-` for small steps, and double-tap a name to reset it.
+- Previous and next, or swipe on the photo.
+- Stars, reject, color labels, Auto, Reset, presets, Before, undo and redo.
+
+## Working together with the computer
+
+When the editor is open on the computer, the two stay together: sliders move on both at once, and stepping to another photo on one steps the other.
+
+The layout adapts to phones (upright or sideways), tablets and computer screens.
+
+## Safety
+
+The page uses plain HTTP and is meant for your own network only. Do not forward its port to the internet. It cannot export, import or read files. Five wrong PINs pause sign-in for 30 seconds.

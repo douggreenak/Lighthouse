@@ -2,7 +2,7 @@
 
 *Select subject* outlines the subject you click and uses the outline as the mask of a new local adjustment. *Select sky* and *Select background* work the same way and share the one model.
 
-1. Open a photo and the **Local adjustments** section.
+1. Open a photo and the **Masks** panel.
 2. Choose *Select subject*.
 3. The first time, Lighthouse asks to download a model file (a few hundred MB) from GitHub. Choose *Download*. This happens once.
 4. Click the subject on the photo.

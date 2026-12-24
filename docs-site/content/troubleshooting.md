@@ -35,6 +35,14 @@ A spinner shows during slow jobs (checking the library, a backup restore, applyi
 
 Lighthouse's engine is not Adobe's, so the same slider value gives a similar but not identical look. See [Moving from Lightroom](lightroom.html).
 
+## The tablet cannot open the page
+
+Check that both are on the same network, that the companion is switched on, and that the computer's firewall allows Lighthouse on your local network. Guest networks often keep devices apart.
+
+## The tablet does not follow the computer
+
+Open the photo in the editor on the computer: only an open editor follows along. If the page was left open across an update, reload it.
+
 ## Report a problem
 
 Open an issue at [github.com/douggreenak/Lighthouse/issues](https://github.com/douggreenak/Lighthouse/issues). Say which system and release you have and what you did.

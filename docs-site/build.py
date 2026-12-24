@@ -19,20 +19,34 @@ REPO = os.path.dirname(HERE)
 
 # (file name without .html, title, source path relative to the repository)
 PAGES = [
-    ("index", "Lighthouse", "docs-site/content/index.md"),
-    ("install", "Install", "docs-site/content/install.md"),
-    ("getting-started", "Getting started", "docs-site/content/getting-started.md"),
-    ("culling", "Culling photos", "docs-site/content/culling.md"),
-    ("editing", "Editing", "docs-site/content/editing.md"),
-    ("local", "Local adjustments", "docs-site/content/local.md"),
-    ("subject", "Select subject", "docs-site/content/subject.md"),
-    ("more", "Map, slideshow, print, export", "docs-site/content/more.md"),
-    ("lightroom", "Moving from Lightroom", "doc/MIGRATING_FROM_LIGHTROOM.md"),
-    ("shortcuts", "Keyboard shortcuts", "docs-site/content/shortcuts.md"),
-    ("limits", "Known limits", "docs-site/content/limits.md"),
-    ("troubleshooting", "Troubleshooting", "docs-site/content/troubleshooting.md"),
-    ("changelog", "Release notes", "CHANGELOG.md"),
-    ("engine-api", "Engine API (developers)", "doc/ENGINE_API.md"),
+    # (file name without .html, title, source path relative to the repository, heading it starts in the menu)
+    ("index", "Lighthouse", "docs-site/content/index.md", None),
+    ("install", "Install", "docs-site/content/install.md", "Start"),
+    ("getting-started", "Getting started", "docs-site/content/getting-started.md", None),
+    ("lightroom", "Moving from Lightroom", "doc/MIGRATING_FROM_LIGHTROOM.md", None),
+    ("import", "Importing photos", "docs-site/content/import.md", "Library"),
+    ("library", "The library", "docs-site/content/library.md", None),
+    ("culling", "Culling photos", "docs-site/content/culling.md", None),
+    ("editing", "Developing a photo", "docs-site/content/editing.md", "Develop"),
+    ("tone", "Tone and white balance", "docs-site/content/tone.md", None),
+    ("color", "Color", "docs-site/content/color.md", None),
+    ("detail", "Detail, effects, geometry", "docs-site/content/detail.md", None),
+    ("crop", "Crop and straighten", "docs-site/content/crop.md", None),
+    ("local", "Masks", "docs-site/content/local.md", None),
+    ("subject", "Select subject", "docs-site/content/subject.md", None),
+    ("spots", "Spot removal", "docs-site/content/spots.md", None),
+    ("presets", "Presets and syncing", "docs-site/content/presets.md", None),
+    ("merge", "HDR and panoramas", "docs-site/content/merge.md", None),
+    ("more", "Export and print", "docs-site/content/more.md", "Share and view"),
+    ("views", "Survey, slideshow, map", "docs-site/content/views.md", None),
+    ("tablet", "iPad and phone controls", "docs-site/content/tablet.md", None),
+    ("projects", "Projects and backups", "docs-site/content/projects.md", "Reference"),
+    ("shortcuts", "Keyboard shortcuts", "docs-site/content/shortcuts.md", None),
+    ("comparison", "Compared with Lightroom", "docs-site/content/comparison.md", None),
+    ("limits", "Known limits", "docs-site/content/limits.md", None),
+    ("troubleshooting", "Troubleshooting", "docs-site/content/troubleshooting.md", None),
+    ("changelog", "Release notes", "CHANGELOG.md", None),
+    ("engine-api", "Engine API (developers)", "doc/ENGINE_API.md", None),
 ]
 
 CSS = """
@@ -43,6 +57,7 @@ nav{width:250px;flex:none;background:var(--nav);color:var(--navfg);padding:20px 
 nav .brand{font-weight:700;font-size:20px;color:#fff;text-decoration:none;display:block;margin:0 8px 18px}
 nav a{display:block;color:var(--navfg);text-decoration:none;padding:6px 10px;border-radius:6px}
 nav a:hover{background:rgba(255,255,255,.08)}nav a.cur{background:rgba(242,169,59,.18);color:#fff;font-weight:600}
+nav h4{margin:14px 10px 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.55}
 nav hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:12px 4px}
 main{flex:1;min-width:0;max-width:860px;padding:36px 40px 80px}
 h1{font-size:2em;margin:.2em 0 .6em}h2{margin-top:1.8em;border-bottom:1px solid var(--line);padding-bottom:.2em}
@@ -61,7 +76,7 @@ def render(text):
 
 def fix_links(body, current):
     """Links to the repository's own .md files point at the pages that carry them, or at GitHub."""
-    pages = {os.path.basename(src): name for name, _t, src in PAGES}
+    pages = {os.path.basename(src): name for name, _t, src, _h in PAGES}
 
     def swap(m):
         target = m.group(1)
@@ -76,10 +91,10 @@ def fix_links(body, current):
 
 def page(name, title, body):
     links = []
-    for n, t, _ in PAGES:
+    for n, t, _src, head in PAGES:
         cls = ' class="cur"' if n == name else ""
-        if n == "changelog":
-            links.append("<hr>")
+        if head:
+            links.append('<h4>%s</h4>' % html.escape(head))
         links.append('<a href="%s.html"%s>%s</a>' % (n, cls, html.escape(t)))
     links.append('<hr><a href="https://github.com/douggreenak/Lighthouse">Source on GitHub</a>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -95,7 +110,7 @@ def main(out):
     for f in os.listdir(shots):
         if f.endswith(".jpg"):
             shutil.copy(os.path.join(shots, f), os.path.join(out, "assets", f))
-    for name, title, src in PAGES:
+    for name, title, src, _head in PAGES:
         text = open(os.path.join(REPO, src), encoding="utf-8").read()
         body = fix_links(render(text).replace('src="doc/screenshots/', 'src="assets/'), name)
         with open(os.path.join(out, name + ".html"), "w", encoding="utf-8") as f:
