@@ -31,7 +31,17 @@ public sealed record Preset(string Name, string Title, string Group, bool BuiltI
                                   || p.Group.ToLowerInvariant().Contains(q)).ToList();
     }
 
-    /// <summary>The user's own first, then built-ins by group.</summary>
+    /// <summary>The styles that copy a camera maker's look: hundreds, so a list folds them away.</summary>
+    public static bool IsCamera(string heading) => heading.StartsWith("camera styles", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A built-in group's name as shown: "examples / spot color" is "Spot color".</summary>
+    private static string HeadingFor(string group)
+    {
+        var name = group.StartsWith("examples / ", StringComparison.Ordinal) ? group["examples / ".Length..] : group;
+        return name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..] : "Built in";
+    }
+
+    /// <summary>The user's own first, then built-ins by group, the camera styles last.</summary>
     public static List<(string Heading, List<Preset> Items)> Sections(IEnumerable<Preset> presets, string query = "")
     {
         var shown = Matching(presets, query);
@@ -39,8 +49,8 @@ public sealed record Preset(string Name, string Title, string Group, bool BuiltI
         var mine = shown.Where(p => !p.BuiltIn).ToList();
         if (mine.Count > 0) output.Add(("My presets", mine));
         var limit = query.Trim().Length == 0 ? BuiltInShown : 400;
-        foreach (var g in shown.Where(p => p.BuiltIn).GroupBy(p => p.Group).OrderBy(g => g.Key, StringComparer.Ordinal))
-            output.Add((g.Key.Length > 0 ? g.Key : "Built in", g.Take(limit).ToList()));
+        foreach (var g in shown.Where(p => p.BuiltIn).GroupBy(p => p.Group).OrderBy(g => IsCamera(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal))
+            output.Add((HeadingFor(g.Key), g.Take(limit).ToList()));
         return output;
     }
 

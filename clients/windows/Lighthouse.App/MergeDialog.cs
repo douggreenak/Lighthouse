@@ -35,15 +35,16 @@ public sealed class MergeDialog
             }
             else
             {
-                var s = new Slider { Header = f.Label, Minimum = f.Low, Maximum = f.High, StepFrequency = f.Step, Value = values[f.Key] };
+                var s = new Slider { Header = Shown(f, values[f.Key]), Minimum = f.Low, Maximum = f.High, StepFrequency = f.Step, Value = values[f.Key] };
+                s.ValueChanged += (_, e) => s.Header = Shown(f, e.NewValue);
                 ToolTipService.SetToolTip(s, f.Help);
                 _inputs[f.Key] = s;
                 body.Children.Add(s);
             }
         }
         _after.Header = "After merging";
-        _after.Items.Add("Keep the photos in the filmstrip");
-        _after.Items.Add("Hide them (they stay in the project)");
+        _after.Items.Add("Keep them in view");
+        _after.Items.Add("Hide them");
         _after.SelectedIndex = hide ? 1 : 0;
         body.Children.Add(_after);
         _dialog = new ContentDialog
@@ -65,6 +66,8 @@ public sealed class MergeDialog
             }
         };
     }
+
+    private static string Shown(MergeField f, double value) => $"{f.Label}: {value.ToString(f.Step < 0.1 ? "0.00" : f.Step < 1 ? "0.0" : "0")}";
 
     /// <summary>The settings and whether to hide the sources, or null when the user cancelled.</summary>
     public async Task<(Dictionary<string, double> Settings, bool Hide)?> AskAsync()

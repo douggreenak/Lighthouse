@@ -106,6 +106,7 @@ public sealed partial class MainWindow : Window
             {
                 case "--configdir" when next is not null: _configDir = next; _configGiven = true; break;
                 case "--project" when next is not null: _projectPath = next; break;
+                case "--snap-dir" when next is not null: WatchForSnaps(next); break;                             // for UI tests: pictures on request
                 case "--welcome": _showWelcome = true; break;                                                       // for screenshots: the welcome screen
                 case "--import-dir" when next is not null: _importDir = next; break;
                 case "--screenshot" when next is not null: _screenshot = next; break;
@@ -1138,6 +1139,7 @@ public sealed partial class MainWindow : Window
         _editor = new EditorView(this, _engine, photo);
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
+        FitPane();
         EditorRow.Height = new GridLength(1, GridUnitType.Star);   // one view: the photo above, the grid as a strip below
         if (!stepping)
         {
@@ -1224,6 +1226,7 @@ public sealed partial class MainWindow : Window
         if (_view == "edited") _ = LoadPhotosAsync();           // a photo reset while open no longer belongs here
         PageHeader.Visibility = Visibility.Visible;
         _editor = null;
+        FitPane();
         PhotoGrid.Focus(FocusState.Programmatic);
     }
 
@@ -1360,7 +1363,7 @@ public sealed partial class MainWindow : Window
             var button = new Button { Content = title };
             button.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { set(f); text.Text = f; } };
             var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new() { Width = new GridLength(150) });
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(190) });
             row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             row.Children.Add(button);
             Grid.SetColumn(text, 1);

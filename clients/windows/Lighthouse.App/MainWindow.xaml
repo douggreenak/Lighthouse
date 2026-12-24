@@ -17,7 +17,7 @@
 
         <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="260"
                         IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
-                        SelectionChanged="OnRollSelected">
+                        SelectionChanged="OnRollSelected" SizeChanged="OnNavSize">
             <NavigationView.Resources>
                 <!-- quiet numbers, not notification bubbles -->
                 <SolidColorBrush x:Key="InfoBadgeBackground" Color="Transparent" />
@@ -122,6 +122,13 @@
                                     <MenuFlyoutItem Text="Merge settings…" Click="OnMergeSettings" />
                                 </MenuFlyoutSubItem>
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Title, caption and keywords…" Click="OnEditInfoMenu" />
+                                <MenuFlyoutItem Text="Make virtual copy" Click="OnVirtualCopyMenu" />
+                                <MenuFlyoutSubItem Text="Stacks">
+                                    <MenuFlyoutItem Text="Stack the selected photos" Tag="stack" Click="OnStackMenu" />
+                                    <MenuFlyoutItem Text="Unstack" Tag="unstack" Click="OnStackMenu" />
+                                    <MenuFlyoutItem Text="Stack bursts (shots 2 seconds apart)" Tag="bursts" Click="OnStackMenu" />
+                                </MenuFlyoutSubItem>
                                 <MenuFlyoutItem Text="Add to collection…" Click="OnAddToCollection" />
                                 <MenuFlyoutItem Text="Rename files…" Click="OnRenameFilesMenu" />
                                 <MenuFlyoutItem Text="Move to another folder…" Click="OnMoveFilesMenu" />

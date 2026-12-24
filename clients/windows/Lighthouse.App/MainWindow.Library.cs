@@ -218,6 +218,20 @@ public sealed partial class MainWindow
     }
 
     // -- the photo menu --------------------------------------------------
+    private void OnNavSize(object sender, SizeChangedEventArgs e) => FitPane();
+
+    private async void OnEditInfoMenu(object sender, RoutedEventArgs e) => await WithSelection(EditInfoAsync);
+    private async void OnVirtualCopyMenu(object sender, RoutedEventArgs e) => await WithSelection(MakeVirtualCopyAsync);
+    private async void OnStackMenu(object sender, RoutedEventArgs e) =>
+        await WithSelection(photos => StackAsync((string)((FrameworkElement)sender).Tag, photos));
+
+    private async Task WithSelection(Func<List<PhotoItem>, Task> act)
+    {
+        var photos = SelectedPhotos().ToList();
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        await act(photos);
+    }
+
     private void OnGridRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (e.OriginalSource is not FrameworkElement { DataContext: PhotoItem photo }) return;

@@ -80,7 +80,7 @@
                 <Button x:Name="BwButton" Content="B&amp;W" Click="OnBlackAndWhite"
                         ToolTipService.ToolTip="Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out" />
                 <ToggleButton x:Name="WbButton" Content="Pick WB" Click="OnPickWhiteBalance"
-                              ToolTipService.ToolTip="White balance eyedropper (W): click something that should be grey or white">
+                              ToolTipService.ToolTip="White balance eyedropper (W): click something that should be gray or white">
                     <ToggleButton.KeyboardAccelerators><KeyboardAccelerator Key="W" /></ToggleButton.KeyboardAccelerators>
                 </ToggleButton>
                 <Button x:Name="TurnButton" AutomationProperties.Name="Rotate and flip" ToolTipService.ToolTip="Rotate and flip">
@@ -108,7 +108,7 @@
                               ToolTipService.ToolTip="Paint clipped highlights red and clipped shadows blue (J)" />
                 <ToggleButton x:Name="CropButton" Content="Crop" Click="OnCropClick"
                               ToolTipService.ToolTip="Crop and straighten on the picture (C)" />
-                <Button x:Name="MoreButton" AutomationProperties.Name="More actions" ToolTipService.ToolTip="More: previous settings, sync, merge, reset">
+                <Button x:Name="MoreButton" AutomationProperties.Name="More actions" ToolTipService.ToolTip="More: previous settings, sync, merge">
                     <FontIcon Glyph="&#xE712;" FontSize="16" />
                     <Button.Flyout>
                         <MenuFlyout>
@@ -120,7 +120,6 @@
                             <MenuFlyoutItem x:Name="MergeSettingsButton" Text="Merge settings…" Click="OnMergeSettings" Visibility="Collapsed" ToolTipService.ToolTip="Change the settings this photo was merged with and make the merge again" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem x:Name="QrButton" Text="QR code for the web sliders" Click="OnQrCode" ToolTipService.ToolTip="Show a QR code and link for the sliders on a tablet or phone" />
-                            <MenuFlyoutItem x:Name="ResetPhotoButton" Text="Reset photo" Click="OnResetAll" ToolTipService.ToolTip="Put every setting of this photo back to its default (can be undone)" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
@@ -132,7 +131,7 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             <StackPanel x:Name="RightBar" Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" SizeChanged="OnHeaderSize">
                 <StackPanel x:Name="ToolButtons" Orientation="Horizontal" Spacing="2" />
-                <TextBlock x:Name="RatingText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                <TextBlock x:Name="RatingText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            ToolTipService.ToolTip="Keys 0-5 rate, X rejects, 6-9 label" />
                 <ToggleButton x:Name="PanelButton" AutomationProperties.Name="Show or hide the edit panel" IsChecked="True" Click="OnPanelToggle"
                               ToolTipService.ToolTip="Show or hide the edit panel">
@@ -189,7 +188,7 @@
                         <TextBlock x:Name="CropAngleText" Grid.Column="2" Text="0.00°" Width="52" VerticalAlignment="Center" TextAlignment="Right" />
                     </Grid>
                 </Grid>
-            <Grid x:Name="Stage" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="12" Margin="16,4,0,16">
+            <Grid x:Name="Stage" Grid.Row="1" Background="#FF3C3C3C" CornerRadius="12" Margin="16,4,0,16">
                 <ScrollViewer x:Name="Scroller" SizeChanged="OnScrollerSize" HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
@@ -218,37 +217,44 @@
                         <Button Content="Done" Click="OnAmountDone" />
                     </StackPanel>
                 </Border>
-                <Border x:Name="ToolPopout" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
-                        Margin="0,12,12,0" Width="340" MaxHeight="560" CornerRadius="12" Padding="14,8,14,10"
-                        Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                    <Grid RowSpacing="6">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                        <Grid>
-                            <TextBlock x:Name="ToolTitle" Style="{StaticResource SubtitleTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
-                            <Button HorizontalAlignment="Right" Padding="6,2" Click="OnToolClose" AutomationProperties.Name="Close the tool"
-                                    ToolTipService.ToolTip="Close (Esc)"><SymbolIcon Symbol="Cancel" /></Button>
-                        </Grid>
-                        <ScrollViewer x:Name="ToolScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" />
-                    </Grid>
-                </Border>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
             </Grid>
 
-            <ScrollViewer x:Name="Panel" Grid.Column="1" Padding="16,4,20,16">
-                <StackPanel Spacing="6">
-                    <Border CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Height="110">
-                        <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize" Background="Transparent" Tapped="OnHistogramTapped"
-                                ToolTipService.ToolTip="Click to show or hide clipping" />
-                    </Border>
-                    <Button Content="Reset all" HorizontalAlignment="Right" Click="OnResetAll"
-                            ToolTipService.ToolTip="Put every slider back to no edit" />
-                    <StackPanel x:Name="Sections" Spacing="8" />
-                </StackPanel>
-            </ScrollViewer>
+            <!-- the histogram stays in view; below it are the edit sliders, or the tool that is open in their place -->
+            <Grid x:Name="Side" Grid.Column="1" RowSpacing="8">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <Border CornerRadius="12" Background="#FF212124" Margin="16,4,20,0"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Height="96">
+                    <Canvas x:Name="HistogramCanvas" AutomationProperties.Name="Histogram of the photo" SizeChanged="OnHistogramSize" Background="Transparent" Tapped="OnHistogramTapped"
+                            ToolTipService.ToolTip="Click to show or hide clipping" />
+                </Border>
+                <ScrollViewer x:Name="Panel" Grid.Row="1" Padding="16,0,20,16">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ShotText" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Shutter speed, aperture, focal length and ISO" />
+                            <Button Grid.Column="1" Content="Reset all" Click="OnResetAll"
+                                    ToolTipService.ToolTip="Put every setting of this photo back to its default (can be undone)" />
+                        </Grid>
+                        <StackPanel x:Name="Sections" Spacing="8" />
+                    </StackPanel>
+                </ScrollViewer>
+                <Grid x:Name="ToolPane" Grid.Row="1" Visibility="Collapsed" RowSpacing="4">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <Grid Margin="16,0,20,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ToolTitle" Style="{StaticResource SubtitleTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
+                        <Button x:Name="ToolCancel" Grid.Column="1" Content="Cancel" Click="OnToolCancel" Visibility="Collapsed"
+                                ToolTipService.ToolTip="Throw away the mask changes made since Masking was opened" />
+                        <Button Grid.Column="2" Content="Done" Click="OnToolClose" Style="{StaticResource AccentButtonStyle}"
+                                ToolTipService.ToolTip="Go back to the edit sliders (Esc)" />
+                    </Grid>
+                    <ScrollViewer x:Name="ToolScroll" Grid.Row="1" Padding="16,0,20,16" VerticalScrollBarVisibility="Auto" />
+                </Grid>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

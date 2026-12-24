@@ -63,7 +63,7 @@ public sealed partial class EditorView : UserControl
 
         if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); }     // back again: no waiting
         _session.PreviewReady += OnPreview;
-        _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); OnInfoClick(this, new RoutedEventArgs()); };
+        _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); ShotText.Text = PhotoInfo.Shot(meta); OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
         {
             // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
@@ -249,6 +249,7 @@ public sealed partial class EditorView : UserControl
     {
         if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
         a.Values["exposure.exposure"] = 1.5;
+        ShowTool("Masking");
         _session.Locals.Add(a);
         _maskLocal = a;
         RebuildLocals();
@@ -261,6 +262,7 @@ public sealed partial class EditorView : UserControl
         if (LocalAdjustment.New(false, _session.Locals, true) is not { } a) return;
         a.Values["exposure.exposure"] = 1.5;
         for (var i = 0; i <= 20; i++) a.Points.Add((0.15 + 0.7 * i / 20, 0.2 + 0.05 * Math.Sin(i / 3.0)));
+        ShowTool("Masking");
         _session.Locals.Add(a);
         _maskLocal = a;
         RebuildLocals();
@@ -360,7 +362,7 @@ public sealed partial class EditorView : UserControl
     {
         foreach (var section in DevelopTable.Sections)
         {
-            var inner = new StackPanel { Spacing = 12, Margin = new Thickness(0, 8, 0, 10) };
+            var inner = new StackPanel { Spacing = 6, Margin = PopoutSections.ContainsKey(section.Id) ? new Thickness(0, 4, 0, 6) : new Thickness(8, 4, 8, 6) };
             var mixer = section.Id == "hsl" ? new List<(string Color, FrameworkElement Row)>() : null;
             if (mixer is not null) inner.Children.Add(MixerPicker(mixer));
             foreach (var group in section.Groups)
@@ -410,7 +412,7 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- tools that open from the top bar -----------------------------------
-    /// <summary>Develop sections that open as a tool over the photo instead of sitting in the side panel.</summary>
+    /// <summary>Develop sections that open as a tool in the place of the side panel instead of sitting in it.</summary>
     private static readonly Dictionary<string, string> PopoutSections = new() { ["hsl"] = "Color mixer", ["grading"] = "Color grading" };
     private readonly List<(string Title, UIElement Content)> _tools = [];
     private readonly List<ToggleButton> _toolButtons = [];
@@ -419,7 +421,7 @@ public sealed partial class EditorView : UserControl
 
     private void BuildToolButtons()
     {
-        // the order of the top bar: masking first, then curve and spots, then the colour tools
+        // the order of the top bar: masking first, then curve and spots, then the color tools
         var order = new[] { "Masking", "Tone curve", "Spot removal", "Color mixer", "Color grading" };
         var short_ = new Dictionary<string, string> { ["Masking"] = "Masks", ["Tone curve"] = "Curve", ["Spot removal"] = "Heal", ["Color mixer"] = "Color", ["Color grading"] = "Grading" };
         foreach (var title in order)
@@ -439,38 +441,51 @@ public sealed partial class EditorView : UserControl
     }
 
     private string? _tool;
-
-    /// <summary>Open one tool's panel over the photo (it stays open while you click the photo), or put it away with null.</summary>
     private ExtrasMark? _maskMark;      // what Cancel in Masking goes back to
 
+    /// <summary>Show one tool in the place of the edit sliders, so that nothing covers the photo; null brings the sliders back.</summary>
     private void ShowTool(string? title)
     {
         if (title == "Masking" && _tool != title) _maskMark = _session.MarkExtras();
         _tool = title;
         foreach (var b in _toolButtons) b.IsChecked = (string?)b.Tag == title;
         ToolScroll.Content = null;
-        if (title is null) { ToolPopout.Visibility = Visibility.Collapsed; return; }
-        ToolTitle.Text = title;
-        ToolScroll.Content = _tools.First(t => t.Title == title).Content;
-        ToolPopout.Visibility = Visibility.Visible;
+        ToolPane.Visibility = title is null ? Visibility.Collapsed : Visibility.Visible;
+        Panel.Visibility = title is null ? Visibility.Visible : Visibility.Collapsed;
+        ToolCancel.Visibility = title == "Masking" ? Visibility.Visible : Visibility.Collapsed;
+        if (_spotTool is not null) _spotTool.IsChecked = title == "Spot removal";       // opened to place spots: ready for the first click
+        if (title is not null)
+        {
+            if (_session.CropActive) SetCropping(false);
+            if (PanelButton.IsChecked != true) TogglePanel();
+            ToolTitle.Text = title;
+            ToolScroll.Content = _tools.First(t => t.Title == title).Content;
+        }
+        DrawMask();
     }
 
     private void OnToolClose(object sender, RoutedEventArgs e) => ShowTool(null);
+
+    private void OnToolCancel(object sender, RoutedEventArgs e)
+    {
+        if (_maskMark is { } mark) _session.CancelTo(mark);
+        ShowTool(null);
+    }
 
     // -- tone curve ------------------------------------------------------
     private Canvas? _curveCanvas;
     private int? _curveGrab;
     private ComboBox? _curveKind;
     private ComboBox _curveChannel = null!;
-    private const double CurveSize = 240;
+    private const double CurveSize = 264;
 
     private void BuildCurvePanel()
     {
         var inner = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 10) };
         _curveCanvas = new Canvas
         {
-            Width = CurveSize, Height = CurveSize, HorizontalAlignment = HorizontalAlignment.Left,
-            Background = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), IsTabStop = true,
+            Width = CurveSize, Height = CurveSize, HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(Color.FromArgb(255, 33, 33, 36)), IsTabStop = true,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveCanvas, "Tone curve");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_curveCanvas,
@@ -579,6 +594,28 @@ public sealed partial class EditorView : UserControl
             1 => Color.FromArgb(255, 255, 90, 90), 2 => Color.FromArgb(255, 100, 230, 100), 3 => Color.FromArgb(255, 115, 150, 255),
             _ => Colors.White,
         });
+        if (_hist is { } hist)
+        {
+            var shown = new[] { (1, hist.Red, Color.FromArgb(70, 242, 51, 51)), (2, hist.Green, Color.FromArgb(70, 51, 204, 77)), (3, hist.Blue, Color.FromArgb(70, 64, 102, 255)) }
+                .Where(c => _session.Channel is 0 || _session.Channel == c.Item1).ToList();
+            double peak = shown.Max(c => c.Item2[1..255].Max());
+            if (peak <= 0) peak = hist.MaxCount;
+            foreach (var (_, counts, color) in shown)
+            {
+                var points = new PointCollection { new Windows.Foundation.Point(0, CurveSize) };
+                for (var i = 0; i < 256; i++)
+                    points.Add(new Windows.Foundation.Point(i * CurveSize / 255, CurveSize - Math.Min(1.0, counts[i] / peak) * (CurveSize - 4)));
+                points.Add(new Windows.Foundation.Point(CurveSize, CurveSize));
+                _curveCanvas.Children.Add(new Polygon { Points = points, Fill = new SolidColorBrush(color), IsHitTestVisible = false });
+            }
+        }
+        var grid = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
+        for (var i = 1; i < 4; i++)
+        {
+            var at = CurveSize * i / 4;
+            _curveCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = at, Y1 = 0, X2 = at, Y2 = CurveSize, Stroke = grid, StrokeThickness = 1 });
+            _curveCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = 0, Y1 = at, X2 = CurveSize, Y2 = at, Stroke = grid, StrokeThickness = 1 });
+        }
         _curveCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
         {
             X1 = 0, Y1 = CurveSize, X2 = CurveSize, Y2 = 0, Stroke = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), StrokeThickness = 1,
@@ -607,56 +644,38 @@ public sealed partial class EditorView : UserControl
     private void BuildLocalPanel()
     {
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
-        var add = new Grid { ColumnSpacing = 8, RowSpacing = 8 };      // two by two: a row of four is wider than the tool panel
-        add.ColumnDefinitions.Add(new ColumnDefinition()); add.ColumnDefinitions.Add(new ColumnDefinition());
-        add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var (ellipse, text) in new[] { (false, "Add linear gradient"), (true, "Add radial") })
+        void Group(string title, params (string Text, string Name, string Tip, Func<Task> Act)[] buttons)
         {
-            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
-            b.Click += (_, _) => AddLocal(ellipse);
-            Grid.SetColumn(b, ellipse ? 1 : 0);
-            add.Children.Add(b);
+            inner.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                                               Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6, Margin = new Thickness(0, -6, 0, 0) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var (text, name, tip, act) = buttons[i];
+                var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
+                ToolTipService.SetToolTip(b, tip);
+                b.Click += async (_, _) => await act();
+                Grid.SetRow(b, i / 2); Grid.SetColumn(b, i % 2);
+                grid.Children.Add(b);
+            }
+            inner.Children.Add(grid);
         }
-        var brush = new Button { Content = "Add brush", HorizontalAlignment = HorizontalAlignment.Stretch };
-        brush.Click += (_, _) => AddLocal(false, true);
-        Grid.SetRow(brush, 1);
-        add.Children.Add(brush);
-        var subject = new Button { Content = "Select subject", HorizontalAlignment = HorizontalAlignment.Stretch };
-        Grid.SetRow(subject, 1); Grid.SetColumn(subject, 1);
-        ToolTipService.SetToolTip(subject, "Click the subject and Lighthouse outlines it (runs on this computer)");
-        subject.Click += async (_, _) => await StartSubject();
-        add.Children.Add(subject);
-        var sky = new Button { Content = "Select sky", HorizontalAlignment = HorizontalAlignment.Stretch };
-        Grid.SetRow(sky, 2);
-        ToolTipService.SetToolTip(sky, "Lighthouse finds the sky and outlines it (runs on this computer)");
-        sky.Click += async (_, _) => await StartSubject("sky");
-        add.Children.Add(sky);
-        var background = new Button { Content = "Select background", HorizontalAlignment = HorizontalAlignment.Stretch };
-        Grid.SetRow(background, 2); Grid.SetColumn(background, 1);
-        ToolTipService.SetToolTip(background, "Click the subject; the adjustment applies to everything else");
-        background.Click += async (_, _) => await StartSubject("background");
-        add.Children.Add(background);
+        static Func<Task> Now(Action act) => () => { act(); return Task.CompletedTask; };
+        Group("Find for me",
+            ("Subject", "Select subject", "Click the subject and Lighthouse outlines it (runs on this computer)", () => StartSubject()),
+            ("Sky", "Select sky", "Lighthouse finds the sky and outlines it (runs on this computer)", () => StartSubject("sky")),
+            ("Background", "Select background", "Click the subject; the adjustment applies to everything else", () => StartSubject("background")));
+        Group("Draw",
+            ("Linear gradient", "Add linear gradient", "Add a mask: linear gradient", Now(() => AddLocal(false))),
+            ("Radial", "Add radial", "Add a mask: radial", Now(() => AddLocal(true))),
+            ("Brush", "Add brush", "Add a mask: brush", Now(() => AddLocal(false, true))));
+        Group("By range",
+            ("Luminance range", "Add luminance range", "Add a mask: a range of brightness", Now(() => AddRange("luminance"))),
+            ("Color range", "Add color range", "Add a mask: a range of colors", Now(() => AddRange("color"))));
         _localCards = new StackPanel { Spacing = 10 };
-        var cancel = new Button { Content = "Cancel" };
-        ToolTipService.SetToolTip(cancel, "Throw away the mask changes made since Masking was opened");
-        cancel.Click += (_, _) => { if (_maskMark is { } mark) _session.CancelTo(mark); ShowTool(null); };
-        var done = new Button { Content = "Done", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        ToolTipService.SetToolTip(done, "Keep the masks and close Masking");
-        done.Click += (_, _) => ShowTool(null);
-        var endRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        endRow.Children.Add(cancel);
-        endRow.Children.Add(done);
-        inner.Children.Add(endRow);
-                add.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        foreach (var (type, text, column) in new[] { ("luminance", "Add luminance range", 0), ("color", "Add color range", 1) })
-        {
-            var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
-            b.Click += (_, _) => AddRange(type);
-            Grid.SetRow(b, 3); Grid.SetColumn(b, column);
-            add.Children.Add(b);
-        }
-        inner.Children.Add(add);
         inner.Children.Add(_localCards);
         AddTool("Masking", inner);
     }
@@ -828,7 +847,7 @@ public sealed partial class EditorView : UserControl
     private void BuildSpotPanel()
     {
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
-        _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo" };
+        _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it; drag the dashed circle to choose what it copies");
         _spotTool.Click += (_, _) => { EndCompare(); DrawMask(); };
         inner.Children.Add(_spotTool);
@@ -840,7 +859,7 @@ public sealed partial class EditorView : UserControl
             modes.Children.Add(rb);
         }
         inner.Children.Add(modes);
-        var eye = new Button { Content = "Fix red or pet eye" };
+        var eye = new Button { Content = "Fix red or pet eye", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTipService.SetToolTip(eye, "Click the glowing pupil. Spot size sets how big an area is fixed");
         eye.Click += (_, _) =>
         {
@@ -867,14 +886,14 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(dust, "Shows edges only, white on black, so faint sensor spots stand out");
         dust.Click += (_, _) => { _session.ShowDust = dust.IsChecked == true; _session.Redraw(); };
         inner.Children.Add(dust);
-        var aiRemove = new Button { Content = "AI Remove…" };
+        var aiRemove = new Button { Content = "AI Remove…", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTipService.SetToolTip(aiRemove, "Click an object and Lighthouse heals over it (runs on this computer)");
         aiRemove.Click += async (_, _) => { _spotTool.IsChecked = false; await StartSubject("remove"); };
         inner.Children.Add(aiRemove);
         inner.Children.Add(LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Radius = v / 100, 0, "%"));
         _spotCount = new TextBlock { Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
         inner.Children.Add(_spotCount);
-        var clear = new Button { Content = "Remove all spots" };
+        var clear = new Button { Content = "Remove all spots", HorizontalAlignment = HorizontalAlignment.Stretch };
         clear.Click += (_, _) => { _session.Spots.Spots.Clear(); DrawMask(); _session.LocalsChanged(); };
         inner.Children.Add(clear);
         AddTool("Spot removal", inner);
@@ -1234,7 +1253,7 @@ public sealed partial class EditorView : UserControl
     private void OnPanelToggle(object sender, RoutedEventArgs e)
     {
         PanelColumn.Width = PanelButton.IsChecked == true ? new GridLength(340) : new GridLength(0);
-        Panel.Visibility = PanelButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        Side.Visibility = PanelButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // -- toolbar --------------------------------------------------------
@@ -1359,9 +1378,25 @@ public sealed partial class EditorView : UserControl
         if (found.Count == 0)
             PresetList.Children.Add(new TextBlock { Text = "No presets", Margin = new Thickness(0, 12, 0, 0),
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-        foreach (var (heading, items) in found)
+        StackPanel? cameras = null;
+        foreach (var (group, items) in found)
         {
-            PresetList.Children.Add(new TextBlock { Text = heading, Margin = new Thickness(4, 8, 0, 2),
+            var (heading, into) = (group, PresetList);
+            if (Preset.IsCamera(group))
+            {
+                if (cameras is null)        // folded, unless something was searched for
+                {
+                    cameras = new StackPanel();
+                    PresetList.Children.Add(new Expander
+                    {
+                        Header = "Camera styles", Content = cameras, IsExpanded = PresetSearch.Text.Trim().Length > 0, Margin = new Thickness(0, 12, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    });
+                }
+                into = cameras;
+                heading = group.Contains(" / ") ? group[(group.IndexOf(" / ", StringComparison.Ordinal) + 3)..] : group;
+            }
+            into.Children.Add(new TextBlock { Text = heading, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 0, 2),
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
             foreach (var preset in items)
             {
@@ -1372,7 +1407,7 @@ public sealed partial class EditorView : UserControl
                     Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
                 };
                 b.Click += async (_, _) => { PresetsButton.Flyout.Hide(); await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; }); };
-                PresetList.Children.Add(b);
+                into.Children.Add(b);
             }
         }
     }
@@ -1527,7 +1562,7 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- the selected mask on the picture ---------------------------------
-    private LocalAdjustment? ShownMask => !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
+    private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
         ? Erasing && a.Erasable ? a.Eraser() : a : null;
 
     private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
@@ -1962,6 +1997,7 @@ public sealed partial class EditorView : UserControl
     {
         if (on) { EndCompare(); BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; _beforePng = null; }
         if (on && _session.Zoomed) SetZoom(false);
+        if (on && _tool is not null) ShowTool(null);
         CropButton.IsChecked = on;
         _session.SetCropActive(on);
         _mattes.Clear();                        // drawn for the crop as it was
@@ -2180,6 +2216,7 @@ public sealed partial class EditorView : UserControl
                 "{0:F1}% of the pixels are clipped to black, {1:F1}% to white",
                 hist.ShadowFraction * 100, hist.HighlightFraction * 100));
             DrawHistogram();
+            DrawCurve();
         }
         catch (Exception) { /* the picture is still shown; only the histogram is missing */ }
     }

@@ -48,6 +48,11 @@ public sealed partial class MainWindow
     private static bool Held(VirtualKey key) =>
         InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
+    private bool _paneHidden;       // by Tab
+
+    /// <summary>The folders step aside while editing in a smaller window, where the photo needs the room.</summary>
+    private void FitPane() => Nav.IsPaneVisible = !_paneHidden && !(_editor is not null && Nav.ActualWidth < 1500);
+
     private async void OnWindowKey(object sender, KeyRoutedEventArgs e)
     {
         bool ctrl = Held(VirtualKey.Control), alt = Held(VirtualKey.Menu), shift = Held(VirtualKey.Shift);
@@ -74,7 +79,8 @@ public sealed partial class MainWindow
         else if (e.Key == VirtualKey.Tab && !shift && focus is null or GridViewItem or GridView)
         {
             e.Handled = true;
-            Nav.IsPaneVisible = !Nav.IsPaneVisible;
+            _paneHidden = Nav.IsPaneVisible;
+            FitPane();
         }
     }
 
