@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.68
 
+- Masks: temperature, tint, dehaze, sharpness and noise reduction inside a mask.
 - Add locations from a GPS track (GPX): each photo is placed where you were when you took it.
 - Saved filters: keep a filter by name and bring it back from the filter menu; new photos that match appear in it.
 

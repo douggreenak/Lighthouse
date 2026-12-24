@@ -483,6 +483,10 @@ typedef struct
   gboolean valid;
 } _slider_ctx_t;
 
+// the pipeline's own white: what a second white balance instance (a mask's) counts from, since the first one has
+// already brought the picture to it
+#define PIPE_WHITE_CCT 5003.f
+
 // "rel_temperature" is the temperature slider of the clients: 6500 means the picture as shot, and a step up or down
 // warms or cools it by the same amount (in mired, the scale the eye follows) as a step in daylight Kelvin would from 6500
 #define REL_TEMPERATURE_NEUTRAL 6500.0
@@ -2129,7 +2133,8 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
       json_object_remove_member(fields, "rel_temperature");
       json_object_set_double_member(fields, "temperature",
                                     _rel_to_abs_temperature(rel > 0.0 ? rel : REL_TEMPERATURE_NEUTRAL,
-                                                            _as_shot_cct(&dev->image_storage)));
+                                                            mod->multi_priority > 0 ? PIPE_WHITE_CCT
+                                                                                    : _as_shot_cct(&dev->image_storage)));
     }
     if(fields && !g_strcmp0(op, "channelmixerrgb") && json_object_has_member(fields, "rel_tint"))
     {
@@ -5636,10 +5641,11 @@ char *dt_bridge_get_history_json(int imgid, char **err)
 
   // the picture's own white, for the temperature as the clients show it
   _slider_ctx_t ctx = { 0.f, 0.f, 0, FALSE };
+  float own_white = 0.f;
   const dt_image_t *imgs = dt_image_cache_get((dt_imgid_t)imgid, 'r');
   if(imgs)
   {
-    ctx.as_shot = _as_shot_cct(imgs);
+    ctx.as_shot = own_white = _as_shot_cct(imgs);
     ctx.exposure_default = _default_exposure(imgs, 0);
     ctx.valid = TRUE;
     dt_image_cache_read_release(imgs);
@@ -5686,6 +5692,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
       {
         json_builder_set_member_name(b, "fields");
         ctx.multi_priority = mp;
+        ctx.as_shot = mp > 0 ? PIPE_WHITE_CCT : own_white;
         _write_fields_object(so, blob, b, &ctx);
       }
     }

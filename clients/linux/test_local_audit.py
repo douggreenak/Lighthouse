@@ -80,7 +80,10 @@ def main(binary, image):
                         a = adj(**{s.key.replace(".", "__"): v})
                         p = pic([a])
                         got.append((region_diff(p, True), region_diff(p, False)))
-                    if got[-1][0] < (0.08 if s.key == "contrastntexture.gain_fine" else 0.3):     # texture is subtle at this size
+                    # sharpening and noise reduction are too fine to see in a preview this small: test_local_white.py
+                    # checks them at full size
+                    fine = s.op in ("sharpen", "nlmeans")
+                    if not fine and got[-1][0] < (0.08 if s.key == "contrastntexture.gain_fine" else 0.3):     # texture is subtle at this size
                         problems.append("%s toward %g: no effect inside the mask (%.2f)" % (s.key, end, got[-1][0]))
                     if max(g[1] for g in got) > 0.3:
                         problems.append("%s toward %g: changes the picture outside the mask (%.2f)" % (s.key, end, max(g[1] for g in got)))

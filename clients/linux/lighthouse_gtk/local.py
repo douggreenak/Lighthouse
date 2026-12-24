@@ -10,8 +10,9 @@ from .develop import ALL, EXTRA, FIXED, LOCAL_COMBINED, follow, neutral_values
 MAX_ADJUSTMENTS = 6
 KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brush"), ("luminance", "Luminance range"),
          ("color", "Color range"))
-KEYS = ("exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
+KEYS = ("channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
         "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
+        "hazeremoval.strength", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
         "toneequal.whites", "exposure.black", "colorbalancergb.vibrance")
 PARTNERS = frozenset(partner for partner, _share in LOCAL_COMBINED.values())    # set through another's row
 _BY_KEY = {s.key: s for s in ALL}
@@ -19,7 +20,9 @@ SLIDERS = tuple(_BY_KEY[k] for k in KEYS)
 LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast",
           "shadhi.highlights": "Highlights / Whites", "shadhi.shadows": "Shadows / Blacks",
           "colorbalancergb.saturation_global": "Saturation / Vibrance",
-          "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture"}
+          "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture",
+          "channelmixerrgb.rel_temperature": "Temp", "channelmixerrgb.rel_tint": "Tint", "hazeremoval.strength": "Dehaze",
+          "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction"}
 _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
 
