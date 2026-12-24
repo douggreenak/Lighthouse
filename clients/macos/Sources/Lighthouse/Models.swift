@@ -116,6 +116,8 @@ final class LibraryModel {
     var selectedTag: String?
     var allPhotos: [Photo] = []
     var message: String?                 // a toast
+    var watched: String?                 // a folder new photos are picked up from
+    @ObservationIgnored var watchTask: Task<Void, Never>?
     var card: CardOffer?                 // a camera card that was just inserted, offered for import
     @ObservationIgnored private var cardObserver: NSObjectProtocol?
     var alert: String? {                 // an error dialog

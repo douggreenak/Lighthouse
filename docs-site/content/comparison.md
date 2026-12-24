@@ -7,7 +7,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Lightroom Classic feature | In Lighthouse | Issue |
 |---|---|---|
 | Import: add, copy, rename, keywords, preset, second copy | Yes |  |
-| Import preview with checkboxes, watched folder, move | Partly: choose photos from thumbnails; no watched folder; imports copy or add, and photos can be moved afterwards | [#72](https://github.com/douggreenak/Lighthouse/issues/72) |
+| Import preview with checkboxes, watched folder, move | Partly: choose photos from thumbnails; watch a folder for new photos; imports copy or add, and photos can be moved afterwards | [#72](https://github.com/douggreenak/Lighthouse/issues/72) |
 | Star ratings, color labels, pick and reject flags | Yes |  |
 | Filter and sort | Yes: stars, label, rejected, undecided, name, camera, lens and month |  |
 | Collections and Quick Collection | Yes |  |

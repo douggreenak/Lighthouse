@@ -238,6 +238,9 @@ struct LighthouseApp: App {
                 Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }
                 Button("Import Lightroom Edits from Sidecars…") { Task { await LibraryModel.shared.importLightroom(catalog: false) } }
                 Button("Import with Copy, Rename and Preset…") { NotificationCenter.default.post(name: .ingestPhotos, object: nil) }
+                Button(LibraryModel.shared.watched == nil ? "Watch a Folder for New Photos…" : "Stop Watching the Folder") {
+                    LibraryModel.shared.toggleWatch()
+                }
                 Divider()
                 Button("Export…") { NotificationCenter.default.post(name: .exportSelection, object: nil) }
                     .keyboardShortcut("e", modifiers: [.command, .shift])

@@ -158,6 +158,7 @@
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Import pictures…" Click="OnImportPictures" />
                                 <MenuFlyoutItem Text="Import with copy, rename and preset…" Click="OnIngest" />
+                                <ToggleMenuFlyoutItem x:Name="WatchItem" Text="Watch a folder for new photos" Click="OnWatchFolder" />
                                 <MenuFlyoutItem Text="Import Lightroom edits from a catalog…" Click="OnLrCatalog" />
                                 <MenuFlyoutItem Text="Import Lightroom edits from a folder of sidecars…" Click="OnLrFolder" />
                             </MenuFlyout>

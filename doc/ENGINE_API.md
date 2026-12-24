@@ -342,6 +342,14 @@ Move photos' original files (with their sidecars and virtual copies) into anothe
 | `imgids` | array of integer | yes |  |
 | `folder` | string | yes | full path; made if missing |
 
+### `watch_folder`
+
+One look at a watched folder: add photos that have finished arriving (unchanged for a few seconds) and are not already in the library. Call every few seconds. Returns {imported:[imgid], waiting}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string | yes | full path |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

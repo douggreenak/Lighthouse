@@ -53,6 +53,62 @@ class MoreActions:
 
         advance.connect("activate", toggle)
         self.add_action(advance)
+        watch = Gio.SimpleAction.new_stateful("watch-folder", None, GLib.Variant.new_boolean(False))
+        watch.connect("activate", lambda act, _param: self.stop_watching() if act.get_state().get_boolean() else self.ask_watch())
+        self.add_action(watch)
+
+    # -- a watched folder: what arrives there shows up by itself. until Lighthouse is closed --
+    _watched = None
+    _watch_new = 0
+
+    def ask_watch(self):
+        dlg = Gtk.FileDialog(title="Watch a folder for new photos")
+
+        def chosen(d, r):
+            try:
+                self.watch_folder(d.select_folder_finish(r).get_path())
+            except GLib.Error:
+                pass
+        dlg.select_folder(self, None, chosen)
+
+    def watch_folder(self, folder, every=4):
+        self.stop_watching()
+        self._watched, self._watch_look = folder, None
+        self.lookup_action("watch-folder").set_state(GLib.Variant.new_boolean(True))
+        self.toast("Watching %s for new photos" % os.path.basename(folder))
+        self._watch_timer = GLib.timeout_add_seconds(every, self._watch_tick)
+        self._watch_tick()
+
+    def stop_watching(self):
+        if self._watched is not None:
+            GLib.source_remove(self._watch_timer)
+            self._watched = None
+            self.lookup_action("watch-folder").set_state(GLib.Variant.new_boolean(False))
+
+    def _watch_tick(self):
+        if self._watched is None:
+            return GLib.SOURCE_REMOVE
+        if self._watch_new and self.editor is None:       # not under someone's hands: after the editor is closed
+            self.toast("Added %d new photo%s" % (self._watch_new, "" if self._watch_new == 1 else "s"))
+            self._watch_new = 0
+            self.refresh(keep=True)
+        if self._watch_look is None or self._watch_look.done():
+            self._watch_look = self.engine.call("watch_folder", folder=self._watched)
+
+            def done(f):
+                try:
+                    res = f.result()
+                    got = 0 if res.is_error else len(res.json["imported"])
+                except (EngineError, ValueError, KeyError):
+                    return
+
+                def count():
+                    self._watch_new += got
+                    return GLib.SOURCE_REMOVE
+                if got:
+                    GLib.idle_add(count)
+            self._watch_look.add_done_callback(done)
+        return GLib.SOURCE_CONTINUE
 
     def advance_after(self, photos, caps=False):
         """Auto advance (the menu's switch, or Caps Lock): after marking one photo, on to the next."""

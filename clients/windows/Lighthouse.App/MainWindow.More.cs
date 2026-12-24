@@ -347,6 +347,48 @@ public sealed partial class MainWindow
         if (!string.IsNullOrEmpty(pattern)) await ChangeFilesAsync("rename_images", photos, "pattern", pattern);
     }
 
+    // a watched folder: what arrives there shows up by itself, until Lighthouse is closed
+    private DispatcherTimer? _watchTimer;
+    private string? _watched;
+    private bool _watching;
+    private int _watchNew;
+
+    private async void OnWatchFolder(object sender, RoutedEventArgs e)
+    {
+        _watchTimer?.Stop();
+        var on = WatchItem.IsChecked;
+        _watched = on ? await PickFolderAsync() : null;
+        WatchItem.IsChecked = _watched is not null;
+        if (_watched is null) return;
+        ShowToast($"Watching {Path.GetFileName(_watched)} for new photos", InfoBarSeverity.Informational);
+        _watchTimer ??= NewWatchTimer();
+        _watchTimer.Start();
+    }
+
+    private DispatcherTimer NewWatchTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        timer.Tick += async (_, _) =>
+        {
+            if (_engine is null || _watched is null || _watching) return;
+            _watching = true;
+            try
+            {
+                var r = await _engine.CallAsync("watch_folder", new JsonObject { ["folder"] = _watched });
+                if (!r.IsError) _watchNew += (r.Json?["imported"] as JsonArray)?.Count ?? 0;
+                if (_watchNew > 0 && _editor is null)      // not under someone's hands: after the editor is closed
+                {
+                    ShowToast($"Added {_watchNew} new photo{(_watchNew == 1 ? "" : "s")}", InfoBarSeverity.Success);
+                    _watchNew = 0;
+                    await RefreshAsync(keepPlace: true);
+                }
+            }
+            catch (EngineException) { }        // the next look tries again
+            finally { _watching = false; }
+        };
+        return timer;
+    }
+
     /// <summary>Move the files themselves into another folder; edits and ratings stay with them.</summary>
     private async Task MoveFilesAsync(IReadOnlyList<PhotoItem>? photos = null)
     {

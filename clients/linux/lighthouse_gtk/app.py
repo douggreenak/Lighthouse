@@ -337,6 +337,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         header.pack_start(companion.qr_button(self))
         menu = Gio.Menu()
         menu.append("Import with copy, rename and preset…", "win.ingest")
+        menu.append("Watch a folder for new photos", "win.watch-folder")
         menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")
         menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
         lr_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
@@ -2041,7 +2042,10 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         fut.add_done_callback(done)
 
     # -- data -----------------------------------------------------------
-    def refresh(self, select_roll=None):
+    _keep_place = False
+
+    def refresh(self, select_roll=None, keep=False):
+        self._keep_place = keep
         """Re-read the sidebar. The engine answers off the main thread, so a slow answer (a busy
         render, a big library) never freezes the window."""
         self._refresh_seq = getattr(self, "_refresh_seq", 0) + 1
@@ -2103,6 +2107,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if seq != self._refresh_seq:
             return GLib.SOURCE_REMOVE      # a newer refresh is on its way
         self.rolls = rolls
+        here = self.roll_list.get_selected_row() if self._keep_place else None
+        place = (here.roll, here.tag, here.view) if here is not None else None
         self.roll_list.remove_all()
         total = sum(r["images"] for r in self.rolls)
         for label, count, roll in [("All Photos", total, None)] + [
@@ -2147,7 +2153,12 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 click.connect("pressed", lambda g, _n, x, y, row=row: self._tag_menu(row, x, y))
                 row.add_controller(click)
                 self.roll_list.append(row)
-        self.roll_list.select_row(self.roll_list.get_row_at_index(0))
+        row, i = None, 0
+        while place is not None and (row := self.roll_list.get_row_at_index(i)) is not None:
+            if (getattr(row, "roll", 0), getattr(row, "tag", 0), getattr(row, "view", 0)) == place and row.get_selectable():
+                break
+            i += 1
+        self.roll_list.select_row(row or self.roll_list.get_row_at_index(0))
         relink.check_and_ask(self, self.rolls)
         return GLib.SOURCE_REMOVE
 

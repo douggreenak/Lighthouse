@@ -157,6 +157,8 @@ char *dt_bridge_get_merge_json(int imgid, char **err);
 char *dt_bridge_remerge_json(int imgid, void *settings_jsonobject, int hide_sources, char **err);
 /** the project's own tables (made when first needed) and its folder for merged pictures */
 void dt_bridge_lh_tables(void);
+/** Add the photos that have finished arriving in a watched folder. */
+char *dt_bridge_watch_folder_json(const char *folder, char **err);
 /** Move originals (with their sidecars and virtual copies) into another folder, keeping them in the library. */
 char *dt_bridge_move_images_json(void *ids, const char *folder, char **err);
 /** The originals with their edit files, copied into a folder that imports anywhere with the edits intact. */

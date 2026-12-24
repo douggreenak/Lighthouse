@@ -248,6 +248,38 @@ extension LibraryModel {
         Task { await changeFiles("move_images", photos, ["folder": folder.path]) }
     }
 
+    /// A watched folder: what arrives there shows up by itself, until Lighthouse is closed.
+    func toggleWatch() {
+        if watched != nil {
+            watchTask?.cancel()
+            watched = nil
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Watch"
+        guard panel.runModal() == .OK, let folder = panel.url?.path else { return }
+        watched = folder
+        message = "Watching \(URL(fileURLWithPath: folder).lastPathComponent) for new photos"
+        watchTask = Task { @MainActor [weak self] in
+            var new = 0
+            while !Task.isCancelled {
+                if let self, let engine = self.engine, let r = try? await engine.call("watch_folder", ["folder": folder]), !r.isError,
+                   let j = (try? r.decodeJSON()) as? [String: Any], let ids = j["imported"] as? [Any] {
+                    new += ids.count
+                }
+                // not under someone's hands: after the viewer is closed
+                if let self, new > 0, self.opened == nil {
+                    self.message = "Added \(new) new photo\(new == 1 ? "" : "s")"
+                    new = 0
+                    await self.reload()
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
     func askCaptureTime() async {
         let photos = contextPhotos
         guard let engine, let first = photos.first else { message = "Select photos first"; return }

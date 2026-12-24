@@ -4631,6 +4631,67 @@ char *dt_bridge_source_files_json(const char *folder, const gboolean recursive, 
   return out;
 }
 
+// one look at a watched folder: photos that have finished arriving are added to the library. what was
+// dealt with is remembered until the engine stops, so a photo removed from the library stays removed
+char *dt_bridge_watch_folder_json(const char *folder, char **err)
+{
+  static GHashTable *seen = NULL;     // path -> size at the last look, or -1 once dealt with
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot import");
+    return NULL;
+  }
+  if(!folder || !*folder || !g_path_is_absolute(folder) || !g_file_test(folder, G_FILE_TEST_IS_DIR))
+  {
+    _seterr(err, "watch_folder: 'folder' must be the full path of a folder that can be read");
+    return NULL;
+  }
+  if(!seen) seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+  _collect_folder(folder, FALSE, files);
+  g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "imported");
+  json_builder_begin_array(b);
+  int waiting = 0;
+  const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+  for(guint i = 0; i < files->len; i++)
+  {
+    const char *path = g_ptr_array_index(files, i);
+    const gint64 *was = g_hash_table_lookup(seen, path);
+    if(was && *was < 0) continue;
+    GStatBuf st;
+    if(g_stat(path, &st)) continue;
+    gint64 size = st.st_size;
+    // still being written: it grew since the last look, or was touched a moment ago
+    if(size > 0 && now - (gint64)st.st_mtime >= 3 && (!was || *was == size))
+    {
+      if(!_already_in_library(path))
+      {
+        char *why = NULL;
+        const dt_imgid_t id = _import_file(path, NULL, NULL, NULL, &why);
+        g_free(why);
+        if(dt_is_valid_imgid(id)) json_builder_add_int_value(b, id);
+      }
+      size = -1;
+    }
+    else
+      waiting++;
+    gint64 *keep = g_new(gint64, 1);
+    *keep = size;
+    g_hash_table_insert(seen, g_strdup(path), keep);
+  }
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "waiting");
+  json_builder_add_int_value(b, waiting);
+  json_builder_end_object(b);
+  g_ptr_array_free(files, TRUE);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 // the small picture a camera puts in its file, upright and no longer than `size`: what there is to show before import
 gboolean dt_bridge_source_thumbnail(const char *path, int size, uint8_t **out, size_t *out_len, char **err)
 {
