@@ -64,7 +64,11 @@ static void _send_node(FILE *out, JsonNode *root)
   if(_use_framing) fprintf(out, "Content-Length: %zu\r\n\r\n", (size_t)len);
   fwrite(s, 1, len, out);
   if(!_use_framing) fputc('\n', out);
-  const gboolean failed = fflush(out) != 0 && (errno == EPIPE || errno == EBADF || errno == EIO);
+  const gboolean failed = fflush(out) != 0 && (errno == EPIPE || errno == EBADF || errno == EIO
+#ifdef _WIN32
+                                               || errno == EINVAL // what a pipe without a reader gives there
+#endif
+                                               );
   g_mutex_unlock(&_out_lock);
   // nobody is reading the answers any more (the client closed its end or is gone): there is nothing left to do, and an
   // engine that stays would keep the library locked. SIGTERM is how the engine is always ended, so it ends the same way
@@ -452,6 +456,12 @@ static gboolean _is_bulk(const char *msg)
   return strstr(msg, "\"thumbnail\"") || strstr(msg, "\"export_images\"") || (strstr(msg, "\"view\"") && strstr(msg, "\"background\""));
 }
 
+// a picture to draw: it can take seconds, and changes nothing
+static gboolean _is_picture(const char *msg)
+{
+  return strstr(msg, "\"preview\"") || strstr(msg, "\"view\"");
+}
+
 // how long the loop waits for a message before looking for edits made by another process
 #define CHANGE_POLL_USEC (750 * G_TIME_SPAN_MILLISECOND)
 
@@ -500,6 +510,15 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
       pick = i;
       break;
     }
+  // an edit is saved before the pictures that wait in front of it are drawn, or closing the app right after a change
+  // would wait for all of them. it never passes another change
+  if(_is_picture(pick->data))
+    for(GList *i = pick->next; i && (_is_picture(i->data) || _is_bulk(i->data) || strstr(i->data, "\"commit_edit\"")); i = i->next)
+      if(strstr(i->data, "\"commit_edit\""))
+      {
+        pick = i;
+        break;
+      }
   gchar *msg = pick->data;
   g_queue_delete_link(&q->messages, pick);
   g_mutex_unlock(&q->lock);

@@ -6,6 +6,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 - Windows: the app could close by itself when a second message wanted to open while one was already up. Messages now wait their turn, and an unexpected error no longer closes the window.
 - Masks: a new mask comes into view right away, with Exposure and the other adjustments first and the numbers of its shape below them.
+- Closing right after heavy edits no longer waits for every picture still being drawn; the last edit is saved first.
 
 ## 1.0.78
 
