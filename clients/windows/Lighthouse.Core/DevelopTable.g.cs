@@ -118,11 +118,18 @@ public static partial class DevelopTable
             {
                 new("Amount", "sharpen", "amount", 0.0, 150.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
                 new("Radius", "sharpen", "radius", 0.5, 10.0, 0.1, 2.0, 1.0, "", 1, false, 0.0),
+                new("Masking", "sharpen", "threshold", 0.0, 20.0, 0.1, 0.5, 1.0, "", 1, false, 0.0),
             }),
             new("Noise reduction", new DevParam[]
             {
                 new("Luminance", "nlmeans", "luma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
                 new("Color", "nlmeans", "chroma", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
+                new("Detail size", "nlmeans", "radius", 1.0, 8.0, 0.5, 2.0, 1.0, "", 1, false, 0.0),
+            }),
+            new("Defringe", new DevParam[]
+            {
+                new("Amount", "cacorrectrgb", "strength", 0.0, 100.0, 1.0, 0.0, 0.04, "", 0, false, 0.0),
+                new("Radius", "cacorrectrgb", "radius", 1.0, 50.0, 1.0, 5.0, 1.0, "", 0, false, 0.0),
             }),
         }),
         new("effects", "Effects", new DevGroup[]
@@ -156,6 +163,15 @@ public static partial class DevelopTable
                 new("Highlight hue", "splittoning", "highlight_hue", 0.0, 100.0, 1.0, 20.0, 0.01, "", 0, false, 0.0),
                 new("Highlight saturation", "splittoning", "highlight_saturation", 0.0, 100.0, 1.0, 0.0, 0.01, "", 0, false, 0.0),
                 new("Balance", "splittoning", "balance", 0.0, 100.0, 1.0, 50.0, 0.01, "", 0, false, 0.0),
+            }),
+            new("Calibration", new DevParam[]
+            {
+                new("Red hue", "primaries", "red_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
+                new("Red saturation", "primaries", "red_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Green hue", "primaries", "green_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
+                new("Green saturation", "primaries", "green_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Blue hue", "primaries", "blue_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
+                new("Blue saturation", "primaries", "blue_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
             }),
         }),
         new("geometry", "Geometry", new DevGroup[]
@@ -200,6 +216,16 @@ public static partial class DevelopTable
     // what a slider does, in a sentence, by its key (the tool-tip)
     public static readonly Dictionary<string, string> Hints = new()
     {
+        ["sharpen.threshold"] = "Keeps sharpening off flat areas: higher values sharpen only the stronger edges",
+        ["nlmeans.radius"] = "The size of the detail noise reduction compares: larger smooths coarser noise",
+        ["cacorrectrgb.strength"] = "Removes the colored fringes a lens leaves along high-contrast edges",
+        ["cacorrectrgb.radius"] = "How wide a fringe to look for",
+        ["primaries.red_hue"] = "Turns what the camera records as red towards its neighbors, throughout the picture",
+        ["primaries.red_purity"] = "How strong the camera's red primary is: changes every color that contains red",
+        ["primaries.green_hue"] = "Turns what the camera records as green towards its neighbors, throughout the picture",
+        ["primaries.green_purity"] = "How strong the camera's green primary is: changes every color that contains green",
+        ["primaries.blue_hue"] = "Turns what the camera records as blue towards its neighbors, throughout the picture",
+        ["primaries.blue_purity"] = "How strong the camera's blue primary is: changes every color that contains blue",
         ["channelmixerrgb.rel_temperature"] = "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         ["channelmixerrgb.rel_tint"] = "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
         ["exposure.exposure"] = "The overall brightness, in stops: +1 makes everything twice as bright",

@@ -15,3 +15,8 @@ Open *Grading*. Set a hue and amount for the whole picture, the shadows, the mid
 ## Split toning
 
 In the **Effects** panel: a hue and saturation for shadows and highlights, with a balance between them.
+
+## Calibration
+
+In the **Effects** section, the **Calibration** sliders shift the hue and strength of the camera's red, green and blue
+primaries. They change every color built from that primary, which is useful for a whole-picture color look.

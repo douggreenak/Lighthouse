@@ -140,10 +140,15 @@ SECTIONS = (
     Section("detail", "Detail", "find-location-symbolic", (
         _g("Sharpening",
            S("Amount", "sharpen", "amount", 0, 150, factor=0.01, signed=False),
-           S("Radius", "sharpen", "radius", 0.5, 10, 0.1, 2, decimals=1, signed=False)),
+           S("Radius", "sharpen", "radius", 0.5, 10, 0.1, 2, decimals=1, signed=False),
+           S("Masking", "sharpen", "threshold", 0, 20, 0.1, 0.5, decimals=1, signed=False)),
         _g("Noise reduction",
            S("Luminance", "nlmeans", "luma", 0, 100, factor=0.01, signed=False),
-           S("Color", "nlmeans", "chroma", 0, 100, factor=0.01, signed=False)),
+           S("Color", "nlmeans", "chroma", 0, 100, factor=0.01, signed=False),
+           S("Detail size", "nlmeans", "radius", 1, 8, 0.5, 2, decimals=1, signed=False)),
+        _g("Defringe",
+           S("Amount", "cacorrectrgb", "strength", 0, 100, factor=0.04, signed=False),
+           S("Radius", "cacorrectrgb", "radius", 1, 50, neutral=5, signed=False)),
     )),
     Section("effects", "Effects", "starred-symbolic", (
         _g("Vignette",
@@ -170,6 +175,13 @@ SECTIONS = (
              factor=0.01, signed=False),
            S("Balance", "splittoning", "balance", 0, 100, neutral=50, factor=0.01,
              signed=False)),
+        _g("Calibration",
+           S("Red hue", "primaries", "red_hue", -100, 100, factor=0.0052359878),
+           S("Red saturation", "primaries", "red_purity", -100, 100, factor=0.01, offset=1.0),
+           S("Green hue", "primaries", "green_hue", -100, 100, factor=0.0052359878),
+           S("Green saturation", "primaries", "green_purity", -100, 100, factor=0.01, offset=1.0),
+           S("Blue hue", "primaries", "blue_hue", -100, 100, factor=0.0052359878),
+           S("Blue saturation", "primaries", "blue_purity", -100, 100, factor=0.01, offset=1.0)),
     )),
     Section("geometry", "Geometry", "object-rotate-right-symbolic", (
         _g("Crop",
@@ -288,6 +300,16 @@ def ops_in_stack(stack):
 
 # what a slider does, in a sentence: the tool-tip. The same words as the macOS table
 HINTS = {
+    "sharpen.threshold": "Keeps sharpening off flat areas: higher values sharpen only the stronger edges",
+    "nlmeans.radius": "The size of the detail noise reduction compares: larger smooths coarser noise",
+    "cacorrectrgb.strength": "Removes the colored fringes a lens leaves along high-contrast edges",
+    "cacorrectrgb.radius": "How wide a fringe to look for",
+    "primaries.red_hue": "Turns what the camera records as red towards its neighbors, throughout the picture",
+    "primaries.red_purity": "How strong the camera's red primary is: changes every color that contains red",
+    "primaries.green_hue": "Turns what the camera records as green towards its neighbors, throughout the picture",
+    "primaries.green_purity": "How strong the camera's green primary is: changes every color that contains green",
+    "primaries.blue_hue": "Turns what the camera records as blue towards its neighbors, throughout the picture",
+    "primaries.blue_purity": "How strong the camera's blue primary is: changes every color that contains blue",
     "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
     "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
     "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",

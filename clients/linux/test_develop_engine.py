@@ -26,7 +26,10 @@ DRIVER = {"sharpen.radius": "sharpen.amount",
           "graduatednd.offset": "graduatednd.density",
           "graduatednd.hardness": "graduatednd.density",
           "vignette.scale": "vignette.brightness",
-          "vignette.falloff_scale": "vignette.brightness"}
+          "vignette.falloff_scale": "vignette.brightness",
+          "sharpen.threshold": "sharpen.amount",
+          "nlmeans.radius": "nlmeans.luma",
+          "cacorrectrgb.radius": "cacorrectrgb.strength"}
 # sharpening and noise reduction scale with the output size and skip small
 # previews, so they are only visible at a large one
 BIG = {"sharpen", "nlmeans"}

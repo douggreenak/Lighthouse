@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.66
+
+- New Calibration sliders (red, green and blue hue and saturation), Defringe, sharpening Masking and noise
+  reduction detail size (all platforms and the web controls).
+
 ## 1.0.65
 
 - iPad and web controls: sliders move on the tablet and the computer at the same time, and stepping to another photo

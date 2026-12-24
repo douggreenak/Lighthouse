@@ -37,9 +37,10 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Parametric tone curve | No | [#142](https://github.com/douggreenak/Lighthouse/issues/142) |
 | HSL, black and white mix, color grading | Yes |  |
 | Point color, drag on the photo | No | [#143](https://github.com/douggreenak/Lighthouse/issues/143) |
-| Sharpening and noise reduction | Partly: no Detail or Masking sliders | [#197](https://github.com/douggreenak/Lighthouse/issues/197) |
+| Sharpening and noise reduction | Yes | [#197](https://github.com/douggreenak/Lighthouse/issues/197) |
 | Lens profiles, chromatic aberration, Upright | Partly: straighten and perspective sliders only | [#62](https://github.com/douggreenak/Lighthouse/issues/62) |
-| Defringe | No | [#145](https://github.com/douggreenak/Lighthouse/issues/145) |
+| Calibration (camera primaries) | Yes | |
+| Defringe | Yes | |
 | Camera profiles and profile browser, DNG | No | [#74](https://github.com/douggreenak/Lighthouse/issues/74) |
 | Vignette, grain | Yes |  |
 | Crop, straighten, aspect ratios, guides | Yes | [#65](https://github.com/douggreenak/Lighthouse/issues/65) |

@@ -86,6 +86,16 @@ public enum Develop {
     }
 
     private static let hints: [String: String] = [
+        "sharpen.threshold": "Keeps sharpening off flat areas: higher values sharpen only the stronger edges",
+        "nlmeans.radius": "The size of the detail noise reduction compares: larger smooths coarser noise",
+        "cacorrectrgb.strength": "Removes the colored fringes a lens leaves along high-contrast edges",
+        "cacorrectrgb.radius": "How wide a fringe to look for",
+        "primaries.red_hue": "Turns what the camera records as red towards its neighbors, throughout the picture",
+        "primaries.red_purity": "How strong the camera's red primary is: changes every color that contains red",
+        "primaries.green_hue": "Turns what the camera records as green towards its neighbors, throughout the picture",
+        "primaries.green_purity": "How strong the camera's green primary is: changes every color that contains green",
+        "primaries.blue_hue": "Turns what the camera records as blue towards its neighbors, throughout the picture",
+        "primaries.blue_purity": "How strong the camera's blue primary is: changes every color that contains blue",
         "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
         "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
         "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
@@ -195,10 +205,16 @@ public enum Develop {
             DevGroup("Sharpening", [
                 P("Amount", "sharpen", "amount", 0, 150, factor: 0.01, signed: false),
                 P("Radius", "sharpen", "radius", 0.5, 10, step: 0.1, neutral: 2, decimals: 1, signed: false),
+                P("Masking", "sharpen", "threshold", 0, 20, step: 0.1, neutral: 0.5, decimals: 1, signed: false),
             ]),
             DevGroup("Noise reduction", [
                 P("Luminance", "nlmeans", "luma", 0, 100, factor: 0.01, signed: false),
                 P("Color", "nlmeans", "chroma", 0, 100, factor: 0.01, signed: false),
+                P("Detail size", "nlmeans", "radius", 1, 8, step: 0.5, neutral: 2, decimals: 1, signed: false),
+            ]),
+            DevGroup("Defringe", [
+                P("Amount", "cacorrectrgb", "strength", 0, 100, factor: 0.04, signed: false),
+                P("Radius", "cacorrectrgb", "radius", 1, 50, neutral: 5, signed: false),
             ]),
         ]),
         DevSection(id: "effects", title: "Effects", symbol: "sparkles", groups: [
@@ -226,6 +242,14 @@ public enum Develop {
                 P("Highlight hue", "splittoning", "highlight_hue", 0, 100, neutral: 20, factor: 0.01, signed: false),
                 P("Highlight saturation", "splittoning", "highlight_saturation", 0, 100, factor: 0.01, signed: false),
                 P("Balance", "splittoning", "balance", 0, 100, neutral: 50, factor: 0.01, signed: false),
+            ]),
+            DevGroup("Calibration", [
+                P("Red hue", "primaries", "red_hue", -100, 100, factor: 0.0052359878),
+                P("Red saturation", "primaries", "red_purity", -100, 100, factor: 0.01, offset: 1),
+                P("Green hue", "primaries", "green_hue", -100, 100, factor: 0.0052359878),
+                P("Green saturation", "primaries", "green_purity", -100, 100, factor: 0.01, offset: 1),
+                P("Blue hue", "primaries", "blue_hue", -100, 100, factor: 0.0052359878),
+                P("Blue saturation", "primaries", "blue_purity", -100, 100, factor: 0.01, offset: 1),
             ]),
         ]),
         DevSection(id: "geometry", title: "Geometry", symbol: "crop.rotate", groups: [

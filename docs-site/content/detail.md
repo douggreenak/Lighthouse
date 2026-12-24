@@ -19,3 +19,10 @@ Zoom to 100% to judge both.
 
 - **Crop:** left, top, right and bottom as numbers; see [Crop](crop.html) to do it on the photo.
 - **Straighten:** angle, and vertical and horizontal perspective.
+
+## Masking, detail size and defringe
+
+- **Sharpening, Masking:** higher values sharpen only the stronger edges and leave skies and skin alone.
+- **Noise reduction, Detail size:** how large a grain the noise reduction looks for.
+- **Defringe:** raise **Amount** to remove colored fringes along high-contrast edges. **Radius** sets how wide a
+  fringe it looks for.
