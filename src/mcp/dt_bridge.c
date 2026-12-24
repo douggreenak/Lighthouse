@@ -4412,6 +4412,29 @@ static gchar *_ingest_copy(const char *src, const char *dest, const char *name, 
   return to;
 }
 
+// the same shot imported before, from another card or folder: a photo in the library with this file name, taken
+// at the same moment. a file that does not say when it was taken is never taken for one
+static gboolean _already_in_library(const char *path)
+{
+  dt_image_t probe;
+  dt_image_init(&probe);
+  if(dt_exif_read(&probe, path) || probe.exif_datetime_taken == 0) return FALSE;
+  sqlite3_stmt *st = NULL;
+  gboolean found = FALSE;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT 1 FROM main.images WHERE filename = ?1 AND datetime_taken = ?2 LIMIT 1",
+                        -1, &st, NULL) == SQLITE_OK)
+  {
+    gchar *name = g_path_get_basename(path);
+    sqlite3_bind_text(st, 1, name, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st, 2, probe.exif_datetime_taken);
+    found = sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    g_free(name);
+  }
+  return found;
+}
+
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
                                    const char *destination, const char *pattern, const char *backup,
                                    const char *style, void *keywords_jsonarray, char **err)
@@ -4442,11 +4465,21 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
 
   JsonArray *copies = json_array_new();
-  int n_copied = 0, n_have = 0, n_backup = 0;
+  int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0;
   for(guint i = 0; i < files->len; i++)
   {
     const char *src = g_ptr_array_index(files, i);
     gchar *name = _ingest_name(pattern, src, (int)i + 1);
+    gchar *target = g_build_filename(destination, name, NULL);
+    // a file already at the destination is the same card being read again: that is counted below
+    const gboolean known = !g_file_test(target, G_FILE_TEST_EXISTS) && _already_in_library(src);
+    g_free(target);
+    if(known)
+    {
+      n_known++;
+      g_free(name);
+      continue;
+    }
     gboolean copied = FALSE;
     gchar *to = _ingest_copy(src, destination, name, &copied, err);
     if(!to) { g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); return NULL; }
@@ -4465,7 +4498,10 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   }
   g_ptr_array_free(files, TRUE);
 
-  char *imported = dt_bridge_import_images_json(copies, NULL, FALSE, err);
+  // everything known already: there is nothing to import, which is not a failure
+  char *imported = json_array_get_length(copies) || !n_known
+    ? dt_bridge_import_images_json(copies, NULL, FALSE, err)
+    : g_strdup("{\"imported\":0,\"images\":[]}");
   json_array_unref(copies);
   if(!imported) return NULL;
 
@@ -4508,6 +4544,7 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   json_builder_set_member_name(b, "copied"); json_builder_add_int_value(b, n_copied);
   json_builder_set_member_name(b, "already_in_destination"); json_builder_add_int_value(b, n_have);
   json_builder_set_member_name(b, "backed_up"); json_builder_add_int_value(b, n_backup);
+  json_builder_set_member_name(b, "already_in_library"); json_builder_add_int_value(b, n_known);
   json_builder_set_member_name(b, "style_applied"); json_builder_add_boolean_value(b, styled);
   json_builder_set_member_name(b, "tags_attached"); json_builder_add_int_value(b, n_tagged);
   json_builder_set_member_name(b, "import");

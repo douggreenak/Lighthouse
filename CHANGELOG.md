@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.68
 
+- Card import skips shots that are already in the library (same file name and capture time).
 - Match exposure: make the selected photos as bright as the current one, from each shot's shutter, aperture and ISO.
 - Crop: Level. Draw a line along the horizon or an upright edge and the photo is straightened to it.
 - Export: remove only the location and keep the rest of the information.

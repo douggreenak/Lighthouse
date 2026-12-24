@@ -25,6 +25,7 @@ public static class Ingest
     {
         var imported = result?["import"]?["imported"]?.GetValue<int>() ?? 0;
         var text = $"Imported {imported} new photo{(imported == 1 ? "" : "s")}";
+        if ((result?["already_in_library"]?.GetValue<int>() ?? 0) is > 0 and var known) text += $", {known} skipped as already in the library";
         if ((result?["already_in_destination"]?.GetValue<int>() ?? 0) is > 0 and var have) text += $", {have} already there";
         if ((result?["backed_up"]?.GetValue<int>() ?? 0) is > 0 and var bak) text += $", {bak} backed up";
         return text;

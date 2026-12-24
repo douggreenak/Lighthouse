@@ -30,3 +30,8 @@ A project or folder on a network share works. It opens in the background, and Li
 ## From Lightroom
 
 See [Moving from Lightroom](lightroom.html) for catalogs, sidecars and presets.
+
+## Shots you already have
+
+When importing from a card, a file with the same name and capture time as a photo already in the library is not
+copied again. The message after the import says how many were skipped.

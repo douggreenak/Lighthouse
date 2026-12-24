@@ -29,6 +29,7 @@ public struct IngestOptions: Equatable {
     public static func summary(_ result: [String: Any]) -> String {
         let imported = (result["import"] as? [String: Any])?["imported"] as? Int ?? 0
         var text = "Imported \(imported) new photo\(imported == 1 ? "" : "s")"
+        if let n = result["already_in_library"] as? Int, n > 0 { text += ", \(n) skipped as already in the library" }
         if let n = result["already_in_destination"] as? Int, n > 0 { text += ", \(n) already there" }
         if let n = result["backed_up"] as? Int, n > 0 { text += ", \(n) backed up" }
         return text
