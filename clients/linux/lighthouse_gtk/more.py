@@ -38,7 +38,7 @@ class MoreActions:
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -217,7 +217,12 @@ class MoreActions:
                 return
             if res.is_error:
                 GLib.idle_add(self.toast, res.text)
-            GLib.idle_add(lambda: self.reload() or GLib.SOURCE_REMOVE)
+            elif tool == "move_images" and res.json["failed"]:
+                GLib.idle_add(self.toast, "%d could not be moved: a file of that name is already there, or it is missing"
+                              % res.json["failed"])
+            # a move changes the folders in the sidebar too
+            again = self.refresh if tool == "move_images" else self.reload
+            GLib.idle_add(lambda: again() or GLib.SOURCE_REMOVE)
 
         fut.add_done_callback(done)
 
@@ -301,6 +306,22 @@ class MoreActions:
                          "New file name", "{date}_{seq}" if len(photos) > 1 else
                          os.path.splitext(os.path.basename(photos[0].path))[0], "Rename",
                          lambda pattern: self._change_files("rename_images", photos, "rename", pattern=pattern))
+
+    def ask_move(self):
+        """Move the files themselves into another folder; edits and ratings stay with them."""
+        photos = self._targets()
+        if not photos:
+            self.toast("Select photos first")
+            return
+        dlg = Gtk.FileDialog(title="Move %d photo%s to" % (len(photos), "" if len(photos) == 1 else "s"))
+
+        def chosen(d, r):
+            try:
+                folder = d.select_folder_finish(r).get_path()
+            except GLib.Error:
+                return
+            self._change_files("move_images", photos, "move", folder=folder)
+        dlg.select_folder(self, None, chosen)
 
     def ask_capture_time(self):
         photos = self._targets()

@@ -333,6 +333,15 @@ Copy photos' original files into a folder, each with an .xmp file holding its ed
 | `imgids` | array of integer | yes |  |
 | `destination` | string | yes | full path of the folder |
 
+### `move_images`
+
+Move photos' original files (with their sidecars and virtual copies) into another folder, keeping their edits and place in the library. Never writes over a file. Returns {moved, failed}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `folder` | string | yes | full path; made if missing |
+
 ### `tag_images`
 
 Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.

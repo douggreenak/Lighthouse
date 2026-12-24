@@ -558,6 +558,13 @@ static JsonNode *_tool_copy_with_edits(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_move_images(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_move_images_json(_arg_array(args, "imgids"), _arg_string(args, "folder"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_detect_level(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
@@ -1103,6 +1110,7 @@ static const mcp_handler_t _handlers[] = {
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },
   { "detect_level",     _tool_detect_level },
+  { "move_images",      _tool_move_images },
   { "copy_with_edits",  _tool_copy_with_edits },
   { "score_sharpness",  _tool_score_sharpness },
   { "source_files",     _tool_source_files },
@@ -1197,6 +1205,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "remove_images",    "images,rolls,tags" },
   { "transform_images", "history" },
   { "rename_images",    "images" },
+  { "move_images",      "images,rolls" },
   { "set_capture_time", "images" },
   { "tag_images",       "tags" },
   { "set_info",         "images" },

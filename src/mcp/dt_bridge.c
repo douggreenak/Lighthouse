@@ -7058,6 +7058,76 @@ char *dt_bridge_rename_images_json(JsonArray *ids, const char *pattern, char **e
   return _ids_reply("renamed", renamed);
 }
 
+char *dt_bridge_move_images_json(void *ids, const char *folder, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot move photos");
+    return NULL;
+  }
+  if(!folder || !*folder || !g_path_is_absolute(folder))
+  {
+    _seterr(err, "move_images: 'folder' must be a full folder path");
+    return NULL;
+  }
+  if(g_mkdir_with_parents(folder, 0755))
+  {
+    _seterr(err, "move_images: cannot make the folder '%s'", folder);
+    return NULL;
+  }
+  GList *l = _imgids_from_json(ids, err);
+  if(!l) return NULL;
+  GFile *place = g_file_new_for_path(folder);     // which also tidies "..", doubled and trailing separators
+  gchar *target = g_file_get_path(place);
+  g_object_unref(place);
+  dt_film_t film;
+  dt_film_init(&film);  // holds a mutex; dt_film_new() does not set it up
+  const dt_filmid_t filmid = dt_film_new(&film, target);
+  dt_film_cleanup(&film);
+  JsonArray *moved = json_array_new();
+  int failed = 0;
+  for(GList *i = l; i && dt_is_valid_filmid(filmid); i = g_list_next(i))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(i->data);
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(id, path, sizeof(path), &from_cache);
+    gchar *dir = g_path_get_dirname(path);
+    // already there, which a virtual copy is once its photo has been moved
+    const gboolean there = !g_strcmp0(dir, target);
+    g_free(dir);
+    // the engine's move never writes over a file that is already in the folder
+    if(!there && (!g_file_test(path, G_FILE_TEST_IS_REGULAR) || dt_image_move(id, filmid)))
+      failed++;
+    else
+      json_array_add_int_element(moved, id);
+  }
+  g_list_free(l);
+  g_free(target);
+  if(!dt_is_valid_filmid(filmid))
+  {
+    json_array_unref(moved);
+    _seterr(err, "move_images: could not add the folder '%s' to the library", folder);
+    return NULL;
+  }
+  // forget folders that hold no photo any more. not dt_film_remove_empty(), which deletes the emptied folder from disk
+  sqlite3_exec(dt_database_get(darktable.db),
+               "DELETE FROM main.film_rolls WHERE id NOT IN (SELECT film_id FROM main.images WHERE film_id IS NOT NULL)",
+               NULL, NULL, NULL);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "moved");
+  JsonNode *node = json_node_new(JSON_NODE_ARRAY);
+  json_node_take_array(node, moved);
+  json_builder_add_value(b, node);
+  json_builder_set_member_name(b, "failed");
+  json_builder_add_int_value(b, failed);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 char *dt_bridge_set_capture_time_json(JsonArray *ids, const char *to, char **err)
 {
   if(_read_only)

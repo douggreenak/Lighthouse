@@ -2,6 +2,10 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.75
+
+- Photo menu: Move to another folder. The files move on disk and keep their edits; nothing is overwritten.
+
 ## 1.0.74
 
 - Photo menu: Copy originals with edits, to move photos and their edits to another computer or project.

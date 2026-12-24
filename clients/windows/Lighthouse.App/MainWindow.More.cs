@@ -224,7 +224,10 @@ public sealed partial class MainWindow
         {
             var r = await _engine.CallAsync(tool, new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()), [key] = value });
             if (r.IsError) ShowToast(r.Text, InfoBarSeverity.Error);
-            await LoadPhotosAsync();
+            else if ((int?)r.Json?["failed"] is > 0 and var failed)
+                ShowToast($"{failed} could not be moved: a file of that name is already there, or it is missing", InfoBarSeverity.Warning);
+            // a move changes the folders in the sidebar too
+            if (tool == "move_images") await RefreshAsync(); else await LoadPhotosAsync();
         }
         catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
         finally { BusyEnd(); }
@@ -343,6 +346,16 @@ public sealed partial class MainWindow
             photos.Count > 1 ? "{date}_{seq}" : Path.GetFileNameWithoutExtension(photos[0].Name), "Rename");
         if (!string.IsNullOrEmpty(pattern)) await ChangeFilesAsync("rename_images", photos, "pattern", pattern);
     }
+
+    /// <summary>Move the files themselves into another folder; edits and ratings stay with them.</summary>
+    private async Task MoveFilesAsync(IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (_engine is null || photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        if (await PickFolderAsync() is { } folder) await ChangeFilesAsync("move_images", photos, "folder", folder);
+    }
+
+    private async void OnMoveFilesMenu(object sender, RoutedEventArgs e) => await MoveFilesAsync();
 
     private async Task ChangeCaptureTimeAsync(IReadOnlyList<PhotoItem>? photos = null)
     {

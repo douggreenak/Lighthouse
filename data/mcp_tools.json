@@ -787,6 +787,29 @@
     }
   },
   {
+    "name": "move_images",
+    "description": "Move photos' original files (with their sidecars and virtual copies) into another folder, keeping their edits and place in the library. Never writes over a file. Returns {moved, failed}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "folder": {
+          "type": "string",
+          "description": "full path; made if missing"
+        }
+      },
+      "required": [
+        "imgids",
+        "folder"
+      ]
+    }
+  },
+  {
     "name": "tag_images",
     "description": "Add tags to photos, or with `remove` take them off. Use '|' for a hierarchy. list_images can then filter on `tag`, which also matches everything below it. Returns how many photo/tag pairs changed.",
     "inputSchema": {

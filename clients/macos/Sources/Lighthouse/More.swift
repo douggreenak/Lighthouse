@@ -179,6 +179,9 @@ extension LibraryModel {
         args["imgids"] = photos.map(\.id)
         let r = try? await engine.call(tool, args)
         if r == nil || r!.isError { alert = r?.text ?? "That did not work" }
+        else if tool == "move_images", let j = (try? r!.decodeJSON()) as? [String: Any], let failed = j["failed"] as? Int, failed > 0 {
+            alert = "\(failed) could not be moved: a file of that name is already there, or it is missing"
+        }
         await reload()
     }
 
@@ -230,6 +233,19 @@ extension LibraryModel {
                                 "The files themselves are renamed, with their sidecars. Use {name} {seq} {date} {year} {month} {day}; the date is the capture date and the extension is kept.",
                                 start, ok: "Rename"), !pattern.isEmpty else { return }
         Task { await changeFiles("rename_images", photos, ["pattern": pattern]) }
+    }
+
+    /// Move the files themselves into another folder; edits and ratings stay with them.
+    func askMove() {
+        let photos = contextPhotos
+        guard !photos.isEmpty else { message = "Select photos first"; return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Move Here"
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        Task { await changeFiles("move_images", photos, ["folder": folder.path]) }
     }
 
     func askCaptureTime() async {

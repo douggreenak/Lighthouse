@@ -180,6 +180,7 @@ struct LighthouseApp: App {
                 Button("Edit in Another App…") { Task { await lib.editInAnotherApp() } }
                     .keyboardShortcut("'", modifiers: .command)
                 Button("Rename Files…") { lib.askRename() }
+                Button("Move to Another Folder…") { lib.askMove() }
                 Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
                 Divider()
                 Button("Copy Settings") { NotificationCenter.default.post(name: .copySettings, object: nil) }

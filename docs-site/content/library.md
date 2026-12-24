@@ -101,3 +101,9 @@ inside a stack or not. Stacks live in the library; they are not written to sidec
 
 Right-click a keyword or collection in the sidebar to **Rename** or **Delete** it. Renaming to a name already in use
 joins the two. Anything filed under it (written as `Places|Alaska`) moves or goes with it. Photos are never deleted.
+
+## Moving photos
+
+Select photos and choose **Move to another folder** from the **Photo** menu. The files move on disk and their edits,
+ratings and virtual copies stay with them. A file is never overwritten: if the folder already has one of the same name,
+that photo stays where it is and Lighthouse says so.

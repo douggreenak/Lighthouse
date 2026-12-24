@@ -7,14 +7,14 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Lightroom Classic feature | In Lighthouse | Issue |
 |---|---|---|
 | Import: add, copy, rename, keywords, preset, second copy | Yes |  |
-| Import preview with checkboxes, watched folder, move | Partly: choose photos from thumbnails; no watched folder, and imports always copy or add, never move | [#72](https://github.com/douggreenak/Lighthouse/issues/72) |
+| Import preview with checkboxes, watched folder, move | Partly: choose photos from thumbnails; no watched folder; imports copy or add, and photos can be moved afterwards | [#72](https://github.com/douggreenak/Lighthouse/issues/72) |
 | Star ratings, color labels, pick and reject flags | Yes |  |
 | Filter and sort | Yes: stars, label, rejected, undecided, name, camera, lens and month |  |
 | Collections and Quick Collection | Yes |  |
 | Smart collections made in the app | Yes: "Save this filter" |  |
 | Keywords | Yes: add and remove on any photos; rename, merge or delete from the sidebar |  |
 | Metadata panel, copyright templates | Partly: title, caption, creator and copyright, with your usual name and copyright one click away; no other templates | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
-| Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
+| Folders: move, rename, delete on disk | Partly: move photos to another folder, rename a folder in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
 | Rename files, change capture time | Yes |  |
 | Virtual copies and stacks | Yes (right-click, Stacks) |  |
 | Compare and Survey views | Yes: "Compare side by side", up to eight photos with linked zoom |  |
