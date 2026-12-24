@@ -312,11 +312,12 @@ Take photos out of the library. The files on disk are left alone unless `trash` 
 
 ### `duplicate_image`
 
-Make a new version (a virtual copy) of a library photo: the same file with its own, empty edit history. Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.
+Make a new version (a virtual copy) of a library photo: the same file with its own edit history (empty unless copy_edits). Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `imgid` | integer | yes | the photo to copy |
+| `copy_edits` | boolean | no | start the copy with the source's edits instead of an empty history |
 
 ### `backup_library`
 

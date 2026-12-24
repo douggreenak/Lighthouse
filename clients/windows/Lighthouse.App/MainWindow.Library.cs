@@ -253,6 +253,7 @@ public sealed partial class MainWindow
         foreach (var (text, op) in new[] { ("Rotate left", "rotate_left"), ("Rotate right", "rotate_right"), ("Flip horizontally", "flip_horizontal"), ("Flip vertically", "flip_vertical") })
             turn.Items.Add(Item(text, () => TransformAsync(op, targets)));
         menu.Items.Add(turn);
+        menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
         menu.Items.Add(Item("Rename files…", () => RenameFilesAsync(targets)));
         menu.Items.Add(Item("Change capture time…", () => ChangeCaptureTimeAsync(targets)));
         menu.Items.Add(Item("Copy settings", CopySettingsAsync));

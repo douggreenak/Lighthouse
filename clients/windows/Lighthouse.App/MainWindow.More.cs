@@ -181,6 +181,25 @@ public sealed partial class MainWindow
         finally { BusyEnd(); }
     }
 
+    /// <summary>Another version of each photo, with its own edits, starting from the same ones.</summary>
+    private async Task MakeVirtualCopyAsync(IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (_engine is null || photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        var made = 0;
+        try
+        {
+            foreach (var p in photos)
+            {
+                var r = await _engine.CallAsync("duplicate_image", new JsonObject { ["imgid"] = p.ImgId, ["copy_edits"] = true });
+                if (!r.IsError) made++;
+            }
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
+        ShowToast($"Made {made} virtual cop{(made == 1 ? "y" : "ies")}.", InfoBarSeverity.Success);
+        await RefreshAsync(keepPlace: true);
+    }
+
     private async Task RenameFilesAsync(IReadOnlyList<PhotoItem>? photos = null)
     {
         photos ??= Targets();

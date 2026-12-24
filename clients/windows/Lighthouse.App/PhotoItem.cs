@@ -46,6 +46,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
         Rejected = info["rejected"]?.GetValue<bool>() ?? false;
         Flagged = info["flagged"]?.GetValue<bool>() ?? false;
         Taken = info["taken"]?.GetValue<long>() ?? 0;
+        Version = info["version"]?.GetValue<int>() ?? 0;
         Labels = (info["color_labels"] as JsonArray ?? new JsonArray())
             .Select(l => l?.GetValue<string>()?.ToLowerInvariant() ?? "")
             .Where(LabelColors.ContainsKey).ToList();
@@ -53,6 +54,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
 
     public int ImgId { get; }
     public long Taken { get; private set; }  // when it was taken, only for ordering; 0 when the file does not say
+    public int Version { get; }            // above 0 for a virtual copy
     public int Place { get; set; }          // where it comes in the grid's order
     public string Path { get; }
     public int Rating { get; private set; }
@@ -98,7 +100,7 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public string Name => System.IO.Path.GetFileName(Path);
 
     /// <summary>Five stars, or "rejected": the engine keeps the stars of a rejected photo.</summary>
-    public string Stars => (Flagged ? "\u2691 " : "") + (Rejected || Rating < 0 ? "rejected"
+    public string Stars => (Version > 0 ? $"\u29c9{Version} " : "") + (Flagged ? "\u2691 " : "") + (Rejected || Rating < 0 ? "rejected"
         : new string('★', Rating) + new string('☆', 5 - Rating));
 
     /// <summary>What a screen reader says for the thumbnail: "name, 3 stars, red label".</summary>

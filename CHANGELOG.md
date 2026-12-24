@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.66
 
+- Make virtual copies: another version of a photo with its own edits (right-click a photo, all platforms).
 - New Calibration sliders (red, green and blue hue and saturation), Defringe, sharpening Masking and noise
   reduction detail size (all platforms and the web controls).
 

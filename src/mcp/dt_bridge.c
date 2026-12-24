@@ -4093,12 +4093,14 @@ char *dt_bridge_list_library_backups_json(void)
 }
 
 // a new version (virtual copy) of a photo: the same file with its own, empty edit history
-char *dt_bridge_duplicate_image_json(int imgid, char **err)
+char *dt_bridge_duplicate_image_json(int imgid, gboolean copy_edits, char **err)
 {
   if(imgid <= 0) { _seterr(err, "duplicate_image: imgid is required"); return NULL; }
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   _xmp_mute(&mute);
   const dt_imgid_t dup = dt_image_duplicate(imgid);
+  if(copy_edits && dt_is_valid_imgid(dup))
+    dt_history_copy_and_paste_on_image(imgid, dup, FALSE, NULL, TRUE, TRUE, FALSE);
   _xmp_unmute(&mute);
   if(!dt_is_valid_imgid(dup))
   {

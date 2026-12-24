@@ -1,5 +1,6 @@
 """Turning and mirroring, Previous and Sync, export again, auto advance and lights out, for the library window."""
 import os
+import threading
 
 import gi
 
@@ -35,7 +36,7 @@ class MoreActions:
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("lights-out", self.lights_out),
-                              ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -190,6 +191,25 @@ class MoreActions:
             GLib.idle_add(lambda: self.reload() or GLib.SOURCE_REMOVE)
 
         fut.add_done_callback(done)
+
+    def make_virtual_copy(self):
+        """Another version of each selected photo, with its own edits, starting from the same ones."""
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select photos first.")
+            return
+
+        def work():
+            made = 0
+            for p in photos:
+                res = self.engine.call("duplicate_image", imgid=p.imgid, copy_edits=True).result(60)
+                made += not res.is_error
+            GLib.idle_add(done, made)
+
+        def done(made):
+            self.toast("Made %d virtual cop%s." % (made, "y" if made == 1 else "ies"))
+            self.reload()
+        threading.Thread(target=work, daemon=True).start()
 
     def ask_rename(self):
         photos = self._targets()

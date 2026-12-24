@@ -12,6 +12,7 @@ final class Photo: Identifiable {
     var flagged: Bool        // the pick flag: tagged Lighthouse|Flagged
     var labels: [String]
     var thumbnail: NSImage?
+    var version = 0          // above 0 for a virtual copy
     var edited = false       // it has edits beyond the automatic processing
     var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
     @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
@@ -730,6 +731,7 @@ final class LibraryModel {
                     let old = have[row.id].flatMap { $0.path == row.path ? $0 : nil }
                     let p = old ?? Photo(id: row.id, path: row.path, rating: row.rating, labels: row.labels,
                                          rejected: row.rejected, flagged: row.flagged)
+                    p.version = row.version
                     if let old {
                         let rejected = row.rejected || row.rating < 0
                         if old.rating != row.rating { old.rating = row.rating }
@@ -756,7 +758,7 @@ final class LibraryModel {
     }
 
     struct PhotoRow: Sendable {
-        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int
     }
 
     nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
@@ -764,7 +766,8 @@ final class LibraryModel {
         return arr.map { PhotoRow(id: $0["imgid"] as? Int ?? 0, path: $0["path"] as? String ?? "",
                                   rating: $0["rating"] as? Int ?? 0, labels: $0["color_labels"] as? [String] ?? [],
                                   rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false,
-                                  taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false) }
+                                  taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false,
+                                  version: $0["version"] as? Int ?? 0) }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }

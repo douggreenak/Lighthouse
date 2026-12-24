@@ -130,6 +130,18 @@ extension LibraryModel {
         await reload()
     }
 
+    /// Another version of each photo, with its own edits, starting from the same ones.
+    func makeVirtualCopy() async {
+        let photos = contextPhotos
+        guard let engine, !photos.isEmpty else { message = "Select photos first"; return }
+        var made = 0
+        for p in photos {
+            if let r = try? await engine.call("duplicate_image", ["imgid": p.id, "copy_edits": true]), !r.isError { made += 1 }
+        }
+        message = "Made \(made) virtual cop\(made == 1 ? "y" : "ies")"
+        await reload()
+    }
+
     func askRename() {
         let photos = contextPhotos
         guard let first = photos.first else { message = "Select photos first"; return }

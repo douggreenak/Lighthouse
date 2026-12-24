@@ -16,7 +16,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Metadata panel, copyright templates | Partly: information overlay only | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
 | Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
 | Rename files, change capture time | Yes |  |
-| Virtual copies and stacks | Partly: imported from Lightroom, cannot be made here | [#70](https://github.com/douggreenak/Lighthouse/issues/70) |
+| Virtual copies and stacks | Partly: virtual copies yes; no stacks you make yourself | [#70](https://github.com/douggreenak/Lighthouse/issues/70) |
 | Survey view | Yes |  |
 | Compare view | No | [#149](https://github.com/douggreenak/Lighthouse/issues/149) |
 | Face detection, People view | No | [#200](https://github.com/douggreenak/Lighthouse/issues/200) |

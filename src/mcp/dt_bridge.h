@@ -169,7 +169,7 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
 // take photos out of the library; with `trash` their files go to the system's trash too
 struct _JsonArray;
 char *dt_bridge_remove_images_json(struct _JsonArray *ids, gboolean trash, char **err);
-char *dt_bridge_duplicate_image_json(int imgid, char **err);
+char *dt_bridge_duplicate_image_json(int imgid, gboolean copy_edits, char **err);
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err);
 
 /** JSON array of the decoded edit-history stack of `imgid` */

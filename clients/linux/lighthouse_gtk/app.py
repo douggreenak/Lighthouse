@@ -86,6 +86,7 @@ class Photo(GObject.Object):
         self.imgid, self.path, self.rating, self.labels = imgid, path, rating, labels
         self.rejected = rejected
         self.flagged = flagged
+        self.version = 0      # above 0 for a virtual copy
         self.texture = None
         self.taken = 0        # when it was taken (only for ordering), 0 when the file does not say
         self.place = 0        # where it comes in the grid's order
@@ -345,6 +346,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append("Export again (Ctrl+Shift+E)", "win.export-again")
         photo_menu.append("Lights out (L)", "win.lights-out")
         photo_menu.append("Auto advance after marking", "win.auto-advance")
+        photo_menu.append("Make virtual copy (Ctrl+')", "win.virtual-copy")
         photo_menu.append("Rename files…", "win.rename-photos")
         photo_menu.append("Change capture time…", "win.capture-time")
         photo_menu.append("Copy settings", "win.copy-settings")
@@ -574,7 +576,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             spinner.set_visible(photo.texture is None and not photo.failed)
 
         def render(*_a):
-            stars.set_text(("\u2691 " if photo.flagged else "") + rating_text(photo.rating, photo.rejected))
+            stars.set_text(("\u29c9%d " % photo.version if photo.version else "") + ("\u2691 " if photo.flagged else "") + rating_text(photo.rating, photo.rejected))
             child = dots.get_first_child()
             while child:
                 nxt = child.get_next_sibling()
@@ -1343,6 +1345,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in chords and self.editor is None:
             self.activate_action("win." + chords[keyval], None)
             return True
+        if keyval == Gdk.KEY_apostrophe and state & Gdk.ModifierType.CONTROL_MASK:
+            self.make_virtual_copy()
+            return True
         if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_e, Gdk.KEY_E):
             self.export_again()
             return True
@@ -1523,6 +1528,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Open", "win.open-selected")
         menu.append_submenu("Rotate and flip", more.transform_menu())
+        menu.append("Make virtual copy", "win.virtual-copy")
         menu.append("Rename files…", "win.rename-photos")
         menu.append("Change capture time…", "win.capture-time")
         menu.append("Copy settings", "win.copy-settings")
@@ -2143,6 +2149,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                     if getattr(p, name) != value:
                         setattr(p, name, value)     # only a change tells the cell to draw again
             p.taken, p.place = im.get("taken", 0), place
+            p.version = im.get("version", 0)
             p.stale = p.texture is not None
             photos.append(p)
         if self.editor is not None:

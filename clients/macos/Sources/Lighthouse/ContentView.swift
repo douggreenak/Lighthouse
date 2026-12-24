@@ -346,6 +346,7 @@ struct ContentView: View {
     @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
         let t = targets(for: photo)
         Button("Open") { library.opened = photo }
+        Button("Make Virtual Copy") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.makeVirtualCopy() } }
         Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
         Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
         Menu("Rotate and Flip") {
@@ -516,6 +517,7 @@ struct PhotoCell: View {
                     }
                 }
                 Spacer()
+                if photo.version > 0 { Text("\u{29c9}\(photo.version)").font(.caption2).accessibilityLabel("virtual copy \(photo.version)") }
                 if photo.flagged { Image(systemName: "flag.fill").font(.system(size: 10)).accessibilityLabel("flagged") }
                 // with "Differentiate without color" on, each label dot also carries its initial
                 ForEach(photo.labels, id: \.self) { c in

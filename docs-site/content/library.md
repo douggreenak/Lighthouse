@@ -54,3 +54,8 @@ Press `Delete` or choose *Remove or move to trash*. You choose whether to take t
 - *Write XMP files* saves ratings, labels, keywords and edits beside the selected photos.
 
 See also [Culling photos](culling.html) and [Backups and projects](projects.html).
+
+## Virtual copies
+
+Right-click a photo and choose **Make virtual copy** (Ctrl+' or Command+') to get another version of it. The copy starts
+with the same edits and is edited on its own; the file on disk is not duplicated. Copies show a number in the corner.

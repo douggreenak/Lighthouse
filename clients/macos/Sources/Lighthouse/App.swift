@@ -165,6 +165,8 @@ struct LighthouseApp: App {
                 Button("Lights Out (L)") { lib.lightsOut() }
                 Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
                 Divider()
+                Button("Make Virtual Copy") { Task { await lib.makeVirtualCopy() } }
+                    .keyboardShortcut("'", modifiers: .command)
                 Button("Rename Files…") { lib.askRename() }
                 Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
                 Divider()

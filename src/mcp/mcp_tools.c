@@ -590,7 +590,8 @@ static JsonNode *_tool_list_film_rolls(JsonObject *args)
 static JsonNode *_tool_duplicate_image(JsonObject *args)
 {
   char *err = NULL;
-  char *json = dt_bridge_duplicate_image_json(_arg_int(args, "imgid", 0), &err);
+  char *json = dt_bridge_duplicate_image_json(_arg_int(args, "imgid", 0),
+                                              _arg_bool(args, "copy_edits", FALSE), &err);
   return _json_text_or_err(json, err);
 }
 
