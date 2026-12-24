@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.79
+
+- Windows: the app could close by itself when a second message wanted to open while one was already up. Messages now wait their turn, and an unexpected error no longer closes the window.
+- Masks: a new mask comes into view right away, with Exposure and the other adjustments first and the numbers of its shape below them.
+
 ## 1.0.78
 
 - Editor: Masks, Curve, Heal, Color and Grading now open in the panel on the right instead of covering the photo. The histogram stays in view, one tool is open at a time, and Esc goes back to the sliders.

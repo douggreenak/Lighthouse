@@ -184,9 +184,25 @@ class LocalPanel(Gtk.Box):
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a
         self._rebuild()
+        self._reveal(self._cards[id(a)])
         self.on_selected()
         self.changed()
         return True
+
+    def _reveal(self, card):
+        """Bring a new mask's sliders into view: they are added below the others, often past the edge of the panel."""
+        frames = []
+
+        def tick(w, _clock):
+            frames.append(1)
+            if len(frames) < 3:                 # it has no place before the panel has been laid out again
+                return True
+            view = w.get_ancestor(Gtk.ScrolledWindow)
+            ok, box = w.compute_bounds(self)
+            if view is not None and ok:
+                view.get_vadjustment().set_value(box.get_y())
+            return False
+        card.add_tick_callback(tick)
 
     def _remove(self, a):
         a.removed = True
@@ -329,7 +345,20 @@ class LocalPanel(Gtk.Box):
         elif a.kind == "path":
             inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "
                                          "adjusts everything else.", xalign=0, wrap=True, css_classes=["dim-label"]))
-        elif a.kind == "gradient":
+        # the adjustments come before the numbers of the shape, which is mostly set on the photo itself; a brush and a range
+        # have to be described first
+        if a.kind == "brush" or a.kind in local.RANGE_KINDS:
+            inner.append(Gtk.Label(label="Adjust", xalign=0, css_classes=["heading", "dim-label"]))
+        for s in local.SLIDERS:
+            if s.key in local.PARTNERS:
+                continue
+            def set_value(v, key=s.key):
+                a.set(key, v)
+                self.changed()
+            inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
+                              s.unit))
+        inner.append(Gtk.Label(label="Mask", xalign=0, css_classes=["heading", "dim-label"]))
+        if a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))
             inner.append(_row("Position down", 0, 100, 1, a.shape["anchor"][1] * 100, shape("anchor", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", -180, 180, 1, a.shape["rotation"] - (360 if a.shape["rotation"] > 180 else 0),
@@ -352,13 +381,4 @@ class LocalPanel(Gtk.Box):
         flip = Gtk.CheckButton(label="Invert the mask", active=a.invert)
         flip.connect("toggled", lambda b: (setattr(a, "invert", b.get_active()), self.changed()))
         inner.append(flip)
-        inner.append(Gtk.Label(label="Adjust", xalign=0, css_classes=["heading", "dim-label"]))
-        for s in local.SLIDERS:
-            if s.key in local.PARTNERS:
-                continue
-            def set_value(v, key=s.key):
-                a.set(key, v)
-                self.changed()
-            inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
-                              s.unit))
         return card

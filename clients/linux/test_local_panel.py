@@ -35,11 +35,11 @@ def scales(widget, out):
 
 
 found = scales(panel.cards, [])
-assert len(found) == 21 + 21, len(found)       # gradient: 4 shape + feather + strength + 14 effects; ellipse: 6 + feather + strength + 14
+assert len(found) == 21 + 21, len(found)       # gradient: 14 effects, then 4 shape + feather + strength; ellipse: 14, then 6 + 2
 n = len(calls)
-found[0].set_value(30)                          # the gradient's position across
+found[14].set_value(30)                         # the gradient's position across
 assert abs(panel.adjustments[0].shape["anchor"][0] - 0.3) < 1e-9 and len(calls) == n + 1
-found[8].set_value(1.5)                         # its exposure (after 4 shape rows, feather, strength, temp, tint)
+found[2].set_value(1.5)                         # its exposure (after temp and tint)
 assert abs(panel.adjustments[0].values["exposure.exposure"] - 1.5) < 1e-9
 panel._remove(panel.adjustments[1])
 assert panel.adjustments[1].removed and calls[-1] is True

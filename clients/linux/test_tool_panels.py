@@ -50,6 +50,11 @@ def check(a):
         assert ed.hist_area.get_mapped()
     ed.mask_btn.set_active(True)
     assert ed.masking and shown() == "mask" and not any(x.get_active() for x in ed.tool_btns.values())
+    for kind in ("gradient", "ellipse", "gradient"):     # a new mask's sliders come into view under the others
+        ed.local_panel._add(kind)
+        pump(1)
+        ok, box = ed.local_panel._cards[id(ed.local_panel.selected)].compute_bounds(ed.side)
+        assert ok and -2 <= box.get_y() < ed.side.get_height() / 2, (kind, box.get_y(), ed.side.get_height())
     ed.crop_btn.set_active(True)
     assert ed.cropping and not ed.masking and shown() == "edit"
     pump(1)

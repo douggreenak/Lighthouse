@@ -64,15 +64,22 @@ struct ToolPane: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
-            ScrollView {
-                switch tool {
-                case .masks: LocalSection(model: model)
-                case .curve: CurveSection(model: model)
-                case .heal: SpotSection(model: model)
-                case .color, .grading:
-                    if let section = Develop.sections.first(where: { $0.id == tool.sectionID }) {
-                        SectionView(section: section, model: model)
+            ScrollViewReader { reader in
+                ScrollView {
+                    switch tool {
+                    case .masks: LocalSection(model: model)
+                    case .curve: CurveSection(model: model)
+                    case .heal: SpotSection(model: model)
+                    case .color, .grading:
+                        if let section = Develop.sections.first(where: { $0.id == tool.sectionID }) {
+                            SectionView(section: section, model: model)
+                        }
                     }
+                }
+                // a new mask is added below the others, often past the edge of the panel: bring its sliders into view
+                .onChange(of: model.locals.filter { !$0.removed }.count) { old, new in
+                    guard new > old, let k = model.selectedLocal else { return }
+                    withAnimation { reader.scrollTo("mask \(k)", anchor: .top) }
                 }
             }
             .environment(\.inPopout, true)
@@ -430,7 +437,7 @@ struct LocalSection: View {
                     ("Luminance range", "Add luminance range", "Add a mask: a range of brightness", { model.addLocal(.luminance) }),
                     ("Color range", "Add color range", "Add a mask: a range of colors", { model.addLocal(.color) }),
                 ])
-                ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model) }
+                ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model).id("mask \(a.k)") }
             }
             .padding(.top, 8).padding(.bottom, 14)
     }
@@ -562,7 +569,16 @@ struct LocalCard: View {
                     Toggle("Strengthen mask by overlapping", isOn: Binding(get: { a.strengthen }, set: { v in model.editLocal(k) { $0.strengthen = v } }))
                         .font(.callout).help("Strokes that overlap add up; off, the strongest one counts")
                     Button("Clear the strokes") { model.editLocal(k) { $0.clearStrokes() } }.buttonStyle(.borderless).font(.callout)
-                } else {
+                }
+                // the adjustments come before the numbers of the shape, which is mostly set on the photo itself; a brush and
+                // a range have to be described first
+                if a.kind == .brush || a.kind.isRange { Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+                ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
+                    slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
+                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals)
+                }
+                Text("Mask").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                if a.kind == .gradient || a.kind == .ellipse {
                     slider(a.kind == .gradient ? "Position across" : "Center across", { $0.x * 100 }, { $0.x = $1 / 100 }, in: 0...100, unit: "%")
                     slider(a.kind == .gradient ? "Position down" : "Center down", { $0.y * 100 }, { $0.y = $1 / 100 }, in: 0...100, unit: "%")
                     if a.kind == .ellipse {
@@ -579,11 +595,6 @@ struct LocalCard: View {
                 slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")
                 Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))
                     .font(.callout)
-                Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
-                    slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
-                           in: p.lo...p.hi, step: p.step, decimals: p.decimals)
-                }
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
