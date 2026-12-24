@@ -99,6 +99,7 @@ class Engine:
         # "images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for an edit
         # made by another process
         self.on_change = None
+        self.on_live = None          # a tablet moving the sliders: {imgid, values | open | reload}
         self.progress = {}            # what -> fn(id, fraction): listeners for a long job's progress notifications
         # OpenCL compiles every GPU program on the first start of a library: 94 s measured on a
         # Windows PC. The previews are not GPU bound, so it stays off unless asked for.
@@ -157,6 +158,18 @@ class Engine:
                 fut.set_exception(EngineError("the engine stopped"))
         return fut
 
+    def live(self, **params):
+        """Say what the open photo's sliders are at, for a tablet that is watching. Nothing comes back."""
+        line = json.dumps({"jsonrpc": "2.0", "method": "lighthouse/live", "params": params}) + "\n"
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                self._proc.stdin.write(line.encode())
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+
     def call(self, tool, **arguments):
         """Run a tool; the Future yields a Result, or raises EngineError."""
         outer = Future()
@@ -208,6 +221,13 @@ class Engine:
                 self.on_change(list(params.get("what", [])), list(params.get("imgids", [])))
             except Exception:   # a bad listener must not stop the replies
                 pass
+            return
+        if msg.get("method") == "notifications/lighthouse/live":
+            if self.on_live:
+                try:
+                    self.on_live(msg.get("params") or {})
+                except Exception:   # noqa: BLE001 - a bad listener must not stop the replies
+                    pass
             return
         if msg.get("method") == "notifications/lighthouse/progress":
             params = msg.get("params") or {}

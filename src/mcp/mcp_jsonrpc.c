@@ -17,6 +17,7 @@
 */
 
 #include "mcp/mcp_jsonrpc.h"
+#include "mcp/mcp_remote.h"
 #include "mcp/dt_bridge.h"
 #include "mcp/mcp_tools.h"
 
@@ -204,6 +205,20 @@ void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progre
   json_node_unref(n);
 }
 
+// what a browser is doing to a photo's sliders, told to the app at once; takes `params`
+void mcp_jsonrpc_notify_live(JsonObject *params)
+{
+  if(!_loop_out || !_notify) { json_object_unref(params); return; }
+  JsonObject *o = json_object_new();
+  json_object_set_string_member(o, "jsonrpc", "2.0");
+  json_object_set_string_member(o, "method", "notifications/lighthouse/live");
+  json_object_set_object_member(o, "params", params);
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  _send_node(_loop_out, n);
+  json_node_unref(n);
+}
+
 // the tool this thread is running, for the crash report (see main.c)
 __thread char mcp_current_tool[48] = "";
 
@@ -243,7 +258,11 @@ static void _handle_tools_call(FILE *out, JsonNode *id, JsonObject *req)
   JsonArray *imgids = json_array_new();
   JsonArray *what = failed || !_notify ? json_array_new() : mcp_tools_changes(name, args, imgids);
   _send_result(out, id, result);
-  if(json_array_get_length(what) > 0) _send_changed(out, what, imgids);
+  if(json_array_get_length(what) > 0)
+  {
+    _send_changed(out, what, imgids);
+    mcp_remote_poke();
+  }
   json_array_unref(what);
   json_array_unref(imgids);
 }
@@ -278,6 +297,15 @@ JsonNode *mcp_jsonrpc_run_tool(const char *name, JsonObject *args, gboolean *fou
       if(json_array_get_length(what) > 0) _send_changed(_loop_out, what, imgids);
       json_array_unref(what);
       json_array_unref(imgids);
+      // the app's sliders follow live values; a reset or a preset has none, so the app reads the photo again
+      if((!g_strcmp0(name, "reset_history") || !g_strcmp0(name, "apply_style")) && args && json_object_has_member(args, "imgid"))
+      {
+        JsonObject *params = json_object_new();
+        json_object_set_int_member(params, "imgid", json_object_get_int_member(args, "imgid"));
+        json_object_set_boolean_member(params, "reload", TRUE);
+        mcp_jsonrpc_notify_live(params);
+      }
+      mcp_remote_poke();
     }
   }
   return result;
@@ -360,6 +388,28 @@ static gchar *_read_message(FILE *in, char **line, size_t *cap)
   return NULL;
 }
 
+// the app's live slider values are taken as they arrive: in the queue they would wait for the picture being drawn
+static gboolean _take_live(const char *msg)
+{
+  if(!strstr(msg, "\"lighthouse/live\"")) return FALSE;
+  gboolean taken = FALSE;
+  JsonParser *parser = json_parser_new();
+  if(json_parser_load_from_data(parser, msg, -1, NULL))
+  {
+    JsonNode *root = json_parser_get_root(parser);
+    JsonObject *req = root && JSON_NODE_HOLDS_OBJECT(root) ? json_node_get_object(root) : NULL;
+    if(req && json_object_has_member(req, "method")
+       && !g_strcmp0(json_object_get_string_member(req, "method"), "lighthouse/live"))
+    {
+      JsonNode *pn = json_object_has_member(req, "params") ? json_object_get_member(req, "params") : NULL;
+      if(pn && JSON_NODE_HOLDS_OBJECT(pn)) mcp_remote_live_from_app(json_node_get_object(pn));
+      taken = TRUE;
+    }
+  }
+  g_object_unref(parser);
+  return taken;
+}
+
 static gpointer _reader_thread(gpointer data)
 {
   mcp_input_t *q = data;
@@ -368,6 +418,7 @@ static gpointer _reader_thread(gpointer data)
   gchar *msg;
   while((msg = _read_message(q->in, &line, &cap)))
   {
+    if(_take_live(msg)) { g_free(msg); continue; }
     if(g_getenv("LIGHTHOUSE_TIMING_IPC") && strstr(msg, "\"preview\""))
     {
       const char *idat = strstr(msg, "\"id\":");

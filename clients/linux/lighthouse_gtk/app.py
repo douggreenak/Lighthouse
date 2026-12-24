@@ -42,6 +42,7 @@ LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
              "blue": "#3584e4", "purple": "#9141ac"}
 
 CSS = b"""
+.tool-row button { padding-left: 8px; padding-right: 8px; }   /* the editor's tools fit one row on a laptop screen */
 .thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
 .thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 8px;
               border-radius: 0 0 8px 8px; }
@@ -253,6 +254,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.project = project
         self._external_timer = 0
         engine.on_change = self._engine_changed
+        engine.on_live = lambda params: GLib.idle_add(self._tablet, params)
         engine.on_died = lambda: GLib.idle_add(self._engine_died)
         self._engine_gone = False
         try:
@@ -1644,12 +1646,33 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             self.scroll.set_size_request(-1, -1)
             self.stack.set_size_request(-1, -1)
 
-    def open_editor(self, photo):
+    def _tablet(self, params):
+        """What a tablet is doing (see data/remote): its sliders, or the photo it stepped to."""
+        ed = self.editor
+        if ed is None:
+            return GLib.SOURCE_REMOVE          # only an open editor follows along
+        imgid = params.get("imgid")
+        if params.get("open"):
+            if ed.photo.imgid != imgid:
+                for i in range(self.store.get_n_items()):
+                    if self.store.get_item(i).imgid == imgid:
+                        self.open_editor(self.store.get_item(i), tell=False)
+                        break
+        elif ed.photo.imgid == imgid:
+            if params.get("reload"):
+                ed.reread()
+            else:
+                ed.apply_live(params.get("values") or {})
+        return GLib.SOURCE_REMOVE
+
+    def open_editor(self, photo, tell=True):
         if self.editor is not None:
             if self.editor.photo.imgid != photo.imgid:
                 self.previous_photo = self.editor.photo
             self.editor.close()
         self.editor = EditorPage(self, photo)
+        if tell:
+            self.engine.live(imgid=photo.imgid, open=True)     # a tablet goes to the same photo
         self.editor_slot.set_child(self.editor)
         self.editor_slot.set_visible(True)
         self.content_header.set_visible(False)     # the editor has its own bar; one set of window buttons

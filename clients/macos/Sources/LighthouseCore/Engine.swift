@@ -28,6 +28,14 @@ public struct ToolResult: Sendable {
     }
 }
 
+/// What a tablet did (see data/remote).
+public struct TabletChange: Sendable {
+    public let imgid: Int
+    public let values: [String: Double]
+    public let open: Bool
+    public let reload: Bool
+}
+
 /// Connection to the Lighthouse engine process (JSON-RPC 2.0 over stdio).
 ///
 /// The engine answers one request at a time but a client may queue several, so
@@ -148,6 +156,20 @@ public actor Engine {
         }
     }
 
+    /// Say what the open photo's sliders are at, for a tablet that is watching. Nothing comes back.
+    public func live(imgid: Int, values: [String: Double] = [:], open: Bool = false) {
+        if stopped { return }
+        var params: [String: Any] = ["imgid": imgid, "values": values]
+        if open { params["open"] = true }
+        let message: [String: Any] = ["jsonrpc": "2.0", "method": "lighthouse/live", "params": params]
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        data.append(0x0A)
+        try? input.write(contentsOf: data)
+    }
+
+    /// A tablet is moving the sliders or has opened a photo. Called on a background thread.
+    public nonisolated(unsafe) var onTablet: (@Sendable (TabletChange) -> Void)?
+
     /// Called when the library changes, with the kinds of state ("images", "ratings", "labels", "tags", "rolls",
     /// "styles", "history", or "external" for another process's edit).
     public nonisolated(unsafe) var onChange: (@Sendable ([String]) -> Void)?
@@ -156,6 +178,14 @@ public actor Engine {
     public nonisolated(unsafe) var onProgress: (@Sendable (String, Double) -> Void)?
 
     private func handle(line: String) {
+        if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+           note["method"] as? String == "notifications/lighthouse/live" {
+            let p = note["params"] as? [String: Any] ?? [:]
+            onTablet?(TabletChange(imgid: (p["imgid"] as? NSNumber)?.intValue ?? 0,
+                                   values: (p["values"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue },
+                                   open: p["open"] as? Bool ?? false, reload: p["reload"] as? Bool ?? false))
+            return
+        }
         if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
            note["method"] as? String == "notifications/lighthouse/progress" {
             let p = note["params"] as? [String: Any]

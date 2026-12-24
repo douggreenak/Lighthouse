@@ -13,6 +13,9 @@ public sealed class EngineException(string message) : Exception(message);
 public interface IEngine
 {
     Task<ToolResult> CallAsync(string tool, JsonObject? arguments = null);
+
+    /// <summary>Say what the open photo's sliders are at, for a tablet that is watching. Nothing comes back.</summary>
+    void Live(JsonObject parameters) { }
 }
 
 /// <summary>One tool result: JSON text, or an image.</summary>
@@ -194,6 +197,24 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
         return new ToolResult(raw);
     }
 
+    public void Live(JsonObject parameters)
+    {
+        if (_closed) return;
+        var line = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "lighthouse/live", ["params"] = parameters }.ToJsonString();
+        try
+        {
+            lock (_writeLock)
+            {
+                _proc.StandardInput.Write(line + "\n");
+                _proc.StandardInput.Flush();
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
+    }
+
+    /// <summary>A tablet is moving the sliders or has opened a photo: { imgid, values | open | reload }. Raised on a background thread.</summary>
+    public event Action<JsonObject>? Tablet;
+
     /// <summary>The library changed: what kinds of state ("images", "ratings", "labels", "tags", "rolls", "styles", "history", or "external" for another process's edit). Raised on a background thread.</summary>
     public event Action<string[]>? Changed;
 
@@ -217,6 +238,11 @@ public sealed class EngineClient : IAsyncDisposable, IEngine
                 {
                     var what = (msg["params"]?["what"] as JsonArray)?.Select(w => w?.GetValue<string>() ?? "").ToArray() ?? [];
                     try { Changed?.Invoke(what); } catch { /* a bad listener must not stop the replies */ }
+                    continue;
+                }
+                if (msg?["method"]?.GetValue<string>() == "notifications/lighthouse/live")
+                {
+                    if (msg["params"] is JsonObject live) try { Tablet?.Invoke((JsonObject)live.DeepClone()); } catch { /* a bad listener must not stop the replies */ }
                     continue;
                 }
                 if (msg?["method"]?.GetValue<string>() == "notifications/lighthouse/progress")

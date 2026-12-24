@@ -76,6 +76,68 @@ static GHashTable *_tries = NULL;         // address -> tries_t
 
 static gboolean _token_ok(const char *token);
 
+// ---------------------------------------------------------------------------
+// live slider values: what the app and the browser are doing right now, passed across without being saved
+// ---------------------------------------------------------------------------
+
+#define LIVE_WAIT_SECONDS 20     // a browser's question is held this long when nothing happens
+#define LIVE_WAITERS 8           // so that waiting browsers never use up the server's workers
+
+typedef struct live_value_t
+{
+  double value;
+  guint64 serial;
+} live_value_t;
+
+static GMutex _live_lock;
+static GCond _live_cond;
+static guint64 _live_serial = 1;
+static guint64 _live_open_serial = 0;      // when the app last opened a photo
+static int _live_imgid = 0;                // the photo open in the app
+static GHashTable *_live_values = NULL;    // slider key -> live_value_t, of that photo
+static int _live_waiting = 0;
+static gboolean _live_quit = FALSE;
+
+void mcp_remote_live_from_app(JsonObject *params)
+{
+  if(!params || !json_object_has_member(params, "imgid")) return;
+  const int imgid = (int)json_object_get_int_member(params, "imgid");
+  if(imgid <= 0) return;
+  g_mutex_lock(&_live_lock);
+  if(!_live_values) _live_values = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  _live_serial++;
+  if(imgid != _live_imgid) { _live_imgid = imgid; g_hash_table_remove_all(_live_values); }
+  if(json_object_has_member(params, "open") && json_object_get_boolean_member(params, "open"))
+  {
+    _live_open_serial = _live_serial;
+    g_hash_table_remove_all(_live_values);
+  }
+  JsonNode *vn = json_object_has_member(params, "values") ? json_object_get_member(params, "values") : NULL;
+  if(vn && JSON_NODE_HOLDS_OBJECT(vn))
+  {
+    JsonObject *values = json_node_get_object(vn);
+    GList *keys = json_object_get_members(values);
+    for(GList *k = keys; k && g_hash_table_size(_live_values) < 512; k = k->next)
+    {
+      live_value_t *v = g_new0(live_value_t, 1);
+      v->value = json_object_get_double_member(values, k->data);
+      v->serial = _live_serial;
+      g_hash_table_replace(_live_values, g_strdup(k->data), v);
+    }
+    g_list_free(keys);
+  }
+  g_cond_broadcast(&_live_cond);
+  g_mutex_unlock(&_live_lock);
+}
+
+void mcp_remote_poke(void)
+{
+  g_mutex_lock(&_live_lock);
+  _live_serial++;
+  g_cond_broadcast(&_live_cond);
+  g_mutex_unlock(&_live_lock);
+}
+
 void mcp_remote_set_webdir(const char *dir)
 {
   g_mutex_lock(&_lock);
@@ -600,6 +662,78 @@ static void _api_status(GOutputStream *out)
   json_node_unref(n);
 }
 
+// GET /api/live?since=N&db=V: answered as soon as there is something newer than what the browser has
+static void _api_live(GOutputStream *out, const request_t *r)
+{
+  gchar *qs = _query_value(r->query, "since");
+  gchar *qd = _query_value(r->query, "db");
+  guint64 since = qs ? g_ascii_strtoull(qs, NULL, 10) : 0;
+  const gint64 have_db = qd ? g_ascii_strtoll(qd, NULL, 10) : -1;
+  g_free(qs);
+  g_free(qd);
+  const gint64 until = g_get_monotonic_time() + LIVE_WAIT_SECONDS * G_USEC_PER_SEC;
+  gint64 db = (gint64)mcp_jsonrpc_db_version();
+
+  g_mutex_lock(&_live_lock);
+  if(since > _live_serial) since = 0;          // the engine was restarted since this browser last asked
+  const gboolean may_wait = since > 0 && _live_waiting < LIVE_WAITERS;
+  if(may_wait)
+  {
+    _live_waiting++;
+    while(!_live_quit && _live_serial <= since && db == have_db && g_get_monotonic_time() < until)
+    {
+      // a second at a time: another program's changes to the library are not announced here
+      if(!g_cond_wait_until(&_live_cond, &_live_lock, g_get_monotonic_time() + G_USEC_PER_SEC))
+      {
+        g_mutex_unlock(&_live_lock);
+        db = (gint64)mcp_jsonrpc_db_version();
+        g_mutex_lock(&_live_lock);
+      }
+    }
+    _live_waiting--;
+  }
+  JsonObject *o = json_object_new(), *values = json_object_new();
+  json_object_set_int_member(o, "serial", (gint64)_live_serial);
+  json_object_set_int_member(o, "imgid", _live_imgid);
+  json_object_set_boolean_member(o, "open", since > 0 && _live_open_serial > since);
+  json_object_set_boolean_member(o, "busy", !may_wait && since > 0);   // ask again a little later
+  if(since > 0 && _live_values)
+  {
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, _live_values);
+    while(g_hash_table_iter_next(&it, &key, &value))
+    {
+      const live_value_t *v = value;
+      if(v->serial > since) json_object_set_double_member(values, key, v->value);
+    }
+  }
+  g_mutex_unlock(&_live_lock);
+  json_object_set_object_member(o, "values", values);
+  json_object_set_int_member(o, "db_version", (gint64)mcp_jsonrpc_db_version());
+  JsonNode *n = json_node_new(JSON_NODE_OBJECT);
+  json_node_take_object(n, o);
+  _send_json(out, 200, n);
+  json_node_unref(n);
+}
+
+// POST /api/live { imgid, values, open }: hand what the browser is doing to the app at once
+static void _api_live_push(GOutputStream *out, const request_t *r)
+{
+  JsonObject *body = _parse_body(r);
+  if(!body || !json_object_has_member(body, "imgid")) _send_text(out, 400, "no photo");
+  else
+  {
+    JsonObject *params = json_object_new();
+    const char *keep[] = { "imgid", "values", "open", NULL };
+    for(int i = 0; keep[i]; i++)
+      if(json_object_has_member(body, keep[i])) json_object_set_member(params, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
+    mcp_jsonrpc_notify_live(params);      // takes the object
+    _send_text(out, 200, "ok");
+  }
+  if(body) json_object_unref(body);
+}
+
 static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GObject *src, gpointer data)
 {
   (void)svc; (void)src; (void)data;
@@ -630,6 +764,8 @@ static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GO
     if(!token) _send_text(out, 401, "sign in");
     else if(get && !g_strcmp0(r.path, "/api/status")) _api_status(out);
     else if(get && !g_strcmp0(r.path, "/api/thumb")) _api_thumb(out, &r);
+    else if(get && !g_strcmp0(r.path, "/api/live")) _api_live(out, &r);
+    else if(post && !g_strcmp0(r.path, "/api/live")) _api_live_push(out, &r);
     else if(post && !g_strcmp0(r.path, "/api/preview")) _api_preview(out, &r, token);
     else if(post && !g_strcmp0(r.path, "/api/call")) _api_call(out, &r);
     else _send_text(out, 404, "not found");
@@ -723,6 +859,9 @@ JsonObject *mcp_remote_start(int port, const char *pin, char **err)
   if(_tries) g_hash_table_remove_all(_tries);
   if(_tokens) g_hash_table_remove_all(_tokens);
   g_mutex_unlock(&_lock);
+  g_mutex_lock(&_live_lock);
+  _live_quit = FALSE;
+  g_mutex_unlock(&_live_lock);
   GThread *t = g_thread_new("remote-server", _server_thread, &st);
   g_mutex_lock(&st.lock);
   while(!st.finished) g_cond_wait(&st.done, &st.lock);
@@ -747,6 +886,10 @@ void mcp_remote_stop(void)
   GMainLoop *loop = _loop;
   _thread = NULL;
   g_mutex_unlock(&_lock);
+  g_mutex_lock(&_live_lock);
+  _live_quit = TRUE;                      // browsers being held are answered now
+  g_cond_broadcast(&_live_cond);
+  g_mutex_unlock(&_live_lock);
   if(t)
   {
     if(loop) g_main_loop_quit(loop);

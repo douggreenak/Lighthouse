@@ -11,7 +11,7 @@
   var FIT_SIZE = 1400;        // and once it stops: the iPad Air's picture area is about 700 points wide, 2 pixels each
   var SETTLE_MS = 220;
   var COMMIT_MS = 700;
-  var POLL_MS = 4000;
+  var RETRY_MS = 1500;       // after a question the computer could not answer
 
   var token = null;
   try { token = window.localStorage.getItem('lh_token'); } catch (e) { token = null; }
@@ -237,18 +237,74 @@
   }
   function scheduleVisible() { if (!loadTimer) { loadTimer = window.setTimeout(loadVisible, 120); } }
 
-  // ---------------------------------------------------------------- poll: something changed on the computer
-  function startPolling() { stopPolling(); pollTimer = window.setInterval(poll, POLL_MS); }
-  function stopPolling() { if (pollTimer) { window.clearInterval(pollTimer); pollTimer = 0; } }
-  function poll() {
-    if (editing) { return; }
-    request('GET', '/api/status', null, 'text', function (status, text) {
-      if (status !== 200) { return; }
-      var v = JSON.parse(text).db_version;
-      if (dbVersion >= 0 && v !== dbVersion && !editing) { refreshQuietly(); }
-      dbVersion = v;
-    });
+  // ---------------------------------------------------------------- live: what is happening on the computer
+  // The page always has one question waiting at the computer, answered the moment a slider moves there, a photo is
+  // opened or the library changes. What moves here is sent the other way as it moves.
+  var liveXhr = null, liveTimer = 0, liveSince = 0, stale = false, liveAt = 0;
+  var sent = {};             // slider values the computer knows about
+  var pushing = false, pushOpen = false;
+  var dragKey = null;        // the slider under the finger: the computer's idea of it waits
+
+  function startPolling() { stopPolling(); liveSince = 0; listen(); }
+  function stopPolling() {
+    if (liveTimer) { window.clearTimeout(liveTimer); liveTimer = 0; }
+    if (liveXhr) { var x = liveXhr; liveXhr = null; x.abort(); }
   }
+  function listen() {
+    liveTimer = 0;
+    var x = request('GET', '/api/live?since=' + liveSince + '&db=' + dbVersion, null, 'text', function (status, text) {
+      if (liveXhr !== x) { return; }
+      liveXhr = null;
+      if (status !== 200) { if (status !== 401) { liveTimer = window.setTimeout(listen, RETRY_MS); } return; }
+      var j = JSON.parse(text);
+      liveSince = j.serial;
+      heard(j);
+      if (j.busy) { liveTimer = window.setTimeout(listen, RETRY_MS); } else { listen(); }
+    });
+    liveXhr = x;
+  }
+  function heard(j) {
+    if (dbVersion >= 0 && j.db_version !== dbVersion) { stale = true; }
+    dbVersion = j.db_version;
+    var viewing = !!cur && !has($('viewer'), 'hidden');
+    if (viewing && j.open && j.imgid !== idOf(cur)) {
+      for (var i = 0; i < shown.length; i++) { if (idOf(shown[i]) === j.imgid) { openPhoto(i, true); break; } }
+    } else if (viewing && j.imgid === idOf(cur) && loaded) {
+      var t = table(), k, moved = false;
+      for (k in j.values) {
+        if (!j.values.hasOwnProperty(k) || !t[k] || k === dragKey) { continue; }
+        sent[k] = j.values[k];
+        if (values[k] !== j.values[k]) { values[k] = j.values[k]; paint(k); moved = true; }
+      }
+      if (moved) { liveAt = new Date().getTime(); updateTabs(); dragPreview(); settleSoon(); }
+    }
+    catchUp();
+  }
+  // read the library again, but not while a slider is moving here or there
+  var catchTimer = 0;
+  function catchUp() {
+    if (catchTimer) { window.clearTimeout(catchTimer); catchTimer = 0; }
+    if (!stale) { return; }
+    if (editing || saving() || new Date().getTime() - liveAt < 2000) { catchTimer = window.setTimeout(catchUp, 500); return; }
+    stale = false;
+    refreshQuietly();
+  }
+
+  function sendLive(open) {
+    if (!cur) { return; }
+    pushOpen = pushOpen || !!open;
+    if (pushing) { return; }          // what moves meanwhile goes together in the next one
+    var changed = {}, k, any = false;
+    if (loaded) {
+      for (k in values) { if (values.hasOwnProperty(k) && sent[k] !== values[k]) { changed[k] = values[k]; sent[k] = values[k]; any = true; } }
+    }
+    if (!any && !pushOpen) { return; }
+    var body = { imgid: idOf(cur), values: changed };
+    if (pushOpen) { body.open = true; pushOpen = false; }
+    pushing = true;
+    request('POST', '/api/live', body, 'text', function () { pushing = false; sendLive(false); });
+  }
+
   // the stars and labels may have changed in the app: update them in place, so nothing jumps while someone browses
   function refreshQuietly() {
     var args = {};
@@ -284,7 +340,7 @@
       var history = data.history || data, fresh = valuesFromHistory(history), t = table(), k, differs = false;
       for (k in t) { if (t.hasOwnProperty(k) && Math.abs(fresh[k] - values[k]) > t[k].step / 2) { differs = true; } }
       if (!differs) { return; }
-      values = fresh; readActive(history); undoStack = []; redoStack = []; syncUndo();
+      values = fresh; sent = copyValues(fresh); readActive(history); undoStack = []; redoStack = []; syncUndo();
       updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE, beforeOn);
     });
   }
@@ -371,7 +427,7 @@
     return stack;
   }
 
-  function openPhoto(i) {
+  function openPhoto(i, fromComputer) {
     if (i < 0 || i >= shown.length) { return; }
     flushCommit();
     curIndex = i; cur = shown[i];
@@ -381,7 +437,8 @@
     undoStack = []; redoStack = []; syncUndo();
     beforeOn = false; setClass($('v-before'), 'on', false); $('v-before').textContent = 'Before';
     loaded = false;
-    values = neutralValues(); activeOps = {};
+    values = neutralValues(); activeOps = {}; sent = {}; pushOpen = false;
+    if (!fromComputer) { sendLive(true); }       // the app's editor, when open, goes to the same photo
     buildSliders();
     showRating();
     $('v-msg').textContent = '';
@@ -395,6 +452,7 @@
       var history = data.history || data;
       values = valuesFromHistory(history);
       readActive(history);
+      sent = copyValues(values);
       loaded = true;
       updateSliders();
       requestPreview(FIT_SIZE);
@@ -504,7 +562,7 @@
     };
     onTouch(track, 'touchstart', function (ev) {
       ev.preventDefault();
-      dragging = true; editing = true;
+      dragging = true; editing = true; dragKey = s.key;
       beginChange();
       setValue(s, fromX(ev.touches[0].clientX), false);
     });
@@ -512,15 +570,15 @@
       ev.preventDefault();
       if (dragging) { setValue(s, fromX(ev.touches[0].clientX), false); }
     });
-    var end = function (ev) { if (dragging) { ev.preventDefault(); dragging = false; editing = false; settleSoon(); } };
+    var end = function (ev) { if (dragging) { ev.preventDefault(); dragging = false; editing = false; dragKey = null; settleSoon(); } };
     onTouch(track, 'touchend', end);
     onTouch(track, 'touchcancel', end);
     // a mouse, for a computer browser
     track.addEventListener('mousedown', function (ev) {
-      dragging = true; editing = true; beginChange();
+      dragging = true; editing = true; dragKey = s.key; beginChange();
       setValue(s, fromX(ev.clientX), false);
       var move = function (e2) { setValue(s, fromX(e2.clientX), false); };
-      var up = function () { dragging = false; editing = false; document.removeEventListener('mousemove', move, false); document.removeEventListener('mouseup', up, false); settleSoon(); };
+      var up = function () { dragging = false; editing = false; dragKey = null; document.removeEventListener('mousemove', move, false); document.removeEventListener('mouseup', up, false); settleSoon(); };
       document.addEventListener('mousemove', move, false);
       document.addEventListener('mouseup', up, false);
     }, false);
@@ -609,6 +667,7 @@
   }
 
   function changed(settle) {
+    sendLive(false);
     dragPreview();
     if (settle) { settleSoon(); }
     if (commitTimer) { window.clearTimeout(commitTimer); }

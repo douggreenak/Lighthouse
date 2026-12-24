@@ -147,6 +147,7 @@ public sealed partial class MainWindow : Window
             {
                 if (what == "import_images") DispatcherQueue.TryEnqueue(() => CountText.Text = $"Importing… {(int)Math.Round(fraction * 100)}%");
             };
+            _engine.Tablet += change => DispatcherQueue.TryEnqueue(() => OnTablet(change));
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library
             _ = _engine.CallAsync("backup_library", new JsonObject { ["if_older_than_hours"] = 24, ["keep"] = 10 });   // a daily copy of the library database
             await RefreshAsync();
@@ -915,9 +916,21 @@ public sealed partial class MainWindow : Window
         else if (SelectedPhotos() is [var one, ..]) OpenEditor(one);
     }
 
-    private void OpenEditor(PhotoItem photo)
+    /// <summary>What a tablet is doing: its sliders, or the photo it stepped to. Only an open editor follows along.</summary>
+    private void OnTablet(JsonObject change)
+    {
+        if (_editor is null || change["imgid"]?.GetValue<int>() is not { } id) return;
+        if (change["open"] is not null)
+        {
+            if (_editor.Photo.ImgId != id && _photos.FirstOrDefault(p => p.ImgId == id) is { } photo) OpenEditor(photo, tell: false);
+        }
+        else if (_editor.Photo.ImgId == id) _editor.FromTablet(change);
+    }
+
+    private void OpenEditor(PhotoItem photo, bool tell = true)
     {
         if (_engine is null) return;
+        if (tell) _engine.Live(new JsonObject { ["imgid"] = photo.ImgId, ["open"] = true });     // a tablet goes to the same photo
         RememberOpened(photo);
         var stepping = _editor is not null;       // another photo in the open editor: the filmstrip stays as it is
         if (stepping) { _editor!.StopPrefetch(); KeepPicture(_editor); }

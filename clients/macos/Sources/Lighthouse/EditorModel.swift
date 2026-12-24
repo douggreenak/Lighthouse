@@ -264,6 +264,7 @@ final class EditorModel {
         if let r = try? await engine.call("get_history", ["imgid": photo.id]),
            let history = try? r.decodeJSON() as? [[String: Any]] {
             values = Develop.values(fromHistory: history)
+            liveSent = values
             locals = LocalAdjustment.from(history: history)
             let (algo, radius) = (spotSet.algo, spotSet.radius)
             spotSet = SpotSet.from(history: history)
@@ -684,7 +685,44 @@ final class EditorModel {
         changed()                       // the full-size picture and the save
     }
 
+    // MARK: - the tablet
+
+    @ObservationIgnored private var liveSent: [String: Double] = [:]
+
+    private func sendLive() {
+        let moved = values.filter { liveSent[$0.key] != $0.value }
+        if moved.isEmpty || !loaded { return }
+        liveSent.merge(moved) { _, new in new }
+        Task { [engine, id = photo.id] in await engine.live(imgid: id, values: moved) }
+    }
+
+    /// Sliders moved on a tablet, which also does the saving.
+    func applyLive(_ new: [String: Double]) {
+        let moved = new.filter { values[$0.key] != nil && values[$0.key] != $0.value }
+        if !loaded || moved.isEmpty { return }
+        checkpoint()
+        var next = values
+        for (key, value) in moved {
+            next[key] = value
+            liveSent[key] = value
+            dirtyOps.insert(String(key.prefix { $0 != "." }))
+        }
+        values = next
+        lastEdit = ContinuousClock.now
+        requestPreview(draft: true)
+        settleSoon()
+    }
+
+    private func settleSoon() {
+        refine?.cancel()
+        refine = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.requestPreview() }
+        }
+    }
+
     private func changed() {
+        sendLive()
         lastEdit = ContinuousClock.now
         requestPreview(draft: true)
         if maskDragging {
@@ -695,11 +733,7 @@ final class EditorModel {
         }
         scheduleCommit()
         // a slider in motion shows small, quick previews; the full-size one follows when it has been still for a moment
-        refine?.cancel()
-        refine = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            if !Task.isCancelled { self?.requestPreview() }
-        }
+        settleSoon()
     }
 
     @ObservationIgnored private var refine: Task<Void, Never>?

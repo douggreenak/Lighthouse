@@ -27,6 +27,10 @@ void mcp_jsonrpc_loop(FILE *in, FILE *out);
 /** tell the client how far a long job has got: a notification, `progress` 0..1 */
 void mcp_jsonrpc_notify_progress(const char *what, const char *id, double progress);
 
+/** tell the client what a browser is doing to a photo's sliders; takes `params` */
+#include <json-glib/json-glib.h>
+void mcp_jsonrpc_notify_live(JsonObject *params);
+
 /** run a tool from any thread (the companion web server), as the loop would: under the render lock, with the client
     told what changed. returns the tool's result, or NULL with *found FALSE for an unknown tool */
 #include <json-glib/json-glib.h>

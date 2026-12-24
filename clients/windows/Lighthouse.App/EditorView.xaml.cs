@@ -70,6 +70,7 @@ public sealed partial class EditorView : UserControl
             if (_lastPng is null) Picture.Source = bmp;
         };
         _session.ValuesReset += OnValuesReset;
+        _session.LiveMoved += OnLiveMoved;
         _session.ExtrasRestored += () =>
         {
             _applying = true;
@@ -925,6 +926,26 @@ public sealed partial class EditorView : UserControl
         row.Children.Add(head);
         row.Children.Add(slider);
         return row;
+    }
+
+    private void OnLiveMoved(IReadOnlyList<string> keys)
+    {
+        _applying = true;
+        foreach (var key in keys)
+            if (_sliders.TryGetValue(key, out var row))
+            {
+                row.Slider.Value = _session.Values[key];
+                row.Value.Text = row.Param.Show(row.Slider.Value);
+            }
+        _applying = false;
+        UpdateDots();
+    }
+
+    /// <summary>What a tablet did to this photo.</summary>
+    public void FromTablet(System.Text.Json.Nodes.JsonObject change)
+    {
+        if (change["reload"] is not null) _ = _session.RereadAsync();
+        else if (change["values"] is System.Text.Json.Nodes.JsonObject values) _session.ApplyLive(values);
     }
 
     private void OnValuesReset()

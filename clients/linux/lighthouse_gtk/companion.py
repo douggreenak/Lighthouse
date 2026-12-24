@@ -25,9 +25,9 @@ def autostart(window):
     fut.add_done_callback(done)
 
 
-def qr_button(window):
-    """The top bars' button: the sliders' web page as a QR code and a link."""
-    btn = Gtk.Button(label="QR", tooltip_text="Show a QR code and link for the sliders on a tablet or phone")
+def qr_button(window, label=None):
+    """A button for the sliders' web page as a QR code and a link: an icon-sized one in the top bar, or named in a menu."""
+    btn = Gtk.Button(label=label or "QR", tooltip_text="Show a QR code and link for the sliders on a tablet or phone")
     btn.update_property([Gtk.AccessibleProperty.LABEL], ["QR code for the web sliders"])
     btn.connect("clicked", lambda _b: show(window, turn_on=True))
     return btn

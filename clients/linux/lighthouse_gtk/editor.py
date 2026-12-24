@@ -70,6 +70,9 @@ POPOUT_SECTIONS = {"hsl": ("Color mixer", "color-select-symbolic"),
                    "grading": ("Color grading", "applications-graphics-symbolic")}
 
 
+TOOL_NAMES = {"Tone curve": "Curve", "Spot removal": "Heal", "Color mixer": "Color", "Color grading": "Grading"}
+
+
 def _tool_row():
     """A row of buttons that wraps onto more lines in a narrow window; `pack_start` adds one, as on a title bar."""
     if hasattr(Adw, "WrapBox"):
@@ -79,6 +82,7 @@ def _tool_row():
     for side in ("start", "end"):
         getattr(row, "set_margin_" + side)(8)
     row.set_margin_bottom(6)
+    row.add_css_class("tool-row")
     row.pack_start = row.append
     return row
 
@@ -95,6 +99,7 @@ class EditorPage(Gtk.Box):
         self.active_ops = set()      # modules switched on in the image's history
         self._dirty_ops = set()      # modules changed since the last save, for auto sync
         self._loading = True
+        self._live_sent = {}
         self._settle_id = 0
         self._seq = 0                # newest preview asked for
         self._shown = 0              # newest preview on screen
@@ -143,8 +148,6 @@ class EditorPage(Gtk.Box):
         self.reset_btn = Gtk.Button(label="Reset", tooltip_text="Put every setting of this photo back to its default (can be undone)")
         self.reset_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Reset photo"])
         self.reset_btn.connect("clicked", lambda _b: self.reset_photo())
-        tools.pack_start(self.reset_btn)
-        tools.pack_start(companion.qr_button(window))
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
         scalekeys.handler = self.step_photo
@@ -167,14 +170,35 @@ class EditorPage(Gtk.Box):
         self.wb_btn.update_property([Gtk.AccessibleProperty.LABEL], ["White balance eyedropper"])
         self.wb_btn.connect("toggled", self._wb_toggled)
         tools.pack_start(self.wb_btn)
+        turn = Gtk.MenuButton(icon_name="object-rotate-right-symbolic", menu_model=transform_menu(),
+                              tooltip_text="Rotate and flip")
+        turn.update_property([Gtk.AccessibleProperty.LABEL], ["Rotate and flip"])
+        self.crop_btn = Gtk.ToggleButton(label="Crop", tooltip_text="Crop and straighten on the picture (C)")
+        self.crop_btn.connect("toggled", lambda b: self._set_cropping(b.get_active()))
+        tools.pack_start(self.crop_btn)
+        tools.pack_start(turn)
+        more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        more_pop = Gtk.Popover(child=more)
+
+        def in_menu(b):
+            b.add_css_class("flat")
+            b.connect_after("clicked", lambda _b: more_pop.popdown())
+            more.append(b)
+        for label, action, tip in (("Previous settings", "win.previous-settings", "Apply the settings of the photo you edited before this one (Ctrl+Alt+V)"),
+                                   ("Sync to selection", "win.sync-settings", "Put this photo's settings on the other selected photos (Ctrl+Shift+S)")):
+            in_menu(Gtk.Button(label=label, action_name=action, tooltip_text=tip))
         # merge the photos selected in the filmstrip below (Ctrl+click each, or Shift+click a range)
-        for label, mode, tip in (("HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
+        for label, mode, tip in (("Merge to HDR", "hdr", "Merge the photos selected in the filmstrip into one HDR photo "
                                                 "(Ctrl+click each bracketed shot below, then press this)"),
-                                 ("Pano", "panorama", "Stitch the photos selected in the filmstrip into a panorama "
+                                 ("Stitch panorama", "panorama", "Stitch the photos selected in the filmstrip into a panorama "
                                                       "(Ctrl+click each one below, in order, then press this)")):
             b = Gtk.Button(label=label, tooltip_text=tip)
             b.connect("clicked", lambda _b, m=mode: self.window.merge_selected(m))
-            tools.pack_start(b)
+            in_menu(b)
+        in_menu(companion.qr_button(window, "QR code for the web sliders"))
+        in_menu(self.reset_btn)
+        self.more_btn = Gtk.MenuButton(icon_name="view-more-symbolic", popover=more_pop, tooltip_text="More: previous settings, sync, merge, reset")
+        self.more_btn.update_property([Gtk.AccessibleProperty.LABEL], ["More actions"])
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         tools.pack_start(self.zoom_btn)
@@ -182,27 +206,9 @@ class EditorPage(Gtk.Box):
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
         tools.pack_start(self.before_btn)
-        turn = Gtk.MenuButton(icon_name="object-rotate-right-symbolic", menu_model=transform_menu(),
-                              tooltip_text="Rotate and flip")
-        turn.update_property([Gtk.AccessibleProperty.LABEL], ["Rotate and flip"])
-        tools.pack_start(turn)
-        for label, action, tip in (("Previous", "win.previous-settings", "Apply the settings of the photo you edited before this one (Ctrl+Alt+V)"),
-                                   ("Sync", "win.sync-settings", "Put this photo's settings on the other selected photos (Ctrl+Shift+S)")):
-            tools.pack_start(Gtk.Button(label=label, action_name=action, tooltip_text=tip))
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
         tools.pack_start(self.clip_btn)
-        self.crop_btn = Gtk.ToggleButton(label="Crop", tooltip_text="Crop and straighten on the picture (C)")
-        self.crop_btn.connect("toggled", lambda b: self._set_cropping(b.get_active()))
-        tools.pack_start(self.crop_btn)
-        crop_pop = Gtk.Popover()
-        crop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
-        for name, ratio in ASPECTS:
-            b = Gtk.Button(label=name, css_classes=["flat"])
-            b.connect("clicked", lambda _b, r=ratio, p=crop_pop: (p.popdown(), self.crop_to(r)))
-            crop_box.append(b)
-        crop_pop.set_child(crop_box)
-        tools.pack_start(Gtk.MenuButton(label="Crop shape", popover=crop_pop, tooltip_text="Crop to a shape, centered"))
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
@@ -281,6 +287,7 @@ class EditorPage(Gtk.Box):
         self.side.add_named(self._build_mask_side(), "mask")
         split.set_sidebar(self.side)
         self._tool_buttons(tools)
+        tools.pack_start(self.more_btn)
         panel_btn.bind_property("active", split, "show-sidebar",
                                 GObject.BindingFlags.BIDIRECTIONAL)
         view = Adw.ToolbarView(content=split)
@@ -408,7 +415,7 @@ class EditorPage(Gtk.Box):
         """One top-bar button per tool; its panel opens over the photo and stays open while you work on the photo."""
         self._tool_pops = []
         self.masking = False
-        self.mask_btn = Gtk.ToggleButton(icon_name="edit-select-symbolic", tooltip_text="Masking: paint, radial and gradient masks")
+        self.mask_btn = Gtk.ToggleButton(label="Masks", tooltip_text="Masking: paint, radial and gradient masks")
         self.mask_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Masking"])
         self.mask_btn.connect("toggled", self._masking_toggled)
         header.pack_start(self.mask_btn)
@@ -425,7 +432,7 @@ class EditorPage(Gtk.Box):
             body.append(Gtk.ScrolledWindow(child=widget, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
                                            max_content_height=520, min_content_width=320))
             pop.set_child(body)
-            btn = Gtk.MenuButton(icon_name=icon, popover=pop, tooltip_text=title)
+            btn = Gtk.MenuButton(label=TOOL_NAMES.get(title, title), popover=pop, tooltip_text=title)      # named: the icons said little
             btn.update_property([Gtk.AccessibleProperty.LABEL], [title])
             # one tool at a time
             pop.connect("show", lambda p: [q.popdown() for q in self._tool_pops if q is not p] + [self.mask_btn.set_active(False)])
@@ -910,8 +917,45 @@ class EditorPage(Gtk.Box):
             label.set_text(s.show(self.values[key]))
         self._update_dots()
         self._loading = False
+        self._live_sent = dict(self.values)
         self._request_preview()
         return GLib.SOURCE_REMOVE
+
+    # -- the tablet -------------------------------------------------------
+    def _send_live(self):
+        """Tell a watching tablet which sliders moved, as they move."""
+        changed = {k: v for k, v in self.values.items() if self._live_sent.get(k) != v}
+        if changed:
+            self._live_sent.update(changed)
+            self.engine.live(imgid=self.photo.imgid, values=changed)
+
+    def apply_live(self, values):
+        """A slider moved on a tablet: show it here at once. The tablet does the saving."""
+        if self._loading:
+            return
+        moved = [(k, v) for k, v in values.items() if k in self.values and self.values[k] != v]
+        if not moved:
+            return
+        self._checkpoint()
+        self._loading = True
+        for key, value in moved:
+            self.values[key] = self._live_sent[key] = value
+            if key in self._scales:
+                scale, label, s = self._scales[key]
+                scale.set_value(value)
+                label.set_text(s.show(value))
+                self._dirty_ops.add(s.op)
+        self._loading = False
+        self._update_dots()
+        self._drag_preview()
+        self._schedule_settle()
+
+    def reread(self):
+        """The photo was reset, or given a preset, from a tablet."""
+        self._checkpoint_now()
+        self._loading = True
+        self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
+            lambda g: GLib.idle_add(self._history_loaded, g))
 
     # -- editing --------------------------------------------------------
     _drag_timer = 0
@@ -967,6 +1011,7 @@ class EditorPage(Gtk.Box):
             self._move_partner(s, old, v)
         self._dirty_ops.add(s.op)
         self._update_dots()
+        self._send_live()
         self._drag_preview()
         self._schedule_settle()
         self._schedule_commit()

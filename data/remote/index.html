@@ -41,13 +41,15 @@
 
 <div id="viewer" class="screen hidden">
   <div class="bar">
-    <button id="v-back" class="btn">&#9664; Library</button>
+    <button id="v-back" class="btn" aria-label="Library"><span class="wide">&#9664; Library</span><span class="narrow">&#9638;</span></button>
     <button id="v-prev" class="btn nav" aria-label="Previous photo">&#9664;</button>
     <div id="v-name" class="title"></div>
     <button id="v-next" class="btn nav" aria-label="Next photo">&#9654;</button>
-    <button id="v-undo" class="btn">Undo</button>
-    <button id="v-redo" class="btn">Redo</button>
-    <button id="v-before" class="btn">Before</button>
+    <div class="tools">
+      <button id="v-undo" class="btn">Undo</button>
+      <button id="v-redo" class="btn">Redo</button>
+      <button id="v-before" class="btn">Before</button>
+    </div>
   </div>
   <div id="stage">
     <div id="photo">

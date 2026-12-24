@@ -245,6 +245,7 @@ public sealed class EditorSession
         _loading = false;
         _extrasBase = TakeExtras();
         _extrasUntil = 0;
+        _liveSent = new(Values);
         ValuesReset?.Invoke();
         RequestPreview();
     }
@@ -258,9 +259,48 @@ public sealed class EditorSession
         MovePartner(key, old, value);
         Values[key] = value;
         _dirtyOps.Add(key.Split('.')[0]);
+        SendLive();
         DragPreview();
         ScheduleSettle();
         ScheduleCommit();
+    }
+
+    // -- the tablet -----------------------------------------------------
+    private Dictionary<string, double> _liveSent = [];
+
+    /// <summary>A tablet moved these sliders: show them; the view moves its own from this.</summary>
+    public event Action<IReadOnlyList<string>>? LiveMoved;
+
+    private void SendLive()
+    {
+        var changed = new JsonObject();
+        foreach (var (key, value) in Values)
+            if (!_liveSent.TryGetValue(key, out var had) || had != value) { changed[key] = value; _liveSent[key] = value; }
+        if (changed.Count > 0) _engine.Live(new JsonObject { ["imgid"] = ImgId, ["values"] = changed });
+    }
+
+    /// <summary>Sliders moved on a tablet, which also does the saving.</summary>
+    public void ApplyLive(JsonObject values)
+    {
+        if (_loading) return;
+        var moved = values.Where(kv => kv.Value is not null && Values.TryGetValue(kv.Key, out var had) && had != kv.Value.GetValue<double>()).ToList();
+        if (moved.Count == 0) return;
+        Checkpoint();
+        foreach (var (key, node) in moved)
+        {
+            Values[key] = _liveSent[key] = node!.GetValue<double>();
+            _dirtyOps.Add(key.Split('.')[0]);
+        }
+        LiveMoved?.Invoke(moved.Select(kv => kv.Key).ToList());
+        DragPreview();
+        ScheduleSettle();
+    }
+
+    /// <summary>The photo was reset, or given a preset, from a tablet: read it again, as an undo step of its own.</summary>
+    public async Task RereadAsync()
+    {
+        CheckpointNow(null);
+        await ReloadHistoryAsync();
     }
 
     private void MovePartner(string key, double old, double value)
@@ -279,6 +319,7 @@ public sealed class EditorSession
         Checkpoint();
         Values[partner.Key] = partner.Neutral;
         _dirtyOps.Add(partner.Op);
+        SendLive();
         DragPreview();
         ScheduleSettle();
         ScheduleCommit();

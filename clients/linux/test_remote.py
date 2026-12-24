@@ -148,6 +148,46 @@ hist = eng.call("get_history", imgid=ids[2]).result(30).json
 ex = [x for x in hist if x["operation"] == "exposure"]
 check(ex and abs(ex[-1]["fields"]["exposure"] - 0.8) < 1e-4, "an edit through HTTP is in the history")
 
+# live values: what moves on one side is at the other at once, without being saved
+lives = []
+eng.on_live = lives.append
+http("POST", "/api/live", {"imgid": ids[0], "values": {"exposure.exposure": 1.25}}, tok)
+for _ in range(100):
+    if lives:
+        break
+    time.sleep(0.01)
+check(lives and lives[0]["values"] == {"exposure.exposure": 1.25}, "a tablet's slider reaches the app: %r" % lives)
+first = json.loads(http("GET", "/api/live?since=0&db=-1", tok=tok)[1])
+asked = {}
+
+
+def ask():
+    asked["answer"] = json.loads(http("GET", "/api/live?since=%d&db=%d" % (first["serial"], first["db_version"]), tok=tok)[1])
+    asked["at"] = time.time()
+
+
+import threading
+waiter = threading.Thread(target=ask)
+waiter.start()
+time.sleep(0.5)
+check(waiter.is_alive(), "nothing new: the question is held")
+sent_at = time.time()
+eng.live(imgid=ids[0], values={"exposure.exposure": -0.5})
+waiter.join(10)
+check(asked.get("answer", {}).get("values") == {"exposure.exposure": -0.5} and asked["at"] - sent_at < 0.3,
+      "the app's slider reaches the tablet at once: %r" % asked)
+eng.live(imgid=ids[1], open=True)
+time.sleep(0.2)
+opened = json.loads(http("GET", "/api/live?since=%d&db=%d" % (asked["answer"]["serial"], asked["answer"]["db_version"]), tok=tok)[1])
+check(opened["open"] and opened["imgid"] == ids[1], "the tablet hears which photo the app opened: %r" % opened)
+check(not eng.call("get_history", imgid=ids[0]).result(30).json or
+      not any(x["operation"] == "exposure" and x["enabled"] and x["fields"].get("exposure") == 1.25
+              for x in eng.call("get_history", imgid=ids[0]).result(30).json), "live values are not saved")
+lives.clear()
+http("POST", "/api/call", {"name": "reset_history", "arguments": {"imgid": ids[0]}}, tok)
+time.sleep(0.3)
+check(any(m.get("reload") for m in lives), "a reset on the tablet has the app read the photo again: %r" % lives)
+
 # wrong PINs lock the door for a while; then the right one still works after the wait would be 30 s, so test last
 for _ in range(5):
     code = http("POST", "/api/login", {"pin": "9999"})[0]

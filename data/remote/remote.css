@@ -29,6 +29,10 @@ select { padding-right: 28px; background-image: linear-gradient(45deg, transpare
 button.big { width: 100%; margin-top: 16px; font-size: 20px; min-height: 54px; }
 button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .nav { width: 56px; padding: 0; font-size: 20px; }
+.tools { display: -webkit-box; display: -webkit-flex; display: flex; }
+.tools .btn { margin-left: 8px; }
+.tools { margin-right: 0; }
+.narrow { display: none; }
 
 .bar { position: absolute; top: 0; left: 0; right: 0; height: 60px; padding: 8px 10px; background: #1d2025; border-bottom: 1px solid #2c3036;
   display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
@@ -96,3 +100,69 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .track .knob { position: absolute; top: 7px; width: 30px; height: 30px; margin-left: -15px; border-radius: 15px; background: #e8eaed;
   -webkit-box-shadow: 0 1px 4px rgba(0,0,0,.6); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
 .row.edited .knob { background: #fff; }
+
+/* ---- the screens: a tablet on its side is the layout above; these change it for others ---- */
+
+/* a tablet held upright: room for two columns of sliders under the photo */
+@media (orientation: portrait) and (min-width: 700px) {
+  .pane .row { display: inline-block; vertical-align: top; width: 48%; margin-right: 2%; }
+}
+
+/* a phone held upright */
+@media (max-width: 600px) {
+  .bar { height: 56px; padding: 6px; }
+  .bar > * { margin-right: 6px; }
+  .wide { display: none; }
+  .narrow { display: inline; }
+  .btn, select { padding: 0 10px; font-size: 15px; }
+  select { padding-right: 26px; }
+  .nav { width: 44px; padding: 0; }
+  .bar .title { font-size: 16px; }
+  #library .title { display: none; }
+  #roll { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; max-width: none; }
+  #viewer .bar { height: 104px; -webkit-flex-wrap: wrap; flex-wrap: wrap; -webkit-align-content: center; align-content: center; }
+  #viewer .tools { width: 100%; margin-top: 6px; }
+  #viewer .tools .btn { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-height: 38px; margin: 0 3px; }
+  #viewer #stage { top: 104px; }
+  .grid { top: 56px; padding: 4px 2px 40px; }
+  .tile { width: calc(33.333% - 4px); height: 31vw; margin: 2px; }
+  #photo { right: 0; bottom: 56%; }
+  #side { top: 44%; left: 0; width: auto; border-left: 0; border-top: 1px solid #2c3036; padding: 8px 10px 48px; }
+  .star { width: 34px; font-size: 27px; }
+  .lab { width: 28px; height: 28px; margin-right: 4px; }
+}
+
+/* a phone on its side: little height, so a low bar and a narrow panel */
+@media (orientation: landscape) and (max-height: 500px) {
+  .bar { height: 48px; padding: 4px 8px; }
+  .btn, select { min-height: 38px; font-size: 15px; }
+  select { background-position: calc(100% - 17px) 16px, calc(100% - 12px) 16px; }
+  .wide { display: none; }
+  .narrow { display: inline; }
+  .nav { width: 44px; }
+  .grid { top: 48px; }
+  .tile { width: calc(16.666% - 6px); height: 15vw; margin: 3px; }
+  #stage { top: 48px; }
+  #viewer #stage { top: 48px; }
+  #photo { right: 300px; bottom: 0; }
+  #side { top: 0; left: auto; width: 300px; padding: 6px 8px 40px; border-top: 0; border-left: 1px solid #2c3036; }
+  .star { width: 32px; height: 38px; line-height: 38px; font-size: 25px; }
+  .lab { width: 26px; height: 26px; margin-right: 3px; }
+}
+
+/* a computer: a wider panel, bigger thumbnails, and things answer the pointer */
+@media (min-width: 1200px) {
+  #photo { right: 420px; }
+  #side { width: 420px; padding-left: 18px; padding-right: 18px; }
+  .tile { width: 208px; height: 208px; }
+}
+@media (hover: hover) {
+  .btn:hover, .tab:hover, select:hover { background-color: #343840; }
+  .btn.primary:hover, .btn.on:hover, .tab.on:hover { background-color: #4380b8; }
+  .tile:hover { -webkit-box-shadow: 0 0 0 2px #4a86c5; box-shadow: 0 0 0 2px #4a86c5; }
+  .tile, .tab, .star, .lab, .step, .track { cursor: pointer; }
+}
+
+/* a phone with a notch: older browsers ignore these lines */
+.bar { padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right)); }
+#side { padding-right: calc(12px + env(safe-area-inset-right)); }

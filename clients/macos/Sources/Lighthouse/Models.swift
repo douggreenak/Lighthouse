@@ -103,8 +103,25 @@ final class LibraryModel {
     var opened: Photo? {                 // the photo in the viewer, if any
         didSet {
             if let old = oldValue, old.id != opened?.id { previousPhoto = old }
+            if let now = opened, now.id != oldValue?.id, !followingTablet, let engine {
+                Task { await engine.live(imgid: now.id, open: true) }     // a tablet goes to the same photo
+            }
             // the builder only runs while no photo is open: the engine does one thing at a time, and a slider matters more
             if opened == nil { startViewBuild() } else { buildTask?.cancel() }
+        }
+    }
+    @ObservationIgnored private var followingTablet = false
+    /// What a tablet is doing: its sliders, or the photo it stepped to. Only an open viewer follows along.
+    func tablet(_ change: TabletChange) {
+        guard let now = opened else { return }
+        if change.open {
+            if now.id != change.imgid, let photo = allPhotos.first(where: { $0.id == change.imgid }) {
+                followingTablet = true
+                opened = photo
+                followingTablet = false
+            }
+        } else if now.id == change.imgid, let editor = activeEditor, editor.photo.id == change.imgid {
+            if change.reload { Task { await editor.reloadFromHistory() } } else { editor.applyLive(change.values) }
         }
     }
     /// Auto sync: edits to any photo of this group are applied to the others.
@@ -570,6 +587,7 @@ final class LibraryModel {
                 guard what == "import_images" else { return }
                 Task { @MainActor in LibraryModel.shared.importFraction = fraction }
             }
+            engine?.onTablet = { change in Task { @MainActor in LibraryModel.shared.tablet(change) } }
             engine?.onChange = { what in
                 if what.contains("external") { Task { @MainActor in LibraryModel.shared.externalChange() } }
             }
