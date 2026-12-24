@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from .culling import FLAG_TAG
 
 COLORS = ("red", "yellow", "green", "blue", "purple")
-SORTS = (("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"))
+SORTS = (("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"),
+         ("type", "File type"), ("rating", "Rating, best first"))
 
 
 def natural_key(name):
@@ -59,6 +60,14 @@ class LibraryFilter:
             images = [im for im in images if needle in os.path.basename(im["path"]).lower()]
         if self.unrated:
             images = [im for im in images if not im.get("rating") and not im.get("rejected")]
+        if self.sort == "taken":          # oldest first, undated last
+            return sorted(images, key=lambda im: (not im.get("taken"), im.get("taken", 0),
+                                                  natural_key(os.path.basename(im["path"])), im["imgid"]))
+        if self.sort == "edited":         # the latest edit first, unedited photos last
+            return sorted(images, key=lambda im: (-im.get("changed", 0), im["imgid"]))
+        if self.sort == "type":
+            return sorted(images, key=lambda im: (os.path.splitext(im["path"])[1].lower(),
+                                                  natural_key(os.path.basename(im["path"])), im["imgid"]))
         if self.sort == "name":
             return sorted(images, key=lambda im: (natural_key(os.path.basename(im["path"])), im["imgid"]))
         if self.sort == "rating":

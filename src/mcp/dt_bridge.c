@@ -5009,7 +5009,8 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
     "       i.history_end > 0 AND EXISTS (SELECT 1 FROM main.history_hash h WHERE h.imgid = i.id"
     "                AND h.current_hash IS NOT NULL"
     "                AND (h.basic_hash IS NULL OR h.current_hash != h.basic_hash)"
-    "                AND (h.auto_hash IS NULL OR h.current_hash != h.auto_hash))"
+    "                AND (h.auto_hash IS NULL OR h.current_hash != h.auto_hash)),"
+    "       i.change_timestamp"
     "  FROM main.images i JOIN main.film_rolls f ON i.film_id = f.id"
     " WHERE 1=1");
 
@@ -5099,6 +5100,12 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
       {
         json_builder_set_member_name(b, "edited");
         json_builder_add_boolean_value(b, TRUE);
+        // when it was last changed, for ordering by the latest edit
+        if(sqlite3_column_int64(st, 10) > 0)
+        {
+          json_builder_set_member_name(b, "changed");
+          json_builder_add_int_value(b, sqlite3_column_int64(st, 10));
+        }
       }
       if(rej)
       {

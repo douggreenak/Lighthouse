@@ -15,6 +15,7 @@ final class Photo: Identifiable {
     var version = 0          // above 0 for a virtual copy
     var edited = false       // it has edits beyond the automatic processing
     var taken = 0            // when it was taken, only for ordering; 0 when the file does not say
+    var changed = 0          // when it was last edited, only for ordering
     @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
     @ObservationIgnored var thumbnailTries = 0
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
@@ -54,7 +55,7 @@ struct TagCount: Identifiable, Hashable {
 let labelColors = ["red", "yellow", "green", "blue", "purple"]
 
 enum SortKey: String, CaseIterable, Identifiable {
-    case imported = "Import order", name = "File name", rating = "Rating", label = "Color label"
+    case imported = "Import order", taken = "Date taken", edited = "Last edited", type = "File type", name = "File name", rating = "Rating", label = "Color label"
     var id: String { rawValue }
 }
 
@@ -355,6 +356,9 @@ final class LibraryModel {
         }
         switch sort {
         case .imported: list.sort { $0.id < $1.id }
+        case .taken: list.sort { ($0.taken > 0 ? $0.taken : Int.max, $0.id) < ($1.taken > 0 ? $1.taken : Int.max, $1.id) }
+        case .edited: list.sort { ($1.changed, $0.id) < ($0.changed, $1.id) }
+        case .type: list.sort { (($0.name as NSString).pathExtension.lowercased(), $0.name.lowercased(), $0.id) < (($1.name as NSString).pathExtension.lowercased(), $1.name.lowercased(), $1.id) }
         case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .rating: list.sort { ($0.rejected ? -1 : $0.rating, $0.id) < ($1.rejected ? -1 : $1.rating, $1.id) }
         case .label:
@@ -747,6 +751,7 @@ final class LibraryModel {
                         p.thumbnailStale = true
                     }
                     p.taken = row.taken
+                    p.changed = row.changed
                     if p.edited != row.edited { p.edited = row.edited }
                     return p
                 }
@@ -758,7 +763,7 @@ final class LibraryModel {
     }
 
     struct PhotoRow: Sendable {
-        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int
+        var id: Int, path: String, rating: Int, labels: [String], rejected: Bool, flagged: Bool, taken: Int, edited: Bool, version: Int, changed: Int
     }
 
     nonisolated static func photoRows(_ r: ToolResult) -> [PhotoRow]? {
@@ -767,7 +772,7 @@ final class LibraryModel {
                                   rating: $0["rating"] as? Int ?? 0, labels: $0["color_labels"] as? [String] ?? [],
                                   rejected: $0["rejected"] as? Bool ?? false, flagged: $0["flagged"] as? Bool ?? false,
                                   taken: $0["taken"] as? Int ?? 0, edited: $0["edited"] as? Bool ?? false,
-                                  version: $0["version"] as? Int ?? 0) }
+                                  version: $0["version"] as? Int ?? 0, changed: $0["changed"] as? Int ?? 0) }
     }
 
     func importFolder(_ url: URL) async { await importItems([url]) }

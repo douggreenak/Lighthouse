@@ -9,7 +9,7 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
 {
     public static readonly string[] Colors = ["red", "yellow", "green", "blue", "purple"];
     public static readonly (string Id, string Title)[] Sorts =
-        [("import", "Import order"), ("name", "File name"), ("rating", "Rating, best first"), ("label", "Color label")];
+        [("import", "Import order"), ("taken", "Date taken"), ("edited", "Last edited"), ("name", "File name"), ("type", "File type"), ("rating", "Rating, best first"), ("label", "Color label")];
 
     /// <summary>True when some photos may be hidden; sorting alone hides nothing.</summary>
     public bool Active => Rating > 0 || Color is not null || Rejected || Flagged || Edited || Unrated || Text.Trim().Length > 0;
@@ -58,6 +58,13 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
                 // red before blue, unlabeled last
                 return list.OrderBy(im => (im["color_labels"] as JsonArray ?? []).Select(l => Array.IndexOf(Colors, l?.GetValue<string>()?.ToLowerInvariant())).Where(i => i >= 0).DefaultIfEmpty(99).Min())
                            .ThenBy(Id).ToList();
+            case "taken":     // oldest first, undated last
+                return list.OrderBy(im => im["taken"]?.GetValue<long>() is { } t and > 0 ? t : long.MaxValue).ThenBy(Id).ToList();
+            case "edited":    // the latest edit first, unedited photos last
+                return list.OrderByDescending(im => im["changed"]?.GetValue<long>() ?? 0).ThenBy(Id).ToList();
+            case "type":
+                return list.OrderBy(im => Path.GetExtension(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(), StringComparer.Ordinal)
+                           .ThenBy(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(), StringComparer.Ordinal).ThenBy(Id).ToList();
             case "name":
                 return list.OrderBy(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(),
                                     StringComparer.Ordinal).ThenBy(Id).ToList();

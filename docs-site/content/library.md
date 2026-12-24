@@ -66,3 +66,8 @@ Select one or more photos, then right-click and choose **Title, caption and keyw
 title, caption, creator, copyright and keywords, then **Save**. With several photos selected, a field you leave alone
 stays as each photo has it. Separate keywords with commas; use `|` for a hierarchy, such as `Places|Alaska`. Exports
 carry all of it, unless you choose to remove information.
+
+## Sorting
+
+**Sort by** in the filter menu orders the grid by import order, date taken (oldest first), last edited (latest
+first), file name, file type or rating. The filmstrip in the editor always runs by date taken.
