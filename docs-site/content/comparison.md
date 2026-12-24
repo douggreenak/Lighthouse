@@ -38,7 +38,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | HSL, black and white mix, color grading | Yes |  |
 | Point color, drag on the photo | No | [#143](https://github.com/douggreenak/Lighthouse/issues/143) |
 | Sharpening and noise reduction | Yes | [#197](https://github.com/douggreenak/Lighthouse/issues/197) |
-| Lens profiles, chromatic aberration, Upright | Partly: straighten and perspective sliders only | [#62](https://github.com/douggreenak/Lighthouse/issues/62) |
+| Lens profile correction, chromatic aberration | Yes: "Correct for the lens", for one photo or many |  |
+| Perspective correction (Upright) | Partly: straighten and perspective sliders, no automatic mode | [#62](https://github.com/douggreenak/Lighthouse/issues/62) |
 | Calibration (camera primaries) | Yes | |
 | Defringe | Yes | |
 | Camera profiles and profile browser, DNG | No | [#74](https://github.com/douggreenak/Lighthouse/issues/74) |

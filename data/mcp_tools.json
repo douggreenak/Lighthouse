@@ -687,7 +687,9 @@
             "rotate_left",
             "rotate_right",
             "flip_horizontal",
-            "flip_vertical"
+            "flip_vertical",
+            "lens_on",
+            "lens_off"
           ]
         }
       },

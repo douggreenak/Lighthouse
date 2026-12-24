@@ -6465,13 +6465,13 @@ char *dt_bridge_transform_images_json(JsonArray *ids, const char *op, char **err
     _seterr(err, "server is --read-only: cannot turn photos");
     return NULL;
   }
-  const char *ops[] = { "rotate_left", "rotate_right", "flip_horizontal", "flip_vertical" };
+  const char *ops[] = { "rotate_left", "rotate_right", "flip_horizontal", "flip_vertical", "lens_on", "lens_off" };
   int which = -1;
-  for(int i = 0; op && i < 4; i++)
+  for(int i = 0; op && i < 6; i++)
     if(!strcmp(op, ops[i])) which = i;
   if(which < 0)
   {
-    _seterr(err, "op must be rotate_left, rotate_right, flip_horizontal or flip_vertical");
+    _seterr(err, "op must be rotate_left, rotate_right, flip_horizontal, flip_vertical, lens_on or lens_off");
     return NULL;
   }
   GList *imgs = _imgids_from_json(ids, err);
@@ -6481,6 +6481,28 @@ char *dt_bridge_transform_images_json(JsonArray *ids, const char *op, char **err
   for(const GList *l = imgs; l; l = g_list_next(l))
   {
     const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    if(which >= 4)
+    {
+      // the lens module works out the camera and lens from the file by itself
+      JsonArray *stack = json_array_new();
+      JsonObject *entry = json_object_new();
+      json_object_set_string_member(entry, "operation", "lens");
+      json_object_set_boolean_member(entry, "enabled", which == 4);
+      json_array_add_object_element(stack, entry);
+      char *why = NULL;
+      if(dt_bridge_commit_edit(id, stack, &why))
+        json_array_add_int_element(changed, id);
+      else
+      {
+        JsonObject *f = json_object_new();
+        json_object_set_int_member(f, "imgid", id);
+        json_object_set_string_member(f, "error", why ? why : "could not change its lens correction");
+        json_array_add_object_element(failed, f);
+      }
+      g_free(why);
+      json_array_unref(stack);
+      continue;
+    }
     // the flags act before the axes are swapped, so what is mirrored on screen depends on the swap
     int o = dt_image_get_orientation(id);
     const int across = (o & ORIENTATION_SWAP_XY) ? ORIENTATION_FLIP_Y : ORIENTATION_FLIP_X;

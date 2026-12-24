@@ -50,3 +50,9 @@ The histogram is at the top; click it to show clipping. `Tab` or `F8` hides the 
 ## Photo information
 
 Press `I` to show the file name, size, camera, lens, exposure and capture time over the photo.
+
+## Lens correction
+
+**Correct for the lens**, in the rotate and flip menu (and the right-click menu), undoes the distortion, dark corners
+and color fringes of the lens the photo was taken with. It works on a selection too. Nothing changes if the lens is
+not in the lens database. **Remove lens correction** turns it off.

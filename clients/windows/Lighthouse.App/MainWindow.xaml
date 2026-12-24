@@ -105,6 +105,9 @@
                                     <MenuFlyoutItem Text="Rotate right (Ctrl+])" Click="OnTransformMenu" Tag="rotate_right" />
                                     <MenuFlyoutItem Text="Flip horizontally" Click="OnTransformMenu" Tag="flip_horizontal" />
                                     <MenuFlyoutItem Text="Flip vertically" Click="OnTransformMenu" Tag="flip_vertical" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem Text="Correct for the lens" Click="OnTransformMenu" Tag="lens_on" />
+                                    <MenuFlyoutItem Text="Remove lens correction" Click="OnTransformMenu" Tag="lens_off" />
                                 </MenuFlyoutSubItem>
                                 <MenuFlyoutSubItem Text="Merge">
                                     <MenuFlyoutItem Text="Merge selected to HDR" Click="OnMergeHdr" />

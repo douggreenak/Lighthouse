@@ -17,7 +17,8 @@ from .settings import stack_from_history  # noqa: E402
 TRANSFORMS = (("rotate-left", "rotate_left", "Rotate left (Ctrl+[)"),
               ("rotate-right", "rotate_right", "Rotate right (Ctrl+])"),
               ("flip-horizontal", "flip_horizontal", "Flip horizontally"),
-              ("flip-vertical", "flip_vertical", "Flip vertically"))
+              ("flip-vertical", "flip_vertical", "Flip vertically"),
+              ("lens-on", "lens_on", "Correct for the lens"), ("lens-off", "lens_off", "Remove lens correction"))
 
 
 def transform_menu():
@@ -94,10 +95,10 @@ class MoreActions:
                 res = f.result()
                 failed = None if res.is_error else res.json["failed"]
             except (EngineError, ValueError) as e:
-                GLib.idle_add(self.toast, "Could not turn the photo: %s" % e)
+                GLib.idle_add(self.toast, "Could not change the photo: %s" % e)
                 return
             if res.is_error or failed:
-                GLib.idle_add(self.toast, "Could not turn the photo: %s" % (res.text if res.is_error else failed[0]["error"]))
+                GLib.idle_add(self.toast, "Could not change the photo: %s" % (res.text if res.is_error else failed[0]["error"]))
             GLib.idle_add(self._after_edit, photos)
 
         fut.add_done_callback(done)

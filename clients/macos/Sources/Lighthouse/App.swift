@@ -155,6 +155,9 @@ struct LighthouseApp: App {
                     .keyboardShortcut("]", modifiers: .command)
                 Button("Flip Horizontally") { Task { await lib.transform("flip_horizontal", lib.contextPhotos) } }
                 Button("Flip Vertically") { Task { await lib.transform("flip_vertical", lib.contextPhotos) } }
+                Button("Correct for the Lens") { Task { await lib.transform("lens_on", lib.contextPhotos) } }
+                    .help("Undo the lens's distortion, dark corners and color fringes, when the lens is a known one")
+                Button("Remove Lens Correction") { Task { await lib.transform("lens_off", lib.contextPhotos) } }
                 Divider()
                 Button("Apply Previous Settings") { Task { await lib.applyPrevious() } }
                     .keyboardShortcut("v", modifiers: [.command, .option])

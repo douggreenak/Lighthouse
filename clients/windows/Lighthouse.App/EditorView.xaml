@@ -81,6 +81,9 @@
                             <MenuFlyoutItem Text="Rotate right (Ctrl+])" Tag="rotate_right" Click="OnTransform" />
                             <MenuFlyoutItem Text="Flip horizontally" Tag="flip_horizontal" Click="OnTransform" />
                             <MenuFlyoutItem Text="Flip vertically" Tag="flip_vertical" Click="OnTransform" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Correct for the lens" Tag="lens_on" Click="OnTransform" ToolTipService.ToolTip="Undo the lens's distortion, dark corners and color fringes, when the lens is a known one" />
+                            <MenuFlyoutItem Text="Remove lens correction" Tag="lens_off" Click="OnTransform" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>

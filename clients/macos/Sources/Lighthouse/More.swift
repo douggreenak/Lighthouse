@@ -5,7 +5,8 @@ import SwiftUI
 /// Turning and mirroring, Previous and Sync, export again, auto advance and lights out.
 extension LibraryModel {
     static let transforms: [(title: String, op: String)] = [("Rotate Left", "rotate_left"), ("Rotate Right", "rotate_right"),
-                                                            ("Flip Horizontally", "flip_horizontal"), ("Flip Vertically", "flip_vertical")]
+                                                            ("Flip Horizontally", "flip_horizontal"), ("Flip Vertically", "flip_vertical"),
+                                                            ("Correct for the Lens", "lens_on"), ("Remove Lens Correction", "lens_off")]
 
     func transform(_ op: String, _ photos: [Photo]) async {
         guard let engine, !photos.isEmpty else { message = "Select photos first"; return }
@@ -14,7 +15,7 @@ extension LibraryModel {
         busyCount += 1
         defer { busyCount -= 1 }
         let r = try? await engine.call("transform_images", ["imgids": photos.map(\.id), "op": op])
-        if r == nil || r!.isError { message = "Could not turn the photo: \(r?.text ?? "")" }
+        if r == nil || r!.isError { message = "Could not change the photo: \(r?.text ?? "")" }
         await editsChanged(photos)
     }
 

@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.67
 
+- Lens correction: fix a lens's distortion, dark corners and color fringes from the rotate menu or the right-click
+  menu, for one photo or many.
 - Filter the library by camera, lens or month taken, with counts.
 - Sort the library by date taken, last edited or file type.
 - Compare: before and after side by side with a line you drag (Y). "Before" now keeps your crop, rotation and
