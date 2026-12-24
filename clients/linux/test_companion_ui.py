@@ -107,6 +107,16 @@ class App(Adw.Application):
         companion.autostart(w)
         pump(6000, lambda: eng.call("remote_status").result(10).json["running"])
         assert eng.call("remote_status").result(10).json["running"], "comes back when left on"
+        # flipped faster than the engine answers: it settles where the user left it, and the server is left alone after that
+        calls = []
+        call = eng.call
+        eng.call = lambda tool, **a: (calls.append(tool), call(tool, **a))[1]
+        for on in (False, True, False, True):
+            switch.set_active(on)
+        pump(2500)
+        assert switch.get_active() and call("remote_status").result(10).json["running"]
+        assert 3 <= len([c for c in calls if c != "remote_status"]) <= 4, calls       # one for each time it moved
+        eng.call = call
         # off
         switch.set_active(False)
         pump(4000, lambda: not eng.call("remote_status").result(10).json["running"])

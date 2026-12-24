@@ -94,11 +94,16 @@ def show(window, turn_on=False):
     view = Adw.ToolbarView(content=page)
     view.add_top_bar(Adw.HeaderBar())
     dlg.set_child(view)
-    status = {"urls": []}
+    status = {"urls": [], "asked": 0}
 
-    def show_status(res):
+    def show_status(res, serial):
+        if serial != status["asked"]:
+            return GLib.SOURCE_REMOVE           # an older answer: the switch has been moved since
         on = bool(res.get("running"))
+        # following the server is not the user moving the switch: answering it would start and stop the server forever
+        switch.handler_block(moved)
         switch.set_active(on)
+        switch.handler_unblock(moved)
         where.set_visible(on)
         code["rows"], code["link"] = (res.get("qr") or [], res.get("link", "")) if on else ([], "")
         scan.set_visible(bool(code["rows"]))
@@ -112,6 +117,8 @@ def show(window, turn_on=False):
         return GLib.SOURCE_REMOVE
 
     def ask(tool, **args):
+        status["asked"] += 1
+        serial = status["asked"]
         fut = window.engine.call(tool, **args)
 
         def done(f):
@@ -119,14 +126,12 @@ def show(window, turn_on=False):
                 res = f.result().json
             except (EngineError, ValueError) as e:
                 GLib.idle_add(window.toast, "The companion could not start: %s" % e)
-                GLib.idle_add(show_status, {"running": False})
+                GLib.idle_add(show_status, {"running": False}, serial)
                 return
-            GLib.idle_add(show_status, res)
+            GLib.idle_add(show_status, res, serial)
         fut.add_done_callback(done)
 
     def toggled(row, _p):
-        if getattr(dlg, "_quiet", False):
-            return
         s = state_mod.load()
         s["on"] = row.get_active()
         state_mod.save(s)
@@ -139,10 +144,9 @@ def show(window, turn_on=False):
         ask("remote_stop")
         GLib.timeout_add(300, lambda: ask("remote_start", **state_mod.start_args(s)) or GLib.SOURCE_REMOVE)
 
-    switch.connect("notify::active", toggled)
+    moved = switch.connect("notify::active", toggled)
     new.connect("clicked", new_pin)
     copy.connect("clicked", lambda _b: window.get_clipboard().set((status["urls"] or [""])[0]))
-    dlg._quiet = True
     if turn_on and not st["on"]:
         st["on"] = True
         state_mod.save(st)
@@ -151,7 +155,6 @@ def show(window, turn_on=False):
     else:
         ask("remote_status")
     scan.set_visible(False)
-    GLib.timeout_add(500, lambda: setattr(dlg, "_quiet", False) or GLib.SOURCE_REMOVE)
     # the number of tablets changes while the window is open
     tick = GLib.timeout_add_seconds(3, lambda: (ask("remote_status") if switch.get_active() else None) or GLib.SOURCE_CONTINUE)
     dlg.connect("closed", lambda _d: GLib.source_remove(tick))

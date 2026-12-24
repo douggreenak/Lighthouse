@@ -835,12 +835,20 @@ static gpointer _server_thread(gpointer data)
     g_main_loop_run(loop);
     g_socket_service_stop(svc);
     g_socket_listener_close(G_SOCKET_LISTENER(svc));
+    // the canceled accept still has to be delivered: until then it holds the service and this context, files and all
+    while(g_main_context_iteration(ctx, FALSE)) {}
     g_main_loop_unref(loop);
   }
   g_object_unref(svc);
   g_main_context_pop_thread_default(ctx);
   g_main_context_unref(ctx);
   return NULL;
+}
+
+static gboolean _quit_loop(gpointer loop)
+{
+  g_main_loop_quit(loop);
+  return G_SOURCE_REMOVE;
 }
 
 JsonObject *mcp_remote_start(int port, const char *pin, char **err)
@@ -892,7 +900,15 @@ void mcp_remote_stop(void)
   g_mutex_unlock(&_live_lock);
   if(t)
   {
-    if(loop) g_main_loop_quit(loop);
+    if(loop)
+    {
+      // from inside the loop: a quit that arrives before the thread has begun to run the loop is lost, and the join
+      // below would then wait forever
+      GSource *quit = g_idle_source_new();
+      g_source_set_callback(quit, _quit_loop, loop, NULL);
+      g_source_attach(quit, g_main_loop_get_context(loop));
+      g_source_unref(quit);
+    }
     g_thread_join(t);
   }
   g_mutex_lock(&_lock);
