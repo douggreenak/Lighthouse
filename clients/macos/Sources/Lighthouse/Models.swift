@@ -1203,6 +1203,8 @@ final class LibraryModel {
 
     /// "Exporting 3 of 20…" while an export runs in the background; nil otherwise.
     var exportStatus: String?
+    /// The photos whose information sheet is up.
+    var infoRequest: InfoRequest?
 
     /// Start an export and return at once: the window stays usable while it runs.
     func startExport(_ photos: [Photo], options: ExportOptions) {

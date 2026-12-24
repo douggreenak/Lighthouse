@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.66
 
+- Edit title, caption, creator, copyright and keywords of one photo or many (Ctrl+K). Exports now carry
+  keywords.
 - Export: file name patterns, color space, output sharpening, text watermark and a size limit (all platforms).
 - Make virtual copies: another version of a photo with its own edits (right-click a photo, all platforms).
 - New Calibration sliders (red, green and blue hue and saturation), Defringe, sharpening Masking and noise

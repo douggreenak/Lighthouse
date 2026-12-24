@@ -59,3 +59,10 @@ See also [Culling photos](culling.html) and [Backups and projects](projects.html
 
 Right-click a photo and choose **Make virtual copy** (Ctrl+' or Command+') to get another version of it. The copy starts
 with the same edits and is edited on its own; the file on disk is not duplicated. Copies show a number in the corner.
+
+## Title, caption and keywords
+
+Select one or more photos, then right-click and choose **Title, caption and keywords** (Ctrl+K or Command+K). Edit the
+title, caption, creator, copyright and keywords, then **Save**. With several photos selected, a field you leave alone
+stays as each photo has it. Separate keywords with commas; use `|` for a hierarchy, such as `Places|Alaska`. Exports
+carry all of it, unless you choose to remove information.

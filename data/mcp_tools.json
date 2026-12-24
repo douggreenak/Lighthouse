@@ -752,6 +752,18 @@
     }
   },
   {
+    "name": "get_info",
+    "description": "The title, caption, creator, copyright and keywords the given photos share. Fields that differ between them are empty and listed in 'mixed'.",
+    "inputSchema": { "type": "object", "properties": { "imgids": { "type": "array", "items": { "type": "integer" } } }, "required": ["imgids"], "additionalProperties": false }
+  },
+  {
+    "name": "set_info",
+    "description": "Set the title, caption, creator or copyright of photos; a field left out stays as it is, an empty string clears it. Keywords are set with tag_images.",
+    "inputSchema": { "type": "object", "properties": { "imgids": { "type": "array", "items": { "type": "integer" } },
+      "title": { "type": "string" }, "caption": { "type": "string" }, "creator": { "type": "string" }, "copyright": { "type": "string" } },
+      "required": ["imgids"], "additionalProperties": false }
+  },
+  {
     "name": "duplicate_image",
     "description": "Make a new version (a virtual copy) of a library photo: the same file with its own edit history (empty unless copy_edits). Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.",
     "inputSchema": {

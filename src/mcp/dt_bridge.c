@@ -46,6 +46,7 @@
 #include "common/history.h"
 #include "common/history_snapshot.h"
 #include "common/styles.h"
+#include "common/metadata.h"
 #include "common/tags.h"
 #include "common/usermanual_url.h"
 #include "develop/develop.h"
@@ -4461,6 +4462,116 @@ char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gb
   return g_strdup_printf("{\"changed\":%d}", changed);
 }
 
+// the descriptive fields a photographer types, and the names the tools give them
+static const struct { const char *name, *key; } _info_fields[] = {
+  { "title", "Xmp.dc.title" }, { "caption", "Xmp.dc.description" },
+  { "creator", "Xmp.dc.creator" }, { "copyright", "Xmp.dc.rights" },
+};
+
+// keywords are the tags a person made: not darktable's own, the pick flag or collections
+static GList *_keywords_of(const dt_imgid_t id)
+{
+  GList *out = NULL;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT t.name FROM data.tags AS t, main.tagged_images AS i"
+                              " WHERE i.tagid = t.id AND i.imgid = ?1"
+                              " AND t.name NOT LIKE 'darktable|%' AND t.name NOT LIKE 'Lighthouse|%'"
+                              " AND t.name NOT LIKE 'Collections|%' ORDER BY t.name",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, id);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+    out = g_list_prepend(out, g_strdup((const char *)sqlite3_column_text(stmt, 0)));
+  sqlite3_finalize(stmt);
+  return g_list_reverse(out);
+}
+
+static gchar *_field_of(const dt_imgid_t id, const char *key)
+{
+  GList *values = dt_metadata_get_lock(id, key, NULL);
+  gchar *out = g_strdup(values && values->data ? (const char *)values->data : "");
+  g_list_free_full(values, g_free);
+  return out;
+}
+
+char *dt_bridge_get_info_json(void *imgids_jsonarray, char **err)
+{
+  GList *ids = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!ids) return NULL;
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  // what all the photos share; a field that differs between them is listed as mixed
+  GPtrArray *mixed = g_ptr_array_new();
+  for(size_t f = 0; f < G_N_ELEMENTS(_info_fields); f++)
+  {
+    gchar *first = _field_of(GPOINTER_TO_INT(ids->data), _info_fields[f].key);
+    gboolean same = TRUE;
+    for(const GList *l = g_list_next(ids); l && same; l = g_list_next(l))
+    {
+      gchar *other = _field_of(GPOINTER_TO_INT(l->data), _info_fields[f].key);
+      same = !strcmp(first, other);
+      g_free(other);
+    }
+    json_builder_set_member_name(b, _info_fields[f].name);
+    json_builder_add_string_value(b, same ? first : "");
+    if(!same) g_ptr_array_add(mixed, (gpointer)_info_fields[f].name);
+    g_free(first);
+  }
+  GList *common = _keywords_of(GPOINTER_TO_INT(ids->data));
+  for(const GList *l = g_list_next(ids); l && common; l = g_list_next(l))
+  {
+    GList *theirs = _keywords_of(GPOINTER_TO_INT(l->data));
+    for(GList *k = common; k;)
+    {
+      GList *next = g_list_next(k);
+      if(!g_list_find_custom(theirs, k->data, (GCompareFunc)strcmp))
+      {
+        g_free(k->data);
+        common = g_list_delete_link(common, k);
+      }
+      k = next;
+    }
+    g_list_free_full(theirs, g_free);
+  }
+  json_builder_set_member_name(b, "keywords");
+  json_builder_begin_array(b);
+  for(const GList *k = common; k; k = g_list_next(k)) json_builder_add_string_value(b, k->data);
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "mixed");
+  json_builder_begin_array(b);
+  for(guint i = 0; i < mixed->len; i++) json_builder_add_string_value(b, g_ptr_array_index(mixed, i));
+  json_builder_end_array(b);
+  json_builder_end_object(b);
+  g_list_free_full(common, g_free);
+  g_ptr_array_free(mixed, TRUE);
+  g_list_free(ids);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+char *dt_bridge_set_info_json(void *imgids_jsonarray, void *args_jsonobject, char **err)
+{
+  if(_read_only) { _seterr(err, "server is --read-only: cannot set information"); return NULL; }
+  JsonObject *args = (JsonObject *)args_jsonobject;
+  GList *ids = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!ids) return NULL;
+  dt_database_start_transaction(darktable.db);
+  for(const GList *l = ids; l; l = g_list_next(l))
+    for(size_t f = 0; f < G_N_ELEMENTS(_info_fields); f++)
+      if(json_object_has_member(args, _info_fields[f].name))
+      {
+        const char *value = json_object_get_string_member(args, _info_fields[f].name);
+        dt_metadata_set(GPOINTER_TO_INT(l->data), _info_fields[f].key, value ? value : "", FALSE);
+      }
+  dt_database_release_transaction(darktable.db);
+  for(const GList *l = ids; l; l = g_list_next(l))
+    dt_image_write_sidecar_file(GPOINTER_TO_INT(l->data));
+  const guint n = g_list_length(ids);
+  g_list_free(ids);
+  return g_strdup_printf("{\"changed\":%u}", n);
+}
+
 // which photos the library lists but the disk no longer has, and whether the database itself is sound
 char *dt_bridge_check_library_json(gboolean deep)
 {
@@ -6731,6 +6842,9 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   const dt_iop_color_intent_t icc_intent =
     dt_conf_get_int("plugins/lighttable/export/iccintent");
 
+  // what the desktop app's export window starts with: camera, title and caption, place, keywords and edits
+  dt_export_metadata_t metadata = { .flags = dt_lib_export_metadata_default_flags(), .list = NULL };
+
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(
       imgid, filename, fmt, fdata,
@@ -6738,7 +6852,7 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
       FALSE /*is_scaling*/, 1.0, FALSE /*thumbnail*/, NULL /*filter*/,
       !_export_opts.strip_metadata /*copy_metadata*/, FALSE /*export_masks*/,
       icc_type, icc_filename, icc_intent, NULL, NULL,
-      1, 1, NULL /*metadata*/, history_end);
+      1, 1, &metadata, history_end);
 
   g_free(icc_filename);
   fmt->free_params(fmt, fdata);

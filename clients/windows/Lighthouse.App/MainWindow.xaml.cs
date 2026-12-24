@@ -726,6 +726,18 @@ public sealed partial class MainWindow : Window
             await UndoCullAsync();
             return;
         }
+        if (ctrl && !shift && e.Key == VirtualKey.K)
+        {
+            e.Handled = true;
+            await EditInfoAsync();
+            return;
+        }
+        if (ctrl && !shift && e.Key == (VirtualKey)222)   // the apostrophe key
+        {
+            e.Handled = true;
+            await MakeVirtualCopyAsync();
+            return;
+        }
         if (!ctrl && !shift && e.Key == VirtualKey.B)
         {
             e.Handled = true;

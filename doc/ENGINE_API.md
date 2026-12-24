@@ -310,6 +310,26 @@ Take photos out of the library. The files on disk are left alone unless `trash` 
 | `imgids` | array of integer | yes | the photos |
 | `trash` | boolean | no | also move the files to the trash (default false) |
 
+### `get_info`
+
+The title, caption, creator, copyright and keywords the given photos share. Fields that differ between them are empty and listed in 'mixed'.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+
+### `set_info`
+
+Set the title, caption, creator or copyright of photos; a field left out stays as it is, an empty string clears it. Keywords are set with tag_images.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `title` | string | no |  |
+| `caption` | string | no |  |
+| `creator` | string | no |  |
+| `copyright` | string | no |  |
+
 ### `duplicate_image`
 
 Make a new version (a virtual copy) of a library photo: the same file with its own edit history (empty unless copy_edits). Returns the new imgid and its version number. list_images reports `version` for such copies; the original has none.

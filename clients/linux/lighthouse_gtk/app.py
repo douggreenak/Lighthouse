@@ -346,6 +346,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append("Export again (Ctrl+Shift+E)", "win.export-again")
         photo_menu.append("Lights out (L)", "win.lights-out")
         photo_menu.append("Auto advance after marking", "win.auto-advance")
+        photo_menu.append("Title, caption and keywords… (Ctrl+K)", "win.info")
         photo_menu.append("Make virtual copy (Ctrl+')", "win.virtual-copy")
         photo_menu.append("Rename files…", "win.rename-photos")
         photo_menu.append("Change capture time…", "win.capture-time")
@@ -1345,6 +1346,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in chords and self.editor is None:
             self.activate_action("win." + chords[keyval], None)
             return True
+        if keyval in (Gdk.KEY_k, Gdk.KEY_K) and state & Gdk.ModifierType.CONTROL_MASK:
+            self.edit_info()
+            return True
         if keyval == Gdk.KEY_apostrophe and state & Gdk.ModifierType.CONTROL_MASK:
             self.make_virtual_copy()
             return True
@@ -1528,6 +1532,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Open", "win.open-selected")
         menu.append_submenu("Rotate and flip", more.transform_menu())
+        menu.append("Title, caption and keywords…", "win.info")
         menu.append("Make virtual copy", "win.virtual-copy")
         menu.append("Rename files…", "win.rename-photos")
         menu.append("Change capture time…", "win.capture-time")

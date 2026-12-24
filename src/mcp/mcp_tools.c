@@ -595,6 +595,20 @@ static JsonNode *_tool_duplicate_image(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_get_info(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_get_info_json(_arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_set_info(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_set_info_json(_arg_array(args, "imgids"), args, &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_transform_images(JsonObject *args)
 {
   char *err = NULL;
@@ -951,6 +965,8 @@ static const mcp_handler_t _handlers[] = {
   { "list_tags",        _tool_list_tags },
   { "tag_images",       _tool_tag_images },
   { "duplicate_image",  _tool_duplicate_image },
+  { "get_info",         _tool_get_info },
+  { "set_info",         _tool_set_info },
   { "remove_images",    _tool_remove_images },
   { "transform_images", _tool_transform_images },
   { "rename_images",    _tool_rename_images },
@@ -1058,6 +1074,7 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "rename_images",    "images" },
   { "set_capture_time", "images" },
   { "tag_images",       "tags" },
+  { "set_info",         "images" },
   { "set_rating",       "ratings" },
   { "set_location",     "images" },
   { "set_color_label",  "labels" },

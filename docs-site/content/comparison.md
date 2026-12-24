@@ -12,8 +12,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Filter and sort | Partly: stars, label, rejected, undecided, name search. No camera, lens or date filter | [#68](https://github.com/douggreenak/Lighthouse/issues/68) |
 | Collections and Quick Collection | Yes |  |
 | Smart collections made in the app | No (simple ones are imported from Lightroom) | [#68](https://github.com/douggreenak/Lighthouse/issues/68) |
-| Keywords | Partly: added on import and imported; no keyword editor | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
-| Metadata panel, copyright templates | Partly: information overlay only | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
+| Keywords | Partly: add and remove on any photos; no keyword list to reorganize | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
+| Metadata panel, copyright templates | Partly: title, caption, creator and copyright; no saved templates | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
 | Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
 | Rename files, change capture time | Yes |  |
 | Virtual copies and stacks | Partly: virtual copies yes; no stacks you make yourself | [#70](https://github.com/douggreenak/Lighthouse/issues/70) |

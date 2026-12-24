@@ -181,6 +181,48 @@ public sealed partial class MainWindow
         finally { BusyEnd(); }
     }
 
+    /// <summary>Title, caption, creator, copyright and keywords of the selected photos.</summary>
+    private async Task EditInfoAsync(IReadOnlyList<PhotoItem>? photos = null)
+    {
+        photos ??= Targets();
+        if (_engine is null || photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        JsonArray Ids() => new(photos.Select(p => (JsonNode)JsonValue.Create(p.ImgId)!).ToArray());
+        try
+        {
+            var got = await _engine.CallAsync("get_info", new JsonObject { ["imgids"] = Ids() });
+            if (got.IsError || got.Json is not { } info) { ShowToast(got.Text, InfoBarSeverity.Error); return; }
+            var mixed = (info["mixed"] as JsonArray)?.Select(m => m!.GetValue<string>()).ToHashSet() ?? [];
+            var panel = new StackPanel { Spacing = 12, Width = 420 };
+            if (photos.Count > 1)
+                panel.Children.Add(new TextBlock { Text = $"{photos.Count} photos: a field you leave alone stays as each photo has it, and only the keywords they all share are listed.", TextWrapping = TextWrapping.Wrap });
+            var boxes = new Dictionary<string, TextBox>();
+            foreach (var (key, title) in new[] { ("title", "Title"), ("caption", "Caption"), ("creator", "Creator"), ("copyright", "Copyright") })
+            {
+                boxes[key] = new TextBox { Header = title, Text = info[key]?.GetValue<string>() ?? "", PlaceholderText = mixed.Contains(key) ? "differs between photos" : "" };
+                panel.Children.Add(boxes[key]);
+            }
+            var before = (info["keywords"] as JsonArray)?.Select(k => k!.GetValue<string>()).ToList() ?? [];
+            var words = new TextBox { Header = "Keywords, separated by commas", Text = string.Join(", ", before), TextWrapping = TextWrapping.Wrap };
+            panel.Children.Add(words);
+            var dialog = new ContentDialog { Title = "Information", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel",
+                                             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var set = new JsonObject();
+            foreach (var (key, box) in boxes)
+                if (box.Text.Trim() != (info[key]?.GetValue<string>() ?? "")) set[key] = box.Text.Trim();
+            var after = words.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
+            var add = after.Except(before).ToList();
+            var remove = before.Except(after).ToList();
+            var changed = set.Count > 0 || add.Count > 0 || remove.Count > 0;
+            if (set.Count > 0) { set["imgids"] = Ids(); await _engine.CallAsync("set_info", set); }
+            foreach (var (tags, off) in new[] { (add, false), (remove, true) })
+                if (tags.Count > 0)
+                    await _engine.CallAsync("tag_images", new JsonObject { ["imgids"] = Ids(), ["tags"] = new JsonArray(tags.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()), ["remove"] = off });
+            if (changed) { ShowToast("Saved", InfoBarSeverity.Success); await RefreshAsync(keepPlace: true); }
+        }
+        catch (EngineException e) { ShowToast(e.Message, InfoBarSeverity.Error); }
+    }
+
     /// <summary>Another version of each photo, with its own edits, starting from the same ones.</summary>
     private async Task MakeVirtualCopyAsync(IReadOnlyList<PhotoItem>? photos = null)
     {

@@ -164,6 +164,10 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
                                    const char *style, void *keywords_jsonarray, char **err);
 /** the user's tags with how many photos carry each */
 char *dt_bridge_list_tags_json(void);
+/** title, caption, creator, copyright and keywords the photos share */
+char *dt_bridge_get_info_json(void *imgids_jsonarray, char **err);
+/** set those of title, caption, creator and copyright that `args` holds */
+char *dt_bridge_set_info_json(void *imgids_jsonarray, void *args_jsonobject, char **err);
 /** attach or detach tags (hierarchies use '|') on a list of photos */
 char *dt_bridge_tag_images_json(void *imgids_jsonarray, void *tags_jsonarray, gboolean remove, char **err);
 // take photos out of the library; with `trash` their files go to the system's trash too

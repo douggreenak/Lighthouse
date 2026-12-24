@@ -346,6 +346,7 @@ struct ContentView: View {
     @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
         let t = targets(for: photo)
         Button("Open") { library.opened = photo }
+        Button("Title, Caption and Keywords…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askInfo() }
         Button("Make Virtual Copy") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.makeVirtualCopy() } }
         Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
         Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
@@ -565,6 +566,7 @@ struct LibrarySheets: ViewModifier {
                 Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
             }, onCancel: { library.mergeRequest = nil })
         }
+        .sheet(item: $library.infoRequest) { InfoSheet(request: $0).environment(library) }
         .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
         .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }
         .sheet(isPresented: $ingesting, onDismiss: { ingestSource = nil }) { IngestSheet(source: ingestSource).environment(library) }

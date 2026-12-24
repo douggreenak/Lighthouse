@@ -9,6 +9,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import prefs  # noqa: E402
+from . import info as info_dialog  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .export import export_arguments  # noqa: E402
 from .settings import stack_from_history  # noqa: E402
@@ -36,7 +37,7 @@ class MoreActions:
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -191,6 +192,13 @@ class MoreActions:
             GLib.idle_add(lambda: self.reload() or GLib.SOURCE_REMOVE)
 
         fut.add_done_callback(done)
+
+    def edit_info(self):
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select photos first.")
+            return
+        info_dialog.open_info(self, photos)
 
     def make_virtual_copy(self):
         """Another version of each selected photo, with its own edits, starting from the same ones."""
