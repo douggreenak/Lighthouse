@@ -206,10 +206,14 @@ class EditorPage(Gtk.Box):
         self._last_png = self._before_png = None
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
-        tools.pack_start(self.before_btn)
-        self.compare_btn = Gtk.ToggleButton(label="Compare", tooltip_text="Before and after side by side; drag the line (Y)")
+        self.compare_btn = Gtk.ToggleButton(icon_name="view-dual-symbolic",
+                                            tooltip_text="Compare before and after side by side; drag the line (Y)")
+        self.compare_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Compare before and after"])
         self.compare_btn.connect("toggled", self._on_compare)
-        tools.pack_start(self.compare_btn)
+        both = Gtk.Box(css_classes=["linked"])          # one control: what to see of the unedited photo
+        both.append(self.before_btn)
+        both.append(self.compare_btn)
+        tools.pack_start(both)
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
         tools.pack_start(self.clip_btn)
