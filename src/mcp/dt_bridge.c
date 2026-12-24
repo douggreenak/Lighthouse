@@ -1305,6 +1305,9 @@ typedef struct
   float vw, vh;            // the picture a client sees
 } _frame_t;
 static _frame_t _frame;
+// set by a thread that reads history without holding the pipe lock (a thumbnail's cache key): `_frame` is shared, so
+// such a thread must neither build nor close it, and takes shapes as they are stored
+static __thread gboolean _history_as_stored = FALSE;
 
 static void _frame_close(void)
 {
@@ -1360,6 +1363,7 @@ static gboolean _frame_for(dt_develop_t *dev)
 // the frame of a saved image's current edits
 static gboolean _frame_for_image(const dt_imgid_t imgid)
 {
+  if(_history_as_stored) return FALSE;
   if(_frame.open && _frame.owned && _frame.imgid == imgid) return !_frame.plain;
   _frame_close();
   dt_dev_init(&_frame.own, FALSE);
@@ -2573,7 +2577,9 @@ static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t *
 static char *_thumbnail_cache_file(int imgid, int size)
 {
   char *err = NULL;
+  _history_as_stored = TRUE;
   char *history = dt_bridge_get_history_json(imgid, &err);
+  _history_as_stored = FALSE;
   g_free(err);
   // a merged picture redone under the same id has the same history and a new file: its revision is part of the key
   int rev = 0;
@@ -5692,7 +5698,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
     json_builder_end_object(b);
   }
   sqlite3_finalize(st);
-  _frame_close();
+  if(!_history_as_stored) _frame_close();
   dt_ioppr_iop_order_list_free(order_list);
   json_builder_end_array(b);
   char *out = _builder_to_string(b);

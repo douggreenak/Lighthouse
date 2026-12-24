@@ -176,11 +176,17 @@ class App(Adw.Application):
                 break
         assert ed.values["exposure.exposure"] == 0 and not ed.local_panel.adjustments, (ed.values["exposure.exposure"], ed.local_panel.adjustments)
         ed.undo()
-        pump(3000)
+        for _ in range(60):
+            pump(200)
+            if ed.local_panel.adjustments and ed.values["exposure.exposure"] != 0 and not ed._loading:
+                break
         assert abs(ed.values["exposure.exposure"] - 1.0) < 1e-6, ed.values["exposure.exposure"]
         assert ed.local_panel.adjustments, "the masks are back"
         ed.redo()
-        pump(3000)
+        for _ in range(60):
+            pump(200)
+            if not ed.local_panel.adjustments and ed.values["exposure.exposure"] == 0 and not ed._loading:
+                break
         assert ed.values["exposure.exposure"] == 0 and not ed.local_panel.adjustments
         print("reset button ok")
         w.close_editor()

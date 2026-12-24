@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.66
 
+- Fixed: the engine could crash while making thumbnails of photos that have masks.
 - Masks: luminance range and color range, on their own or limiting a gradient, radial, brush or selection (or
   keeping the range out of it). All platforms.
 - Edit title, caption, creator, copyright and keywords of one photo or many (Ctrl+K). Exports now carry

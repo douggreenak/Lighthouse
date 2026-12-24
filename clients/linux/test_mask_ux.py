@@ -235,6 +235,7 @@ class App(Adw.Application):
         assert ed.side.get_visible_child_name() == "edit" and ed.local_panel_adjustment() is None
 
         # the engine is killed: one error over the whole window, no stray messages
+        assert eng._proc.poll() is None, ("the engine stopped by itself", eng._proc.returncode, eng.death_reason, list(eng._errlines)[-15:])
         os.kill(eng._proc.pid, signal.SIGKILL)
         pump(2500)
         assert w._engine_gone
