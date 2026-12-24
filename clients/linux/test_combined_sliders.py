@@ -31,6 +31,6 @@ for key in local.KEYS:
     assert abs(back.value(key) - a.value(key)) < 1e-6, key
 a.set("shadhi.shadows", 0)
 assert a.value("exposure.black") == 0
-assert [local.LABELS[s.key] for s in local.SLIDERS if s.key not in local.PARTNERS][2:5] == \
+assert [local.LABELS[s.key] for s in local.SLIDERS if s.key not in local.PARTNERS][4:7] == \
     ["Highlights / Whites", "Shadows / Blacks", "Saturation / Vibrance"]
 print("combined sliders ok")
