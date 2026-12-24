@@ -7,6 +7,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from . import prefs  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 FIELDS = [("title", "Title"), ("caption", "Caption"), ("creator", "Creator"), ("copyright", "Copyright")]
@@ -54,6 +55,18 @@ class InfoDialog(Adw.Dialog):
             row.connect("entry-activated", self._save)
             group.add(row)
             self.rows[key] = row
+        # the creator and copyright last saved, so they are typed once
+        usual = prefs.get("usual_owner") or {}
+        if usual:
+            mine = Gtk.Button(label="Fill in my creator and copyright", halign=Gtk.Align.START, css_classes=["flat"],
+                              tooltip_text=" / ".join(v for v in usual.values() if v))
+
+            def fill(_b):
+                for key, value in usual.items():
+                    if key in self.rows and value:
+                        self.rows[key].set_text(value)
+            mine.connect("clicked", fill)
+            group.add(mine)
         self.keywords = Adw.EntryRow(title="Keywords, separated by commas", text=", ".join(info.get("keywords", [])))
         self.keywords.connect("entry-activated", self._save)
         group.add(self.keywords)
@@ -74,6 +87,9 @@ class InfoDialog(Adw.Dialog):
         after["keywords"] = split_keywords(self.keywords.get_text())
         fields, add, remove = changes(self.info, after)
         self.close()
+        owner = {k: after[k] for k in ("creator", "copyright") if fields.get(k)}
+        if owner:
+            prefs.put("usual_owner", dict(prefs.get("usual_owner") or {}, **owner))
         if not (fields or add or remove):
             return
         calls = []

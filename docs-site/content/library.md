@@ -67,6 +67,8 @@ title, caption, creator, copyright and keywords, then **Save**. With several pho
 stays as each photo has it. Separate keywords with commas; use `|` for a hierarchy, such as `Places|Alaska`. Exports
 carry all of it, unless you choose to remove information.
 
+**Fill in my creator and copyright** puts in the two you saved last, so you type your name once.
+
 ## Sorting
 
 **Sort by** in the filter menu orders the grid by import order, date taken (oldest first), last edited (latest

@@ -250,6 +250,14 @@ public sealed partial class MainWindow
                 boxes[key] = new TextBox { Header = title, Text = info[key]?.GetValue<string>() ?? "", PlaceholderText = mixed.Contains(key) ? "differs between photos" : "" };
                 panel.Children.Add(boxes[key]);
             }
+            // the creator and copyright last saved, so they are typed once
+            var (creator, rights) = (Prefs.GetString("owner.creator", ""), Prefs.GetString("owner.copyright", ""));
+            if (creator.Length > 0 || rights.Length > 0)
+            {
+                var mine = new HyperlinkButton { Content = "Fill in my creator and copyright" };
+                mine.Click += (_, _) => { if (creator.Length > 0) boxes["creator"].Text = creator; if (rights.Length > 0) boxes["copyright"].Text = rights; };
+                panel.Children.Add(mine);
+            }
             var before = (info["keywords"] as JsonArray)?.Select(k => k!.GetValue<string>()).ToList() ?? [];
             var words = new TextBox { Header = "Keywords, separated by commas", Text = string.Join(", ", before), TextWrapping = TextWrapping.Wrap };
             panel.Children.Add(words);
@@ -259,6 +267,8 @@ public sealed partial class MainWindow
             var set = new JsonObject();
             foreach (var (key, box) in boxes)
                 if (box.Text.Trim() != (info[key]?.GetValue<string>() ?? "")) set[key] = box.Text.Trim();
+            foreach (var key in new[] { "creator", "copyright" })
+                if (set[key]?.GetValue<string>() is { Length: > 0 } own) Prefs.Set("owner." + key, own);
             var after = words.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
             var add = after.Except(before).ToList();
             var remove = before.Except(after).ToList();

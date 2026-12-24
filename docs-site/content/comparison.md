@@ -13,7 +13,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Collections and Quick Collection | Yes |  |
 | Smart collections made in the app | Yes: "Save this filter" |  |
 | Keywords | Partly: add and remove on any photos; no keyword list to reorganize | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
-| Metadata panel, copyright templates | Partly: title, caption, creator and copyright; no saved templates | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
+| Metadata panel, copyright templates | Partly: title, caption, creator and copyright, with your usual name and copyright one click away; no other templates | [#69](https://github.com/douggreenak/Lighthouse/issues/69) |
 | Folders: move, rename, delete on disk | Partly: rename in Lighthouse, remove or trash photos | [#67](https://github.com/douggreenak/Lighthouse/issues/67) |
 | Rename files, change capture time | Yes |  |
 | Virtual copies and stacks | Partly: virtual copies yes; no stacks you make yourself | [#70](https://github.com/douggreenak/Lighthouse/issues/70) |

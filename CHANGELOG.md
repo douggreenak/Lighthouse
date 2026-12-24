@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.69
 
+- Information: one button fills in your usual creator and copyright.
 - Export: save the settings under a name and pick them again next time.
 - Spot removal: Make dust easy to see shows edges only, white on black.
 - Masks: Erase with brush takes parts out of a gradient, radial or outlined mask.

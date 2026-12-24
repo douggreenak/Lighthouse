@@ -29,6 +29,9 @@ extension LibraryModel {
         let add = keywords.filter { !request.keywords.contains($0) }
         let remove = request.keywords.filter { !keywords.contains($0) }
         if changed.isEmpty && add.isEmpty && remove.isEmpty { return }
+        for key in ["creator", "copyright"] {      // remembered, so they are typed once
+            if let own = changed[key], !own.isEmpty { UserDefaults.standard.set(own, forKey: "owner." + key) }
+        }
         var failed: String?
         if !changed.isEmpty {
             var args: [String: Any] = changed
@@ -59,6 +62,11 @@ struct InfoSheet: View {
             ForEach([("title", "Title"), ("caption", "Caption"), ("creator", "Creator"), ("copyright", "Copyright")], id: \.0) { key, title in
                 TextField(title, text: Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 }),
                           prompt: Text(request.mixed.contains(key) ? "differs between photos" : ""))
+            }
+            if ["creator", "copyright"].contains(where: { UserDefaults.standard.string(forKey: "owner." + $0) != nil }) {
+                Button("Fill in my creator and copyright") {
+                    for key in ["creator", "copyright"] { if let own = UserDefaults.standard.string(forKey: "owner." + key) { fields[key] = own } }
+                }.buttonStyle(.link)
             }
             TextField("Keywords", text: $keywords, prompt: Text("separated by commas"))
         }
