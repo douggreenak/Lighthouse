@@ -364,6 +364,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         photo_menu.append("Slideshow (selected, or all in view)", "win.slideshow")
         photo_menu.append("Shuffled slideshow", "win.slideshow-shuffle")
         photo_menu.append("Map…", "win.map")
+        photo_menu.append("Add locations from a GPS track…", "win.gpx")
         photo_menu.append("Print…", "win.print")
         photo_menu.append("Add to collection\u2026", "win.add-to-collection")
         photo_menu.append("Reset edits", "win.reset-edits")
@@ -391,7 +392,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                               ("relink", lambda *_a: self.show_relink()),
                               ("write-xmp", lambda *_a: self.write_xmp_selected()),
                               ("print", lambda *_a: self.print_selected()),
-                              ("map", lambda *_a: self.show_map()),
+                              ("map", lambda *_a: self.show_map()), ("gpx", lambda *_a: self.ask_gpx()),
                               ("slideshow", lambda *_a: self.slideshow()),
                               ("slideshow-shuffle", lambda *_a: self.slideshow(True)),
                               ("copy-settings", lambda *_a: self.copy_settings()),
@@ -976,6 +977,42 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             if msg:
                 self.toast(msg)
         print_photo(self, photos[0], done=printed)
+
+    def ask_gpx(self):
+        """Choose a GPS track, then place the selected photos along it by when each was taken."""
+        photos = self.picked_photos()
+        if not photos:
+            self.toast("Select the photos first")
+            return
+        kind = Gtk.FileFilter(name="GPS tracks (GPX)")
+        kind.add_suffix("gpx")
+        kinds = Gio.ListStore.new(Gtk.FileFilter)
+        kinds.append(kind)
+        dlg = Gtk.FileDialog(title="Choose a GPS track", filters=kinds)
+
+        def chosen(d, res):
+            try:
+                path = d.open_finish(res).get_path()
+            except GLib.Error:
+                return
+            self.apply_gpx(path, photos)
+
+        dlg.open(self, None, chosen)
+
+    def apply_gpx(self, path, photos):
+        fut = self.engine.call("set_location", imgids=[p.imgid for p in photos], gpx=path)
+
+        def done(f):
+            try:
+                res = f.result()
+                said = res.text if res.is_error else (
+                    "Placed %d photo%s" % (res.json["located"], "" if res.json["located"] == 1 else "s")
+                    + (", %d taken outside the track" % res.json["outside"] if res.json["outside"] else ""))
+            except (EngineError, ValueError) as e:
+                said = str(e)
+            GLib.idle_add(self.toast, said)
+
+        fut.add_done_callback(done)
 
     def show_map(self):
         from .map_view import MapPage

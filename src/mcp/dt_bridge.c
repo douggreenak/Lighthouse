@@ -38,6 +38,7 @@
 #include "common/image.h"
 #include "common/image_cache.h"
 #include "common/datetime.h"
+#include "common/gpx.h"
 #include "common/colorlabels.h"
 #include "common/ratings.h"
 #include "views/view.h"
@@ -6614,6 +6615,64 @@ gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double 
     dt_image_write_sidecar_file(GPOINTER_TO_INT(i->data));
   g_list_free(l);
   return TRUE;
+}
+
+// place each photo where the GPS track was at the moment it was taken. a camera clock says local time and a track
+// says UTC: the clock is taken to be on this computer's time zone unless `utc_offset` (hours) says otherwise
+char *dt_bridge_geotag_gpx_json(void *imgids_jsonarray, const char *gpx_path, const double *utc_offset, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: cannot set a location");
+    return NULL;
+  }
+  struct dt_gpx_t *gpx = dt_gpx_new(gpx_path);
+  if(!gpx)
+  {
+    _seterr(err, "that file is not a GPS track (GPX) Lighthouse can read");
+    return NULL;
+  }
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l)
+  {
+    dt_gpx_destroy(gpx);
+    return NULL;
+  }
+  GTimeZone *tz = NULL;
+  if(utc_offset)
+  {
+    const int minutes = (int)round(CLAMP(*utc_offset, -14.0, 14.0) * 60.0);
+    char zone[16];
+    snprintf(zone, sizeof(zone), "%c%02d:%02d", minutes < 0 ? '-' : '+', abs(minutes) / 60, abs(minutes) % 60);
+    tz = g_time_zone_new(zone);
+  }
+  else
+    tz = g_time_zone_new_local();
+  int located = 0, outside = 0;
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(i->data);
+    const dt_image_t *img = dt_image_cache_get(id, 'r');
+    if(!img) continue;
+    GDateTime *taken = img->exif_datetime_taken ? dt_datetime_img_to_gdatetime(img, tz) : NULL;
+    dt_image_cache_read_release(img);
+    dt_image_geoloc_t where = { NAN, NAN, NAN };
+    if(taken && dt_gpx_get_location(gpx, taken, &where))
+    {
+      GList *one = g_list_prepend(NULL, GINT_TO_POINTER(id));
+      dt_image_set_locations(one, &where, FALSE);
+      dt_image_write_sidecar_file(id);
+      g_list_free(one);
+      located++;
+    }
+    else
+      outside++;
+    if(taken) g_date_time_unref(taken);
+  }
+  g_time_zone_unref(tz);
+  g_list_free(l);
+  dt_gpx_destroy(gpx);
+  return g_strdup_printf("{\"located\":%d,\"outside\":%d}", located, outside);
 }
 
 gboolean dt_bridge_set_color_label(void *imgids_jsonarray, const char *color,

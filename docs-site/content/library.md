@@ -81,3 +81,9 @@ only when there is more than one to choose from.
 
 Set up a filter, choose **Save this filter** and give it a name. Choosing it again from the filter menu shows every
 photo that matches now, including ones imported since: what Lightroom Classic calls a smart collection.
+
+## Locations from a GPS track
+
+If a phone or GPS recorded a track while you were shooting, select the photos, choose **Add locations from a GPS
+track** and pick the GPX file. Each photo is placed where the track was when it was taken; photos taken outside the
+track are left alone. The camera clock is taken to be set to this computer's time zone.

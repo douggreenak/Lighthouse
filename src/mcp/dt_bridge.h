@@ -210,6 +210,9 @@ gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, cha
 gboolean dt_bridge_apply_style(const char *name, int imgid, gboolean overwrite,
                                void *imgids_jsonarray, char **err);
 
+/** place photos along a GPX track by when they were taken; `utc_offset` NULL means this computer's time zone */
+char *dt_bridge_geotag_gpx_json(void *imgids_jsonarray, const char *gpx_path, const double *utc_offset, char **err);
+
 /** set a star rating, or the reject flag, on a list of images */
 char *dt_bridge_list_locations_json(int film_roll);
 // local AI (dt_bridge_ai.c); each returns NULL with *err set when it cannot

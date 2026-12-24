@@ -193,6 +193,7 @@ struct LighthouseApp: App {
                     .keyboardShortcut("p", modifiers: .command)
                 Button("Merge Settings…") { Task { await lib.mergeSettingsAction() } }
                 Button("Map…") { lib.showMap = true }
+                Button("Add Locations from a GPS Track…") { Task { await lib.addLocationsFromTrack(lib.contextPhotos) } }
                 Button("iPad and Tablet Companion…") { lib.showCompanion = true }
                 Button("Slideshow") { lib.startSlideshow(shuffle: false) }
                 Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }

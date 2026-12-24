@@ -150,6 +150,26 @@ public sealed partial class MainWindow
         OpenEditor(photo);
     }
 
+    /// <summary>Choose a GPS track, then place the selected photos along it by when each was taken.</summary>
+    private async void OnGpsTrack(object sender, RoutedEventArgs e)
+    {
+        var photos = SelectedPhotos();
+        if (_engine is null || photos.Count == 0) { await ShowErrorAsync("Select the photos first."); return; }
+        var picker = new Windows.Storage.Pickers.FileOpenPicker();
+        picker.FileTypeFilter.Add(".gpx");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if ((await picker.PickSingleFileAsync())?.Path is not { } track) return;
+        try
+        {
+            var r = await _engine.CallAsync("set_location",
+                new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()), ["gpx"] = track });
+            if (r.IsError || r.Json is null) { await ShowErrorAsync(r.Text); return; }
+            var (placed, outside) = (r.Json["located"]!.GetValue<int>(), r.Json["outside"]!.GetValue<int>());
+            CountText.Text = $"Placed {placed} photo{(placed == 1 ? "" : "s")}" + (outside > 0 ? $", {outside} taken outside the track" : "");
+        }
+        catch (EngineException ex) { await ShowErrorAsync(ex.Message); }
+    }
+
     private async Task<string?> AskTextAsync(string title, string info, string text, string ok)
     {
         var box = new TextBox { Text = text };

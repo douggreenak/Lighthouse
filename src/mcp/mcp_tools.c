@@ -494,6 +494,15 @@ static JsonNode *_tool_list_locations(JsonObject *args)
 
 static JsonNode *_tool_set_location(JsonObject *args)
 {
+  if(args && json_object_has_member(args, "gpx"))
+  {
+    double offset = 0.0;
+    const gboolean given = json_object_has_member(args, "utc_offset");
+    if(given) offset = json_object_get_double_member(args, "utc_offset");
+    char *why = NULL;
+    char *json = dt_bridge_geotag_gpx_json(_arg_array(args, "imgids"), _arg_string(args, "gpx"), given ? &offset : NULL, &why);
+    return _json_text_or_err(json, why);
+  }
   char *err = NULL;
   const gboolean clear = _arg_bool(args, "clear", FALSE);
   double lat = 0, lon = 0;

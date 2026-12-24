@@ -175,6 +175,8 @@ Give photos a GPS position (a pin dropped on a map), or with `clear` remove it. 
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `gpx` | string | no | instead of latitude and longitude: a GPX track file; each photo is placed where the track was when it was taken. answers {located, outside} |
+| `utc_offset` | number | no | with gpx: hours the camera clock was ahead of UTC; default is this computer's time zone |
 | `imgids` | array of integer | yes | the photos |
 | `latitude` | number | no | degrees, -90 to 90 (north is positive) |
 | `longitude` | number | no | degrees, -180 to 180 (east is positive) |

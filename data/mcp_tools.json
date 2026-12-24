@@ -400,6 +400,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "gpx": { "type": "string", "description": "instead of latitude and longitude: a GPX track file; each photo is placed where the track was when it was taken. answers {located, outside}" },
+        "utc_offset": { "type": "number", "description": "with gpx: hours the camera clock was ahead of UTC; default is this computer's time zone" },
         "imgids": {
           "type": "array",
           "items": {
@@ -420,9 +422,7 @@
           "description": "remove the position instead of setting one"
         }
       },
-      "required": [
-        "imgids"
-      ],
+      "required": ["imgids"],
       "additionalProperties": false
     }
   },

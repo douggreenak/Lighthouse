@@ -76,7 +76,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Web galleries | No | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
 | Book, publish services | Not planned: rarely used |  |
 | Quick Develop panel, Painter tool, plug-ins | Not planned: rarely used, or one control already does it |  |
-| Map | Partly: place photos; no track log sync | [#201](https://github.com/douggreenak/Lighthouse/issues/201) |
+| Map and GPS track logs | Yes: place photos by hand or from a GPX track |  |
 
 ## Workspace
 

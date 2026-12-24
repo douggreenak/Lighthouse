@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import LighthouseCore
 import SwiftUI
@@ -7,6 +8,22 @@ extension LibraryModel {
     static let transforms: [(title: String, op: String)] = [("Rotate Left", "rotate_left"), ("Rotate Right", "rotate_right"),
                                                             ("Flip Horizontally", "flip_horizontal"), ("Flip Vertically", "flip_vertical"),
                                                             ("Correct for the Lens", "lens_on"), ("Remove Lens Correction", "lens_off")]
+
+    /// Choose a GPS track, then place the photos along it by when each was taken.
+    func addLocationsFromTrack(_ photos: [Photo]) async {
+        guard let engine, !photos.isEmpty else { message = "Select photos first"; return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "gpx")].compactMap { $0 }
+        panel.message = "Choose a GPS track (.gpx)"
+        guard panel.runModal() == .OK, let track = panel.url?.path else { return }
+        guard let r = try? await engine.call("set_location", ["imgids": photos.map(\.id), "gpx": track]), !r.isError,
+              let found = try? r.decodeJSON() as? [String: Any], let placed = found["located"] as? Int else {
+            message = "Could not read that GPS track"
+            return
+        }
+        let outside = found["outside"] as? Int ?? 0
+        message = "Placed \(placed) photo\(placed == 1 ? "" : "s")" + (outside > 0 ? ", \(outside) taken outside the track" : "")
+    }
 
     func transform(_ op: String, _ photos: [Photo]) async {
         guard let engine, !photos.isEmpty else { message = "Select photos first"; return }
