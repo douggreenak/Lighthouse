@@ -17,6 +17,8 @@ Choose *Export* and pick:
 | Watermark | Your text, in white, in a corner or the middle |
 | Size limit | Lowers the quality of JPEG, WebP or JPEG XL until the file fits |
 
+**Remove location** leaves out only where the photo was taken; **Remove all information** also leaves out the camera, dates and keywords.
+
 Exports run in the background. *Export again* (`Ctrl+Shift+E`, on macOS `Option+Cmd+E`) repeats the last export on the current selection. Originals are never touched.
 
 ## Print

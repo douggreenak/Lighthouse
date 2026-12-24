@@ -7388,6 +7388,8 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
   // what the desktop app's export window starts with: camera, title and caption, place, keywords and edits
   dt_export_metadata_t metadata = { .flags = dt_lib_export_metadata_default_flags(), .list = NULL };
 
+  if(_export_opts.remove_location) metadata.flags &= ~DT_META_GEOTAG;
+
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(
       imgid, filename, fmt, fdata,

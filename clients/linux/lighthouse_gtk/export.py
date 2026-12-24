@@ -21,7 +21,7 @@ SHARPEN_FOR = [("Off", ""), ("Screen", "screen"), ("Matte paper", "matte"), ("Gl
 POSITIONS = [("Bottom right", 8), ("Bottom left", 6), ("Center", 4), ("Top right", 2), ("Top left", 0)]
 
 
-def export_arguments(imgids, folder, fmt, quality, long_edge, private=False, more=None):
+def export_arguments(imgids, folder, fmt, quality, long_edge, private=False, more=None, no_location=False):
     """The export_images arguments for the chosen options."""
     args = {"imgids": list(imgids), "out_dir": folder, "format": fmt}
     if quality is not None:
@@ -30,6 +30,8 @@ def export_arguments(imgids, folder, fmt, quality, long_edge, private=False, mor
         args["width"] = args["height"] = int(long_edge)   # a bounding box, so the long edge
     if private:
         args["strip_metadata"] = True
+    elif no_location:
+        args["remove_location"] = True
     # name_template, color_space, sharpen_for, watermark, watermark_position, max_kb: only those chosen
     args.update({k: v for k, v in (more or {}).items() if v not in ("", None) and not (k == "max_kb" and not v)})
     if not args.get("watermark"):
@@ -73,7 +75,10 @@ class ExportDialog(Adw.Dialog):
             self.size_row.set_selected(edges.index(last["size"]))
         self._format_changed()
 
-        self.private_row = Adw.SwitchRow(title="Remove information", subtitle="Location, camera, dates and keywords",
+        self.location_row = Adw.SwitchRow(title="Remove location", subtitle="Where the photo was taken",
+                                          active=bool(last.get("no_location")))
+        group.add(self.location_row)
+        self.private_row = Adw.SwitchRow(title="Remove all information", subtitle="Location, camera, dates and keywords",
                                          active=bool(last.get("private")))
         group.add(self.private_row)
         more = last.get("more") or {}
@@ -148,10 +153,12 @@ class ExportDialog(Adw.Dialog):
                 "max_kb": int(self.limit_row.get_value())}
         args = export_arguments([p.imgid for p in self.photos], self.folder, fmt,
                                 self.quality_row.get_value() if lossy else None,
-                                SIZES[self.size_row.get_selected()][1], self.private_row.get_active(), more)
+                                SIZES[self.size_row.get_selected()][1], self.private_row.get_active(), more,
+                                self.location_row.get_active())
         prefs.put("export", {"format": fmt, "quality": int(self.quality_row.get_value()), "folder": self.folder,
                              "size": SIZES[self.size_row.get_selected()][1],
-                             "private": self.private_row.get_active(), "more": more})
+                             "private": self.private_row.get_active(), "no_location": self.location_row.get_active(),
+                             "more": more})
         # the window does the work in the background and this dialog goes away at once
         self.window.export_photos(args, self.folder)
         self.close()

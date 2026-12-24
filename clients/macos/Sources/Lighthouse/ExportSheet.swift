@@ -21,7 +21,8 @@ struct ExportSheet: View {
             Picker("Longest side", selection: $options.longEdge) {
                 ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }
             }
-            Toggle("Remove location, camera, dates and keywords", isOn: $options.stripMetadata)
+            Toggle("Remove location", isOn: $options.removeLocation)
+            Toggle("Remove all information: location, camera, dates, keywords", isOn: $options.stripMetadata)
             DisclosureGroup("More options") {
                 TextField("File names", text: $options.nameTemplate, prompt: Text("{date}_{seq}"))
                 Picker("Color space", selection: $options.colorSpace) {

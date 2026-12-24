@@ -12,6 +12,7 @@ public struct ExportOptions: Sendable {
     public var quality = 92
     public var longEdge = 0      // 0 keeps the original size
     public var stripMetadata = false   // leave out location, camera, dates and keywords
+    public var removeLocation = false  // leave out only where it was taken
     // "More options": empty or zero leaves each off
     public var nameTemplate = ""
     public var colorSpace = ""
@@ -29,6 +30,7 @@ public struct ExportOptions: Sendable {
 
     /// Put the choices under "More options" into a request.
     public func add(to args: inout [String: Any]) {
+        if removeLocation && !stripMetadata { args["remove_location"] = true }
         if !nameTemplate.isEmpty { args["name_template"] = nameTemplate }
         if !colorSpace.isEmpty { args["color_space"] = colorSpace }
         if !sharpenFor.isEmpty { args["sharpen_for"] = sharpenFor }

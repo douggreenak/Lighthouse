@@ -559,6 +559,7 @@ Develop and write image files: one image via input, or several via imgids. names
 | `watermark_size` | integer | no | percent of the picture, default 30 |
 | `sequence` | integer | no | the number {seq} starts at, for a batch sent one photo at a time |
 | `max_kb` | integer | no | lower the quality of a lossy format until the file is no larger |
+| `remove_location` | boolean | no | leave only the location out of the written files |
 | `strip_metadata` | boolean | no | leave all metadata (location, camera, times, keywords) out of the written files |
 | `history_end` | integer | no | how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image |
 

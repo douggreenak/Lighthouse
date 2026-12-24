@@ -1292,6 +1292,7 @@
         "watermark_size": { "type": "integer", "description": "percent of the picture, default 30" },
         "sequence": { "type": "integer", "description": "the number {seq} starts at, for a batch sent one photo at a time" },
         "max_kb": { "type": "integer", "description": "lower the quality of a lossy format until the file is no larger" },
+        "remove_location": { "type": "boolean", "description": "leave only the location out of the written files" },
         "strip_metadata": { "type": "boolean", "description": "leave all metadata (location, camera, times, keywords) out of the written files" },
         "history_end": {
           "description": "how many entries of the image's existing history to apply, counted from the start; -1 or omitted uses all of it. this only selects what to render and never alters the image",

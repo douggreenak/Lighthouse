@@ -257,6 +257,7 @@ gboolean dt_bridge_import_style(const char *path, char **err);
 typedef struct dt_bridge_export_options_t
 {
   gboolean strip_metadata;     // leave out location, camera, times and keywords
+  gboolean remove_location;    // leave out only where it was taken
   const char *name_template;   // file names, as rename_images patterns
   const char *color_space;     // "srgb", "adobe_rgb", "p3", "prophoto"
   const char *sharpen_for;     // "screen", "matte", "glossy"

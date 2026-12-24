@@ -1383,7 +1383,8 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel { Spacing = 12, Width = 380 };
         panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with their edits.",
                                            TextWrapping = TextWrapping.Wrap });
-        var strip = new CheckBox { Content = "Remove location, camera, dates and keywords", IsChecked = Prefs.GetBool("export.private") };
+        var place = new CheckBox { Content = "Remove location", IsChecked = Prefs.GetBool("export.nolocation") };
+        var strip = new CheckBox { Content = "Remove all information: location, camera, dates, keywords", IsChecked = Prefs.GetBool("export.private") };
         var more = JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject ?? new JsonObject();
         string Kept(string key) => more[key]?.ToString() ?? "";
         var extra = new StackPanel { Spacing = 12 };
@@ -1403,7 +1404,7 @@ public sealed partial class MainWindow : Window
         foreach (var c in new UIElement[] { names, space, sharpen, mark, position, limit }) extra.Children.Add(c);
         var expander = new Expander { Header = "More options", Content = extra, HorizontalAlignment = HorizontalAlignment.Stretch,
                                       HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        foreach (var c in new UIElement[] { format, quality, size, folderRow, strip, expander }) panel.Children.Add(c);
+        foreach (var c in new UIElement[] { format, quality, size, folderRow, place, strip, expander }) panel.Children.Add(c);
         var dialog = new ContentDialog
         {
             Title = "Export", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
@@ -1416,6 +1417,7 @@ public sealed partial class MainWindow : Window
         var (quality_, size_) = ((int)quality.Value, ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge);
         Prefs.Set("export.folder", folder);
         Prefs.Set("export.private", strip.IsChecked == true);
+        Prefs.Set("export.nolocation", place.IsChecked == true);
         Prefs.Set("export.more", ExportOptions.More(names.Text.Trim(), ExportOptions.ColorSpaces[Math.Max(0, space.SelectedIndex)].Value,
             ExportOptions.SharpenFor[Math.Max(0, sharpen.SelectedIndex)].Value, mark.Text.Trim(),
             ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value).ToJsonString());
@@ -1440,6 +1442,7 @@ public sealed partial class MainWindow : Window
                 CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
                 var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
                 if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
+                else if (Prefs.GetBool("export.nolocation")) args["remove_location"] = true;
                 ExportOptions.Add(args, JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject);
                 args["sequence"] = i + 1;
                 var res = await _engine.CallAsync("export_images", args);

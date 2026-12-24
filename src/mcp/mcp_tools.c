@@ -822,6 +822,7 @@ static JsonNode *_tool_export_images(JsonObject *args)
   GPtrArray *skipped = g_ptr_array_new_with_free_func(g_free);
   const dt_bridge_export_options_t options = {
     .strip_metadata = _arg_bool(args, "strip_metadata", FALSE),
+    .remove_location = _arg_bool(args, "remove_location", FALSE),
     .name_template = _arg_string(args, "name_template"),
     .color_space = _arg_string(args, "color_space"),
     .sharpen_for = _arg_string(args, "sharpen_for"),
