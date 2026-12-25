@@ -4274,17 +4274,22 @@ static JsonArray *_auto_stack(const _auto_values_t *v)
   return out;
 }
 
+// a copy without a history still has the mark of a developed photo. Without the mark the automatic modules are applied
+// afresh, as on import: a raw file is darker and has a color cast when they are missing
+static void _as_imported(const dt_imgid_t dup)
+{
+  dt_image_t *img = dt_image_cache_get(dup, 'w');
+  if(!img) return;
+  img->flags &= ~DT_IMAGE_AUTO_PRESETS_APPLIED;
+  dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
+}
+
 // the picture as imported with `stack` on top, drawn on the scratch copy `dup`: a render with a stack saves what it
 // draws, so the photo itself is never the one Auto tries things on
 static cairo_surface_t *_auto_render(const dt_imgid_t dup, const int size, JsonArray *stack, char **err)
 {
   dt_history_delete_on_image_ext(dup, FALSE, FALSE);
-  dt_image_t *img = dt_image_cache_get(dup, 'w');
-  if(img)
-  {
-    img->flags &= ~DT_IMAGE_AUTO_PRESETS_APPLIED;    // the automatic modules are applied afresh, as on import
-    dt_image_cache_write_release(img, DT_IMAGE_CACHE_RELAXED);
-  }
+  _as_imported(dup);
   int history_end = -1;
   if(!_commit_stack(dup, stack, FALSE, &history_end, TRUE, err)) return NULL;
   return _render_to_surface(dup, size, size, history_end, err);
@@ -4941,6 +4946,8 @@ char *dt_bridge_duplicate_image_json(int imgid, gboolean copy_edits, char **err)
   const dt_imgid_t dup = dt_image_duplicate(imgid);
   if(copy_edits && dt_is_valid_imgid(dup))
     dt_history_copy_and_paste_on_image(imgid, dup, FALSE, NULL, TRUE, TRUE, FALSE);
+  else if(dt_is_valid_imgid(dup))
+    _as_imported(dup);
   _xmp_unmute(&mute);
   if(!dt_is_valid_imgid(dup))
   {
@@ -9224,6 +9231,7 @@ gboolean dt_bridge_render_before_png(int imgid, int width, int height, uint8_t *
   {
     guint tagid = 0;
     if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, dup, FALSE, FALSE);
+    _as_imported(dup);
 
     dt_develop_t now, plain;
     dt_dev_init(&now, FALSE);

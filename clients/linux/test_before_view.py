@@ -12,6 +12,7 @@ import tmpclean  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.engine import Engine  # noqa: E402
+from small_raw import write_dng  # noqa: E402
 
 
 def size(png):
@@ -44,6 +45,18 @@ assert size(before) == size(edited) != size(plain), (size(before), size(edited),
 assert before != edited, "the exposure lift must be gone"
 assert eng.call("get_history", imgid=imgid).result(30).text == history, "the photo's edits must be left alone"
 assert len(eng.call("list_images").result(30).json) == 1, "no scratch copy left behind"
+
+# a raw file is lifted and balanced as it comes in: before its first edit, before and after are the same picture
+os.makedirs(tmp + "/raw")
+write_dng(tmp + "/raw/b.dng")
+eng.call("import_images", folder=tmp + "/raw").result(120)
+imgid = next(i["imgid"] for i in eng.call("list_images").result(30).json if i["path"].endswith(".dng"))
+plain = render()
+assert render(unedited=True) == plain, "an untouched raw file looks the same before and after"
+copy = eng.call("duplicate_image", imgid=imgid, copy_edits=False).result(30)
+assert not copy.is_error, copy.text
+imgid = max(i["imgid"] for i in eng.call("list_images").result(30).json)
+assert render() == plain, "and so does a copy without the edits"
 eng.close()
 shutil.rmtree(tmp, ignore_errors=True)
 print("before view ok")
