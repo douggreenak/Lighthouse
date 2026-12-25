@@ -23,6 +23,7 @@ Faster
 - Zoomed in, only the part you see is drawn: a slider move at 100% on a 45-megapixel photo takes 0.14 s instead of 3.4 s.
 - Select subject starts working when you press the button, not when you click: the answer comes in about a second instead
   of five to nine, and a second click on the same photo as well. Works while zoomed in too.
+- Windows: Select subject, sky and AI Denoise take half the time on PCs without a separate graphics card.
 - JPEG, TIFF, HEIC and raw photos open sooner, HEIC phone pictures most of all: their thumbnails show at once.
 
 Easier

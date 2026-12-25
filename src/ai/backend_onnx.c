@@ -722,6 +722,8 @@ static GList *_enum_directml_devices(void)
         dt_ai_device_t *d = g_new0(dt_ai_device_t, 1);
         d->id = next_id++;
         d->name = name ? name : g_strdup("DirectML adapter");
+        // graphics inside the processor report 128 MB or so set aside by the firmware
+        d->built_in = desc.DedicatedVideoMemory < (SIZE_T)1024 * 1024 * 1024;
         result = g_list_append(result, d);
       }
     }
@@ -737,6 +739,20 @@ static GList *_enum_directml_devices(void)
   factory->lpVtbl->Release(factory);
   return result;
 #endif
+}
+
+gboolean dt_ai_directml_is_built_in(void)
+{
+  const int id = _device_id_from_conf("plugins/ai/dml_device_id", "DT_DML_DEVICE_ID");
+  GList *devices = _enum_directml_devices();
+  gboolean built_in = FALSE;
+  for(GList *l = devices; l; l = g_list_next(l))
+  {
+    const dt_ai_device_t *d = l->data;
+    if(d->id == id) built_in = d->built_in;
+  }
+  g_list_free_full(devices, dt_ai_device_free);
+  return built_in;
 }
 
 GList *dt_ai_enum_devices_for_provider(const dt_ai_provider_t provider)

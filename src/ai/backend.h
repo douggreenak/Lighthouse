@@ -114,12 +114,17 @@ typedef struct dt_ai_device_t
 {
   int    id;     /**< device_id passed to the EP (e.g. CUDA ordinal, DXGI adapter index) */
   gchar *name;   /**< human-readable label, e.g. "NVIDIA GeForce RTX 5060" */
+  gboolean built_in; /**< part of the processor, without memory of its own (known for DirectML only) */
 } dt_ai_device_t;
 
 /** Enumerate selectable GPU devices for a provider. Returns NULL or an
  *  empty list for AUTO/CPU/OpenVINO/CoreML (no per-device choice).
  *  Caller frees with `g_list_free_full(list, dt_ai_device_free)`. */
 GList *dt_ai_enum_devices_for_provider(const dt_ai_provider_t provider);
+
+/** TRUE if DirectML would run on graphics that are part of the processor:
+ *  the processor itself is faster then. FALSE on other systems. */
+gboolean dt_ai_directml_is_built_in(void);
 
 /** Free a single dt_ai_device_t (the struct + its name). */
 void dt_ai_device_free(gpointer device);

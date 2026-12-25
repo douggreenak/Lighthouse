@@ -1083,6 +1083,16 @@ static dt_ai_provider_t _resolve_provider(dt_ai_provider_t configured,
     for(int i = 0; i < n && !resolved; i++)
     {
       const dt_ai_provider_t c = cands[i];
+      // Intel HD 530 against the i7-6700 it is part of: selecting a subject
+      // took 18 s and 9 s, denoising an 18 MP photo 25 s and 13 s
+      if(c == DT_AI_PROVIDER_DIRECTML && dt_ai_directml_is_built_in())
+      {
+        dt_print(DT_DEBUG_AI,
+                 "[darktable_ai] auto: skipping %s for %s, there is no "
+                 "graphics card with memory of its own",
+                 _provider_config_name(c), id);
+        continue;
+      }
       if(!dt_ai_probe_provider(c)) continue;
       const gboolean banned = _provider_cpu_only(info, model_file, c);
       if(!banned)
