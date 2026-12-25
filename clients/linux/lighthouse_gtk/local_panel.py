@@ -8,6 +8,7 @@ from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
+from .centered_scale import CenteredScale  # noqa: E402
 from .develop import track_class  # noqa: E402
 
 
@@ -24,8 +25,10 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=Non
     head.append(Gtk.Label(label=label, xalign=0, hexpand=True))
     head.append(shown)
     adj = Gtk.Adjustment(value=value, lower=lo, upper=hi, step_increment=step, page_increment=step * 10)
-    scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True,
-                      has_origin=lo >= 0 and neutral in (None, lo))     # a centered slider fills from nowhere, as in the main panel
+    look = {"orientation": Gtk.Orientation.HORIZONTAL, "adjustment": adj, "draw_value": False, "hexpand": True}
+    from_left = lo >= 0 and neutral in (None, lo)
+    plain = from_left or track_class(key)
+    scale = Gtk.Scale(has_origin=from_left, **look) if plain else CenteredScale(neutral or 0, **look)
     if track_class(key):
         scale.add_css_class(track_class(key))
     if not scale.get_has_origin():

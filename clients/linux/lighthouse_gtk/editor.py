@@ -37,6 +37,7 @@ from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
 from . import ai_remove  # noqa: E402
+from .centered_scale import CenteredScale  # noqa: E402
 from .status_line import StatusLine  # noqa: E402
 from .subject import SubjectFlow  # noqa: E402
 from .spot_overlay import SpotOverlay  # noqa: E402
@@ -612,9 +613,9 @@ class EditorPage(Gtk.Box):
         head.append(reset)
         adj = Gtk.Adjustment(value=s.neutral, lower=s.lo, upper=s.hi, step_increment=s.step,
                              page_increment=s.step * 10)
-        scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
-                          draw_value=False, hexpand=True, css_classes=["slim"],
-                          has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
+        look = {"orientation": Gtk.Orientation.HORIZONTAL, "adjustment": adj, "draw_value": False, "hexpand": True, "css_classes": ["slim"]}
+        plain = s.neutral == s.lo or track_class(s.key)      # one about color shows the colors instead of a bar
+        scale = Gtk.Scale(has_origin=s.neutral == s.lo, **look) if plain else CenteredScale(s.neutral, **look)
         if track_class(s.key):
             scale.add_css_class(track_class(s.key))
         if s.key != "ashift.rotation":       # GTK pulls a drag onto a mark, and Angle must go anywhere
