@@ -2,6 +2,16 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.83
+
+- Tablet page: it is now just the controls. The photo is gone from it and the sliders fill the screen; watch the photo
+  on the computer. Picking or changing a photo on the tablet opens it there.
+- Tablet page: a reset button on every slider. The whole-photo button is now Reset all.
+- Tablet page: less delay when a slider moves. Slider values share one connection, and the computer no longer renders
+  a second copy of the photo for the tablet.
+- Tablet page: add it to the Home Screen to use it as an app. It signs in again by itself after Lighthouse restarts.
+- Tablet page: swiping up or down over a slider scrolls instead of changing it.
+
 ## 1.0.82
 
 - The editor's tools have names. Crop, Heal, Masks, Curve, Color and Grading are in a row under the histogram, with Auto,

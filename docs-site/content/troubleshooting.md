@@ -51,7 +51,7 @@ Check that both are on the same network, that the companion is switched on, and 
 
 ## The tablet does not follow the computer
 
-Open the photo in the editor on the computer: only an open editor follows along. If the page was left open across an update, reload it.
+Pick the photo again on the tablet, or move a slider: that opens it on the computer. A photo inside a closed stack needs the stack opened first (Linux and Windows). If the page was left open across an update, reload it.
 
 ## Report a problem
 
