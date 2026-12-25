@@ -702,6 +702,18 @@ public sealed class EditorSession
         catch (EngineException e) { return e.Message; }
     }
 
+    /// <summary>The photo as it would look with a preset, without applying it; null when it could not be drawn.</summary>
+    public async Task<byte[]?> PresetLookAsync(Preset preset)
+    {
+        await FlushCommitAsync();       // the look goes on top of the saved edits
+        try
+        {
+            var r = await _engine.CallAsync("preview", new() { ["imgid"] = ImgId, ["size"] = 1600, ["format"] = "jpeg", ["style"] = preset.Name });
+            return r.IsError ? null : r.ImageBytes;
+        }
+        catch (EngineException) { return null; }
+    }
+
     public async Task ApplyPresetAsync(Preset preset)
     {
         await FlushCommitAsync();

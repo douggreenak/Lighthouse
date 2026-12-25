@@ -244,7 +244,9 @@ struct EditorView: View {
             Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
                 .help("Presets")
                 .popover(isPresented: $showPresets, arrowEdge: .bottom) {
-                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) })
+                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) }, onLook: { model.tryPreset($0) })
+                        .task { await model.commit() }          // a look goes on top of the saved edits
+                        .onDisappear { model.tryPreset(nil) }
                 }
             Menu {
                 Button("Copy Settings") { Task { await model.copySettings() } }

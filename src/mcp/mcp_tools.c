@@ -346,6 +346,8 @@ static JsonNode *_tool_preview(JsonObject *args)
   if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
   dt_bridge_preview_set_jpeg_quality(_arg_int(args, "quality", 95));
   dt_bridge_preview_set_dust(_arg_bool(args, "show_dust", FALSE));
+  const char *style = _arg_string(args, "style");
+  if(style && !dt_bridge_style_exists(style)) return _text_result("preview: no style of that name", TRUE);
   JsonArray *region = _arg_array(args, "region");
   if(!region && args && json_object_has_member(args, "region") && !json_object_get_null_member(args, "region"))
     return _text_result("preview: region must be [x, y, width, height] in fractions of the picture", TRUE);
@@ -365,9 +367,11 @@ static JsonNode *_tool_preview(JsonObject *args)
       return _text_result("preview: region must be [x, y, width, height] in fractions of the picture", TRUE);
   }
   dt_bridge_preview_set_region(region ? xywh : NULL);
+  dt_bridge_preview_set_style(style);
   const gboolean drawn = dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, region ? 65536 : 8192), stack, jpeg, &png,
                                                &len, &err);
   dt_bridge_preview_set_region(NULL);
+  dt_bridge_preview_set_style(NULL);
   if(!drawn)
   {
     if(dt_bridge_preview_cancelled())

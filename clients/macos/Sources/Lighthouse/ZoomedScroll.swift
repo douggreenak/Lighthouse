@@ -46,7 +46,7 @@ struct ZoomedScroll: NSViewRepresentable {
         }
         doc.photoSize = size
         doc.setImages(image, overlay, crisp: crisp)
-        doc.partHidden = model.showBefore
+        doc.partHidden = model.showBefore || model.tryImage != nil
         doc.frame = NSRect(origin: .zero, size: CGSize(width: max(size.width, clip.width), height: max(size.height, clip.height)))
         doc.needsLayout = true
         if let a = model.zoomAnchor, clip.width > 0, clip.height > 0 {      // a new view is updated once before it has a size

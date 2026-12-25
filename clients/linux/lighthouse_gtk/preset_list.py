@@ -20,8 +20,9 @@ def fetch(engine, then):
     engine.call("list_styles", limit=2000).add_done_callback(done)
 
 
-def fill(box, presets, query, pick):
-    """Fill `box` with a button for each preset that matches; `pick` is called with the one clicked."""
+def fill(box, presets, query, pick, look=None):
+    """Fill `box` with a button for each preset that matches; `pick` is called with the one clicked, and `look` with the
+    one the pointer or the keyboard is on, or None when it leaves."""
     child = box.get_first_child()
     while child:
         box.remove(child)
@@ -42,6 +43,15 @@ def fill(box, presets, query, pick):
             b = Gtk.Button(label=p.title, css_classes=["flat"])
             b.get_child().set_xalign(0)
             b.connect("clicked", lambda _b, p=p: pick(p))
+            if look:
+                over = Gtk.EventControllerMotion()
+                over.connect("enter", lambda _c, _x, _y, p=p: look(p))
+                over.connect("leave", lambda _c: look(None))
+                b.add_controller(over)
+                keys = Gtk.EventControllerFocus()
+                keys.connect("enter", lambda _c, p=p: look(p))
+                keys.connect("leave", lambda _c: look(None))
+                b.add_controller(keys)
             into.append(b)
 
 

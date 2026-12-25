@@ -2,7 +2,7 @@
 
 ## Presets
 
-*Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Click one to apply it. Type a name and choose *Save current* to keep this photo's settings. You can also import a darktable `.dtstyle` file.
+*Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Rest the pointer on one to see what it would do to this photo, and click it to apply it. Type a name and choose *Save current* to keep this photo's settings. You can also import a darktable `.dtstyle` file.
 
 ![The Presets menu.](shot:presets)
 

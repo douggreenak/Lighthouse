@@ -293,6 +293,10 @@
           ],
           "description": "image encoding, default png. jpeg (quality 90) is several times faster to produce at large sizes: a 1600 px PNG takes about 0.6 s to compress, a JPEG a few ms"
         },
+        "style": {
+          "type": "string",
+          "description": "draw the image as it would look with this style applied on top of its saved edits, without applying it"
+        },
         "show_dust": {
           "type": "boolean",
           "description": "draw only fine detail, white on black, so sensor dust and small blemishes stand out"

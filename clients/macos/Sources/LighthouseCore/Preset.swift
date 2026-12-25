@@ -16,7 +16,8 @@ public struct Preset: Identifiable, Hashable, Sendable {
         isBuiltIn = parts.first?.hasPrefix("_l10n_") == true
         parts = parts.map { $0.hasPrefix("_l10n_") ? String($0.dropFirst(6)) : $0 }
         if isBuiltIn, parts.count > 1, parts[0].lowercased() == "darktable" { parts.removeFirst() }   // the engine's own top-level group
-        title = parts.last ?? name
+        let last = parts.last ?? name
+        title = isBuiltIn ? last.prefix(1).uppercased() + last.dropFirst() : last
         group = parts.dropLast().joined(separator: " / ")
     }
 

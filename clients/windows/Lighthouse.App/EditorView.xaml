@@ -51,7 +51,7 @@
                 </Button>
                 <Button x:Name="PresetsButton" Content="Presets" ToolTipService.ToolTip="Apply or save a preset">
                     <Button.Flyout>
-                        <Flyout Opening="OnPresetsOpening" Placement="BottomEdgeAlignedLeft">
+                        <Flyout Opening="OnPresetsOpening" Closed="OnPresetsClosed" Placement="BottomEdgeAlignedLeft">
                             <StackPanel Width="320" Spacing="8">
                                 <TextBox x:Name="PresetSearch" PlaceholderText="Search presets"
                                          TextChanged="OnPresetSearch" />

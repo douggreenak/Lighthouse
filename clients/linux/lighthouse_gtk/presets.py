@@ -19,7 +19,10 @@ class Preset:
         parts = [p[len(MARK):] if p.startswith(MARK) else p for p in parts]
         if built_in and len(parts) > 1 and parts[0].lower() == "darktable":
             parts = parts[1:]              # the engine's own top-level group; it is just "built in" to the user
-        return cls(name, parts[-1] or name, " / ".join(parts[:-1]), built_in)
+        title = parts[-1] or name
+        if built_in:
+            title = title[:1].upper() + title[1:]
+        return cls(name, title, " / ".join(parts[:-1]), built_in)
 
 
 def parse_list(styles):

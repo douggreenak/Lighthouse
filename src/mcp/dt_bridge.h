@@ -97,6 +97,9 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
 /** JPEG quality (1-100, default 90) of the next preview asked for as a JPEG; 95 and up also keeps every color sample */
 void dt_bridge_preview_set_jpeg_quality(int q);
 /** Show the next preview as its fine detail alone, to find sensor dust. */
+// draw the next preview with this style on top of the saved edits, without applying it; NULL for none
+void dt_bridge_preview_set_style(const char *name);
+gboolean dt_bridge_style_exists(const char *name);
 void dt_bridge_preview_set_dust(gboolean on);
 // the next preview draws only this part of the picture, in fractions of it (x, y, width, height), at the scale at which
 // the whole of it would be `size` pixels long: what is in view when zoomed in. NULL draws all of it

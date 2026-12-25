@@ -3854,6 +3854,11 @@ void dt_bridge_preview_set_jpeg_quality(int q) { _preview_jpeg_quality = CLAMP(q
 static gboolean _preview_dust = FALSE;
 void dt_bridge_preview_set_dust(const gboolean on) { _preview_dust = on; }
 
+// a style to try on the next preview; the caller keeps the string until then
+static const char *_preview_style = NULL;
+void dt_bridge_preview_set_style(const char *name) { _preview_style = name; }
+gboolean dt_bridge_style_exists(const char *name) { return dt_styles_exists(name); }
+
 // white where a pixel differs from its surroundings, black where the picture is even
 static void _dust_view(cairo_surface_t *surf)
 {
@@ -4091,7 +4096,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   _history_key(imgid, key, sizeof(key));
   // sizes a slider is moved at, and stacks that only change values, use the pipe kept from the last preview
   const char *how = "kept";
-  const gboolean quick = (size <= 3600 || _region_on) && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
+  const gboolean quick = !_preview_style && (size <= 3600 || _region_on) && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
   char instances[sizeof(_live.instances)];
   _instances_of((JsonArray *)stack_jsonarray, instances, sizeof(instances));
   const gboolean same_shape = _live.ready && !strcmp(instances, _live.instances);
@@ -4125,6 +4130,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
       if(err && *err) { g_free(*err); *err = NULL; }
     }
   }
+  if(_preview_style) dt_styles_apply_to_image(_preview_style, FALSE, FALSE, _scratch.dup);
   if(!surf && _commit_stack(_scratch.dup, (JsonArray *)stack_jsonarray, FALSE, &history_end, TRUE, err))
   {
     t2 = g_get_monotonic_time();

@@ -132,6 +132,7 @@ struct PresetsView: View {
     @Environment(LibraryModel.self) private var library
     let onApply: (Preset) async -> Void
     let onSave: ((String) async -> Bool)?
+    var onLook: ((Preset?) -> Void)? = nil          // the preset under the pointer, nil when it leaves
     @State private var query = ""
     @State private var camerasOpen = false
     @State private var naming = false
@@ -201,6 +202,7 @@ struct PresetsView: View {
             Text(p.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { over in onLook?(over ? p : nil) }
     }
 }
 

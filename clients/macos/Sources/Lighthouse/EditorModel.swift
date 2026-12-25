@@ -56,6 +56,10 @@ final class EditorModel {
     @ObservationIgnored var traceNote = ""
     private static let tracePath = ProcessInfo.processInfo.environment["LIGHTHOUSE_TRACE_IMAGE"]
     var before: NSImage? { didSet { pushPicture() } }
+    /// The photo with the preset under the pointer, while the list of presets is open.
+    var tryImage: NSImage? { didSet { if tryImage !== oldValue { pushPicture() } } }
+    @ObservationIgnored private var trying: Preset?
+    @ObservationIgnored private var tryBusy = false
     var showBefore = false {
         didSet {
             if showBefore { comparing = false; Task { await loadBefore() } } else if !comparing { before = nil }   // the framing may change
@@ -387,7 +391,7 @@ final class EditorModel {
     }
 
     /// What the viewer shows: the edit, or the original while comparing.
-    var displayed: NSImage? { showBefore ? (before ?? image) : image }
+    var displayed: NSImage? { tryImage ?? (showBefore ? (before ?? image) : image) }
 
     // MARK: - loading
 
@@ -1395,7 +1399,27 @@ final class EditorModel {
 
     // MARK: - presets and copied settings
 
+    /// Show the photo as it would look with this preset, without applying it; nil goes back to the photo as it is.
+    func tryPreset(_ preset: Preset?) {
+        trying = preset
+        Task {
+            // a moment's rest, so that crossing the list neither draws every preset nor flickers between them
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard trying == preset else { return }
+            guard let preset else { tryImage = nil; return }
+            guard !tryBusy else { return }          // the newest one is asked for when the picture under way arrives
+            tryBusy = true
+            let r = try? await engine.call("preview", ["imgid": photo.id, "size": 1600, "format": "jpeg", "style": preset.name])
+            var img: NSImage?
+            if let data = r?.imageData { img = await Task.detached { Self.decode(data) }.value }
+            tryBusy = false
+            if trying == preset { tryImage = img } else if let next = trying { tryPreset(next) }
+        }
+    }
+
     func apply(_ preset: Preset) async {
+        trying = nil            // what was tried stays on screen until the real one replaces it
+        defer { if trying == nil { tryImage = nil } }
         working += 1
         defer { working -= 1 }
         await commit()

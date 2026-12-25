@@ -16,6 +16,7 @@ public sealed record Preset(string Name, string Title, string Group, bool BuiltI
         if (builtIn && parts.Length > 1 && parts[0].Equals("darktable", StringComparison.OrdinalIgnoreCase))
             parts = parts[1..];       // the engine's own top-level group; to the user it is just "built in"
         var title = parts[^1].Length > 0 ? parts[^1] : name;
+        if (builtIn) title = char.ToUpperInvariant(title[0]) + title[1..];
         return new Preset(name, title, string.Join(" / ", parts[..^1]), builtIn);
     }
 

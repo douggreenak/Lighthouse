@@ -1447,12 +1447,53 @@ public sealed partial class EditorView : UserControl
 
     private void FillPresets() => FillPresetList(PresetList, _presets ?? [], PresetSearch.Text, async preset =>
     {
+        _applyingPreset = true;         // what was tried stays on screen until the real one replaces it
         PresetsButton.Flyout.Hide();
+        _trying = null;
         await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; });
-    });
+        _applyingPreset = false;
+        TryPreset(null);
+    }, TryPreset);
 
     /// <summary>A button for each preset that matches, as the editor and the library's "Apply a preset" window list them.</summary>
-    internal static void FillPresetList(StackPanel list, List<Preset> presets, string query, Action<Preset> pick)
+    private Preset? _trying;            // the preset under the pointer, whose look is on screen
+    private byte[]? _tryPng;
+    private bool _tryBusy;
+
+    private bool _applyingPreset;
+
+    private void OnPresetsClosed(object? sender, object e) { if (!_applyingPreset) TryPreset(null); }
+
+    /// <summary>Show the photo as it would look with this preset, without applying it; null goes back to the photo as it is.</summary>
+    private async void TryPreset(Preset? preset)
+    {
+        _trying = preset;
+        // a moment's rest, so that crossing the list neither draws every preset nor flickers between them
+        await Task.Delay(120);
+        if (!ReferenceEquals(_trying, preset)) return;
+        if (preset is null)
+        {
+            if (_tryPng is null) return;
+            _tryPng = null;
+            await ShowAsync();
+            PlacePart();
+            return;
+        }
+        if (_tryBusy) return;           // the newest one is asked for when the picture under way arrives
+        _tryBusy = true;
+        byte[]? png = null;
+        try { png = await _session.PresetLookAsync(preset); }
+        finally { _tryBusy = false; }
+        if (ReferenceEquals(_trying, preset))
+        {
+            _tryPng = png;
+            await ShowAsync();
+            PlacePart();
+        }
+        else if (_trying is not null) TryPreset(_trying);
+    }
+
+    internal static void FillPresetList(StackPanel list, List<Preset> presets, string query, Action<Preset> pick, Action<Preset?>? look = null)
     {
         list.Children.Clear();
         var found = Preset.Sections(presets, query);
@@ -1488,6 +1529,13 @@ public sealed partial class EditorView : UserControl
                     Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
                 };
                 b.Click += (_, _) => pick(preset);
+                if (look is not null)
+                {
+                    b.PointerEntered += (_, _) => look(preset);
+                    b.PointerExited += (_, _) => look(null);
+                    b.GotFocus += (_, _) => { if (b.FocusState == FocusState.Keyboard) look(preset); };
+                    b.LostFocus += (_, _) => look(null);
+                }
                 into.Children.Add(b);
             }
         }
@@ -1638,7 +1686,7 @@ public sealed partial class EditorView : UserControl
 
     private void PlacePart()
     {
-        var show = _partPlace is not null && _session.Zoomed && _pixelWidth > 0 && BeforeButton.IsChecked != true;
+        var show = _partPlace is not null && _session.Zoomed && _pixelWidth > 0 && BeforeButton.IsChecked != true && _tryPng is null;
         PartLayer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show || _partPlace is not { } p) return;
         PartLayer.Width = PictureDips;
@@ -2051,6 +2099,7 @@ public sealed partial class EditorView : UserControl
     private async void OnPreview(byte[] png)
     {
         _lastPng = png;
+        if (_trying is null) _tryPng = null;
         await ShowAsync();
         _ = UpdateHistogramAsync(png);
     }
@@ -2058,7 +2107,7 @@ public sealed partial class EditorView : UserControl
     /// <summary>Show the newest preview, or the unedited photo, with clipping painted when asked.</summary>
     private async Task ShowAsync()
     {
-        var png = BeforeButton.IsChecked == true && _beforePng is not null ? _beforePng : _lastPng;
+        var png = _tryPng ?? (BeforeButton.IsChecked == true && _beforePng is not null ? _beforePng : _lastPng);
         if (png is null) return;
         try
         {

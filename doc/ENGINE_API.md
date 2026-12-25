@@ -136,6 +136,7 @@ Render a library image with a stack of edits applied on top of its current histo
 | `imgid` | integer | yes | library image id |
 | `size` | integer | no | longest side in pixels, 64 to 2048, default 1024 |
 | `format` | string | no | image encoding, default png. jpeg (quality 90) is several times faster to produce at large sizes: a 1600 px PNG takes about 0.6 s to compress, a JPEG a few ms |
+| `style` | string | no | draw the image as it would look with this style applied on top of its saved edits, without applying it |
 | `show_dust` | boolean | no | draw only fine detail, white on black, so sensor dust and small blemishes stand out |
 | `stack` | array of object | no | same entries as render: {operation, params or blob_hex, multi_priority?, enabled?, before?, after?} |
 

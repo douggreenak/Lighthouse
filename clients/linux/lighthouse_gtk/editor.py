@@ -152,6 +152,10 @@ class EditorPage(Gtk.Box):
         # the tools have a row of their own that wraps: in the title bar they made the window wider than a laptop's screen
         tools = _tool_row()
         self._presets = None            # fetched when the popover first opens
+        self._trying = None             # the preset under the pointer, whose look is on screen
+        self._try_png = None
+        self._try_wait = 0
+        self._try_busy = False
         self.zoomed = False
         self._own_size = None
         self._view_timer = 0            # a look at whether the part in view is drawn, while panning
@@ -212,7 +216,7 @@ class EditorPage(Gtk.Box):
         self.zoom_btn.get_child().set_width_chars(5)      # room for "100%": the tools must not wrap when it changes
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         tools.pack_start(self.zoom_btn)
-        self._last_png = self._before_png = None
+        self._last_png = self._before_png = self._try_png = self._trying = None
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
         self.compare_btn = Gtk.ToggleButton(icon_name="view-dual-symbolic",
@@ -997,6 +1001,7 @@ class EditorPage(Gtk.Box):
             col.append(w)
         pop = Gtk.Popover(child=col)
         pop.connect("show", lambda _p: self._load_presets())
+        pop.connect("closed", lambda _p: self._try_preset(None))
         self.preset_btn = Gtk.MenuButton(label="Presets", popover=pop,
                                          tooltip_text="Apply or save a preset")
         header.pack_start(self.preset_btn)
@@ -1012,7 +1017,47 @@ class EditorPage(Gtk.Box):
         preset_list.fetch(self.engine, got)
 
     def _fill_presets(self):
-        preset_list.fill(self.preset_box, self._presets or [], self.preset_search.get_text(), self._apply_preset)
+        preset_list.fill(self.preset_box, self._presets or [], self.preset_search.get_text(), self._apply_preset,
+                         self._try_preset)
+
+    def _try_preset(self, preset):
+        """Show the photo as it would look with this preset, without applying it; None goes back to the photo as it is."""
+        self._trying = preset
+        if self._try_wait:
+            GLib.source_remove(self._try_wait)
+            self._try_wait = 0
+        # a moment's rest, so that crossing the list neither draws every preset nor flickers between them
+        self._try_wait = GLib.timeout_add(120, self._try_now)
+
+    def _try_now(self):
+        self._try_wait = 0
+        preset, photo = self._trying, self.photo
+        if preset is None:
+            if self._try_png is not None:
+                self._try_png = None
+                self._show_preview()
+            return GLib.SOURCE_REMOVE
+        if self._try_busy:
+            return GLib.SOURCE_REMOVE       # the newest one is asked for when the picture under way arrives
+        self._flush_commit()                # the look goes on top of the saved edits
+        self._try_busy = True
+
+        def ready(f):
+            self._try_busy = False
+            if self.photo is not photo:
+                return GLib.SOURCE_REMOVE
+            if self._trying is preset:
+                try:
+                    self._try_png = f.result().image_bytes
+                except EngineError:
+                    self._try_png = None
+                self._show_preview()
+            elif self._trying is not None and not self._try_wait:
+                self._try_now()
+            return GLib.SOURCE_REMOVE
+        self.engine.call("preview", imgid=photo.imgid, size=min(self.fit_size(), 1600), format="jpeg",
+                         style=preset.name).add_done_callback(lambda f: GLib.idle_add(ready, f))
+        return GLib.SOURCE_REMOVE
 
     def _flush_commit(self):
         if self._commit_id:
@@ -1021,6 +1066,10 @@ class EditorPage(Gtk.Box):
 
     def _apply_preset(self, preset):
         self.preset_btn.get_popover().popdown()
+        self._trying = None         # what was tried stays on screen until the real one replaces it
+        if self._try_wait:
+            GLib.source_remove(self._try_wait)
+            self._try_wait = 0
         self._flush_commit()
         self._loading = True
 
@@ -1059,6 +1108,7 @@ class EditorPage(Gtk.Box):
     def _preset_failed(self, text):
         self._loading = False
         self._amount_from = None
+        self._try_preset(None)
         self.status.set_text(text)
         return GLib.SOURCE_REMOVE
 
@@ -1676,6 +1726,8 @@ class EditorPage(Gtk.Box):
             self._shown = seq
             self._update_histogram(res.image_bytes)
             self._last_png = res.image_bytes
+            if self._trying is None and not self._try_wait:
+                self._try_png = None        # the preset that was tried is applied, and this is the photo with it
             self._whole_from = self._made_from(info[2]) if info else None
             if self.region_view.made_from != self._whole_from:
                 self.region_view.clear()        # it shows other edits than the whole picture now does
@@ -1716,8 +1768,9 @@ class EditorPage(Gtk.Box):
 
     def _show_preview(self):
         """Show the newest preview, or the unedited photo, with clipping painted when asked."""
-        self.region_view.set_visible(not (self.before_btn.get_active() and self._before_png))
-        png = self._before_png if self.before_btn.get_active() and self._before_png else self._last_png
+        other = self._try_png or (self._before_png if self.before_btn.get_active() else None)
+        self.region_view.set_visible(not other)
+        png = other or self._last_png
         if png is None:
             return
         try:
