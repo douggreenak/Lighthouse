@@ -4,10 +4,48 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.81
 
+New
+
+- **AI Denoise** cleans noisy raw photos, one or many at once, while you keep working. It is under Noise reduction in the
+  Detail panel and in the Photo menu. The clean copy keeps your edits and is stacked with the original. The first use
+  downloads a 55 MB model; your photos never leave the computer.
+- Rest the pointer on a preset to see what it does to your photo before you choose it.
+- Heal: click a spot to select it, then move it, resize it or press Delete. Delete removes a selected mask too.
+- Place a new gradient or radial by dragging across the photo.
+- Pasting settings, syncing, presets and resets on several photos can be undone, with a button in the message or Ctrl+Z.
+- Put a preset on all selected photos (Linux and Windows; the Mac could already).
+- A bar shows how far an export is, with a Stop button. One bad photo no longer ends the whole export.
+- JPEGs made for print (CMYK) open and export.
+- Intel Macs now have Select subject, AI Remove and AI Denoise, and open JPEG XL, AVIF and OpenEXR files.
+
+Faster
+
+- Zoomed in, only the part you see is drawn: a slider move at 100% on a 45-megapixel photo takes 0.14 s instead of 3.4 s.
+- JPEG, TIFF, HEIC and raw photos open sooner, HEIC phone pictures most of all: their thumbnails show at once.
+
+Easier
+
+- Double-click the photo to zoom in on that point, and work with masks and heal spots while zoomed.
+- The sliders for temperature, tint and color show the colors they lead to.
+- The photo menu has the same clear order on all three systems.
+- An empty project offers Import, and an import says what it did. Folder choosers open where you last were.
+- "Spot removal" is called Heal everywhere, and its circles only show while you use it.
+- After moving a slider, keys such as Z, the star numbers and Escape work right away.
+- Tablet page: presets and resets can be undone, and the ready-made looks are there.
 - The documentation site shows the app on your own system: choose Linux, Mac or Windows, and light or dark, at the top of
   any page.
-- Fixed on Windows: the current step in the History list was invisible in the light theme. It has a check mark now.
-- Fixed on Mac: the History list was cut off after its first step, and thumbnails showed through the edit panel.
+
+Fixed
+
+- An untouched raw photo looked darker in Before than it was.
+- At 100%, cropped and straightened photos were not shown at true size.
+- Windows: the current step in the History list was invisible in the light theme. It has a check mark now.
+- Mac: the History list was cut off after its first step, and thumbnails showed through the edit panel.
+
+Removed
+
+- The "kind of line" choice in the tone curve, which nobody needs for a good curve.
+- The Mac no longer asks before a reset, as it can be undone.
 
 ## 1.0.80
 

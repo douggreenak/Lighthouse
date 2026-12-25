@@ -28,7 +28,7 @@ fi
 
 echo "== Intel build on $host (this takes a while)"
 ssh_ "cd ~/lighthouse-dev/Lighthouse && git checkout -q -- . && git clean -fdq clients/macos && git checkout -q main && git pull -q && git fetch -q --tags && git checkout -q $tag"
-ssh_ "cd ~/lighthouse-dev/Lighthouse/build && rm -f pkg.status && (LIGHTHOUSE_SKIP_VERSION_CHECK=1 LIGHTHOUSE_EXTRA_LIBS=\$HOME/lighthouse-dev/ocv/install/lib nohup bash -c 'cmake . >/dev/null && cmake --build . -- -j6 > build.log 2>&1 && cmake --install . --prefix ~/lighthouse-dev/install > inst.log 2>&1 && ../packaging/macosx/6_make_lighthouse_app_from_install.sh ~/lighthouse-dev/install ~/lighthouse-dev/out > pkg.log 2>&1; echo \$? > pkg.status' >/dev/null 2>&1 &)"
+ssh_ "cd ~/lighthouse-dev/Lighthouse/build && rm -f pkg.status && (LIGHTHOUSE_SKIP_VERSION_CHECK=1 LIGHTHOUSE_EXTRA_LIBS=\$HOME/lighthouse-dev/ocv/install/lib:\$HOME/lighthouse-dev/jxl/install/lib:\$HOME/lighthouse-dev/Lighthouse/src/external/onnxruntime/lib nohup bash -c 'cmake . >/dev/null && cmake --build . -- -j6 > build.log 2>&1 && cmake --install . --prefix ~/lighthouse-dev/install > inst.log 2>&1 && ../packaging/macosx/6_make_lighthouse_app_from_install.sh ~/lighthouse-dev/install ~/lighthouse-dev/out > pkg.log 2>&1; echo \$? > pkg.status' >/dev/null 2>&1 &)"
 while [ -z "$(ssh_ 'cat ~/lighthouse-dev/Lighthouse/build/pkg.status 2>/dev/null')" ]; do sleep 20; done
 [ "$(ssh_ 'cat ~/lighthouse-dev/Lighthouse/build/pkg.status')" = 0 ] || { echo "the Intel build failed; see build.log and pkg.log on $host" >&2; exit 1; }
 

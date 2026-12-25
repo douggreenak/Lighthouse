@@ -31,7 +31,7 @@ Releases 0.9.0 and 0.9.1 for macOS compared against a wrong version number. Inst
 
 ## Select subject says it is not available
 
-The Intel Mac app does not include it. Other builds do, and the first use needs an internet connection to download the model. Select sky and Select background use the same model.
+The first use needs an internet connection to download the model. On an Intel Mac, install 1.0.81 or newer: earlier versions did not include it there. Select sky and Select background use the same model.
 
 ## Select sky says no sky was found
 

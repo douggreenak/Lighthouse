@@ -48,7 +48,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Content-aware or generative remove | Partly: AI Remove copies from the same photo | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
 | Red eye and pet eye | Yes: click the pupil | [#144](https://github.com/douggreenak/Lighthouse/issues/144) |
 | Gradient, radial and brush masks | Yes, six per photo |  |
-| Select subject, sky, background | Yes (subject selection not on Intel Macs) |  |
+| Select subject, sky, background | Yes |  |
 | Select objects and people | No | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
 | Range masks (luminance, color, depth) | Luminance and color, with an eyedropper. No depth range | [#58](https://github.com/douggreenak/Lighthouse/issues/58) |
 | Add, subtract and intersect masks | Yes: gradients, radials, the brush, the subject and the sky can be combined, erased from by hand and limited to a range |  |
@@ -59,7 +59,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Presets, copy, paste, sync, auto sync, previous | Yes, with a preset Amount slider |  |
 | Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
 | AI Denoise | Yes | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
-| Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
+| Super Resolution | No | [#288](https://github.com/douggreenak/Lighthouse/issues/288) |
 | Histogram and clipping | Yes |  |
 | Navigator, color readout under the pointer, loupe grid | Not planned: rarely used (the crop tool has its own grids) |  |
 

@@ -18,6 +18,7 @@
 #include "common/darktable.h"
 #include "common/file_location.h"
 #include "common/guided_filter.h"
+#include "common/math.h"
 
 // the two models, from where their authors publish them (both MIT or Apache-2.0), checked against these sums
 typedef struct _matte_model_t
