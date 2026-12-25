@@ -1548,7 +1548,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(choose, 1);
         folderRow.Children.Add(choose);
         var panel = new StackPanel { Spacing = 12, Width = 380 };
-        panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with their edits.",
+        panel.Children.Add(new TextBlock { Text = $"{photos.Count} photo{(photos.Count == 1 ? "" : "s")} will be exported with {(photos.Count == 1 ? "its" : "their")} edits.",
                                            TextWrapping = TextWrapping.Wrap });
         var place = new CheckBox { Content = "Remove location", IsChecked = Prefs.GetBool("export.nolocation") };
         var strip = new CheckBox { Content = "Remove all information: location, camera, dates, keywords", IsChecked = Prefs.GetBool("export.private") };

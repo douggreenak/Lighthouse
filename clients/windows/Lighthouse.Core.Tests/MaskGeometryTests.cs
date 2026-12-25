@@ -18,6 +18,21 @@ public class MaskGeometryTests
     }
 
     [Fact]
+    public void ADragDrawsANewMask()
+    {
+        var g = new LocalAdjustment(1, false);
+        MaskGeometry.DrawOut(g, 50, 50, 53, 50, Box);
+        Assert.True(MaskGeometry.Unplaced(g));                    // a click is not a drag
+        MaskGeometry.DrawOut(g, 150, 20, 150, 120, Box);
+        Assert.False(MaskGeometry.Unplaced(g));
+        Assert.Equal((0.5, 0.35, 0.0), (g.X, g.Y, g.Rotation));   // full at the top, where the drag began
+        var e = new LocalAdjustment(1, true);
+        MaskGeometry.DrawOut(e, 150, 100, 210, 140, Box);
+        Assert.Equal((0.5, 0.5, 0.2, 0.3), (e.X, e.Y, e.RadiusX, e.RadiusY));
+        Assert.False(MaskGeometry.Unplaced(new LocalAdjustment(1, false, true)));
+    }
+
+    [Fact]
     public void GradientHandlesDragAndRotate()
     {
         var g = new LocalAdjustment(1, false);

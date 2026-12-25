@@ -142,6 +142,39 @@ public static class MaskGeometry
         }
     }
 
+    /// <summary>Pixels a press has to move before it draws a mask.</summary>
+    public const double DrawFrom = 6;
+
+    /// <summary>A gradient or radial still where it was put when it was added: a drag across the photo draws it.</summary>
+    public static bool Unplaced(LocalAdjustment a)
+    {
+        if (a.Brush || a.Path || a.Raster || a.Range is not null) return false;
+        var fresh = new LocalAdjustment(a.K, a.Ellipse);
+        return a.X == fresh.X && a.Y == fresh.Y && a.Rotation == fresh.Rotation && a.RadiusX == fresh.RadiusX && a.RadiusY == fresh.RadiusY;
+    }
+
+    /// <summary>Draw the mask by a drag: a gradient is full where the drag begins and fades out by its end, a radial grows
+    /// from its center.</summary>
+    public static void DrawOut(LocalAdjustment a, double x0, double y0, double x1, double y1, Rect r)
+    {
+        double dx = x1 - x0, dy = y1 - y0, length = Math.Sqrt(dx * dx + dy * dy);
+        if (r.W <= 0 || r.H <= 0 || length < DrawFrom) return;
+        double Fx(double x) => Math.Clamp((x - r.X) / r.W, 0, 1);
+        double Fy(double y) => Math.Clamp((y - r.Y) / r.H, 0, 1);
+        if (!a.Ellipse)
+        {
+            (a.X, a.Y) = (Fx((x0 + x1) / 2), Fy((y0 + y1) / 2));
+            a.Rotation = Math.Atan2(dx, dy) * 180 / Math.PI;
+            a.Softness = Math.Clamp(length / Math.Sqrt(r.W * r.W + r.H * r.H) / 2, 0.01, 1);
+        }
+        else
+        {
+            (a.X, a.Y) = (Fx(x0), Fy(y0));
+            a.Rotation = 90;              // the first radius runs up and down
+            (a.RadiusX, a.RadiusY) = (Math.Clamp(Math.Abs(dy) / Unit(r), 0.01, 1), Math.Clamp(Math.Abs(dx) / Unit(r), 0.01, 1));
+        }
+    }
+
     /// <summary>A keyboard step moves a mask this far (a fraction of the image); a fine step a fifth of it.</summary>
     public const double NudgeStep = 0.01;
     /// <summary>Degrees a keyboard step turns a mask.</summary>

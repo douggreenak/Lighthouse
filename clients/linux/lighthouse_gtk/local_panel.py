@@ -5,6 +5,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import local  # noqa: E402
+from . import local_overlay as geo  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
 
@@ -14,7 +15,7 @@ PART_NAMES = {"gradient": "Linear gradient", "ellipse": "Radial", "brush": "Brus
 PART_SIGNS = {"add": "Plus", "subtract": "Without", "intersect": "Only inside"}
 
 
-def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
+def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=None):
     """A labelled slider; `on_change(value)` is called when the user moves it."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     head = Gtk.Box()
@@ -22,7 +23,10 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     head.append(Gtk.Label(label=label, xalign=0, hexpand=True))
     head.append(shown)
     adj = Gtk.Adjustment(value=value, lower=lo, upper=hi, step_increment=step, page_increment=step * 10)
-    scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True)
+    scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True,
+                      has_origin=lo >= 0 and neutral in (None, lo))     # a centered slider fills from nowhere, as in the main panel
+    if not scale.get_has_origin():
+        scale.add_mark(neutral or 0, Gtk.PositionType.BOTTOM, None)
     scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
     scalekeys.attach(scale)
     wheel.ignore(scale)
@@ -434,6 +438,8 @@ class LocalPanel(Gtk.Box):
                 self.changed()
             return apply
 
+        if geo.unplaced(a.shape):
+            inner.append(Gtk.Label(label="Drag across the photo to place it.", xalign=0, wrap=True, css_classes=["dim-label"]))
         if a.kind == "brush":
             hint = ("Paint on the photo with the mouse. Hold Alt to erase. Scroll changes the brush size, Shift+scroll "
                     "the feather, Ctrl+scroll zooms." if not a.shape["points"]
@@ -477,7 +483,7 @@ class LocalPanel(Gtk.Box):
                 a.set(key, v)
                 self.changed()
             inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
-                              s.unit))
+                              s.unit, neutral=s.neutral))
         inner.append(Gtk.Label(label="Mask", xalign=0, css_classes=["heading", "dim-label"]))
         if a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))

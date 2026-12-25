@@ -119,6 +119,35 @@ public enum MaskGeometry {
         return out
     }
 
+    /// Points a press has to move before it draws a mask.
+    public static let drawFrom = 6.0
+
+    /// A gradient or radial still where it was put when it was added: a drag across the photo draws it.
+    public static func unplaced(_ a: LocalAdjustment) -> Bool {
+        guard a.kind == .gradient || a.kind == .ellipse else { return false }
+        let new = LocalAdjustment(k: a.k, kind: a.kind)
+        return a.x == new.x && a.y == new.y && a.rotation == new.rotation && a.radiusX == new.radiusX && a.radiusY == new.radiusY
+    }
+
+    /// `a` drawn by a drag: a gradient is full where the drag begins and fades out by its end, a radial grows from its center.
+    public static func drawOut(_ a: LocalAdjustment, from p: CGPoint, to q: CGPoint, in r: CGRect) -> LocalAdjustment {
+        var out = a
+        let dx = Double(q.x - p.x), dy = Double(q.y - p.y), length = (dx * dx + dy * dy).squareRoot()
+        guard r.width > 0, r.height > 0, length >= drawFrom else { return out }
+        func part(_ v: Double, _ from: Double, _ size: Double) -> Double { min(max((v - from) / size, 0), 1) }
+        let w = Double(r.width), h = Double(r.height)
+        if a.kind == .gradient {
+            out.x = part(Double(p.x + q.x) / 2, Double(r.minX), w); out.y = part(Double(p.y + q.y) / 2, Double(r.minY), h)
+            out.rotation = atan2(dx, dy) * 180 / .pi
+            out.softness = min(max(length / (w * w + h * h).squareRoot() / 2, 0.01), 1)
+        } else {
+            out.x = part(Double(p.x), Double(r.minX), w); out.y = part(Double(p.y), Double(r.minY), h)
+            out.rotation = 90             // the first radius runs up and down
+            out.radiusX = min(max(abs(dy) / unit(r), 0.01), 1); out.radiusY = min(max(abs(dx) / unit(r), 0.01), 1)
+        }
+        return out
+    }
+
     /// A keyboard step moves a mask this far (a fraction of the image); a fine step a fifth of it.
     public static let nudgeStep = 0.01
     /// Degrees a keyboard step turns a mask.

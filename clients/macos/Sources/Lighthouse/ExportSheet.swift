@@ -35,7 +35,7 @@ struct ExportSheet: View {
 
     var body: some View {
         Form {
-            Text("\(photos.count) photo\(photos.count == 1 ? "" : "s") will be exported with their edits.")
+            Text("\(photos.count) photo\(photos.count == 1 ? "" : "s") will be exported with \(photos.count == 1 ? "its" : "their") edits.")
                 .foregroundStyle(.secondary)
             savedRow
             Picker("Format", selection: $options.format) {

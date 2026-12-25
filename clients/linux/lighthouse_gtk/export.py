@@ -50,8 +50,8 @@ class ExportDialog(Adw.Dialog):
 
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(
-            description="%d photo%s will be exported with their edits."
-            % (len(photos), "" if len(photos) == 1 else "s"))
+            description="%d photo%s will be exported with %s edits."
+            % ((len(photos),) + (("", "its") if len(photos) == 1 else ("s", "their"))))
         page.add(group)
 
         self.saved_row = Adw.ComboRow(title="Saved settings")

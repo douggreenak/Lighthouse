@@ -1062,6 +1062,9 @@ public sealed partial class EditorView : UserControl
         // have to be described first
         void Heading(string text) => card.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                                                                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        if (MaskGeometry.Unplaced(a))
+            card.Children.Add(new TextBlock { Text = "Drag across the photo to place it.", TextWrapping = TextWrapping.Wrap,
+                                              Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
         if (a.Brush || a.Range is not null) Heading("Adjust");
         foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
             card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
@@ -1941,6 +1944,9 @@ public sealed partial class EditorView : UserControl
         if (ShownMask is not { } a) return false;
         var p = e.GetCurrentPoint(Scroller).Position;
         _maskGrab = a.Brush ? (MaskGeometry.OffPhoto(a, p.X, p.Y, MaskRect()) ? null : "paint") : MaskGeometry.HitTest(a, MaskRect(), p.X, p.Y);
+        var on = MaskRect();
+        if (_maskGrab is null && MaskGeometry.Unplaced(a) && p.X >= on.X && p.X <= on.X + on.W && p.Y >= on.Y && p.Y <= on.Y + on.H)
+            (_maskGrab, _drawFrom) = ("draw", (p.X, p.Y));
         if (_maskGrab is null) return false;
         _session.MaskDragging = true;
         if (a.Brush)
@@ -1954,6 +1960,8 @@ public sealed partial class EditorView : UserControl
         e.Handled = true;
         return true;
     }
+
+    private (double X, double Y) _drawFrom;
 
     private void MaskMove(PointerRoutedEventArgs e)
     {
@@ -1969,6 +1977,7 @@ public sealed partial class EditorView : UserControl
         if (_maskGrab is null || ShownMask is not { } a) return;
         var p = e.GetCurrentPoint(Scroller).Position;
         if (a.Brush) { if (!MaskGeometry.Paint(a, p.X, p.Y, MaskRect())) return; }
+        else if (_maskGrab == "draw") MaskGeometry.DrawOut(a, _drawFrom.X, _drawFrom.Y, p.X, p.Y, MaskRect());
         else MaskGeometry.Drag(a, _maskGrab, p.X, p.Y, MaskRect());
         DrawMask();
         _session.LocalsChanged();

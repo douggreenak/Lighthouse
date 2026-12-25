@@ -628,6 +628,7 @@ struct LocalCard: View {
                 }
                 // the adjustments come before the numbers of the shape, which is mostly set on the photo itself; a brush and
                 // a range have to be described first
+                if MaskGeometry.unplaced(a) { Text("Drag across the photo to place it.").font(.callout).foregroundStyle(.secondary) }
                 if a.kind == .brush || a.kind.isRange { Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
                     slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },

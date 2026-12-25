@@ -54,6 +54,16 @@ class App(Adw.Application):
         pump(2500)
         ed = w.editor
         ed.local_panel._add("gradient")
+        pump(400)
+        x, y, wide, high = ed.mask_view._rect()
+        ed.mask_view._begin(ed.mask_view.gesture, x + wide * 0.2, y + high * 0.2)       # away from the handles: draws it
+        ed.mask_view._update(None, wide * 0.2, 0)
+        ed.mask_view._update(None, wide * 0.4, 0)
+        ed.mask_view._end()
+        drawn = ed.local_panel.selected.shape
+        assert abs(drawn["anchor"][0] - 0.4) < 0.01 and abs(drawn["rotation"] - 90) < 1, drawn
+        ed.mask_view._begin(ed.mask_view.gesture, x + wide * 0.8, y + high * 0.8)
+        assert ed.mask_view._grab is None, "placed once, a press elsewhere leaves it alone"
         ed.local_panel._add("ellipse")
         pump(800)
         a = ed.local_panel.selected

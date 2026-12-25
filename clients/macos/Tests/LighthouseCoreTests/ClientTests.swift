@@ -538,6 +538,18 @@ final class MaskGeometryTests: XCTestCase {
         XCTAssertEqual(MaskGeometry.fit(view: .zero, image: CGSize(width: 3, height: 2)), .zero)
     }
 
+    func testADragDrawsANewMask() {
+        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        let new = LocalAdjustment(k: 1, kind: .gradient)
+        XCTAssertTrue(MaskGeometry.unplaced(MaskGeometry.drawOut(new, from: at(50, 50), to: at(53, 50), in: box)))      // a click is not a drag
+        let g = MaskGeometry.drawOut(new, from: at(150, 20), to: at(150, 120), in: box)
+        XCTAssertFalse(MaskGeometry.unplaced(g))
+        XCTAssertEqual([g.x, g.y, g.rotation], [0.5, 0.35, 0])                                    // full at the top, where the drag began
+        let e = MaskGeometry.drawOut(LocalAdjustment(k: 1, kind: .ellipse), from: at(150, 100), to: at(210, 140), in: box)
+        XCTAssertEqual([e.x, e.y, e.radiusX, e.radiusY], [0.5, 0.5, 0.2, 0.3])
+        XCTAssertFalse(MaskGeometry.unplaced(LocalAdjustment(k: 1, kind: .brush)))
+    }
+
     func testGradientHandlesDragAndRotate() {
         var g = LocalAdjustment(k: 1, kind: .gradient)
         let h = MaskGeometry.handles(g, in: box)

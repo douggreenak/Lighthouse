@@ -95,6 +95,36 @@ def drag(shape, handle, px, py, rect):
     return out
 
 
+DRAW_FROM = 6            # pixels a press has to move before it draws a mask
+
+
+def unplaced(shape):
+    """A gradient or radial still where it was put when it was added: a drag across the photo draws it."""
+    from . import local
+    if shape["type"] not in ("gradient", "ellipse"):
+        return False
+    new = local.default_shape(shape["type"])
+    return all(shape[k] == new[k] for k in ("anchor", "center", "radius", "rotation") if k in new)
+
+
+def draw_out(shape, x0, y0, x1, y1, rect):
+    """A copy of `shape` drawn by a drag: a gradient is full where the drag begins and fades out by its end, a radial
+    grows from its center."""
+    out = {k: (list(v) if isinstance(v, list) else v) for k, v in shape.items()}
+    dx, dy = x1 - x0, y1 - y0
+    if rect[2] <= 0 or rect[3] <= 0 or math.hypot(dx, dy) < DRAW_FROM:
+        return out
+    if shape["type"] == "gradient":
+        out["anchor"] = [_clamp01(((x0 + x1) / 2 - rect[0]) / rect[2]), _clamp01(((y0 + y1) / 2 - rect[1]) / rect[3])]
+        out["rotation"] = math.degrees(math.atan2(dx, dy))
+        out["compression"] = min(max(math.hypot(dx, dy) / math.hypot(rect[2], rect[3]) / 2, 0.01), 1.0)
+    else:
+        out["center"] = [_clamp01((x0 - rect[0]) / rect[2]), _clamp01((y0 - rect[1]) / rect[3])]
+        out["rotation"] = 90.0             # the first radius runs up and down
+        out["radius"] = [min(max(abs(d) / _unit(rect), 0.01), 1.0) for d in (dy, dx)]
+    return out
+
+
 NUDGE = 0.01             # a keyboard step moves a mask this far (fraction of the image); a fine one a fifth of it
 TURN = 5.0               # degrees a keyboard step turns a mask
 

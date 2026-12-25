@@ -255,6 +255,8 @@ class MaskOverlay(Gtk.DrawingArea):
             self.moved()
             return
         self._grab = geo.hit(a.shape, self._rect(), x, y)
+        if self._grab is None and geo.unplaced(a.shape) and outside(self._rect(), x, y) <= 0:
+            self._grab = "draw"
         if self._grab is None:
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
@@ -274,7 +276,9 @@ class MaskOverlay(Gtk.DrawingArea):
             self.queue_draw()
             self.moved()
             return
-        shape = geo.drag(a.shape, self._grab, self._start[0] + dx, self._start[1] + dy, self._rect())
+        to = self._start[0] + dx, self._start[1] + dy
+        shape = geo.draw_out(a.shape, *self._start, *to, self._rect()) if self._grab == "draw" \
+            else geo.drag(a.shape, self._grab, *to, self._rect())
         a.shape.clear()
         a.shape.update(shape)
         self.queue_draw()

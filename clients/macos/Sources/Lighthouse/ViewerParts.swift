@@ -237,6 +237,7 @@ struct UpdateSheet: View {
 /// The selected local adjustment's mask drawn over the fitted picture, with handles to drag. The geometry is in
 /// `MaskGeometry`; a press that misses every handle passes through to the picture.
 struct MaskOverlay: View {
+    @State private var drawingOut = false   // a new gradient or radial is being drawn
     @State private var painting = false     // a stroke is being painted
     @GestureState private var held = false  // the press is still down; it resets by itself when a drag is cancelled, which `onEnded` never hears of
     @Bindable var model: EditorModel
@@ -300,6 +301,22 @@ struct MaskOverlay: View {
                                 .onEnded { _ in painting = false; model.endMaskDrag() })
                             .onChange(of: held) { _, down in if !down { painting = false; model.endMaskDrag() } }     // a cancelled drag: the next press is a new stroke
                             .accessibilityLabel("Paint the brush stroke on the photo")
+                    }
+                    if MaskGeometry.unplaced(a) || drawingOut {
+                        Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mask"))
+                                .updating($held) { _, state, _ in state = true }
+                                .onChanged { v in
+                                    guard let cur = model.shownMask else { return }
+                                    drawingOut = true
+                                    model.maskDragging = true
+                                    let drawn = MaskGeometry.drawOut(cur, from: v.startLocation, to: v.location, in: rect)
+                                    if drawn != cur { model.keepShown(drawn) }
+                                }
+                                .onEnded { _ in drawingOut = false; model.endMaskDrag() })
+                            .onChange(of: held) { _, down in if !down { drawingOut = false; model.endMaskDrag() } }
+                            .accessibilityLabel("Drag across the photo to place the mask")
                     }
                     // one small grabbable disc per handle, so a press anywhere else reaches the picture
                     ForEach(MaskGeometry.handles(a, in: rect).sorted { $0.key < $1.key }, id: \.key) { name, point in

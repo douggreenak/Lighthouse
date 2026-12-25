@@ -92,6 +92,10 @@ def engine(binary, image):
                 near_side = m[int(4 + dy * 3)][int(4 + dx * 3)]
                 far_side = m[int(4 - dy * 3)][int(4 - dx * 3)]
                 assert near_side and not far_side, (rot, m)
+            # drawn from left to right: full where the drag began, gone where it ended
+            shape = ov.draw_out(local.default_shape("gradient"), 60, 100, 240, 100, (0, 0, 300, 200))
+            m = lit(shape)
+            assert m[4][0] and not m[4][8], (shape, m)
             # an ellipse's first radius runs along ellipse_axes: lit cells lie along it
             for rot in (0, 90, 45):
                 m = lit({"type": "ellipse", "center": [0.5, 0.5], "radius": [0.45, 0.08], "rotation": rot, "border": 0.01})
@@ -103,7 +107,19 @@ def engine(binary, image):
             eng.close()
 
 
+def drawn():
+    box = (0, 0, 300, 200)
+    new = local.default_shape("gradient")
+    assert ov.unplaced(new) and ov.draw_out(new, 50, 50, 53, 50, box) == new, "a click is not a drag"
+    g = ov.draw_out(new, 150, 20, 150, 120, box)
+    assert g["rotation"] == 0 and g["anchor"] == [0.5, 0.35] and not ov.unplaced(g), g
+    e = ov.draw_out(local.default_shape("ellipse"), 150, 100, 210, 140, box)
+    assert e["center"] == [0.5, 0.5] and e["radius"] == [0.2, 0.3] and not ov.unplaced(e), e
+    assert not ov.unplaced(local.default_shape("brush"))
+
+
 if __name__ == "__main__":
+    drawn()
     pure()
     if len(sys.argv) >= 3:
         engine(sys.argv[1], sys.argv[2])
