@@ -42,7 +42,7 @@ copied again. The message after the import says how many were skipped.
 
 ## Choosing which photos
 
-In **Import with options**, after choosing where to copy from, {mac: **Choose Photos** // else: **Choose photos**} shows what is there. Photos already in
+In **Import with options**, after choosing where to copy from, {mac: **Choose Photos** // linux: **Choose photos** // windows: **Choose** beside *Photos*} shows what is there. Photos already in
 your library are dimmed and unticked. Untick any you do not want, then import.
 
 ![Choosing photos: the ticked ones are imported.](shot:import_choose)

@@ -6,7 +6,7 @@
 
 Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-destructive raw editor, aimed at people who want a Lightroom Classic style workflow without a subscription. It is licensed under the GPLv3 and is not affiliated with, or endorsed by, Adobe.
 
-![Lighthouse for macOS, editing](doc/screenshots/mac_native_editor.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/mac/editor.dark.webp"><img src="docs-site/images/mac/editor.light.webp" alt="Lighthouse for macOS, editing"></picture>
 
 See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
 
@@ -22,21 +22,21 @@ All three clients do the same things: a welcome screen with recent projects; a l
 
 **Linux, GTK 4 + libadwaita** ([clients/linux](clients/linux/README.md))
 
-![Lighthouse for GNOME, library](doc/screenshots/linux_native_library.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/linux/library_grid.dark.webp"><img src="docs-site/images/linux/library_grid.light.webp" alt="Lighthouse for GNOME, library"></picture>
 
-![Lighthouse for GNOME, editing](doc/screenshots/linux_native_editor.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/linux/editor.dark.webp"><img src="docs-site/images/linux/editor.light.webp" alt="Lighthouse for GNOME, editing"></picture>
 
 **macOS, SwiftUI with Liquid Glass** ([clients/macos](clients/macos/README.md))
 
-![Lighthouse for macOS, library](doc/screenshots/mac_native_library.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/mac/library_grid.dark.webp"><img src="docs-site/images/mac/library_grid.light.webp" alt="Lighthouse for macOS, library"></picture>
 
-![Lighthouse for macOS, editing](doc/screenshots/mac_native_editor.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/mac/editor.dark.webp"><img src="docs-site/images/mac/editor.light.webp" alt="Lighthouse for macOS, editing"></picture>
 
 **Windows, WinUI 3** ([clients/windows](clients/windows/README.md))
 
-![Lighthouse for Windows, library](doc/screenshots/win_native_library.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/windows/library_grid.dark.webp"><img src="docs-site/images/windows/library_grid.light.webp" alt="Lighthouse for Windows, library"></picture>
 
-![Lighthouse for Windows, editing](doc/screenshots/win_native_editor.jpg)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/windows/editor.dark.webp"><img src="docs-site/images/windows/editor.light.webp" alt="Lighthouse for Windows, editing"></picture>
 
 
 ## Lightroom Classic to Lighthouse
