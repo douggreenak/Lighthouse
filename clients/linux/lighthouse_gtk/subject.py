@@ -14,6 +14,7 @@ class SubjectFlow:
         self.editor = editor
         self.busy = False
         self.mode = "subject"
+        self.hint = None              # the message shown while waiting for a click
 
     def toast(self, message):
         self.editor.window.toast(message)
@@ -21,10 +22,8 @@ class SubjectFlow:
     def start(self, mode="subject"):
         """The Select subject, sky or background button: make sure the model is there, then wait for a click on the
         picture (sky needs none)."""
+        self.cancel()                 # another choice while waiting for the click
         if self.busy:
-            return
-        if self.editor.zoomed:
-            self.toast("Zoom out to the whole photo to make a selection")
             return
         self.mode = mode
         self.busy = True
@@ -107,12 +106,31 @@ class SubjectFlow:
         if self.mode == "sky":
             self._clicked(0.5, 0.0)       # the engine finds the sky itself
             return
+        # the slow part looks at the whole photo: it starts now, not with the click
+        ready = {"target": "outline"} if self.mode == "remove" else {}
+        self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True, **ready)
         self.editor.mask_view.pick = self._clicked
-        self.toast({"subject": "Click the subject", "remove": "Click what to remove"}.get(
-            self.mode, "Click the subject to keep out of the selection"))
+        # stays until the click: gone after a few seconds, nothing would say what the next click does
+        self.hint = Adw.Toast(title={"subject": "Click the subject", "remove": "Click what to remove"}.get(
+            self.mode, "Click the subject to keep out of the selection"), button_label="Cancel", timeout=0)
+        self.hint.connect("button-clicked", lambda *_a: self.cancel())
+        self.editor.window._show_toast(self.hint)
+
+    def cancel(self):
+        """No longer wait for a click. True when it was."""
+        if self.hint is None:
+            return False
+        hint, self.hint = self.hint, None
+        hint.dismiss()
+        self.editor.mask_view.pick = None
+        self.busy = False
+        return True
 
     def _clicked(self, fx, fy):
-        self.toast({"sky": "Finding the sky…", "remove": "Finding the object…"}.get(self.mode, "Finding the subject…"))
+        self.hint = None              # the next message takes its place
+        self.finding = Adw.Toast(title={"sky": "Finding the sky…", "remove": "Finding the object…"}.get(
+            self.mode, "Finding the subject…"), timeout=0)
+        self.editor.window._show_toast(self.finding)
         win = self.editor.get_root()
         args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
         if self.mode == "remove":
@@ -124,6 +142,7 @@ class SubjectFlow:
 
     def _segmented(self, fut):
         self.busy = False
+        self.finding.dismiss()
         try:
             res = fut.result()
             if res.is_error:

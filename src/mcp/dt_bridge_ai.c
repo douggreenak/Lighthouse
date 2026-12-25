@@ -246,11 +246,11 @@ static gboolean _mask_box(const float *mask, const int mw, const int mh, int *x0
 
 #define MATTE_TARGET 2048
 
-// the picture as imported (upright, uncropped), as floats 0..1
+// the whole picture (upright, uncropped), as floats 0..1
 static float *_matte_render(const int imgid, int *w, int *h)
 {
   int width = 0, height = 0;
-  dt_masks_pixel_render_t *render = dt_masks_pixel_render_init(imgid, 0, &width, &height);
+  dt_masks_pixel_render_t *render = dt_masks_pixel_render_init_whole(imgid, &width, &height);
   if(!render) return NULL;
   const double scale = fmin(1.0, (double)MATTE_TARGET / MAX(width, height));
   *w = (int)(scale * width);
@@ -324,12 +324,131 @@ static char *_matte_answer(const int imgid, float *mask, const int w, const int 
   return out;
 }
 
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err)
+// What the models say about the whole of a picture takes seconds and is the same wherever one clicks: it is worked out
+// once, on a thread of its own when a client says that a click is coming (`prepare`), and kept for the next click.
+typedef struct _look_t
+{
+  char *key;                  // the picture and the model
+  char *model;
+  uint8_t *rgb;               // what the click model sees
+  int rw, rh;
+  double scale;               // of that to the full size, width x height
+  int width, height;
+  float *rgbf;                // what the cut-out is made from; NULL until a selection that wants one
+  int w, h;
+  dt_seg_context_t *seg;      // has read the whole picture
+  float *salient;             // w x h
+  gboolean salient_tried;
+  gint cancel;
+  GThread *thread;
+  gint64 used;
+} _look_t;
+
+static _look_t *_look = NULL;
+
+static void _look_wait(void)
+{
+  if(_look && _look->thread) g_thread_join(_look->thread);
+  if(_look) _look->thread = NULL;
+}
+
+static void _look_free(void)
+{
+  if(!_look) return;
+  g_atomic_int_set(&_look->cancel, 1);
+  _look_wait();
+  dt_seg_free(_look->seg);
+  g_free(_look->key);
+  g_free(_look->model);
+  g_free(_look->rgb);
+  g_free(_look->rgbf);
+  g_free(_look->salient);
+  g_free(_look);
+  _look = NULL;
+}
+
+// the slow part; touches nothing but `l`
+static gpointer _look_work(gpointer data)
+{
+  _look_t *l = data;
+  if(!l->seg)
+  {
+    dt_ai_environment_t *env = dt_ai_env_init(NULL);
+    l->seg = env ? dt_seg_load(env, l->model) : NULL;
+    if(env) dt_ai_env_destroy(env);
+    if(l->seg && !dt_seg_encode_image(l->seg, l->rgb, l->rw, l->rh))
+    {
+      dt_seg_free(l->seg);
+      l->seg = NULL;
+    }
+  }
+  if(l->rgbf && !l->salient_tried && !g_atomic_int_get(&l->cancel))
+  {
+    l->salient = dt_matte_salient(l->rgbf, l->w, l->h);
+    l->salient_tried = TRUE;
+  }
+  return NULL;
+}
+
+// make `_look` the one for this picture, ready to be worked on. FALSE with `err` set when it cannot be drawn
+static gboolean _look_at(const int imgid, const char *model, const gboolean outline, char **err)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) { _err(err, "no such image: %d", imgid); return FALSE; }
+  char *key = g_strdup_printf("%d %d %d %s %s", imgid, img->film_id, dt_image_orientation(img), model, img->filename);
+  dt_image_cache_read_release(img);
+  if(_look && g_strcmp0(_look->key, key)) _look_free();
+  _look_wait();
+  if(!_look)
+  {
+    int width = 0, height = 0;
+    dt_masks_pixel_render_t *render = dt_masks_pixel_render_init_whole(imgid, &width, &height);
+    const double scale = render ? fmin(1.0, (double)RENDER_TARGET / MAX(width, height)) : 0.0;
+    const int rw = (int)(scale * width), rh = (int)(scale * height);
+    uint8_t *rgb = render ? dt_masks_pixel_render(render, rw, rh, (float)scale) : NULL;
+    dt_masks_pixel_render_cleanup(render);
+    if(!rgb)
+    {
+      g_free(key);
+      _err(err, "could not render image %d", imgid);
+      return FALSE;
+    }
+    _look = g_new0(_look_t, 1);
+    _look->key = g_steal_pointer(&key);
+    _look->model = g_strdup(model);
+    _look->rgb = rgb;
+    _look->rw = rw;
+    _look->rh = rh;
+    _look->scale = scale;
+    _look->width = width;
+    _look->height = height;
+  }
+  g_free(key);
+  if(!outline && !_look->rgbf) _look->rgbf = _matte_render(imgid, &_look->w, &_look->h);
+  _look->used = g_get_monotonic_time();
+  return TRUE;
+}
+
+// the models hold several hundred MB: let go of them some time after the last click
+#define LOOK_KEEP_USEC (90 * G_TIME_SPAN_SECOND)
+
+gboolean dt_bridge_ai_is_idle(void)
+{
+  return _look && g_get_monotonic_time() - _look->used > LOOK_KEEP_USEC;
+}
+
+void dt_bridge_ai_release(void)
+{
+  _look_free();
+}
+
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target,
+                             const gboolean prepare, char **err)
 {
   const gboolean sky = target && !g_strcmp0(target, "sky");
   JsonArray *pts = points_jsonarray;
   const guint np = pts ? json_array_get_length(pts) : 0;
-  if(!sky && (np < 1 || np > 32)) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
+  if(!sky && !prepare && (np < 1 || np > 32)) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
   if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
 
   if(sky)
@@ -369,33 +488,27 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     return NULL;
   }
 
-  int width = 0, height = 0;
-  dt_masks_pixel_render_t *render = dt_masks_pixel_render_init(imgid, 0, &width, &height);
-  if(!render) { _err(err, "could not render image %d", imgid); g_free(model); return NULL; }
-  const double scale = fmin(1.0, fmin((double)RENDER_TARGET / width, (double)RENDER_TARGET / height));
-  const int rw = (int)(scale * width), rh = (int)(scale * height);
-  uint8_t *rgb = dt_masks_pixel_render(render, rw, rh, (float)scale);
-  dt_masks_pixel_render_cleanup(render);
-  if(!rgb) { _err(err, "could not render image %d", imgid); g_free(model); return NULL; }
-
-  static dt_ai_environment_t *env = NULL;
-  if(!env) env = dt_ai_env_init(NULL);
-  dt_seg_context_t *seg = env ? dt_seg_load(env, model) : NULL;
+  const gboolean drawn = _look_at(imgid, model, outline, err);
+  g_free(model);
+  if(!drawn) return NULL;
+  if(prepare)
+  {
+    _look->thread = g_thread_new("segment-prepare", _look_work, _look);
+    return g_strdup("{\"preparing\":true}");
+  }
+  _look_work(_look);
+  dt_seg_context_t *seg = _look->seg;
   if(!seg)
   {
-    _err(err, "could not load the model %s", model);
-    g_free(rgb);
-    g_free(model);
+    _look_free();
+    _err(err, "the model could not be loaded, or could not read the image");
     return NULL;
   }
-  g_free(model);
+  const int rw = _look->rw, rh = _look->rh, width = _look->width, height = _look->height;
+  const double scale = _look->scale;
+  dt_seg_reset_prev_mask(seg);          // the click before was another question
 
   char *out = NULL;
-  if(!dt_seg_encode_image(seg, rgb, rw, rh))
-  {
-    _err(err, "the model could not read the image");
-    goto done;
-  }
   dt_seg_point_t *prompts = g_new0(dt_seg_point_t, np);
   int nprompt = (int)np;
   double prompts_frac[64] = { 0 };       // the points as fractions of the picture, for the closer look
@@ -459,7 +572,8 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     while(s2 > scale && (double)width * s2 * height * s2 > 40e6) s2 *= 0.9;
     if(s2 > scale * 1.25)
     {
-      dt_masks_pixel_render_t *r2 = dt_masks_pixel_render_init(imgid, 0, &width, &height);
+      int full_w = 0, full_h = 0;
+      dt_masks_pixel_render_t *r2 = dt_masks_pixel_render_init_whole(imgid, &full_w, &full_h);
       const int fw2 = (int)(width * s2), fh2 = (int)(height * s2);
       uint8_t *big = r2 ? dt_masks_pixel_render(r2, fw2, fh2, (float)s2) : NULL;
       if(r2) dt_masks_pixel_render_cleanup(r2);
@@ -483,7 +597,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
             p2[n2].label = prompts_label[i];
             n2++;
           }
-          dt_seg_reset_encoding(seg);
+          dt_seg_encoding_t *whole = dt_seg_take_encoding(seg);
           if(n2 > 0 && dt_seg_encode_image(seg, crop, ccw, cch))
           {
             dt_seg_reset_prev_mask(seg);        // the first look's mask is of another picture
@@ -515,6 +629,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
             else
               g_free(mask2);
           }
+          dt_seg_put_encoding(seg, whole);
           g_free(p2);
         }
         g_free(crop);
@@ -524,10 +639,11 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   }
   if(!outline)
   {
-    int w = 0, h = 0, k0 = -1;
+    const int w = _look->w, h = _look->h;
+    int k0 = -1;
     for(guint i = 0; i < np && k0 < 0; i++)
       if(prompts_label[i]) k0 = (int)i;
-    float *rgbf = k0 >= 0 ? _matte_render(imgid, &w, &h) : NULL;
+    const float *rgbf = k0 >= 0 ? _look->rgbf : NULL;
     float *pointed = rgbf ? g_try_malloc0(sizeof(float) * w * h) : NULL;
     if(pointed)
     {
@@ -546,19 +662,17 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
       else
         dt_matte_resize(mask, mw, mh, pointed, w, h, 1);
       char *why = NULL;
-      float *matte = dt_matte_subject(rgbf, w, h, pointed, MIN(w - 1, (int)(prompts_frac[2 * k0] * w)),
+      float *matte = dt_matte_subject(rgbf, w, h, _look->salient, pointed, MIN(w - 1, (int)(prompts_frac[2 * k0] * w)),
                                       MIN(h - 1, (int)(prompts_frac[2 * k0 + 1] * h)), &why);
       if(matte) out = _matte_answer(imgid, matte, w, h, err);
       else _err(err, "%s", why ? why : "found nothing at that point");
       g_free(why);
       g_free(pointed);
-      g_free(rgbf);
       g_free(closer);
       g_free(mask);
       g_free(shape);
       goto done;
     }
-    g_free(rgbf);
   }
   g_free(closer);
   if(!shape) shape = _trace(mask, mw, mh, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.003, &area);
@@ -572,8 +686,9 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   g_free(shape);
 
 done:
-  dt_seg_free(seg);
-  g_free(rgb);
+  _look->used = g_get_monotonic_time();
+  // a try again after an edit should see the photo as it is then
+  if(!out) _look_free();
   return out;
 }
 
@@ -587,6 +702,9 @@ static char *_no_ai(char **err)
 
 char *dt_bridge_ai_models_json(char **err) { return _no_ai(err); }
 char *dt_bridge_ai_download_json(const char *model_id, char **err) { return _no_ai(err); }
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err) { return _no_ai(err); }
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target,
+                             const gboolean prepare, char **err) { return _no_ai(err); }
+gboolean dt_bridge_ai_is_idle(void) { return FALSE; }
+void dt_bridge_ai_release(void) {}
 
 #endif

@@ -486,6 +486,7 @@ public sealed partial class EditorView : UserControl
     /// <summary>Show one tool in the place of the edit sliders, so that nothing covers the photo; null brings the sliders back.</summary>
     private void ShowTool(string? title)
     {
+        if (_tool != title) StopPicking();
         if (title == "Masking" && _tool != title) _maskMark = _session.MarkExtras();
         _tool = title;
         foreach (var b in _toolButtons) b.IsChecked = (string?)b.Tag == title;
@@ -723,6 +724,18 @@ public sealed partial class EditorView : UserControl
 
     // -- select subject -----------------------------------------------------
     private bool _pickingSubject;
+
+    /// <summary>Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off. True when there was one.</summary>
+    private bool StopPicking()
+    {
+        if (!_pickingSubject && _pickRange is null) return false;
+        _pickingSubject = false;
+        _pickRange = null;
+        _combineInto = null;
+        StatusText.Text = "";
+        return true;
+    }
+
     private (double X, double Y) _pickedAt;
     private Action<byte, byte, byte>? _pickRange;      // the next click on the photo gives a range its color
 
@@ -773,6 +786,10 @@ public sealed partial class EditorView : UserControl
                 if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
             }
             if (mode == "sky") { _subjectBusy = false; await PickSubject(0.5, 0); return; }     // the engine finds the sky itself
+            // the slow part looks at the whole photo: it starts now, not with the click
+            var ready = new JsonObject { ["imgid"] = Photo.ImgId, ["prepare"] = true };
+            if (mode == "remove") ready["target"] = "outline";
+            _ = _engine.CallAsync("segment", ready);
             _pickingSubject = true;
             StatusText.Text = mode == "subject" ? "Click the subject" : mode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection";
         }
@@ -867,6 +884,7 @@ public sealed partial class EditorView : UserControl
     private void AddLocal(bool ellipse, bool brush = false)
     {
         EndCompare();
+        StopPicking();
         if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
@@ -2711,6 +2729,7 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Delete or VirtualKey.Back when _tool == "Heal": e.Handled = true; RemoveSpot(); break;
             case VirtualKey.Delete or VirtualKey.Back when _tool == "Masking": e.Handled = true; RemoveSelectedMask(); break;
+            case VirtualKey.Escape when StopPicking(): e.Handled = true; break;
             case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;

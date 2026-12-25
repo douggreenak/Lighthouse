@@ -398,7 +398,8 @@ class EditorPage(Gtk.Box):
         self.local_panel.pick_color = self._pick_color
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start, self._fix_eye)
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
-        self.local_panel.on_added = lambda: self.mask_btn.set_active(True)
+        self.local_panel.on_added = lambda: (self.stop_picking(), self.mask_btn.set_active(True))
+        self.connect("unmap", lambda _w: self.stop_picking())
         self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
                         ("Heal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -446,6 +447,7 @@ class EditorPage(Gtk.Box):
 
     def _masking_toggled(self, btn):
         on = btn.get_active()
+        self.stop_picking()
         if on:
             self._end_compare()
         if on and not self.masking:
@@ -489,7 +491,17 @@ class EditorPage(Gtk.Box):
             self.tool_btns[title] = btn
             header.pack_start(btn)
 
+    def stop_picking(self):
+        """Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off."""
+        was = self.subject.cancel()
+        if self._range_pick is not None:
+            self._range_pick, was = None, True
+            self.picture.set_cursor_from_name(None)
+            self.status.set_text("")
+        return was
+
     def _tool_toggled(self, btn, title):
+        self.stop_picking()
         if btn.get_active():
             self._only_tool(btn)
             self.panel_btn.set_active(True)
@@ -2215,6 +2227,8 @@ class EditorPage(Gtk.Box):
             return self.grab_focus()
         if keyval == Gdk.KEY_Escape and isinstance(focus, Gtk.Scale):
             self._release_focus()           # not left to the window, which would go to the list of folders
+        if keyval == Gdk.KEY_Escape and self.stop_picking():
+            return True
         if self.cropping and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
             self.crop_btn.set_active(False)
             return True

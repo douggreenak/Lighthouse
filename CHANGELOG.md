@@ -21,6 +21,8 @@ New
 Faster
 
 - Zoomed in, only the part you see is drawn: a slider move at 100% on a 45-megapixel photo takes 0.14 s instead of 3.4 s.
+- Select subject starts working when you press the button, not when you click: the answer comes in about a second instead
+  of five to nine, and a second click on the same photo as well. Works while zoomed in too.
 - JPEG, TIFF, HEIC and raw photos open sooner, HEIC phone pictures most of all: their thumbnails show at once.
 
 Easier
@@ -37,6 +39,10 @@ Easier
 
 Fixed
 
+- Select subject, sky, background and AI Remove picked the wrong part of the photo once it was cropped or straightened.
+- Pressing Subject and then choosing something else left the next click on the photo spoken for. Esc or another tool calls
+  it off now.
+- A denoised copy, a merge or a duplicate went to the end of the grid; it stays beside its original.
 - An untouched raw photo looked darker in Before than it was.
 - At 100%, cropped and straightened photos were not shown at true size.
 - Windows: the current step in the History list was invisible in the light theme. It has a check mark now.

@@ -416,17 +416,25 @@ static size_t _component(float *p, const int w, const int h, const int seed)
   return n;
 }
 
-float *dt_matte_subject(const float *rgb, const int w, const int h, const float *pointed, const int seed_x,
-                        const int seed_y, char **err)
+float *dt_matte_salient(const float *rgb, const int w, const int h)
+{
+  const _matte_model_t *m = _model("lighthouse-subject");
+  dt_ai_context_t *ctx = dt_matte_have_model(m->id) ? _load(m->id) : NULL;
+  if(!ctx) return NULL;
+  float *p = _infer(ctx, m, rgb, w, 0, 0, w, h, FALSE);
+  dt_ai_unload_model(ctx);
+  return p;
+}
+
+float *dt_matte_subject(const float *rgb, const int w, const int h, const float *salient, const float *pointed,
+                        const int seed_x, const int seed_y, char **err)
 {
   const size_t n = (size_t)w * h;
   float *out = NULL;
-  const _matte_model_t *m = _model("lighthouse-subject");
-  dt_ai_context_t *ctx = dt_matte_have_model(m->id) ? _load(m->id) : NULL;
-  if(ctx)
+  if(salient)
   {
-    float *p = _infer(ctx, m, rgb, w, 0, 0, w, h, FALSE);
-    dt_ai_unload_model(ctx);
+    float *p = g_try_malloc(sizeof(float) * n);
+    if(p) memcpy(p, salient, sizeof(float) * n);
     // its cut-out is the finer one, used when it and the click agree on what the thing is
     int seed = seed_y * w + seed_x;
     const int reach = MAX(4, w / 100);

@@ -1157,10 +1157,28 @@ struct dt_masks_pixel_render_t
   dt_dev_pixelpipe_t pipe;
 };
 
-dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
-                                                    const int32_t history_end,
-                                                    int *width,
-                                                    int *height)
+static void _whole_picture(dt_masks_pixel_render_t *r)
+{
+  static const char *const ops[] = { "ashift", "borders", "clipping", "crop", "enlargecanvas", "lens", "liquify" };
+  for(GList *l = r->pipe.nodes; l; l = g_list_next(l))
+  {
+    dt_dev_pixelpipe_iop_t *piece = l->data;
+    if(dt_iop_module_is(piece->module, "flip"))
+    {
+      // its defaults follow the camera, whatever the history turned since
+      piece->enabled = TRUE;
+      piece->module->commit_params(piece->module, piece->module->default_params, &r->pipe, piece);
+    }
+    for(size_t i = 0; i < G_N_ELEMENTS(ops); i++)
+      if(dt_iop_module_is(piece->module, ops[i])) piece->enabled = FALSE;
+  }
+}
+
+static dt_masks_pixel_render_t *_render_init(const dt_imgid_t imgid,
+                                             const int32_t history_end,
+                                             const gboolean whole,
+                                             int *width,
+                                             int *height)
 {
   dt_masks_pixel_render_t *r = g_new0(dt_masks_pixel_render_t, 1);
   dt_dev_init(&r->dev, FALSE);
@@ -1204,6 +1222,7 @@ dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
                              r->buf.width, r->buf.height, r->buf.iscale);
   dt_dev_pixelpipe_create_nodes(&r->pipe, &r->dev);
   dt_dev_pixelpipe_synch_all(&r->pipe, &r->dev);
+  if(whole) _whole_picture(r);
 
   dt_dev_pixelpipe_get_dimensions(&r->pipe, &r->dev, r->pipe.iwidth, r->pipe.iheight,
                                   &r->pipe.processed_width,
@@ -1211,6 +1230,21 @@ dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
   *width = r->pipe.processed_width;
   *height = r->pipe.processed_height;
   return r;
+}
+
+dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
+                                                    const int32_t history_end,
+                                                    int *width,
+                                                    int *height)
+{
+  return _render_init(imgid, history_end, FALSE, width, height);
+}
+
+dt_masks_pixel_render_t *dt_masks_pixel_render_init_whole(const dt_imgid_t imgid,
+                                                          int *width,
+                                                          int *height)
+{
+  return _render_init(imgid, 0, TRUE, width, height);
 }
 
 uint8_t *dt_masks_pixel_render(dt_masks_pixel_render_t *r,

@@ -273,7 +273,11 @@ gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size
                                      const gboolean edge, uint8_t **png_out, size_t *png_len, char **err);
 /** a point of the view, as fractions of the sensor's picture */
 void dt_bridge_view_to_sensor(const int imgid, double *x, double *y);
-char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target, char **err);
+char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target,
+                             const gboolean prepare, char **err);
+/** whether the models kept for the next click have not been needed for a while, and letting go of them */
+gboolean dt_bridge_ai_is_idle(void);
+void dt_bridge_ai_release(void);
 gboolean dt_bridge_set_location(void *imgids_jsonarray, double latitude, double longitude,
                                 gboolean clear, char **err);
 /** open-time housekeeping: pictures kept inside the project follow the project to a new location */

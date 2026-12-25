@@ -127,6 +127,30 @@ gboolean dt_seg_supports_box(dt_seg_context_t *ctx);
 void dt_seg_reset_encoding(dt_seg_context_t *ctx);
 
 /**
+ * @brief An image's encoding, set aside while the context looks at
+ *        another image.
+ */
+typedef struct dt_seg_encoding_t dt_seg_encoding_t;
+
+/**
+ * @brief Take the cached encoding out of the context, which is then as
+ *        after dt_seg_reset_encoding().
+ * @param ctx Segmentation context.
+ * @return The encoding, for dt_seg_put_encoding(), or NULL if there is
+ *         none.
+ */
+dt_seg_encoding_t *dt_seg_take_encoding(dt_seg_context_t *ctx);
+
+/**
+ * @brief Give the context an encoding back that was taken from it, in
+ *        place of the one it has.
+ * @param ctx Segmentation context.
+ * @param encoding From dt_seg_take_encoding(), used up by this call
+ *        (NULL-safe).
+ */
+void dt_seg_put_encoding(dt_seg_context_t *ctx, dt_seg_encoding_t *encoding);
+
+/**
  * @brief Reset the iterative mask refinement state.
  *        Keeps the image embeddings -- only clears the previous low-res
  *        mask so the next dt_seg_compute_mask() starts fresh.

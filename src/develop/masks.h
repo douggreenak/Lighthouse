@@ -845,6 +845,11 @@ dt_masks_pixel_render_t *dt_masks_pixel_render_init(const dt_imgid_t imgid,
                                                     const int32_t history_end,
                                                     int *width,
                                                     int *height);
+// the same for the picture as edited, but the whole of it: upright by the
+// camera's orientation, and not cropped, straightened, bent or framed
+dt_masks_pixel_render_t *dt_masks_pixel_render_init_whole(const dt_imgid_t imgid,
+                                                          int *width,
+                                                          int *height);
 // the view at width x height and scale as 8-bit RGB, 3 bytes a pixel,
 // g_free'd by the caller. NULL on error
 uint8_t *dt_masks_pixel_render(dt_masks_pixel_render_t *r,

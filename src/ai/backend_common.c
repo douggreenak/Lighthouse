@@ -1005,7 +1005,14 @@ _resolve_ort_optimization(const dt_ai_model_info_t *info,
 // candidate is unavailable or banned
 static const dt_ai_provider_t *_auto_candidates(int *n_out)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) && defined(__x86_64__)
+  // no neural engine there, and CoreML compiles a model every time it is
+  // loaded: selecting a subject took 55 s through it and takes 10 s without,
+  // denoising a photo 28 s and 15 s (2017 MacBook Pro)
+  static const dt_ai_provider_t list[1] = { DT_AI_PROVIDER_CPU };
+  *n_out = 0;
+  return list;
+#elif defined(__APPLE__)
   static const dt_ai_provider_t list[] = { DT_AI_PROVIDER_COREML };
 #elif defined(_WIN32)
   static const dt_ai_provider_t list[] = { DT_AI_PROVIDER_DIRECTML };

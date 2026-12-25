@@ -1225,6 +1225,51 @@ void dt_seg_reset_encoding(dt_seg_context_t *ctx)
            (size_t)ctx->prev_mask_dim * ctx->prev_mask_dim * sizeof(float));
 }
 
+struct dt_seg_encoding_t
+{
+  float *enc_data[MAX_ENCODER_OUTPUTS];
+  size_t enc_sizes[MAX_ENCODER_OUTPUTS];
+  int encoded_width, encoded_height;
+  float scale;
+  uint8_t *encoded_rgb;
+};
+
+dt_seg_encoding_t *dt_seg_take_encoding(dt_seg_context_t *ctx)
+{
+  if(!ctx || !ctx->image_encoded) return NULL;
+  dt_seg_encoding_t *e = g_new0(dt_seg_encoding_t, 1);
+  for(int i = 0; i < MAX_ENCODER_OUTPUTS; i++)
+  {
+    e->enc_data[i] = ctx->enc_data[i];
+    e->enc_sizes[i] = ctx->enc_sizes[i];
+    ctx->enc_data[i] = NULL;
+  }
+  e->encoded_width = ctx->encoded_width;
+  e->encoded_height = ctx->encoded_height;
+  e->scale = ctx->scale;
+  e->encoded_rgb = ctx->encoded_rgb;
+  ctx->encoded_rgb = NULL;
+  dt_seg_reset_encoding(ctx);
+  return e;
+}
+
+void dt_seg_put_encoding(dt_seg_context_t *ctx, dt_seg_encoding_t *e)
+{
+  if(!ctx || !e) return;
+  dt_seg_reset_encoding(ctx);
+  for(int i = 0; i < MAX_ENCODER_OUTPUTS; i++)
+  {
+    ctx->enc_data[i] = e->enc_data[i];
+    ctx->enc_sizes[i] = e->enc_sizes[i];
+  }
+  ctx->encoded_width = e->encoded_width;
+  ctx->encoded_height = e->encoded_height;
+  ctx->scale = e->scale;
+  ctx->encoded_rgb = e->encoded_rgb;
+  ctx->image_encoded = TRUE;
+  g_free(e);
+}
+
 /* --- disk cache for encoder embeddings --- */
 
 // file format: magic + version + metadata + encoder outputs + RGB.

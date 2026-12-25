@@ -748,6 +748,7 @@ final class EditorModel {
 
     func addLocal(_ kind: LocalAdjustment.Kind) {
         comparing = false
+        stopPicking()
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         checkpointExtras()
         locals.removeAll { $0.removed && $0.k == a.k }
@@ -760,6 +761,19 @@ final class EditorModel {
 
     var subjectOffer: String?      // a model that must be downloaded first: the user is asked
     var pickingSubject = false     // the next click on the photo outlines the subject under it
+
+    /// Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off. True when there was one.
+    @discardableResult
+    func stopPicking() -> Bool {
+        guard pickingSubject || pickRange != nil || pickingWhite else { return false }
+        pickingSubject = false
+        pickRange = nil
+        pickingWhite = false
+        combineInto = nil
+        status = ""
+        return true
+    }
+
     /// "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
     var subjectMode = "subject"
 
@@ -836,6 +850,10 @@ final class EditorModel {
 
     private func armSubject() {
         if subjectMode == "sky" { pickSubject(0.5, 0); return }       // the engine finds the sky itself
+        // the slow part looks at the whole photo: it starts now, not with the click
+        var ready: [String: Any] = ["imgid": photo.id, "prepare": true]
+        if subjectMode == "remove" { ready["target"] = "outline" }
+        Task { [engine] in _ = try? await engine.call("segment", ready) }
         pickingSubject = true
         status = subjectMode == "subject" ? "Click the subject" : subjectMode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection"
     }

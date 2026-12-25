@@ -476,6 +476,12 @@ static gchar *_next_message(mcp_input_t *q, FILE *out, guint64 *seen)
   {
     if(g_cond_wait_until(&q->ready, &q->lock, g_get_monotonic_time() + CHANGE_POLL_USEC)) continue;
     g_mutex_unlock(&q->lock);
+    if(dt_bridge_ai_is_idle())
+    {
+      dt_bridge_pipe_lock();
+      dt_bridge_ai_release();
+      dt_bridge_pipe_unlock();
+    }
     const guint64 now = _notify ? dt_bridge_db_version() : 0;
     // a thumbnail worker that rendered a photo may have written its history: that is not another process
     if(dt_bridge_pool_busy() || dt_bridge_pool_take_dirty())
