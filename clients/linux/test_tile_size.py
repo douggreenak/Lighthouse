@@ -50,6 +50,14 @@ class App(Adw.Application):
         pump(800)
         after = tile()
         assert before > 0 and after >= 250 and after > before + 60, (before, after)
+        # a window that nothing happens in must not be drawn again and again: that is a laptop's battery
+        pump(2500)
+        frames = []
+        clock = w.get_frame_clock()
+        seen = clock.connect("after-paint", lambda _c: frames.append(1))
+        pump(1500)
+        clock.disconnect(seen)
+        assert len(frames) < 10, "%d frames drawn while idle" % len(frames)
         if shot:
             Gtk_snapshot(w).save_to_png(shot)
         print("tile size ok", before, after)

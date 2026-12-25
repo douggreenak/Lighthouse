@@ -564,16 +564,10 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         scroll.add_controller(drop)
         for adj in (scroll.get_vadjustment(), scroll.get_hadjustment()):
             adj.connect("value-changed", lambda *_a: self._schedule_visible())
-        size = [0, 0]
-
-        def resized(widget, _clock):        # a bigger window or a new strip height shows cells that were out of view
-            now = [widget.get_width(), widget.get_height()]
-            if now != size:
-                size[:] = now
-                self._schedule_visible()
-            self._shape_tiles()
-            return GLib.SOURCE_CONTINUE
-        scroll.add_tick_callback(resized)
+        self._grid_size = None
+        self._settle_frames = 0
+        for adj in (scroll.get_vadjustment(), scroll.get_hadjustment()):
+            adj.connect("changed", lambda *_a: self._grid_resized())
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
         wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         wheel.connect("scroll", self._on_strip_wheel)
@@ -638,10 +632,26 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         self.tile_px = px
         self.tile_h = self._tile_height(px)
         self._apply_tile_size()
+        self._grid_resized()
 
     def _tile_height(self, width):
         """Most photos are 3:2 and fill a tile of that shape. The strip's tiles are as high as the strip."""
         return width if self.scroll.get_policy()[1] == Gtk.PolicyType.NEVER else round(width * 2 / 3) + THUMB_BAR
+
+    def _grid_resized(self):
+        """A bigger window or a new strip height shows cells that were out of view, and new columns have another width.
+        Looked at for a few frames, until the layout is done: a callback that stays would keep the window drawing."""
+        def frame(scroll, _clock):
+            self._settle_frames -= 1
+            self._shape_tiles()
+            now = scroll.get_width(), scroll.get_height()
+            if now != self._grid_size:
+                self._grid_size = now
+                self._schedule_visible()
+            return self._settle_frames > 0
+        running, self._settle_frames = self._settle_frames > 0, 4
+        if not running:
+            self.scroll.add_tick_callback(frame)
 
     def _shape_tiles(self):
         """The columns come out wider than asked for, to fill the window: the height follows."""
