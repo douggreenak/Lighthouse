@@ -9,6 +9,11 @@ from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
 
 
+PART_NAMES = {"gradient": "Linear gradient", "ellipse": "Radial", "brush": "Brush", "path": "Outline", "raster": "Selection",
+              "luminance": "Luminance range", "color": "Color range", "subject": "Subject", "sky": "Sky"}
+PART_SIGNS = {"add": "Plus", "subtract": "Without", "intersect": "Only inside"}
+
+
 def _row(label, lo, hi, step, value, on_change, decimals=0, unit=""):
     """A labelled slider; `on_change(value)` is called when the user moves it."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -48,7 +53,9 @@ class LocalPanel(Gtk.Box):
         self._brush_rows = {}            # id(adjustment) -> {"size": row, "hardness": row}
         self.on_subject = subject
         self.selected = None             # the adjustment whose mask is drawn on the picture
-        self.erasing = False             # the brush takes away from the selected drawn mask
+        self.erasing = False             # the brush takes away from the selected mask
+        self.part = None                 # the shape combined with the selected mask that the picture shows instead
+        self._into = None                # (adjustment, op) the next selection the AI finds is combined with
         self.pick_color = lambda done: None     # ask for a click on the photo: done(r, g, b)
         self.adjustments = []
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -72,7 +79,7 @@ class LocalPanel(Gtk.Box):
                     ("Background", "background", "Click the subject; the adjustment applies to everything else")):
                 b = Gtk.Button(label=label, tooltip_text=tip)
                 b.update_property([Gtk.AccessibleProperty.LABEL], ["Select " + label.lower()])
-                b.connect("clicked", lambda _b, what=what: self.on_subject(what))
+                b.connect("clicked", lambda _b, what=what: self._find(what))
                 finders.append(b)
             group("Find for me", finders)
         group("Draw", [adder(k, label) for k, label in local.KINDS if k not in local.RANGE_KINDS])
@@ -105,27 +112,43 @@ class LocalPanel(Gtk.Box):
             row.quiet = False
 
     def paint_target(self):
-        """What the picture draws and paints: the selected mask, or its eraser while erasing."""
+        """What the picture draws and paints: the selected mask, its eraser while erasing, or a shape combined with it."""
         a = self.selected
-        return a.eraser() if a is not None and self.erasing and a.kind in local.ERASABLE else a
+        if a is None:
+            return None
+        if self.erasing and a.erasable:
+            return a.eraser()
+        return a.part_view(self.part) if any(p is self.part for p in a.parts) else a
 
     def _erase_rows(self, inner, a):
-        """Paint parts of a gradient, radial or outlined mask away with the brush."""
+        """Paint parts of the mask, with all that is combined with it, away with the brush."""
         on = a is self.selected and self.erasing
         toggle = Gtk.ToggleButton(label="Erase with brush", active=on, halign=Gtk.Align.START,
                                   tooltip_text="Paint on the photo to take parts out of this mask")
 
         def flipped(b, a=a):
-            self.selected, self.erasing = a, b.get_active()
+            self.selected, self.erasing, self.part = a, b.get_active(), None
             self._rebuild()
             self.on_selected()
         toggle.connect("toggled", flipped)
         inner.append(toggle)
         if not on:
             return
-        brush = a.eraser().shape
         inner.append(Gtk.Label(label="Red is what is taken out. Scroll changes the brush size.", xalign=0, wrap=True,
                                css_classes=["dim-label"]))
+        self._paint_rows(inner, a.eraser())
+        clear = Gtk.Button(label="Bring everything back", css_classes=["flat"], halign=Gtk.Align.START)
+
+        def cleared(_b, a=a):
+            a.erase = local.default_shape("brush")
+            self.on_selected()
+            self.changed()
+        clear.connect("clicked", cleared)
+        inner.append(clear)
+
+    def _paint_rows(self, inner, view):
+        """The size and hardness of the eraser or of a combined brush: they are for the strokes painted next."""
+        brush = view.shape
 
         def set_px(v):
             brush["px"] = v
@@ -136,21 +159,111 @@ class LocalPanel(Gtk.Box):
             self.on_selected()
         size_row = _row("Brush size", 1, 300, 1, min(brush.get("px") or max(1.0, brush["size"] * 800), 300), set_px, 0, " px")
         hard_row = _row("Hardness", 0, 100, 1, brush["hardness"] * 100, set_hard, 0, "%")
-        self._brush_rows[id(a.eraser())] = {"size": size_row, "hardness": hard_row}
+        self._brush_rows[id(view)] = {"size": size_row, "hardness": hard_row}
         inner.append(size_row)
         inner.append(hard_row)
-        clear = Gtk.Button(label="Bring everything back", css_classes=["flat"], halign=Gtk.Align.START)
 
-        def cleared(_b, a=a):
-            a.erase = local.default_shape("brush")
-            self.on_selected()
+    def _combine_rows(self, inner, a):
+        """The shapes combined with the mask, and the menu that adds one."""
+        for part in a.parts:
+            on = a is self.selected and part is self.part and not self.erasing
+            name = "%s %s" % (PART_SIGNS[part.op], PART_NAMES[part.kind].lower())
+            row = Gtk.Box(spacing=4)
+            show = Gtk.ToggleButton(active=on, hexpand=True, tooltip_text="Show this shape on the photo to change it")
+            show.set_child(Gtk.Label(label=name, xalign=0))
+            show.connect("toggled", lambda b, part=part: self._show_part(a, part if b.get_active() else None))
+            row.append(show)
+            rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this shape from the mask")
+            rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + name])
+            rm.connect("clicked", lambda _b, part=part: self._remove_part(a, part))
+            row.append(rm)
+            inner.append(row)
+            if not on:
+                continue
+            if part.kind == "brush":
+                inner.append(Gtk.Label(label="Paint on the photo. Scroll changes the brush size.", xalign=0, wrap=True,
+                                       css_classes=["dim-label"]))
+                self._paint_rows(inner, a.part_view(part))
+            soft = {"gradient": ("Softness", "compression", 1), "ellipse": ("Feather", "border", 0)}.get(part.kind)
+            if soft:
+                label, key, low = soft
+                inner.append(_row(label, low, 100, 1, part.shape[key] * 100,
+                                  lambda v, part=part, key=key: (part.shape.__setitem__(key, v / 100), self.changed()), 0, "%"))
+        if len(a.parts) >= local.MAX_PARTS:
+            return
+        menu = Gtk.MenuButton(label="Combine with another mask", halign=Gtk.Align.START, always_show_arrow=True,
+                              tooltip_text="Add a second shape to this mask, take one out of it, or keep only where both are")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        pop = Gtk.Popover(child=box)
+        for op, title in local.OPS:
+            box.append(Gtk.Label(label=title, xalign=0, css_classes=["caption-heading", "dim-label"], margin_top=6, margin_start=8))
+            kinds = ["gradient", "ellipse"]
+            if op == "add" and (a.kind != "brush" or a.parts):       # a brush mask is simply painted on
+                kinds.append("brush")
+            if self.on_subject:
+                kinds += ["subject", "sky"]
+            line = Gtk.Grid(column_spacing=2)
+            for i, kind in enumerate(kinds):
+                b = Gtk.Button(css_classes=["flat"], child=Gtk.Label(label=PART_NAMES[kind], xalign=0))
+                b.update_property([Gtk.AccessibleProperty.LABEL], ["%s: %s" % (title, PART_NAMES[kind].lower())])
+                b.connect("clicked", lambda _b, op=op, kind=kind: (pop.popdown(), self._combine(a, op, kind)))
+                line.attach(b, i % 2, i // 2, 1, 1)
+            box.append(line)
+        menu.set_popover(pop)
+        inner.append(menu)
+
+    def _show_part(self, a, part):
+        self.selected, self.part, self.erasing = a, part, False
+        GLib.idle_add(self._rebuild)         # not from inside the button's own signal
+        self.on_selected()
+
+    def _remove_part(self, a, part):
+        a.parts = [p for p in a.parts if p is not part]
+        if part is self.part:
+            self.part = None
+        self._rebuild()
+        self.on_selected()
+        self.changed()
+
+    def _combine(self, a, op, kind):
+        if kind in ("subject", "sky"):
+            self._find(kind, (a, op))
+            return
+        self._combined(a, op, local.default_shape(kind))
+
+    def _combined(self, a, op, shape):
+        part = a.combine(op, shape)
+        if part is None:
+            return False
+        self.selected, self.part, self.erasing = a, part, False
+        self._rebuild()
+        self.on_selected()
+        if part.kind != "brush" or shape.get("points"):      # nothing is painted yet
             self.changed()
-        clear.connect("clicked", cleared)
-        inner.append(clear)
+        return True
+
+    def _find(self, what, into=None):
+        self._into = into
+        self.on_subject(what)
+
+    def _duplicate(self, a):
+        """A copy of the mask with its sliders, to change one of the two."""
+        made = local.duplicate(self.adjustments, a)
+        if made is None:
+            return
+        self.on_added()
+        self.erasing, self.part = False, None
+        self.adjustments = [x for x in self.adjustments if not x.removed] + [made]
+        self.selected = made
+        self._rebuild()
+        self._reveal(self._cards[id(made)])
+        self.on_selected()
+        self.changed()
 
     def select(self, a):
         if self.selected is not a:
             self.erasing = False
+            self.part = None
             self.selected = a
             self._rebuild_styles()
             self.on_selected()
@@ -161,7 +274,10 @@ class LocalPanel(Gtk.Box):
 
     def add_subject(self, shape, invert=False):
         """A subject, sky or background outlined by the AI becomes a new adjustment (the background is the subject's
-        outline, inverted). False when all six are used."""
+        outline, inverted), or part of the mask it was asked for. False when all six are used."""
+        into, self._into = self._into, None
+        if into and any(a is into[0] and not a.removed for a in self.adjustments):
+            return self._combined(into[0], into[1], shape)
         return self._add(shape["type"], shape, invert)
 
     def add_eye(self, x, y, radius, color):
@@ -180,7 +296,7 @@ class LocalPanel(Gtk.Box):
         if a is None:
             return False
         a.invert = invert
-        self.erasing = False
+        self.erasing, self.part = False, None
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a
         self._rebuild()
@@ -298,6 +414,11 @@ class LocalPanel(Gtk.Box):
         title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d", "raster": "Selection %d",
                  "luminance": "Luminance range %d", "color": "Color range %d"}[a.kind] % a.k
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
+        twin = Gtk.Button(icon_name="edit-copy-symbolic", css_classes=["flat"], tooltip_text="Duplicate this mask and its sliders",
+                          sensitive=sum(not x.removed for x in self.adjustments) < local.MAX_ADJUSTMENTS)
+        twin.update_property([Gtk.AccessibleProperty.LABEL], ["Duplicate " + title])
+        twin.connect("clicked", lambda _b: self._duplicate(a))
+        head.append(twin)
         rm = Gtk.Button(icon_name="user-trash-symbolic", css_classes=["flat"], tooltip_text="Remove this adjustment")
         rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove " + title])
         rm.connect("clicked", lambda _b: self._remove(a))
@@ -371,7 +492,8 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
             inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
-        if a.kind in local.ERASABLE:
+        self._combine_rows(inner, a)
+        if a.erasable:
             self._erase_rows(inner, a)
         if a.kind not in local.RANGE_KINDS:
             self._limit_rows(inner, a)

@@ -4,6 +4,7 @@ Each adjustment is its own instance (multi_priority 1, 2, ...) of the modules it
 sharing one mask. Free of GTK so it can be tested without a display. Coordinates are fractions of the image.
 """
 import colorsys
+import copy
 from dataclasses import dataclass, field
 
 from .develop import ALL, EXTRA, FIXED, LOCAL_COMBINED, follow, neutral_values
@@ -40,9 +41,11 @@ def mask_model(models):
 
 
 RANGE_KINDS = ("luminance", "color")
-# drawn masks a brush can take away from. a painted mask erases with its own strokes, and a selection (a raster
-# mask) cannot be combined with drawn shapes
-ERASABLE = ("gradient", "ellipse", "path")
+# masks a brush can take away from. a painted mask erases with its own strokes, until other shapes are combined with it
+ERASABLE = ("gradient", "ellipse", "path", "raster")
+# how a shape combines with the mask before it: the op the engine knows ("add" is sent as none), and its name
+OPS = (("add", "Add to the mask"), ("subtract", "Take out of the mask"), ("intersect", "Keep only the overlap"))
+MAX_PARTS = 4                 # with erasing and a range that is as many switches as the engine follows
 
 
 def default_shape(kind):
@@ -101,6 +104,46 @@ def begin_stroke(shape, op="add"):
     cfg.append({"size": shape["size"], "hardness": shape["hardness"], "op": op})
 
 
+def stroke_shapes(shape, op=None):
+    """A brush's strokes as the engine takes them, one shape each; `op` for all of them, or each stroke's own."""
+    out = []
+    for i, pts in enumerate(strokes(shape)):
+        size, hardness = stroke_cfg(shape, i)
+        one = {k: v for k, v in shape.items() if k not in ("breaks", "cfg", "px", "op")}
+        one |= {"points": pts, "size": size, "hardness": hardness}
+        mine = op or stroke_op(shape, i)
+        if mine != "add":
+            one["op"] = mine
+        out.append(one)
+    return out
+
+
+def brush_of(shapes):
+    """One brush holding the strokes the engine keeps as a shape each."""
+    brush = {k: v for k, v in shapes[0].items() if k != "op"}
+    brush["points"] = [list(p) for sh in shapes for p in sh["points"]]
+    brush["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5), "op": sh.get("op", "add")} for sh in shapes]
+    at, breaks = 0, []
+    for sh in shapes[:-1]:
+        at += len(sh["points"])
+        breaks.append(at)
+    if breaks:
+        brush["breaks"] = breaks
+    brush["size"], brush["hardness"] = brush["cfg"][-1]["size"], brush["cfg"][-1]["hardness"]
+    return brush                  # no "px": the size on screen follows from `size` when it is painted again
+
+
+@dataclass
+class Part:
+    """A shape combined with an adjustment's mask."""
+    op: str                       # one of OPS
+    shape: dict
+
+    @property
+    def kind(self):
+        return self.shape["type"]
+
+
 @dataclass
 class Adjustment:
     k: int                                   # the module instance (multi_priority) this adjustment lives in
@@ -114,7 +157,8 @@ class Adjustment:
     removed: bool = False
     refine: dict | None = None    # a luminance or color range the mask is limited to (or, "op" subtract, kept out of)
 
-    erase: dict | None = None     # a brush whose strokes are taken away from a drawn mask
+    erase: dict | None = None     # a brush whose strokes are taken away from the mask and its parts
+    parts: list = field(default_factory=list)     # shapes combined with the mask, in order
 
     @property
     def kind(self):
@@ -128,6 +172,25 @@ class Adjustment:
         if found is None:
             found = self._eraser = Eraser(self)
         return found
+
+    @property
+    def erasable(self):
+        return self.kind in ERASABLE or (self.kind == "brush" and bool(self.parts))
+
+    def part_view(self, part):
+        """A combined shape as something the picture can show and drag, the same object each time."""
+        views = self.__dict__.setdefault("_views", [])
+        found = next((v for v in views if v.part is part), None)
+        if found is None:
+            views.append(found := PartView(self, part))
+        return found
+
+    def combine(self, op, shape):
+        """Combine another shape with the mask; None when it has as many as it can."""
+        if len(self.parts) >= MAX_PARTS:
+            return None
+        self.parts.append(Part(op, dict(shape)))
+        return self.parts[-1]
 
     def value(self, key):
         return self.values.get(key, _BY_KEY[key].neutral)
@@ -146,22 +209,14 @@ class Adjustment:
         return not any(stroke_op(self.shape, i) == "add" for i, _p in enumerate(strokes(self.shape)))
 
     def mask(self):
-        if self.shape["type"] == "brush":
-            shapes = []
-            for i, pts in enumerate(strokes(self.shape)):
-                size, hardness = stroke_cfg(self.shape, i)
-                one = {k: v for k, v in self.shape.items() if k not in ("breaks", "cfg", "px", "op")}
-                one |= {"points": pts, "size": size, "hardness": hardness}
-                if stroke_op(self.shape, i) == "subtract":
-                    one["op"] = "subtract"
-                shapes.append(one)
-        else:
-            shapes = [dict(self.shape)]
-            if self.erase and self.kind in ERASABLE:
-                for i, pts in enumerate(strokes(self.erase)):
-                    size, hardness = stroke_cfg(self.erase, i)
-                    one = {k: v for k, v in self.erase.items() if k not in ("breaks", "cfg", "px", "op")}
-                    shapes.append(one | {"points": pts, "size": size, "hardness": hardness, "op": "subtract"})
+        shapes = stroke_shapes(self.shape) if self.shape["type"] == "brush" else [dict(self.shape)]
+        for part in self.parts:
+            if part.kind == "brush":
+                shapes += stroke_shapes(part.shape, part.op)
+            else:
+                shapes.append(part.shape | ({} if part.op == "add" else {"op": part.op}))
+        if self.erase and self.erasable:
+            shapes += stroke_shapes(self.erase, "subtract")
         if self.refine:
             shapes.append(dict({"op": "intersect"}, **self.refine))
         out = {"shapes": shapes, "opacity": self.opacity, "invert": self.invert}
@@ -195,10 +250,10 @@ class Adjustment:
         self.active_ops = (self.active_ops | on) - off
 
 
-class Eraser:
-    """Stands in for an adjustment while its erasing brush is painted: every stroke takes away."""
+class PartView:
+    """Stands in for an adjustment while a shape combined with its mask is drawn and dragged on the photo."""
 
-    adds_only = True             # Alt has nothing further to erase here
+    adds_only = True             # Alt has nothing further to erase here: "Erase with brush" takes from the whole mask
     strengthen = False
     invert = False
     values: dict = {}
@@ -206,15 +261,25 @@ class Eraser:
     feather = 0.0
     removed = False
 
-    def __init__(self, owner):
-        self.owner = owner
+    def __init__(self, owner, part=None):
+        self.owner, self.part = owner, part
         self.k = owner.k
 
     @property
     def shape(self):
-        return self.owner.erase
+        return self.part.shape
 
-    kind = "brush"
+    @property
+    def kind(self):
+        return self.shape["type"]
+
+
+class Eraser(PartView):
+    """The same for the erasing brush: every stroke takes away."""
+
+    @property
+    def shape(self):
+        return self.owner.erase
 
 
 def range_around(shape, r, g, b):
@@ -258,6 +323,16 @@ def stack(adjustments):
     return [e for a in adjustments for e in a.entries()]
 
 
+def duplicate(existing, a):
+    """A copy of `a` with the same mask and sliders in a free instance, or None when all are used."""
+    made = new_adjustment(existing, a.kind, copy.deepcopy(a.shape))
+    if made is not None:
+        for name in ("opacity", "invert", "feather", "strengthen", "values", "refine", "erase"):
+            setattr(made, name, copy.deepcopy(getattr(a, name)))
+        made.parts = [Part(p.op, copy.deepcopy(p.shape)) for p in a.parts]
+    return made
+
+
 def new_adjustment(existing, kind, shape=None):
     """A fresh adjustment in the lowest free instance, or None when all are used. `shape` is given for a subject
     (an outline traced by the AI); otherwise it is the default shape of `kind`."""
@@ -266,6 +341,45 @@ def new_adjustment(existing, kind, shape=None):
         if k not in used:
             return Adjustment(k, dict(shape) if shape else default_shape(kind))
     return None
+
+
+def read_shapes(shapes):
+    """(the mask's first shape, the parts combined with it, the erasing brush, the range it is limited to) from the
+    shapes of a saved mask: the reverse of Adjustment.mask()."""
+    rest = [dict(sh) for sh in shapes]
+    refine = erase = None
+    # a range at the end limits the mask; it is not another part of it
+    if len(rest) > 1 and rest[-1].get("type") in RANGE_KINDS and rest[-1].get("op", "add") != "add":
+        refine = rest.pop()
+
+    def run(at, same):
+        end = at
+        while end < len(rest) and same(rest[end]):
+            end += 1
+        return end
+    if rest[0].get("type") == "brush":
+        n = run(0, lambda sh: sh.get("type") == "brush")
+        base = brush_of(rest[:n])
+    else:
+        n, base = 1, {k: v for k, v in rest[0].items() if k != "op"}
+    rest = rest[n:]
+    end = len(rest)
+    while end and rest[end - 1].get("type") == "brush" and rest[end - 1].get("op") == "subtract":
+        end -= 1
+    if rest[end:]:
+        erase = brush_of([{k: v for k, v in sh.items() if k != "op"} for sh in rest[end:]])
+        rest = rest[:end]
+    parts, i = [], 0
+    while i < len(rest):
+        op = rest[i].get("op", "add")
+        if rest[i].get("type") == "brush":
+            n = run(i, lambda sh: sh.get("type") == "brush" and sh.get("op", "add") == op)
+            parts.append(Part(op, brush_of([{k: v for k, v in sh.items() if k != "op"} for sh in rest[i:n]])))
+            i = n
+        else:
+            parts.append(Part(op, {k: v for k, v in rest[i].items() if k != "op"}))
+            i += 1
+    return base, parts, erase, refine
 
 
 def from_history(history):
@@ -282,38 +396,7 @@ def from_history(history):
             continue
         mask = item.get("mask")
         if mask and mask.get("shapes"):
-            mask = dict(mask, shapes=list(mask["shapes"]))
-            # a range after the first shape limits the mask; it is not another stroke
-            if len(mask["shapes"]) > 1 and mask["shapes"][-1].get("type") in RANGE_KINDS:
-                a.refine = dict(mask["shapes"].pop())
-            a.shape = dict(mask["shapes"][0])
-            a.shape.pop("op", None)             # per stroke, in cfg
-            if a.shape.get("type") == "brush":
-                brushes = [sh for sh in mask["shapes"] if sh.get("type") == "brush"]
-                a.shape["cfg"] = [{"size": sh.get("size", 0.05), "hardness": sh.get("hardness", 0.5),
-                                   "op": sh.get("op", "add")} for sh in brushes]
-                a.shape["size"], a.shape["hardness"] = a.shape["cfg"][-1]["size"], a.shape["cfg"][-1]["hardness"]
-            gone = [sh for sh in mask["shapes"][1:] if sh.get("type") == "brush" and sh.get("op") == "subtract"]
-            if a.shape.get("type") in ERASABLE and gone:
-                brush = default_shape("brush")
-                for sh in gone:
-                    begin_stroke(brush)
-                    brush["points"] += [list(p) for p in sh["points"]]
-                    brush["cfg"][-1].update(size=sh.get("size", 0.05), hardness=sh.get("hardness", 0.5))
-                last = brush["cfg"][-1]
-                brush["size"], brush["hardness"] = last["size"], last["hardness"]
-                del brush["px"]        # the on-screen size follows from `size` when it is painted again
-                a.erase = brush
-            if a.shape.get("type") == "brush" and len(mask["shapes"]) > 1:
-                # one brush shape per stroke in the engine; one shape with breaks here
-                pts, breaks = [], []
-                for sh in mask["shapes"]:
-                    if sh.get("type") != "brush":
-                        continue
-                    if pts:
-                        breaks.append(len(pts))
-                    pts += [list(p) for p in sh["points"]]
-                a.shape["points"], a.shape["breaks"] = pts, breaks
+            a.shape, a.parts, a.erase, a.refine = read_shapes(mask["shapes"])
             a.opacity = float(mask.get("opacity", 100))
             a.feather = float(mask.get("feather", 0) or 0)
             a.strengthen = bool(mask.get("strengthen", False))
