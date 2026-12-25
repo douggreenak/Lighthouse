@@ -263,27 +263,36 @@ public sealed partial class MainWindow
         menu.Items.Add(Item(targets.All(t => t.Flagged) ? "Remove flag" : "Flag as pick", () => CullAsync(targets, new CullAction.Flag())));
         menu.Items.Add(Item(targets.All(t => t.Rejected) ? "Remove reject" : "Reject", () => CullAsync(targets, new CullAction.Reject())));
         menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item("Copy settings", CopySettingsAsync));
+        menu.Items.Add(Item("Paste settings", () => PasteSettingsAsync()));
+        menu.Items.Add(Item("Apply a preset…", () => ApplyPresetToAsync(targets)));
+        menu.Items.Add(Item("Reset edits", ResetEditsAsync));
+        menu.Items.Add(new MenuFlyoutSeparator());
         var turn = new MenuFlyoutSubItem { Text = "Rotate and flip" };
         foreach (var (text, op) in new[] { ("Rotate left", "rotate_left"), ("Rotate right", "rotate_right"), ("Flip horizontally", "flip_horizontal"), ("Flip vertically", "flip_vertical") })
             turn.Items.Add(Item(text, () => TransformAsync(op, targets)));
         menu.Items.Add(turn);
-        menu.Items.Add(Item("Title, caption and keywords…", () => EditInfoAsync(targets)));
-        menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
         var stacks = new MenuFlyoutSubItem { Text = "Stacks" };
         stacks.Items.Add(Item("Stack the selected photos", () => StackAsync("stack", targets)));
         stacks.Items.Add(Item("Unstack", () => StackAsync("unstack", targets)));
         stacks.Items.Add(Item("Stack bursts (shots 2 seconds apart)", () => StackAsync("bursts", targets)));
         menu.Items.Add(stacks);
-        menu.Items.Add(Item("Edit in another app…", () => EditInAnotherAppAsync(targets.FirstOrDefault())));
-        menu.Items.Add(Item("Rename files…", () => RenameFilesAsync(targets)));
-        menu.Items.Add(Item("Change capture time…", () => ChangeCaptureTimeAsync(targets)));
-        menu.Items.Add(Item("Copy settings", CopySettingsAsync));
-        menu.Items.Add(Item("Paste settings", () => PasteSettingsAsync()));
-        menu.Items.Add(Item("Reset edits", ResetEditsAsync));
+        var collections = new MenuFlyoutSubItem { Text = "Collections" };
+        collections.Items.Add(Item("Add to collection…", AskCollectionAsync));
+        collections.Items.Add(Item("Add to Quick Collection (B)", () => CollectAsync(QuickCollection)));
+        if (_tag is { } tag && tag.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+            collections.Items.Add(Item("Remove from this collection", () => CollectAsync(tag, true)));
+        menu.Items.Add(collections);
+        menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
+        menu.Items.Add(Item("Title, caption and keywords…", () => EditInfoAsync(targets)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item("Export…", () => ExportAsync(targets)));
+        menu.Items.Add(Item("Edit in another app…", () => EditInAnotherAppAsync(targets.FirstOrDefault())));
         menu.Items.Add(Item("Show in Explorer", () => { ShowInExplorer(targets); return Task.CompletedTask; }));
-        menu.Items.Add(Item("Copy file path", () =>
+        var files = new MenuFlyoutSubItem { Text = "Files" };
+        files.Items.Add(Item("Rename files…", () => RenameFilesAsync(targets)));
+        files.Items.Add(Item("Change capture time…", () => ChangeCaptureTimeAsync(targets)));
+        files.Items.Add(Item("Copy file path", () =>
         {
             var text = new DataPackage();
             text.SetText(string.Join("\r\n", targets.Select(t => t.Path)));
@@ -291,11 +300,8 @@ public sealed partial class MainWindow
             ShowToast(targets.Count == 1 ? "File path copied." : $"{targets.Count} file paths copied.", InfoBarSeverity.Success);
             return Task.CompletedTask;
         }));
+        menu.Items.Add(files);
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Item("Add to collection…", AskCollectionAsync));
-        menu.Items.Add(Item("Add to Quick Collection (B)", () => CollectAsync(QuickCollection)));
-        if (_tag is { } tag && tag.StartsWith(CollectionPrefix, StringComparison.Ordinal))
-            menu.Items.Add(Item("Remove from this collection", () => CollectAsync(tag, true)));
         menu.Items.Add(Item("Remove or move to the Recycle Bin…", RemoveSelectedAsync));
         menu.ShowAt((FrameworkElement)e.OriginalSource, e.GetPosition((FrameworkElement)e.OriginalSource));
         e.Handled = true;

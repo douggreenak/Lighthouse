@@ -413,6 +413,10 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 menu.append(label, "win." + action)
             return menu
 
+        for name, action in (("mark", action_for), ("label-photos", lambda color: ("label", color))):
+            act = Gio.SimpleAction.new(name, GLib.VariantType.new("s"))
+            act.connect("activate", lambda _a, v, action=action: self.cull(self.picked_photos(), action(v.get_string())))
+            self.add_action(act)
         only = Gio.Menu()
         for sec in SECTIONS:
             only.append(sec.title, "win.paste-%s" % sec.id)
@@ -425,6 +429,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                               ("Sync settings to the selection (Ctrl+Shift+S)", "sync-settings"),
                               ("Match exposure across the selection", "match-exposure"),
                               ("Auto sync the selected photos", "auto-sync"),
+                              ("Apply a preset…", "apply-preset"),
                               ("Apply a Lightroom preset…", "lr-preset"), ("Reset edits", "reset-edits")):
             settings.append(label, "win." + action)
         marking = group(("Compare side by side", "survey"), ("Title, caption and keywords… (Ctrl+K)", "info"),
@@ -1758,6 +1763,39 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             self.cull([photo], ("flag",))
 
+    def _photo_menu(self, picked):
+        """What can be done with the picked photos, in groups, what is done to the files themselves in one place."""
+        def group(*items):
+            menu = Gio.Menu()
+            for label, action in items:
+                if isinstance(action, str):
+                    menu.append(label, "win." + action)
+                else:
+                    menu.append_submenu(label, action)
+            return menu
+
+        stars = group(*[("\u2605" * n or "No stars", "mark::%d" % n) for n in range(6)])
+        colors = group(*[(name.capitalize(), "label-photos::" + name) for name in COLORS])
+        collections = group(("Add to collection\u2026", "add-to-collection"), ("Add to Quick Collection (B)", "quick-collection"))
+        if (getattr(self, "_tag", None) or "").startswith(albums.PREFIX):
+            collections.append("Remove from this collection", "win.remove-from-collection")
+        files = group(("Rename files…", "rename-photos"), ("Move to another folder…", "move-photos"),
+                      ("Change capture time…", "capture-time"), ("Copy file path", "copy-path"))
+        menu = Gio.Menu()
+        for part in (group(("Open", "open-selected")),
+                     group(("Rating", stars), ("Color label", colors),
+                           ("Remove flag" if all(p.flagged for p in picked) else "Flag as pick", "mark::p"),
+                           ("Remove reject" if all(p.rejected for p in picked) else "Reject", "mark::x")),
+                     group(("Copy settings", "copy-settings"), ("Paste settings", "paste-settings"),
+                           ("Apply a preset…", "apply-preset"), ("Reset edits", "reset-edits")),
+                     group(("Rotate and flip", more.transform_menu()), ("Stacks", stack_menu()), ("Collections", collections),
+                           ("Make virtual copy", "virtual-copy"), ("Title, caption and keywords…", "info")),
+                     group(("Export…", "export-selected"), ("Edit in another app…", "edit-external"),
+                           ("Show in folder", "show-in-folder"), ("Files", files)),
+                     group(("Remove or move to trash\u2026", "remove-photos"))):
+            menu.append_section(None, part)
+        return menu
+
     def _on_right_click(self, gesture, _n, x, y):
         """The photo menu, where the pointer is, for the photo under it: a photo outside the selection becomes the selection."""
         pos, photo = self._photo_at(x, y)
@@ -1767,37 +1805,24 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         picked = self.picked_photos()
         if not picked:
             return
-        menu = Gio.Menu()
-        menu.append("Open", "win.open-selected")
-        menu.append_submenu("Rotate and flip", more.transform_menu())
-        menu.append("Title, caption and keywords…", "win.info")
-        menu.append("Make virtual copy", "win.virtual-copy")
-        menu.append_submenu("Stacks", stack_menu())
-        menu.append("Edit in another app…", "win.edit-external")
-        menu.append("Rename files…", "win.rename-photos")
-        menu.append("Move to another folder…", "win.move-photos")
-        menu.append("Change capture time…", "win.capture-time")
-        menu.append("Copy settings", "win.copy-settings")
-        menu.append("Paste settings", "win.paste-settings")
-        menu.append("Reset edits", "win.reset-edits")
-        menu.append("Export…", "win.export-selected")
-        menu.append("Show in folder", "win.show-in-folder")
-        menu.append("Copy file path", "win.copy-path")
-        menu.append("Add to collection\u2026", "win.add-to-collection")
-        menu.append("Add to Quick Collection (B)", "win.quick-collection")
-        if (getattr(self, "_tag", None) or "").startswith(albums.PREFIX):
-            menu.append("Remove from this collection", "win.remove-from-collection")
-        menu.append("Remove or move to trash\u2026", "win.remove-photos")
-        pop = Gtk.PopoverMenu(menu_model=menu, has_arrow=False)
-        # parented to the scrolled window, whose origin does not move: the grid's own can sit scrolled off
-        got = self.grid.translate_coordinates(self.scroll, x, y)
+        pop = Gtk.PopoverMenu(menu_model=self._photo_menu(picked), has_arrow=False)
+        # not parented to the grid, whose origin can sit scrolled off, nor to the scrolled window, which takes the arrow keys
+        got = self.grid.translate_coordinates(self.toasts, x, y)
         sx, sy = got if got else (x, y)
-        pop.set_parent(self.scroll)
-        pop.set_halign(Gtk.Align.START)
+        pop.set_parent(self.toasts)
         rect = Gdk.Rectangle()          # the positional constructor leaves every field at zero
         rect.x, rect.y, rect.width, rect.height = int(sx), int(sy), 1, 1
         pop.set_pointing_to(rect)
-        pop.connect("closed", lambda p: GLib.idle_add(p.unparent))     # else every click leaves one behind
+        # beside the pointer it can slide up where there is no room below; under it, it would be cut short
+        pop.set_position(Gtk.PositionType.RIGHT)
+        pop.set_valign(Gtk.Align.START)
+
+        def closed(p):
+            if self.editor is None and self.get_visible_dialog() is None:
+                self.grid.grab_focus()              # else it goes to the first button of the window
+            GLib.idle_add(p.unparent)               # else every click leaves one behind
+        pop.connect("closed", closed)
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)              # else the photo takes the keyboard from the menu
         pop.popup()
 
     def show_in_folder(self):

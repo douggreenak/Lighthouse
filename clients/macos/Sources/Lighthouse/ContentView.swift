@@ -363,21 +363,6 @@ struct ContentView: View {
     @ViewBuilder private func photoMenu(_ photo: Photo) -> some View {
         let t = targets(for: photo)
         Button("Open") { library.opened = photo }
-        Button("Title, Caption and Keywords…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askInfo() }
-        Button("Make Virtual Copy") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.makeVirtualCopy() } }
-        Menu("Stacks") {
-            ForEach([("stack", "Stack the Selected Photos"), ("unstack", "Unstack"), ("bursts", "Stack Bursts (Shots 2 Seconds Apart)")], id: \.0) { how, title in
-                Button(title) { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.stack(how) } }
-            }
-        }
-        Button("Edit in Another App…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.editInAnotherApp() } }
-        Button("Rename Files…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; library.askRename() }
-        Button("Change Capture Time…") { if !library.selection.contains(photo.id) { library.selection = [photo.id] }; Task { await library.askCaptureTime() } }
-        Menu("Rotate and Flip") {
-            ForEach(LibraryModel.transforms, id: \.op) { tr in
-                Button(tr.title) { Task { await library.transform(tr.op, t) } }
-            }
-        }
         Divider()
         Menu("Rating") {
             ForEach(0...5, id: \.self) { n in
@@ -395,17 +380,46 @@ struct ContentView: View {
         Button("Copy Settings") { Task { await library.copySettings(from: photo) } }
         Button("Paste Settings") { Task { await library.pasteSettings(to: t) } }.disabled(library.clipboard == nil)
         Button("Apply Preset…") { presetRequest = PresetRequest(photos: t) }
-        Button("Reset Edits", role: .destructive) { Task { await library.resetEdits(of: t) } }
+        Button("Reset Edits") { Task { await library.resetEdits(of: t) } }
+        Divider()
+        organizeMenu(photo, t)
         Divider()
         Button("Export…") { exportRequest = ExportRequest(photos: t) }
+        Button("Edit in Another App…") { pick(photo); Task { await library.editInAnotherApp() } }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(t.map(\.url)) }
-        Divider()
-        Button("Add to Collection…") { Task { await library.askCollection(for: t) } }
-        Button("Add to Quick Collection") { Task { await library.collect(t, LibraryModel.quickCollection) } }
-        if let tag = library.selectedTag, tag.hasPrefix(LibraryModel.collectionPrefix) {
-            Button("Remove from This Collection") { Task { await library.collect(t, tag, remove: true) } }
+        Menu("Files") {
+            Button("Rename Files…") { pick(photo); library.askRename() }
+            Button("Change Capture Time…") { pick(photo); Task { await library.askCaptureTime() } }
         }
+        Divider()
         Button("Remove or Move to Trash…", role: .destructive) { Task { await library.removePhotos(t) } }
+    }
+
+    /// A command that goes by the selection: a photo outside it becomes the selection.
+    private func pick(_ photo: Photo) {
+        if !library.selection.contains(photo.id) { library.selection = [photo.id] }
+    }
+
+    @ViewBuilder private func organizeMenu(_ photo: Photo, _ t: [Photo]) -> some View {
+        Menu("Rotate and Flip") {
+            ForEach(LibraryModel.transforms, id: \.op) { tr in
+                Button(tr.title) { Task { await library.transform(tr.op, t) } }
+            }
+        }
+        Menu("Stacks") {
+            ForEach([("stack", "Stack the Selected Photos"), ("unstack", "Unstack"), ("bursts", "Stack Bursts (Shots 2 Seconds Apart)")], id: \.0) { how, title in
+                Button(title) { pick(photo); Task { await library.stack(how) } }
+            }
+        }
+        Menu("Collections") {
+            Button("Add to Collection…") { Task { await library.askCollection(for: t) } }
+            Button("Add to Quick Collection") { Task { await library.collect(t, LibraryModel.quickCollection) } }
+            if let tag = library.selectedTag, tag.hasPrefix(LibraryModel.collectionPrefix) {
+                Button("Remove from This Collection") { Task { await library.collect(t, tag, remove: true) } }
+            }
+        }
+        Button("Make Virtual Copy") { pick(photo); Task { await library.makeVirtualCopy() } }
+        Button("Title, Caption and Keywords…") { pick(photo); library.askInfo() }
     }
 
     @ViewBuilder private var toast: some View {

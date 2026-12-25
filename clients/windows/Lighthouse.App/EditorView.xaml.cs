@@ -1447,25 +1447,32 @@ public sealed partial class EditorView : UserControl
         _presets = null;        // read again the next time the list is opened
     }
 
-    private void FillPresets()
+    private void FillPresets() => FillPresetList(PresetList, _presets ?? [], PresetSearch.Text, async preset =>
     {
-        PresetList.Children.Clear();
-        var found = Preset.Sections(_presets ?? [], PresetSearch.Text);
+        PresetsButton.Flyout.Hide();
+        await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; });
+    });
+
+    /// <summary>A button for each preset that matches, as the editor and the library's "Apply a preset" window list them.</summary>
+    internal static void FillPresetList(StackPanel list, List<Preset> presets, string query, Action<Preset> pick)
+    {
+        list.Children.Clear();
+        var found = Preset.Sections(presets, query);
         if (found.Count == 0)
-            PresetList.Children.Add(new TextBlock { Text = "No presets", Margin = new Thickness(0, 12, 0, 0),
+            list.Children.Add(new TextBlock { Text = "No presets", Margin = new Thickness(0, 12, 0, 0),
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
         StackPanel? cameras = null;
         foreach (var (group, items) in found)
         {
-            var (heading, into) = (group, PresetList);
+            var (heading, into) = (group, list);
             if (Preset.IsCamera(group))
             {
                 if (cameras is null)        // folded, unless something was searched for
                 {
                     cameras = new StackPanel();
-                    PresetList.Children.Add(new Expander
+                    list.Children.Add(new Expander
                     {
-                        Header = "Camera styles", Content = cameras, IsExpanded = PresetSearch.Text.Trim().Length > 0, Margin = new Thickness(0, 12, 0, 0),
+                        Header = "Camera styles", Content = cameras, IsExpanded = query.Trim().Length > 0, Margin = new Thickness(0, 12, 0, 0),
                         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     });
                 }
@@ -1482,7 +1489,7 @@ public sealed partial class EditorView : UserControl
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
                 };
-                b.Click += async (_, _) => { PresetsButton.Flyout.Hide(); await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; }); };
+                b.Click += (_, _) => pick(preset);
                 into.Children.Add(b);
             }
         }

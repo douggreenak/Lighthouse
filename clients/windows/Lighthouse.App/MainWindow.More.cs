@@ -108,6 +108,48 @@ public sealed partial class MainWindow
         await CopyOntoAsync(source, targets, "Synced the settings");
     }
 
+    private async void OnApplyPreset(object sender, RoutedEventArgs e) => await ApplyPresetToAsync(Targets());
+
+    /// <summary>Ask for one of the presets and put it on every photo given.</summary>
+    private async Task ApplyPresetToAsync(IReadOnlyList<PhotoItem> photos)
+    {
+        if (_engine is null) return;
+        if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        var s = photos.Count == 1 ? "" : "s";
+        try
+        {
+            var listed = await _engine.CallAsync("list_styles", new JsonObject { ["limit"] = 2000 });
+            var presets = Preset.ParseList(listed.IsError ? null : listed.Json?["styles"]);
+            var list = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
+            var search = new TextBox { PlaceholderText = "Search presets" };
+            var body = new StackPanel { Spacing = 8, Width = 400 };
+            body.Children.Add(search);
+            body.Children.Add(new ScrollViewer { Content = list, Height = 400 });
+            var dialog = new ContentDialog { Title = $"Apply a preset to {photos.Count} photo{s}", Content = body, CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot };
+            Preset? chosen = null;
+            void Fill() => EditorView.FillPresetList(list, presets, search.Text, p => { chosen = p; dialog.Hide(); });
+            search.TextChanged += (_, _) => Fill();
+            Fill();
+            await dialog.ShowInTurnAsync();
+            if (chosen is not { } preset) return;
+            if (_editor is not null) await _editor.SaveNowAsync();
+            BusyBegin();
+            try
+            {
+                var kept = await KeepEditsAsync(photos);
+                var r = await _engine.CallAsync("apply_style", new JsonObject
+                {
+                    ["name"] = preset.Name, ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()),
+                });
+                AfterEdit(photos);
+                if (r.IsError) ShowToast($"Could not apply {preset.Title}: {r.Text}", InfoBarSeverity.Error);
+                else ToastUndo($"Applied {preset.Title} to {photos.Count} photo{s}.", kept);
+            }
+            finally { BusyEnd(); }
+        }
+        catch (EngineException e) { ShowToast("Could not apply the preset: " + e.Message, InfoBarSeverity.Error); }
+    }
+
     /// <summary>Make the selected photos as bright as the open (or first selected) one, going by how each was shot.</summary>
     private async void OnMatchExposure(object sender, RoutedEventArgs e)
     {

@@ -10,6 +10,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import prefs  # noqa: E402
 from . import info as info_dialog  # noqa: E402
+from . import preset_list  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .export import export_arguments  # noqa: E402
 from .settings import stack_from_history  # noqa: E402
@@ -37,7 +38,8 @@ class MoreActions:
             act.connect("activate", lambda _a, _p, op=op: self.transform(op))
             self.add_action(act)
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
-                              ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure), ("lights-out", self.lights_out),
+                              ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure),
+                              ("apply-preset", self.apply_preset), ("lights-out", self.lights_out),
                               ("virtual-copy", self.make_virtual_copy), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
@@ -207,6 +209,33 @@ class MoreActions:
         if self.editor is not None:
             self.editor.save_now()
         self._copy_from(source, targets, "Synced the settings")
+
+    def apply_preset(self):
+        """One of the presets onto every selected photo."""
+        photos = self._targets()
+        if not photos:
+            self.toast("Select photos first")
+            return
+        preset_list.choose(self, self.engine, len(photos), lambda preset: self._apply_preset_to(photos, preset))
+
+    def _apply_preset_to(self, photos, preset):
+        if self.editor is not None:
+            self.editor.save_now()
+        kept = self.keep_edits(photos)
+
+        def done(f):
+            try:
+                res = f.result()
+                failed = res.text if res.is_error else None
+            except EngineError as e:
+                failed = str(e)
+            if failed:
+                GLib.idle_add(self.toast, "Could not apply %s: %s" % (preset.title, failed))
+            else:
+                GLib.idle_add(self.toast_undo, "Applied %s to %d photo%s" % (preset.title, len(photos), "" if len(photos) == 1 else "s"), kept)
+            GLib.idle_add(self._after_edit, photos)
+
+        self.busy_for(self.engine.call("apply_style", name=preset.name, imgids=[p.imgid for p in photos])).add_done_callback(done)
 
     def match_exposure(self):
         """Make the selected photos as bright as the open (or first selected) one, going by how each was shot."""

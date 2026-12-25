@@ -25,6 +25,14 @@ def pump(ms):
         GLib.MainContext.default().iteration(False)
 
 
+def walk(w):
+    yield w
+    c = w.get_first_child()
+    while c:
+        yield from walk(c)
+        c = c.get_next_sibling()
+
+
 def edits(photo):
     return [(m["operation"], str(sorted(m.items()))) for m in eng.call("get_history", imgid=photo.imgid).result(60).json
             if m.get("enabled", True)]
@@ -73,6 +81,32 @@ class App(Adw.Application):
             w.clipboard = stack_for(dict(neutral_values(), **{"exposure.exposure": 2.0}), set())
             w.paste_settings()
             undone("paste")
+            # a preset onto all of them, picked in the window that asks which
+            assert not eng.call("save_style", name="Mine", imgid=a.imgid).result(60).is_error
+            w.apply_preset()
+            pump(1000)
+            dlg = w.get_visible_dialog()
+            assert dlg.get_title() == "Apply a preset to 3 photos", dlg.get_title()
+            next(x for x in walk(dlg) if isinstance(x, Gtk.Button) and x.get_label() == "Mine").emit("clicked")
+            undone("preset")
+            # the photo menu: every entry does something, and the ones for marks do what they say
+            def entries(menu):
+                for i in range(menu.get_n_items()):
+                    for link in ("section", "submenu"):
+                        sub = menu.get_item_link(i, link)
+                        if sub is not None:
+                            yield from entries(sub)
+                    act = menu.get_item_attribute_value(i, "action", None)
+                    if act is not None:
+                        target = menu.get_item_attribute_value(i, "target", None)
+                        yield menu.get_item_attribute_value(i, "label", None).get_string(), act.get_string(), target
+            found = {label: (act, target) for label, act, target in entries(w._photo_menu([a, b, c]))}
+            missing = [act for act, _t in found.values() if w.lookup_action(act.split(".", 1)[1]) is None]
+            assert not missing, missing
+            for label in ("\u2605" * 3, "Green", "Flag as pick"):
+                act, target = found[label]
+                w.lookup_action(act.split(".", 1)[1]).activate(target)
+            assert all(p.rating == 3 and p.labels == ["green"] and p.flagged for p in (a, b, c)), (a.rating, a.labels, a.flagged)
             print("undo edits ok")
         except BaseException:
             import traceback

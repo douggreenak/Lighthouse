@@ -43,7 +43,8 @@ from . import spots as spots_mod  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .preview_store import PreviewStore  # noqa: E402
 from .histogram import compute as compute_histogram  # noqa: E402
-from .presets import is_camera, parse_list, revert_call, sections as preset_sections  # noqa: E402
+from . import preset_list  # noqa: E402
+from .presets import revert_call  # noqa: E402
 
 _STORE = []
 
@@ -1002,41 +1003,13 @@ class EditorPage(Gtk.Box):
             self._fill_presets()
             return
 
-        def done(fut):
-            try:
-                styles = fut.result().json.get("styles", [])
-            except (EngineError, ValueError, AttributeError):
-                styles = []
-            self._presets = parse_list(styles)
-            GLib.idle_add(self._fill_presets)
-        self.engine.call("list_styles", limit=2000).add_done_callback(done)
+        def got(presets):
+            self._presets = presets
+            self._fill_presets()
+        preset_list.fetch(self.engine, got)
 
     def _fill_presets(self):
-        child = self.preset_box.get_first_child()
-        while child:
-            self.preset_box.remove(child)
-            child = self.preset_box.get_first_child()
-        found = preset_sections(self._presets or [], self.preset_search.get_text())
-        if not found:
-            self.preset_box.append(Gtk.Label(label="No presets", css_classes=["dim-label"],
-                                             margin_top=12))
-        cameras = None
-        for heading, items in found:
-            into = self.preset_box
-            if is_camera(heading):
-                if cameras is None:         # folded, unless something was searched for
-                    cameras = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-                    self.preset_box.append(Gtk.Expander(label="Camera styles", child=cameras, margin_top=12,
-                                                        expanded=bool(self.preset_search.get_text().strip())))
-                into, heading = cameras, heading.split(" / ", 1)[-1]
-            into.append(Gtk.Label(label=heading, xalign=0, css_classes=["heading"], wrap=True,
-                                  margin_top=8, margin_start=4))
-            for p in items:
-                b = Gtk.Button(label=p.title, css_classes=["flat"])
-                b.get_child().set_xalign(0)
-                b.connect("clicked", lambda _b, p=p: self._apply_preset(p))
-                into.append(b)
-        return GLib.SOURCE_REMOVE
+        preset_list.fill(self.preset_box, self._presets or [], self.preset_search.get_text(), self._apply_preset)
 
     def _flush_commit(self):
         if self._commit_id:

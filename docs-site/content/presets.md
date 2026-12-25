@@ -8,6 +8,10 @@
 
 Lightroom presets (`.xmp`, `.lrtemplate`) can be applied from the Photo menu, under *Edit settings*.
 
+## Many photos at once
+
+Select the photos in the grid, right-click one and choose **Apply a preset…**. It is in the Photo menu too, under Edit settings.
+
 ## Copy and paste
 
 Copy the settings of one photo and paste them on others: Photo menu, or `Ctrl+Shift+C` and `Ctrl+Shift+V`.
