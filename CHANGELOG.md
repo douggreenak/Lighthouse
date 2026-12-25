@@ -2,7 +2,7 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
-## Unreleased
+## 1.0.82
 
 - The editor's tools have names. Crop, Heal, Masks, Curve, Color and Grading are in a row under the histogram, with Auto,
   B&W and Presets below them and the eyedropper beside White balance; a dot shows which tools the photo was edited with.
