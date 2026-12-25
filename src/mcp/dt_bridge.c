@@ -1262,9 +1262,8 @@ static void _pristine_release(dt_mcp_pristine_t *pr)
 
 
 // remove the drawn mask a module already carries, so a replayed stack does not pile shapes up
-static void _clear_module_mask(dt_develop_t *dev, dt_iop_module_t *mod)
+static void _clear_mask_group(dt_develop_t *dev, const dt_mask_id_t gid)
 {
-  const dt_mask_id_t gid = dt_develop_blend_mask_group_id(mod, mod->blend_params);
   dt_masks_form_t *grp = dt_is_valid_maskid(gid) ? dt_masks_get_from_id(dev, gid) : NULL;
   if(!grp) return;
   for(GList *p = grp->points; p; p = g_list_next(p))
@@ -1280,6 +1279,11 @@ static void _clear_module_mask(dt_develop_t *dev, dt_iop_module_t *mod)
   }
   dev->forms = g_list_remove(dev->forms, grp);
   dt_masks_free_form(grp);
+}
+
+static void _clear_module_mask(dt_develop_t *dev, dt_iop_module_t *mod)
+{
+  _clear_mask_group(dev, dt_develop_blend_mask_group_id(mod, mod->blend_params));
 }
 
 static double _num(JsonObject *o, const char *k, double def)
@@ -1964,6 +1968,9 @@ static gboolean _apply_spots(dt_develop_t *dev, dt_iop_module_t *mod, JsonArray 
   _rt_form_t *rt = (_rt_form_t *)mod->params;
   memset(rt, 0, _RT_FORMS * sizeof(_rt_form_t));
   _clear_module_mask(dev, mod);
+  // the spots are the module's own list of shapes, apart from its blend mask: without this each save kept the old ones
+  _clear_mask_group(dev, mod->blend_params->mask_id);
+  mod->blend_params->mask_id = NO_MASKID;
   dt_masks_module_group_create(dev, mod);
   const gboolean conv = _frame_for(dev);   // spots arrive in the picture's frame, see _frame_t
   for(guint i = 0; i < n; i++)
@@ -2336,7 +2343,245 @@ static cairo_surface_t *_render_to_surface(dt_imgid_t imgid, int w, int h,
   return surf;
 }
 
-static void _history_key(const dt_imgid_t imgid, char *out, const size_t n);
+// ---------------------------------------------------------------------------
+// a history without repeats
+//
+// a client saves its whole stack, so every save wrote each module again, and a mask again with new shape ids; and each
+// step keeps a copy of every shape there is. A photo with a few masks grew by thousands of rows in some minutes, all
+// read back for each preview. So a step that changes nothing is left out, and a step keeps the shapes in use only
+// ---------------------------------------------------------------------------
+
+static dt_masks_form_t *_form_in(GList *forms, const dt_mask_id_t id)
+{
+  for(GList *l = forms; l; l = g_list_next(l))
+    if(((dt_masks_form_t *)l->data)->formid == id) return l->data;
+  return NULL;
+}
+
+// whether shape `b` is drawn exactly like shape `a`, ids and names aside. `ids` gets b's id -> a's id for all of it
+static gboolean _same_shape(GList *a_forms, const dt_mask_id_t a_id, GList *b_forms, const dt_mask_id_t b_id,
+                            GHashTable *ids, const int depth)
+{
+  const dt_masks_form_t *a = _form_in(a_forms, a_id), *b = _form_in(b_forms, b_id);
+  if(!a || !b || depth > DT_MASKS_NESTING_MAX || a->type != b->type || a->version != b->version
+     || a->functions != b->functions || memcmp(a->source, b->source, sizeof(a->source))
+     || g_list_length(a->points) != g_list_length(b->points))
+    return FALSE;
+  const gboolean group = (a->type & DT_MASKS_GROUP) != 0;
+  if(!group && !a->functions) return FALSE;
+  for(GList *p = a->points, *q = b->points; p && q; p = g_list_next(p), q = g_list_next(q))
+  {
+    if(!group)
+    {
+      if(memcmp(p->data, q->data, a->functions->point_struct_size)) return FALSE;
+      continue;
+    }
+    dt_masks_point_group_t x = *(dt_masks_point_group_t *)p->data, y = *(dt_masks_point_group_t *)q->data;
+    if(!dt_masks_point_is_marker(&x) && !dt_masks_point_is_marker(&y)
+       && !_same_shape(a_forms, x.formid, b_forms, y.formid, ids, depth + 1))
+      return FALSE;
+    x.formid = y.formid = x.parentid = y.parentid = 0;
+    if(memcmp(&x, &y, sizeof(x))) return FALSE;
+  }
+  g_hash_table_insert(ids, GINT_TO_POINTER(b_id), GINT_TO_POINTER(a_id));
+  return TRUE;
+}
+
+static dt_mask_id_t _new_id(GHashTable *ids, const dt_mask_id_t id)
+{
+  gpointer to = NULL;
+  return g_hash_table_lookup_extended(ids, GINT_TO_POINTER(id), NULL, &to) ? GPOINTER_TO_INT(to) : id;
+}
+
+// a retouch step names its shapes in its parameters too
+static gboolean _has_spots(const dt_dev_history_item_t *h)
+{
+  return !g_strcmp0(h->op_name, "retouch") && (size_t)h->module->params_size >= _RT_FORMS * sizeof(_rt_form_t);
+}
+
+static void _renumber_step(dt_dev_history_item_t *h, GHashTable *ids)
+{
+  h->blend_params->mask_id = _new_id(ids, h->blend_params->mask_id);
+  h->blend_params->blend_mask_id = _new_id(ids, h->blend_params->blend_mask_id);
+  if(_has_spots(h))
+    for(int i = 0; i < _RT_FORMS; i++)
+    {
+      _rt_form_t *rt = (_rt_form_t *)h->params + i;
+      rt->formid = _new_id(ids, rt->formid);
+    }
+  for(GList *l = h->forms; l; l = g_list_next(l))
+  {
+    dt_masks_form_t *form = l->data;
+    form->formid = _new_id(ids, form->formid);
+    if(!(form->type & DT_MASKS_GROUP)) continue;
+    for(GList *p = form->points; p; p = g_list_next(p))
+    {
+      dt_masks_point_group_t *pt = p->data;
+      pt->formid = _new_id(ids, pt->formid);
+      pt->parentid = _new_id(ids, pt->parentid);
+    }
+  }
+}
+
+// whether step `b` leaves its module as step `a` did. `ids` gets b's shape ids -> a's when it does
+static gboolean _same_step(const dt_dev_history_item_t *a, GList *a_forms, const dt_dev_history_item_t *b,
+                           GList *b_forms, GHashTable *ids)
+{
+  if(a->enabled != b->enabled || a->iop_order != b->iop_order || strcmp(a->multi_name, b->multi_name)
+     || a->multi_name_hand_edited != b->multi_name_hand_edited)
+    return FALSE;
+  dt_develop_blend_params_t x = *a->blend_params, y = *b->blend_params;
+  const dt_mask_id_t a_id[2] = { x.mask_id, x.blend_mask_id }, b_id[2] = { y.mask_id, y.blend_mask_id };
+  x.mask_id = y.mask_id = x.blend_mask_id = y.blend_mask_id = 0;
+  if(memcmp(&x, &y, sizeof(x))) return FALSE;
+  for(int k = 0; k < 2; k++)
+  {
+    if(dt_is_valid_maskid(a_id[k]) != dt_is_valid_maskid(b_id[k])) return FALSE;
+    if(dt_is_valid_maskid(a_id[k]) && !_same_shape(a_forms, a_id[k], b_forms, b_id[k], ids, 0)) return FALSE;
+  }
+  const int size = b->module->params_size;
+  if(!_has_spots(b)) return size == 0 || !memcmp(a->params, b->params, size);
+  uint8_t *params = g_malloc(size);
+  memcpy(params, b->params, size);
+  for(int i = 0; i < _RT_FORMS; i++)
+  {
+    _rt_form_t *rt = (_rt_form_t *)params + i;
+    rt->formid = _new_id(ids, rt->formid);
+  }
+  const gboolean same = !memcmp(a->params, params, size);
+  g_free(params);
+  return same;
+}
+
+static void _keep_shape(GList *forms, const dt_mask_id_t id, GHashTable *used, const int depth)
+{
+  if(depth > DT_MASKS_NESTING_MAX || !dt_is_valid_maskid(id) || g_hash_table_contains(used, GINT_TO_POINTER(id))) return;
+  const dt_masks_form_t *form = _form_in(forms, id);
+  if(!form) return;
+  g_hash_table_add(used, GINT_TO_POINTER(id));
+  if(!(form->type & DT_MASKS_GROUP)) return;
+  for(GList *p = form->points; p; p = g_list_next(p))
+  {
+    const dt_masks_point_group_t *pt = p->data;
+    if(!dt_masks_point_is_marker(pt)) _keep_shape(forms, pt->formid, used, depth + 1);
+  }
+}
+
+// leave out the steps from number `first` on that change nothing, and the shapes no module uses at a step. The steps
+// before `first` stay, with their numbers. Does nothing to a history made with darktable's mask manager, which keeps shapes
+// that belong to no module. Returns how many steps and shapes went
+static int _history_tidy(dt_develop_t *dev, const int first)
+{
+  const int steps = (int)g_list_length(dev->history);
+  if(dev->history_end < steps) return 0;   // the person went back to an earlier step: the later ones are kept
+  dev->history_end = steps;                // more than there are: an engine ended during a save left that behind
+  for(GList *l = dev->history; l; l = g_list_next(l))
+  {
+    const dt_dev_history_item_t *h = l->data;
+    if(!h->module || !h->params || !h->blend_params || !g_strcmp0(h->op_name, "mask_manager")) return 0;
+  }
+  GHashTable *last = g_hash_table_new(g_direct_hash, g_direct_equal);   // module -> its latest step
+  GHashTable *ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+  GList *forms = NULL;   // the shapes in force, owned by the step that brought them
+  int gone = 0, num = 0;
+  for(GList *l = dev->history; l; num++)
+  {
+    GList *next = g_list_next(l);
+    dt_dev_history_item_t *h = l->data;
+    if(num >= first)
+    {
+      _renumber_step(h, ids);
+      const dt_dev_history_item_t *before = g_hash_table_lookup(last, h->module);
+      GHashTable *step_ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+      if(before && _same_step(before, forms, h, h->forms ? h->forms : forms, step_ids))
+      {
+        GHashTableIter it;
+        gpointer from, to;
+        g_hash_table_iter_init(&it, step_ids);
+        while(g_hash_table_iter_next(&it, &from, &to))
+          if(from != to) g_hash_table_insert(ids, from, to);
+        g_hash_table_destroy(step_ids);
+        dt_dev_free_history_item(h);
+        dev->history = g_list_delete_link(dev->history, l);
+        dev->history_end--;
+        gone++;
+        l = next;
+        continue;
+      }
+      g_hash_table_destroy(step_ids);
+    }
+    g_hash_table_insert(last, h->module, h);
+    // the step just before may have been changed in place by the save: its shapes are looked at too
+    if(h->forms && num >= first - 1)
+    {
+      GHashTable *used = g_hash_table_new(g_direct_hash, g_direct_equal);
+      GHashTableIter it;
+      gpointer step;
+      g_hash_table_iter_init(&it, last);
+      while(g_hash_table_iter_next(&it, NULL, &step))
+      {
+        const dt_dev_history_item_t *of = step;
+        _keep_shape(h->forms, of->blend_params->mask_id, used, 0);
+        _keep_shape(h->forms, of->blend_params->blend_mask_id, used, 0);
+        if(_has_spots(of))
+          for(int i = 0; i < _RT_FORMS; i++) _keep_shape(h->forms, ((_rt_form_t *)of->params)[i].formid, used, 0);
+      }
+      for(GList *f = h->forms; f;)
+      {
+        GList *after = g_list_next(f);
+        dt_masks_form_t *form = f->data;
+        // taken out of the set once seen: a second shape of that id is a copy that was renumbered
+        if(!g_hash_table_remove(used, GINT_TO_POINTER(form->formid)) && h->forms->next)
+        {
+          h->forms = g_list_delete_link(h->forms, f);
+          dt_masks_free_form(form);
+          gone++;
+        }
+        f = after;
+      }
+      g_hash_table_destroy(used);
+    }
+    if(h->forms) forms = h->forms;
+    l = next;
+  }
+  g_hash_table_destroy(last);
+  g_hash_table_destroy(ids);
+  return gone;
+}
+
+// photos edited before saves left out what did not change: put their history right once, when it is first read
+#define _BLOATED_ROWS 1500
+static void _history_repair(const dt_imgid_t imgid)
+{
+  if(_read_only) return;
+  sqlite3_stmt *st = NULL;
+  int rows = 0;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT COUNT(*) FROM main.masks_history WHERE imgid = ?1", -1,
+                        &st, NULL) != SQLITE_OK) return;
+  sqlite3_bind_int(st, 1, imgid);
+  if(sqlite3_step(st) == SQLITE_ROW) rows = sqlite3_column_int(st, 0);
+  sqlite3_finalize(st);
+  if(rows < _BLOATED_ROWS) return;
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, imgid);
+  // a row that could not be read is not in dev: writing would lose it
+  int saved = -1;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT COUNT(*) FROM main.history WHERE imgid = ?1", -1, &st,
+                        NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW) saved = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+  }
+  if(saved == (int)g_list_length(dev.history) && _history_tidy(&dev, 0) > 0)
+  {
+    dt_database_start_transaction(darktable.db);
+    dt_dev_write_history_ext(&dev, imgid);
+    dt_database_release_transaction(darktable.db);
+  }
+  dt_dev_cleanup(&dev);
+}
 
 static void _history_key(const dt_imgid_t imgid, char *out, const size_t n);
 static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *stack, const int history_end);
@@ -2400,6 +2645,8 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
       }
     }
 
+    const int first_new = dev.history_end;
+
     // entries without a mask first: a mask is converted with the crop, rotation and straightening in place
     for(guint pass = 0; pass < 2; pass++)
       for(guint i = (_frame_close(), 0); i < n_stack; i++)
@@ -2418,7 +2665,10 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
       }
     _frame_close();
 
+    _history_tidy(&dev, first_new);
+    dt_database_start_transaction(darktable.db);
     dt_dev_write_history_ext(&dev, work);
+    dt_database_release_transaction(darktable.db);
     dt_dev_cleanup(&dev);
 
     // direct rather than dt_image_synch_xmp(), whose queue is drained by a
@@ -3175,6 +3425,105 @@ static gboolean _live_build(const dt_imgid_t src, const dt_imgid_t dup, const ch
   return TRUE;
 }
 
+// a shape gets a new id each time a stack is applied, and the ids are part of what the pipe compares: with a mask in the
+// stack every preview drew everything from that mask on again. So a mask of the live pipe has ids made of its module and
+// the shape's place in it. The shape itself is compared too, so one that was changed is drawn anew
+#define _LIVE_ID_BASE 0x10000000   // far below the ids shapes are created with, which start from the time
+#define _LIVE_ID_SHAPES 4096
+
+static void _live_collect(GList *forms, const dt_mask_id_t id, GArray *order, const int depth)
+{
+  if(depth > DT_MASKS_NESTING_MAX || !dt_is_valid_maskid(id)) return;
+  for(guint i = 0; i < order->len; i++)
+    if(g_array_index(order, dt_mask_id_t, i) == id) return;
+  const dt_masks_form_t *form = _form_in(forms, id);
+  if(!form) return;
+  g_array_append_val(order, id);
+  if(!(form->type & DT_MASKS_GROUP)) return;
+  for(GList *p = form->points; p; p = g_list_next(p))
+  {
+    const dt_masks_point_group_t *pt = p->data;
+    if(!dt_masks_point_is_marker(pt)) _live_collect(forms, pt->formid, order, depth + 1);
+  }
+}
+
+// `modules`: the ones the stack set. `from`: the number of the first history step it added
+static void _live_steady_ids(dt_develop_t *dev, GList *modules, const int from)
+{
+  GHashTable *ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+  GHashTable *taken = g_hash_table_new(g_direct_hash, g_direct_equal);
+  for(GList *l = modules; l; l = g_list_next(l))
+  {
+    const dt_iop_module_t *mod = l->data;
+    const int kind = g_list_index(darktable.iop, mod->so);
+    if(kind < 0 || kind > 1000 || mod->multi_priority < 0 || mod->multi_priority > 63) continue;
+    GArray *order = g_array_new(FALSE, FALSE, sizeof(dt_mask_id_t));
+    _live_collect(dev->forms, mod->blend_params->mask_id, order, 0);
+    _live_collect(dev->forms, mod->blend_params->blend_mask_id, order, 0);
+    for(guint i = 0; i < order->len && order->len <= _LIVE_ID_SHAPES; i++)
+    {
+      const dt_mask_id_t to = _LIVE_ID_BASE + (kind * 64 + mod->multi_priority) * _LIVE_ID_SHAPES + (int)i;
+      g_hash_table_insert(ids, GINT_TO_POINTER(g_array_index(order, dt_mask_id_t, i)), GINT_TO_POINTER(to));
+      g_hash_table_add(taken, GINT_TO_POINTER(to));
+    }
+    g_array_free(order, TRUE);
+  }
+  if(g_hash_table_size(ids))
+  {
+    // the shapes in force, the modules and the steps that were added all name the same ids
+    dt_dev_history_item_t now = { 0 };
+    int num = 0;
+    for(GList *l = dev->history; ; l = g_list_next(l), num++)
+    {
+      if(l && num < from) continue;
+      GList **forms = l ? &((dt_dev_history_item_t *)l->data)->forms : &dev->forms;
+      // a leftover of an earlier stack that has an id about to be given out
+      for(GList *f = *forms; f;)
+      {
+        GList *next = g_list_next(f);
+        dt_masks_form_t *form = f->data;
+        if(g_hash_table_contains(taken, GINT_TO_POINTER(form->formid))
+           && !g_hash_table_contains(ids, GINT_TO_POINTER(form->formid)))
+        {
+          *forms = g_list_delete_link(*forms, f);
+          dt_masks_free_form(form);
+        }
+        f = next;
+      }
+      if(!l) break;
+      _renumber_step(l->data, ids);
+    }
+    for(GList *l = modules; l; l = g_list_next(l))
+    {
+      dt_iop_module_t *mod = l->data;
+      now.module = mod;
+      now.params = mod->params;
+      now.blend_params = mod->blend_params;
+      g_strlcpy(now.op_name, mod->op, sizeof(now.op_name));
+      now.forms = l == modules ? dev->forms : NULL;
+      _renumber_step(&now, ids);
+    }
+  }
+  g_hash_table_destroy(ids);
+  g_hash_table_destroy(taken);
+}
+
+// the modules a stack sets
+static GList *_stack_modules(dt_develop_t *dev, JsonArray *stack)
+{
+  GList *out = NULL;
+  const guint n = stack ? json_array_get_length(stack) : 0;
+  for(guint i = 0; i < n; i++)
+  {
+    JsonObject *entry = json_node_get_object(json_array_get_element(stack, i));
+    const char *op = json_object_has_member(entry, "operation") ? json_object_get_string_member(entry, "operation") : NULL;
+    const int mp = json_object_has_member(entry, "multi_priority") ? (int)json_object_get_int_member(entry, "multi_priority") : 0;
+    dt_iop_module_t *m = op ? dt_iop_get_module_by_op_priority(dev->iop, op, mp) : NULL;
+    if(m && !g_list_find(out, m)) out = g_list_prepend(out, m);
+  }
+  return out;
+}
+
 // a preview of the live pipe at `size` px on the long edge, or NULL (then the caller takes the slow way)
 static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **err)
 {
@@ -3203,15 +3552,8 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   if((int)g_list_length(dev->iop) != _live.n_modules) return NULL;   // a module appeared: not the quick kind of stack
 
   // the modules this stack touches, and the ones the last stack touched (they are back to the saved edits now)
-  GList *now = NULL;
-  for(guint i = 0; i < n_stack; i++)
-  {
-    JsonObject *entry = json_node_get_object(json_array_get_element(stack, i));
-    const char *op = json_object_has_member(entry, "operation") ? json_object_get_string_member(entry, "operation") : NULL;
-    const int mp = json_object_has_member(entry, "multi_priority") ? (int)json_object_get_int_member(entry, "multi_priority") : 0;
-    dt_iop_module_t *m = op ? dt_iop_get_module_by_op_priority(dev->iop, op, mp) : NULL;
-    if(m && !g_list_find(now, m)) now = g_list_prepend(now, m);
-  }
+  GList *now = _stack_modules(dev, stack);
+  _live_steady_ids(dev, now, _live.base_end);
   if(_live.synched && !g_getenv("LIGHTHOUSE_FULL_SYNCH"))
   {
     GList *both = g_list_copy(now);
@@ -3350,6 +3692,9 @@ static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *st
   _frame_close();
   g_free(err);
   if(!ok || (int)g_list_length(dev->iop) != _live.n_modules) { _live_drop(); return; }
+  GList *set = _stack_modules(dev, stack);
+  _live_steady_ids(dev, set, _live.base_end);
+  g_list_free(set);
   _live.base_end = dev->history_end;
   _history_key(src, _live.key, sizeof(_live.key));
   _live.synched = FALSE;     // the saved edits are the new baseline: commit every module once from it
@@ -3518,14 +3863,33 @@ char *dt_bridge_detect_level_json(int imgid, void *stack_jsonarray, char **err)
   return g_strdup_printf("{\"found\":true,\"tilt\":%s}", deg);
 }
 
+// the first load of a photo gives it its automatic modules, and what it loads with is not yet what every later load has.
+// A preview made of a copy of such a photo was brighter or darker than the export, and a mask counted twice in the next
+static void _develop_first(const dt_imgid_t imgid)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  const gboolean fresh = img && !(img->flags & DT_IMAGE_AUTO_PRESETS_APPLIED);
+  if(img) dt_image_cache_read_release(img);
+  if(!fresh) return;
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, imgid);
+  dt_dev_cleanup(&dev);
+}
+
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                                uint8_t **png_out, size_t *png_len, char **err)
 {
+  if(!_require_image(imgid, "preview", err)) return FALSE;
+  dt_mcp_pristine_t pr;
+  _pristine_hold(imgid, &pr);
+  _develop_first(imgid);
   _preview_was_cancelled = FALSE;
   g_atomic_int_set(&_preview_abandon, 0);
   g_atomic_int_set(&_preview_job_size, MAX(size, 1));
   const gboolean ok = _preview_png(imgid, size, stack_jsonarray, jpeg, png_out, png_len, err);
   g_atomic_int_set(&_preview_job_size, 0);
+  _pristine_release(&pr);
   if(!ok && g_atomic_int_get(&_preview_abandon) && g_atomic_int_get(&_live_stopped))
   {
     g_atomic_int_set(&_live_stopped, 0);
@@ -6260,6 +6624,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
 {
   // an empty array would otherwise read as "this image has no edits"
   if(!_require_image(imgid, "get_history", err)) return NULL;
+  _history_repair((dt_imgid_t)imgid);
 
   sqlite3 *db = dt_database_get(darktable.db);
   sqlite3_stmt *st = NULL;

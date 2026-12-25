@@ -2,6 +2,17 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.80
+
+- Much faster previews for photos with masks: moving a slider no longer draws the unchanged masked parts again.
+- A photo no longer gets slower the longer it is edited. Each save repeated every mask and adjustment; one photo had
+  61,000 stored mask shapes where 400 were in use. Photos edited before are put right when they are opened.
+- The History list shows only steps that changed something.
+- Fixed: going back in the History list lost the masks of the later steps.
+- Fixed: ending the app during a save could lose the last edits of a photo.
+- Fixed: the first preview or export of a photo that had never been drawn could look slightly different from later
+  ones, and count a mask twice.
+
 ## 1.0.79
 
 - Windows: the app could close by itself when a second message wanted to open while one was already up. Messages now wait their turn, and an unexpected error no longer closes the window.
