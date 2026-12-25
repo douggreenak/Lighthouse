@@ -71,13 +71,15 @@ class LocalPanel(Gtk.Box):
         self.cards = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         def group(title, buttons):
             self.append(Gtk.Label(label=title, xalign=0, css_classes=["caption-heading", "dim-label"], margin_top=4))
-            grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+            grid = Gtk.Grid(column_spacing=6, column_homogeneous=True)
             for i, b in enumerate(buttons):
-                grid.attach(b, i % 2, i // 2, 1, 1)
+                grid.attach(b, i, 0, 1, 1)
             self.append(grid)
 
         def adder(kind, label):
-            b = Gtk.Button(label=label, tooltip_text="Add a mask: " + label.lower())
+            # one row per group: the title above already says "range"
+            short = {"gradient": "Linear", "luminance": "Luminance", "color": "Color"}.get(kind, label)
+            b = Gtk.Button(label=short, tooltip_text="Add a mask: " + label.lower(), css_classes=["mask-add"])
             b.update_property([Gtk.AccessibleProperty.LABEL], ["Add " + label.lower()])
             b.connect("clicked", lambda _b: self._add(kind))
             return b
@@ -87,7 +89,7 @@ class LocalPanel(Gtk.Box):
                     ("Subject", "subject", "Click the subject and Lighthouse outlines it (runs on this computer)"),
                     ("Sky", "sky", "Lighthouse finds the sky and outlines it (runs on this computer)"),
                     ("Background", "background", "Click the subject; the adjustment applies to everything else")):
-                b = Gtk.Button(label=label, tooltip_text=tip)
+                b = Gtk.Button(label=label, tooltip_text=tip, css_classes=["mask-add"])
                 b.update_property([Gtk.AccessibleProperty.LABEL], ["Select " + label.lower()])
                 b.connect("clicked", lambda _b, what=what: self._find(what))
                 finders.append(b)

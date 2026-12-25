@@ -105,7 +105,7 @@ public sealed partial class MainWindow
 
     private void SizeStrip()
     {
-        GridRow.Height = new GridLength(StripTileWidth * 0.75 + 66);      // the picture, its stars, the padding and the scroll bar
+        GridRow.Height = new GridLength(Math.Round(StripTileWidth * 2 / 3) + 64);      // the picture, its stars, the padding and the scroll bar
         foreach (var photo in _photos)
             if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
     }
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
     private void OnStripGripMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_gripFrom is not { } from) return;
-        StripTileWidth = Math.Clamp(from.Width + (from.Y - e.GetCurrentPoint(null).Position.Y) / 0.75, StripMin, StripMax);
+        StripTileWidth = Math.Clamp(from.Width + (from.Y - e.GetCurrentPoint(null).Position.Y) * 1.5, StripMin, StripMax);
         SizeStrip();
     }
 

@@ -410,9 +410,9 @@ class EditorPage(Gtk.Box):
 
     def _build_mask_side(self):
         """The Masking panel, which can also go back to how things were."""
-        cancel = Gtk.Button(label="Cancel", tooltip_text="Throw away the mask changes made since Masking was opened")
+        cancel = Gtk.Button(label="Cancel", tooltip_text="Throw away the mask changes made since Masks was opened")
         cancel.connect("clicked", lambda _b: self._cancel_masking())
-        return self._tool_side("Masking", self.local_panel, cancel)
+        return self._tool_side("Masks", self.local_panel, cancel)
 
     def _cancel_masking(self):
         """Back to the masks as they were when Masking was opened, undo steps taken since included."""
@@ -465,7 +465,7 @@ class EditorPage(Gtk.Box):
     def _tool_buttons(self, strip):
         """A button per tool. Its panel takes the place of the edit sliders, so nothing covers the photo."""
         self.masking = False
-        self.mask_btn = ToolButton("Masks", "Masking")
+        self.mask_btn = ToolButton("Masks", "Masks")
         self.mask_btn.connect("toggled", self._masking_toggled)
         self.tool_btns = {}               # title -> button; one is down at a time, Masks and Crop included
         for title, widget in self._tools:

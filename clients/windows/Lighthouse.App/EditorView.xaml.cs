@@ -261,7 +261,7 @@ public sealed partial class EditorView : UserControl
     {
         if (LocalAdjustment.New(ellipse, _session.Locals) is not { } a) return;
         a.Values["exposure.exposure"] = 1.5;
-        ShowTool("Masking");
+        ShowTool("Masks");
         _session.Locals.Add(a);
         ShowMask(a);
         RebuildLocals();
@@ -274,7 +274,7 @@ public sealed partial class EditorView : UserControl
         if (LocalAdjustment.New(false, _session.Locals, true) is not { } a) return;
         a.Values["exposure.exposure"] = 1.5;
         for (var i = 0; i <= 20; i++) a.Points.Add((0.15 + 0.7 * i / 20, 0.2 + 0.05 * Math.Sin(i / 3.0)));
-        ShowTool("Masking");
+        ShowTool("Masks");
         _session.Locals.Add(a);
         ShowMask(a);
         RebuildLocals();
@@ -488,7 +488,7 @@ public sealed partial class EditorView : UserControl
     private void BuildToolButtons()
     {
         CropButton.Click += OnCropClick;
-        var order = new[] { ("Heal", "Heal"), ("Masks", "Masking"), ("Curve", "Tone curve"), ("Color", "Color mixer"), ("Grading", "Color grading") };
+        var order = new[] { ("Heal", "Heal"), ("Masks", "Masks"), ("Curve", "Tone curve"), ("Color", "Color mixer"), ("Grading", "Color grading") };
         void Add(ToolButton b)
         {
             Grid.SetColumn(b, ToolStrip.ColumnDefinitions.Count);
@@ -505,7 +505,7 @@ public sealed partial class EditorView : UserControl
             Add(b);
         }
         // for screenshots: `--section curve|local|spots|hsl|grading` opens that tool
-        var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masking", "spots" => "Heal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
+        var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masks", "spots" => "Heal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
         if (start is not null && _toolButtons.Any(b => (string?)b.Tag == start)) ShowTool(start);
     }
 
@@ -516,13 +516,13 @@ public sealed partial class EditorView : UserControl
     private void ShowTool(string? title)
     {
         if (_tool != title) StopPicking();
-        if (title == "Masking" && _tool != title) _maskMark = _session.MarkExtras();
+        if (title == "Masks" && _tool != title) _maskMark = _session.MarkExtras();
         _tool = title;
         foreach (var b in _toolButtons) b.IsChecked = (string?)b.Tag == title;
         ToolScroll.Content = null;
         ToolPane.Visibility = title is null ? Visibility.Collapsed : Visibility.Visible;
         Panel.Visibility = title is null ? Visibility.Visible : Visibility.Collapsed;
-        ToolCancel.Visibility = title == "Masking" ? Visibility.Visible : Visibility.Collapsed;
+        ToolCancel.Visibility = title == "Masks" ? Visibility.Visible : Visibility.Collapsed;
         if (_spotTool is not null) _spotTool.IsChecked = title == "Heal";       // opened to place spots: ready for the first click
         if (title is not null)
         {
@@ -709,17 +709,16 @@ public sealed partial class EditorView : UserControl
         {
             inner.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
                                                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
-            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6, Margin = new Thickness(0, -6, 0, 0) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var grid = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, -6, 0, 0) };
             for (var i = 0; i < buttons.Length; i++)
             {
-                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
                 var (text, name, tip, act) = buttons[i];
-                var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch };
+                var b = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4, 5, 4, 6) };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
                 ToolTipService.SetToolTip(b, tip);
                 b.Click += async (_, _) => await act();
-                Grid.SetRow(b, i / 2); Grid.SetColumn(b, i % 2);
+                Grid.SetColumn(b, i);
                 grid.Children.Add(b);
             }
             inner.Children.Add(grid);
@@ -730,15 +729,15 @@ public sealed partial class EditorView : UserControl
             ("Sky", "Select sky", "Lighthouse finds the sky and outlines it (runs on this computer)", () => StartSubject("sky")),
             ("Background", "Select background", "Click the subject; the adjustment applies to everything else", () => StartSubject("background")));
         Group("Draw",
-            ("Linear gradient", "Add linear gradient", "Add a mask: linear gradient", Now(() => AddLocal(false))),
+            ("Linear", "Add linear gradient", "Add a mask: linear gradient", Now(() => AddLocal(false))),
             ("Radial", "Add radial", "Add a mask: radial", Now(() => AddLocal(true))),
             ("Brush", "Add brush", "Add a mask: brush", Now(() => AddLocal(false, true))));
         Group("By range",
-            ("Luminance range", "Add luminance range", "Add a mask: a range of brightness", Now(() => AddRange("luminance"))),
-            ("Color range", "Add color range", "Add a mask: a range of colors", Now(() => AddRange("color"))));
+            ("Luminance", "Add luminance range", "Add a mask: a range of brightness", Now(() => AddRange("luminance"))),
+            ("Color", "Add color range", "Add a mask: a range of colors", Now(() => AddRange("color"))));
         _localCards = new StackPanel { Spacing = 10 };
         inner.Children.Add(_localCards);
-        AddTool("Masking", inner);
+        AddTool("Masks", inner);
     }
 
     private int _localsShown;
@@ -1376,7 +1375,7 @@ public sealed partial class EditorView : UserControl
     {
         var crop = DevelopTable.Sections.SelectMany(s => s.Groups).SelectMany(g => g.Params.Where(p => g.Title == "Crop" || p.Key == "ashift.rotation"));
         CropButton.SetEdited(crop.Any(p => !p.IsNeutral(_session.Values.GetValueOrDefault(p.Key, p.Neutral))));
-        Tool("Masking")?.SetEdited(_session.Locals.Any(a => !a.Removed));
+        Tool("Masks")?.SetEdited(_session.Locals.Any(a => !a.Removed));
         Tool("Heal")?.SetEdited(_session.Spots.Spots.Count > 0);
         Tool("Tone curve")?.SetEdited(_session.Curves.Any(c => !c.IsIdentity));
     }
@@ -1982,7 +1981,7 @@ public sealed partial class EditorView : UserControl
         _session.LocalsChanged();
     }
 
-    private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
+    private LocalAdjustment? ShownMask => _tool == "Masks" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
         ? Erasing && a.Erasable ? a.Eraser() : _shownPart is { } part && a.Parts.Contains(part) ? part.Shape : a : null;
 
     /// <summary>Where the photo lies in the view: fitted into it, or scrolled and larger than it while zoomed.</summary>
@@ -2817,7 +2816,7 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Home or VirtualKey.End when focus is not Slider: e.Handled = true; _host.OpenEnd(e.Key == VirtualKey.End); break;
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Delete or VirtualKey.Back when _tool == "Heal": e.Handled = true; RemoveSpot(); break;
-            case VirtualKey.Delete or VirtualKey.Back when _tool == "Masking": e.Handled = true; RemoveSelectedMask(); break;
+            case VirtualKey.Delete or VirtualKey.Back when _tool == "Masks": e.Handled = true; RemoveSelectedMask(); break;
             case VirtualKey.Escape when StopPicking(): e.Handled = true; break;
             case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;

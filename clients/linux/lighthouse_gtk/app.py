@@ -45,6 +45,7 @@ LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
              "blue": "#3584e4", "purple": "#9141ac"}
 
 CSS = """
+.mask-add { padding-left: 4px; padding-right: 4px; }
 gridview.photo-grid > child { padding: 0; margin: 0 2px; border-radius: 12px; }
 .thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
 .thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 6px;

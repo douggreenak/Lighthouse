@@ -26,6 +26,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <Border.Resources>
+                <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
                 <Style TargetType="Button" BasedOn="{StaticResource QuietButton}" />
                 <Style TargetType="ToggleButton" BasedOn="{StaticResource QuietToggle}" />
             </Border.Resources>
@@ -258,7 +259,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <TextBlock x:Name="ToolTitle" Style="{StaticResource SubtitleTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
                         <Button x:Name="ToolCancel" Grid.Column="1" Content="Cancel" Click="OnToolCancel" Visibility="Collapsed"
-                                ToolTipService.ToolTip="Throw away the mask changes made since Masking was opened" />
+                                ToolTipService.ToolTip="Throw away the mask changes made since Masks was opened" />
                         <Button Grid.Column="2" Content="Done" Click="OnToolClose" Style="{StaticResource AccentButtonStyle}"
                                 ToolTipService.ToolTip="Go back to the edit sliders (Esc)" />
                     </Grid>

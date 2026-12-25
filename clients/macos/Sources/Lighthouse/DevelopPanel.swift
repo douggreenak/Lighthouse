@@ -17,7 +17,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .masks: "Masking"
+        case .masks: "Masks"
         case .curve: "Tone Curve"
         case .heal: "Heal"
         case .color: "Color Mixer"
@@ -68,7 +68,7 @@ struct ToolPane: View {
                 Spacer()
                 if tool == .masks {
                     Button("Cancel") { model.cancelMasking(); onClose() }
-                        .help("Throw away the mask changes made since Masking was opened")
+                        .help("Throw away the mask changes made since Masks was opened")
                 }
                 Button("Done") { onClose() }.buttonStyle(.borderedProminent).help("Go back to the edit sliders (Esc)")
             }
@@ -538,7 +538,7 @@ struct LocalSection: View {
     private func group(_ title: String, _ buttons: [(label: String, name: String, tip: String, act: () -> Void)]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
+            HStack(spacing: 6) {
                 ForEach(buttons, id: \.name) { b in
                     Button(action: b.act) { Text(b.label).lineLimit(1).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).font(.callout).help(b.tip).accessibilityLabel(b.name)
@@ -555,13 +555,13 @@ struct LocalSection: View {
                     ("Background", "Select background", "Click the subject; the adjustment applies to everything else", { model.startSubject("background") }),
                 ])
                 group("Draw", [
-                    ("Linear gradient", "Add linear gradient", "Add a mask: linear gradient", { model.addLocal(.gradient) }),
+                    ("Linear", "Add linear gradient", "Add a mask: linear gradient", { model.addLocal(.gradient) }),
                     ("Radial", "Add radial", "Add a mask: radial", { model.addLocal(.ellipse) }),
                     ("Brush", "Add brush", "Add a mask: brush", { model.addLocal(.brush) }),
                 ])
                 group("By range", [
-                    ("Luminance range", "Add luminance range", "Add a mask: a range of brightness", { model.addLocal(.luminance) }),
-                    ("Color range", "Add color range", "Add a mask: a range of colors", { model.addLocal(.color) }),
+                    ("Luminance", "Add luminance range", "Add a mask: a range of brightness", { model.addLocal(.luminance) }),
+                    ("Color", "Add color range", "Add a mask: a range of colors", { model.addLocal(.color) }),
                 ])
                 ForEach(model.locals.filter { !$0.removed }) { a in LocalCard(k: a.k, model: model).id("mask \(a.k)") }
             }
