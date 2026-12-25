@@ -876,6 +876,93 @@ static dt_mipmap_cache_one_t *_get_cache(dt_mipmap_cache_t *cache,
   }
 }
 
+// two images of the same file, see dt_mipmap_cache_set_twins()
+static gint _twin_a = 0, _twin_b = 0;
+
+void dt_mipmap_cache_set_twins(const dt_imgid_t a, const dt_imgid_t b)
+{
+  g_atomic_int_set(&_twin_a, a);
+  g_atomic_int_set(&_twin_b, b);
+}
+
+// what the image loaders put into the flags; the others belong to the library
+#define _LOADER_FLAGS (DT_IMAGE_LDR | DT_IMAGE_RAW | DT_IMAGE_HDR | DT_IMAGE_4BAYER | DT_IMAGE_S_RAW        \
+                       | DT_IMAGE_MONOCHROME | DT_IMAGE_MONOCHROME_PREVIEW | DT_IMAGE_MONOCHROME_BAYER     \
+                       | DT_IMAGE_HAS_ADDITIONAL_EXIF_TAGS)
+
+static void *_copy_of(const void *data, const size_t size)
+{
+  void *const copy = data && size ? g_try_malloc(size) : NULL;
+  if(copy) memcpy(copy, data, size);
+  return copy;
+}
+
+// fill the full buffer of `img` from its twin's, when that is in memory: decoding a file takes from 0.3 s (24 MP JPEG)
+// to several seconds (HEIC), copying it a few hundredths. FALSE leaves everything as it was
+static gboolean _full_from_twin(dt_image_t *img, dt_mipmap_buffer_t *buf)
+{
+  const dt_imgid_t a = g_atomic_int_get(&_twin_a), b = g_atomic_int_get(&_twin_b);
+  if(a <= 0 || b <= 0 || a == b || (img->id != a && img->id != b)) return FALSE;
+  const dt_imgid_t other = img->id == a ? b : a;
+
+  dt_mipmap_buffer_t from;
+  dt_mipmap_cache_get(&from, other, DT_MIPMAP_FULL, DT_MIPMAP_TESTLOCK, 'r');
+  if(!from.cache_entry) return FALSE;
+  gboolean ok = FALSE;
+  const dt_image_t *src = from.buf && from.width > 0 && from.height > 0 ? dt_image_cache_get(other, 'r') : NULL;
+  // the gain maps of a DNG hang off the image as lists: such a file is decoded again
+  if(src && src->load_status == DT_IMAGEIO_OK && !src->dng_gain_maps && !src->dng_gain_maps_opcode3
+     && src->film_id == img->film_id && !strcmp(src->filename, img->filename)
+     && src->width == from.width && src->height == from.height)
+  {
+    dt_image_t twin = *src;
+    // what is the image's own and not the file's
+    twin.id = img->id;
+    twin.group_id = img->group_id;
+    twin.version = img->version;
+    twin.num = img->num;
+    twin.flags = (src->flags & _LOADER_FLAGS) | (img->flags & ~_LOADER_FLAGS);
+    twin.final_width = img->final_width;
+    twin.final_height = img->final_height;
+    twin.aspect_ratio = img->aspect_ratio;
+    twin.import_timestamp = img->import_timestamp;
+    twin.change_timestamp = img->change_timestamp;
+    twin.export_timestamp = img->export_timestamp;
+    twin.print_timestamp = img->print_timestamp;
+    twin.legacy_flip = img->legacy_flip;
+    twin.geoloc = img->geoloc;
+    twin.color_harmony_guide = img->color_harmony_guide;
+    twin.exif_datetime_taken = img->exif_datetime_taken;
+    twin.cache_entry = img->cache_entry;
+    twin.job_flags = img->job_flags;
+    twin.dng_gain_maps = img->dng_gain_maps;
+    twin.dng_gain_maps_opcode3 = img->dng_gain_maps_opcode3;
+    twin.profile = _copy_of(src->profile, src->profile_size);
+    twin.profile_size = twin.profile ? src->profile_size : 0;
+    twin.profile_hsm_data = _copy_of(src->profile_hsm_data, src->profile_hsm_data_size);
+    uint8_t *const out = dt_mipmap_cache_alloc(buf, &twin);
+    if(out)
+    {
+      const size_t stride = (size_t)from.width * dt_iop_buffer_dsc_to_bpp(&twin.buf_dsc);
+      const uint8_t *const in = from.buf;
+      DT_OMP_FOR()
+      for(int y = 0; y < from.height; y++) memcpy(out + stride * y, in + stride * y, stride);
+      buf->color_space = from.color_space;
+      if(img->profile != twin.profile) g_free(img->profile);
+      *img = twin;
+      ok = TRUE;
+    }
+    else
+    {
+      g_free(twin.profile);
+      g_free(twin.profile_hsm_data);
+    }
+  }
+  if(src) dt_image_cache_read_release(src);
+  dt_mipmap_cache_release(&from);
+  return ok;
+}
+
 void dt_mipmap_cache_get_with_caller(dt_mipmap_buffer_t *buf,
                                     const dt_imgid_t imgid,
                                     const dt_mipmap_size_t mip,
@@ -995,7 +1082,8 @@ void dt_mipmap_cache_get_with_caller(dt_mipmap_buffer_t *buf,
         buf->iscale = 0.0f;
         buf->color_space = DT_COLORSPACE_NONE; // TODO: does the full buffer need to know this?
         dt_imageio_retval_t ret =
-          dt_imageio_open(&buffered_image, filename, buf); // TODO: color_space?
+          _full_from_twin(&buffered_image, buf) ? DT_IMAGEIO_OK
+          : dt_imageio_open(&buffered_image, filename, buf); // TODO: color_space?
         buf->loader_status = ret;
         // might have been reallocated:
         ASAN_UNPOISON_MEMORY_REGION(entry->data, dt_mipmap_buffer_dsc_size);
@@ -1564,7 +1652,7 @@ static void _init_8(uint8_t *buf,
 
     const char *c = filename + strlen(filename);
     while(*c != '.' && c > filename) c--;
-    if(!strcasecmp(c, ".jpg"))
+    if(!strcasecmp(c, ".jpg") || !strcasecmp(c, ".jpeg"))
     {
       // try to load jpg
       dt_imageio_jpeg_t jpg;
@@ -1600,7 +1688,9 @@ static void _init_8(uint8_t *buf,
         const int imgwd = img2->width;
         const int imght = img2->height;
         dt_image_cache_read_release(img2);
-        const gboolean always_use_thumb = (min_s == DT_MIPMAP_NONE);
+        // "always" is for speed, not for a blur: phones and old cameras store pictures a fraction of the size asked for.
+        // A mip is up to twice the size a picture is shown at
+        const gboolean always_use_thumb = (min_s == DT_MIPMAP_NONE) && 5 * MAX(thumb_width, thumb_height) >= 2 * MAX(wd, ht);
         const gboolean thumb_lt_mip = ((thumb_width < wd) && (thumb_height < ht));
         const gboolean thumb_lt_raw = ((thumb_width < imgwd - 4) && (thumb_height < imght - 4));
         if (!always_use_thumb && thumb_lt_mip && thumb_lt_raw)

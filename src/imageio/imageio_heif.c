@@ -56,6 +56,11 @@ dt_imageio_retval_t dt_imageio_open_heif(dt_image_t *img,
     return DT_IMAGEIO_CACHE_FULL;
   }
 
+#if LIBHEIF_HAVE_VERSION(1, 13, 0)
+  // phones store tiles, which are decoded side by side: four at a time unless told otherwise
+  heif_context_set_max_decoding_threads(ctx, (int)dt_get_num_threads());
+#endif
+
   err = heif_context_read_from_file(ctx, filename, NULL);
   if(err.code != heif_error_Ok)
   {
@@ -289,6 +294,45 @@ out:
   return ret;
 }
 
+
+gboolean dt_imageio_heif_thumbnail(const char *filename, uint8_t **buffer, int32_t *width, int32_t *height)
+{
+  gboolean res = TRUE;
+  struct heif_image_handle *handle = NULL, *small = NULL;
+  struct heif_image *image = NULL;
+  struct heif_decoding_options *options = NULL;
+  struct heif_context *ctx = heif_context_alloc();
+  if(!ctx) return TRUE;
+  heif_item_id id;
+  if(heif_context_read_from_file(ctx, filename, NULL).code != heif_error_Ok
+     || heif_context_get_primary_image_handle(ctx, &handle).code != heif_error_Ok
+     || heif_image_handle_get_list_of_thumbnail_IDs(handle, &id, 1) != 1
+     || heif_image_handle_get_thumbnail(handle, id, &small).code != heif_error_Ok)
+    goto out;
+  options = heif_decoding_options_alloc();
+  if(!options) goto out;
+  options->ignore_transformations = TRUE;
+  if(heif_decode_image(small, &image, heif_colorspace_RGB, heif_chroma_interleaved_RGBA, options).code != heif_error_Ok)
+    goto out;
+  int stride = 0;
+  const uint8_t *in = heif_image_get_plane_readonly(image, heif_channel_interleaved, &stride);
+  const int w = heif_image_get_primary_width(image), h = heif_image_get_primary_height(image);
+  if(!in || w < 1 || h < 1) goto out;
+  *buffer = dt_alloc_align_uint8((size_t)4 * w * h);
+  if(!*buffer) goto out;
+  for(int y = 0; y < h; y++) memcpy(*buffer + (size_t)4 * w * y, in + (size_t)stride * y, (size_t)4 * w);
+  *width = w;
+  *height = h;
+  res = FALSE;
+
+out:
+  if(options) heif_decoding_options_free(options);
+  heif_image_release(image);
+  heif_image_handle_release(small);
+  heif_image_handle_release(handle);
+  heif_context_free(ctx);
+  return res;
+}
 
 int dt_imageio_heif_read_profile(const char *filename,
                                 uint8_t **out,

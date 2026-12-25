@@ -687,7 +687,14 @@ gboolean dt_imageio_large_thumbnail(const char *filename,
 
   // get the biggest thumb from exif
   if(dt_exif_get_thumbnail(filename, &buf, &bufsize, &mime_type))
+  {
+#ifdef HAVE_LIBHEIF
+    // phones put a small picture beside the large one, not in the exif data
+    res = dt_imageio_heif_thumbnail(filename, buffer, width, height);
+    if(!res) *color_space = DT_COLORSPACE_SRGB;
+#endif
     goto error;
+  }
 
   if(strcmp(mime_type, "image/jpeg") == 0)
   {

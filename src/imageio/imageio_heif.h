@@ -25,6 +25,9 @@
 dt_imageio_retval_t dt_imageio_open_heif(dt_image_t *img,
                                          const char *filename,
                                          dt_mipmap_buffer_t *buf);
+/** the small picture a file holds beside the large one, as RGBA the way it is stored (not turned upright).
+ *  TRUE when there is none. The buffer is freed with dt_free_align() */
+gboolean dt_imageio_heif_thumbnail(const char *filename, uint8_t **buffer, int32_t *width, int32_t *height);
 int dt_imageio_heif_read_profile(const char *filename,
                                  uint8_t **out,
                                  dt_colorspaces_cicp_t *cicp);

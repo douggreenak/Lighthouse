@@ -142,6 +142,10 @@ void dt_mipmap_cache_release_with_caller(dt_mipmap_buffer_t *buf, const char *fi
 void dt_mipmap_cache_remove(const dt_imgid_t imgid);
 void dt_mipmap_cache_remove_at_size(const dt_imgid_t imgid, const dt_mipmap_size_t mip);
 
+// say that two images are the same file, as a photo and its scratch copy are: the full picture of one is then
+// copied from the other's when that is in memory, and not decoded a second time. One pair at a time; 0, 0 ends it
+void dt_mipmap_cache_set_twins(dt_imgid_t a, dt_imgid_t b);
+
 // evict thumbnails from cache. They will be written to disc if not existing
 void dt_mipmap_cache_evict(const dt_imgid_t imgid);
 void dt_mipmap_cache_evict_at_size(const dt_imgid_t imgid, const dt_mipmap_size_t mip);

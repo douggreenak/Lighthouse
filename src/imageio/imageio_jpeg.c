@@ -22,6 +22,10 @@
 
 #include <setjmp.h>
 
+#include <lcms2.h>
+
+static boolean read_icc_profile(const j_decompress_ptr dinfo, JOCTET **icc_data_ptr, unsigned int *icc_data_len);
+
 // error functions
 
 struct dt_imageio_jpeg_error_mgr
@@ -113,6 +117,65 @@ static void setup_read_exif(j_decompress_ptr cinfo)
 }
 
 
+// libjpeg turns every kind of picture into RGB except those for print, which it hands over as ink: _ink_to_rgb does the rest
+static gboolean _is_ink(const dt_imageio_jpeg_t *jpg)
+{
+  return jpg->dinfo.jpeg_color_space == JCS_CMYK || jpg->dinfo.jpeg_color_space == JCS_YCCK;
+}
+
+static void _set_output_space(dt_imageio_jpeg_t *jpg)
+{
+  if(_is_ink(jpg))
+  {
+    jpg->dinfo.out_color_space = JCS_CMYK;
+    jpg->dinfo.out_color_components = 4;
+    return;
+  }
+#ifdef JCS_EXTENSIONS
+  jpg->dinfo.out_color_space = JCS_EXT_RGBX;
+  jpg->dinfo.out_color_components = 4;
+#else
+  jpg->dinfo.out_color_space = JCS_RGB;
+  jpg->dinfo.out_color_components = 3;
+#endif
+}
+
+// a whole picture of CMYK pixels to sRGB with a fourth byte unused, in place. By its own profile when it has one
+static void _ink_to_rgb(dt_imageio_jpeg_t *jpg, uint8_t *const px)
+{
+  const size_t width = jpg->width, height = jpg->height;
+  // Adobe's programs, which write nearly all of these files, store how much ink is missing
+  const gboolean inverted = jpg->dinfo.saw_Adobe_marker;
+  JOCTET *icc = NULL;
+  unsigned int icc_len = 0;
+  cmsHTRANSFORM how = NULL;
+  if(read_icc_profile(&jpg->dinfo, &icc, &icc_len))
+  {
+    cmsHPROFILE from = cmsOpenProfileFromMem(icc, icc_len);
+    cmsHPROFILE to = cmsCreate_sRGBProfile();
+    if(from && to && cmsGetColorSpace(from) == cmsSigCmykData)
+      how = cmsCreateTransform(from, inverted ? TYPE_CMYK_8_REV : TYPE_CMYK_8, to, TYPE_RGBA_8, INTENT_PERCEPTUAL,
+                               cmsFLAGS_NOCACHE);
+    if(from) cmsCloseProfile(from);
+    if(to) cmsCloseProfile(to);
+    g_free(icc);
+  }
+  DT_OMP_FOR()
+  for(size_t y = 0; y < height; y++)
+  {
+    uint8_t *row = px + (size_t)4 * width * y;
+    if(how)
+      cmsDoTransform(how, row, row, width);
+    else
+      for(size_t x = 0; x < width; x++, row += 4)
+      {
+        const int k = inverted ? row[3] : 255 - row[3];
+        for(int c = 0; c < 3; c++) row[c] = ((inverted ? row[c] : 255 - row[c]) * k + 127) / 255;
+      }
+  }
+  if(how) cmsDeleteTransform(how);
+}
+
 int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_jpeg_t *jpg)
 {
   jpeg_create_decompress(&(jpg->dinfo));
@@ -137,13 +200,7 @@ int dt_imageio_jpeg_decompress_header(const void *in, size_t length, dt_imageio_
   setup_read_exif(&(jpg->dinfo));
   setup_read_icc_profile(&(jpg->dinfo));
   jpeg_read_header(&(jpg->dinfo), TRUE);
-#ifdef JCS_EXTENSIONS
-  jpg->dinfo.out_color_space = JCS_EXT_RGBX;
-  jpg->dinfo.out_color_components = 4;
-#else
-  jpg->dinfo.out_color_space = JCS_RGB;
-  jpg->dinfo.out_color_components = 3;
-#endif
+  _set_output_space(jpg);
   // jpg->dinfo.buffered_image = TRUE;
   jpg->width = jpg->dinfo.image_width;
   jpg->height = jpg->dinfo.image_height;
@@ -250,6 +307,8 @@ int dt_imageio_jpeg_decompress(dt_imageio_jpeg_t *jpg, uint8_t *out)
     jpeg_destroy_decompress(&(jpg->dinfo));
     return 1;
   }
+
+  if(_is_ink(jpg)) _ink_to_rgb(jpg, out);
 
   // jpg->dinfo.src = NULL;
   (void)jpeg_finish_decompress(&(jpg->dinfo));
@@ -601,13 +660,7 @@ int dt_imageio_jpeg_read_header(const char *filename, dt_imageio_jpeg_t *jpg)
   setup_read_icc_profile(&(jpg->dinfo));
   // jpg->dinfo.buffered_image = TRUE;
   jpeg_read_header(&(jpg->dinfo), TRUE);
-#ifdef JCS_EXTENSIONS
-  jpg->dinfo.out_color_space = JCS_EXT_RGBX;
-  jpg->dinfo.out_color_components = 4;
-#else
-  jpg->dinfo.out_color_space = JCS_RGB;
-  jpg->dinfo.out_color_components = 3;
-#endif
+  _set_output_space(jpg);
   jpg->width = jpg->dinfo.image_width;
   jpg->height = jpg->dinfo.image_height;
   return 0;
@@ -735,6 +788,8 @@ int dt_imageio_jpeg_read(dt_imageio_jpeg_t *jpg, uint8_t *out)
     return 1;
   }
 
+  if(_is_ink(jpg)) _ink_to_rgb(jpg, out);
+
   (void)jpeg_finish_decompress(&(jpg->dinfo));
 
   jpeg_destroy_decompress(&(jpg->dinfo));
@@ -745,7 +800,8 @@ int dt_imageio_jpeg_read(dt_imageio_jpeg_t *jpg, uint8_t *out)
 int dt_imageio_jpeg_read_profile(dt_imageio_jpeg_t *jpg, uint8_t **out)
 {
   unsigned int length = 0;
-  boolean res = read_icc_profile(&(jpg->dinfo), out, &length);
+  // the profile of a picture for print was used up in making it RGB
+  boolean res = !_is_ink(jpg) && read_icc_profile(&(jpg->dinfo), out, &length);
   jpeg_destroy_decompress(&(jpg->dinfo));
   fclose(jpg->f);
   return res ? length : 0;
