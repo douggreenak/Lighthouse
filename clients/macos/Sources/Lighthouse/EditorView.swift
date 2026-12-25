@@ -13,7 +13,6 @@ struct EditorView: View {
     let onOpen: (Photo) -> Void
     @State private var model: EditorModel
     @State private var showPanel = ProcessInfo.processInfo.environment["LIGHTHOUSE_NO_PANEL"] == nil
-    @State private var showPresets = false
     @State private var tool: EditorTool?
     @FocusState private var focused: Bool
 
@@ -103,6 +102,7 @@ struct EditorView: View {
             library.activeEditor = model
             await model.load()
             focused = true
+            if let what = library.developNext { library.developNext = nil; develop(what) }
         }
         .onChange(of: tool, initial: true) { _, t in
             model.stopPicking()
@@ -117,6 +117,7 @@ struct EditorView: View {
         .onDisappear { Task { await model.commit() }; if library.activeEditor === model { library.activeEditor = nil } }   // an edit still waiting is not lost
         .onReceive(NotificationCenter.default.publisher(for: .undoEdit)) { _ in model.undo() }
         .onReceive(NotificationCenter.default.publisher(for: .redoEdit)) { _ in model.redo() }
+        .onReceive(NotificationCenter.default.publisher(for: .develop)) { n in if let w = n.object as? String { develop(w) } }
         .onReceive(NotificationCenter.default.publisher(for: .copySettings)) { _ in Task { await model.copySettings() } }
         .onReceive(NotificationCenter.default.publisher(for: .pasteSettings)) { _ in Task { await model.pasteSettings() } }
         .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in Task { await model.resetEverything() } }
@@ -211,25 +212,17 @@ struct EditorView: View {
             HistoryButton(model: model)
         }
         ToolbarItemGroup {
-            Toggle(isOn: $model.showBefore) { Label(model.showBefore ? "After" : "Before", systemImage: "rectangle.lefthalf.inset.filled") }
+            Toggle(isOn: $model.showBefore) { Text("Before") }
                 .help("Show the original (\\)")
-            Toggle(isOn: $model.comparing) { Label("Compare", systemImage: "square.split.2x1") }
+            Toggle(isOn: $model.comparing) { Text("Compare") }
                 .help("Before and after side by side; drag the line (Y)")
-            Toggle(isOn: $model.showClipping) { Label("Clipping", systemImage: "exclamationmark.triangle") }
-                .help("Show clipped shadows in blue and highlights in red (J)")
+        }
+        ToolbarItem {
             Picker("Zoom", selection: $model.zoom100) {
                 Text("Fit").tag(false)
                 Text(model.zoom100 ? "\(Int((model.zoomLevel * 100).rounded()))%" : "100%").tag(true)
             }
             .pickerStyle(.segmented).help("Fit or 100% (Z)")
-        }
-        ToolbarItemGroup {
-            ForEach(EditorTool.allCases) { t in
-                Toggle(isOn: Binding(get: { tool == t }, set: { on in tool = on ? t : nil })) {
-                    Label(t.title, systemImage: t.symbol)
-                }
-                .help(t.title)
-            }
         }
         ToolbarItemGroup {
             Menu {
@@ -238,24 +231,6 @@ struct EditorView: View {
                 }
             } label: { Label("Rotate and Flip", systemImage: "rotate.right") }
                 .help("Rotate and flip")
-        }
-        ToolbarItemGroup {
-            Toggle(isOn: $model.cropping) { Label("Crop", systemImage: "crop") }
-                .help("Crop and straighten (C)")
-            Toggle(isOn: $model.pickingWhite) { Label("White Balance Eyedropper", systemImage: "eyedropper") }
-                .help("Click something that should be gray or white (W)")
-            Button { Task { await model.autoAdjust() } } label: { Label("Auto", systemImage: "wand.and.sparkles") }
-                .help("Set the tone sliders to recommended values for this photo (⌘U)")
-                .keyboardShortcut("u", modifiers: .command)
-            Button { model.toggleBlackAndWhite() } label: { Label("Black and White", systemImage: "circle.lefthalf.filled.inverse") }
-                .help("Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out")
-            Button { showPresets.toggle() } label: { Label("Presets", systemImage: "paintpalette") }
-                .help("Presets")
-                .popover(isPresented: $showPresets, arrowEdge: .bottom) {
-                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) }, onLook: { model.tryPreset($0) })
-                        .task { await model.commit() }          // a look goes on top of the saved edits
-                        .onDisappear { model.tryPreset(nil) }
-                }
             Menu {
                 Button("Copy Settings") { Task { await model.copySettings() } }
                 Button("Paste Settings") { Task { await model.pasteSettings() } }
@@ -269,19 +244,37 @@ struct EditorView: View {
                     Button("Merge Settings…") { Task { await library.editMerge(model.photo) } }
                 }
                 Divider()
+                Button("QR Code for Tablet or Phone…") { library.companionTurnOn = true; library.showCompanion = true }
+                Divider()
                 Button("Reset All Edits", role: .destructive) { Task { await model.resetEverything() } }
             } label: { Label("More", systemImage: "ellipsis.circle") }
-                .help("Copy and paste settings, previous, sync, merge and reset")
+                .help("Copy and paste settings, previous, sync, merge, tablet and reset")
         }
-        ToolbarItemGroup {
-            Button { Task { await model.commit(); onExport() } } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
-            }
-            .help("Export this photo")
-            Button { showPanel.toggle() } label: { Label("Develop Panel", systemImage: "sidebar.trailing") }
-                .help("Show or hide the develop panel")
+        ToolbarItem {
+            Button { Task { await model.commit(); onExport() } } label: { Text("Export…") }
+                .help("Export this photo (⇧⌘E)")
         }
-        ToolbarItem { QRButton() }
+        ToolbarItem {
+            Button { showPanel.toggle() } label: { Label("Edit Panel", systemImage: "sidebar.trailing") }
+                .help("Show or hide the edit panel")
+        }
+    }
+
+    /// The Develop menu asks for a tool or a view by its name.
+    private func develop(_ what: String) {
+        if let t = EditorTool(rawValue: what) { tool = tool == t ? nil : t; return }
+        switch what {
+        case "crop": model.cropping.toggle()
+        case "auto": Task { await model.autoAdjust() }
+        case "bw": model.checkpoint(); model.toggleBlackAndWhite()
+        case "white": model.pickingWhite.toggle()
+        case "before": model.showBefore.toggle()
+        case "compare": model.comparing.toggle()
+        case "clipping": model.showClipping.toggle()
+        case "zoom": model.zoom100.toggle()
+        case "panel": showPanel.toggle()
+        default: break
+        }
     }
 }
 
@@ -290,6 +283,7 @@ extension Notification.Name {
     static let redoEdit = Notification.Name("LighthouseRedoEdit")
     static let copySettings = Notification.Name("LighthouseCopySettings")
     static let pasteSettings = Notification.Name("LighthousePasteSettings")
+    static let develop = Notification.Name("LighthouseDevelop")
     static let resetEdits = Notification.Name("LighthouseResetEdits")
 }
 

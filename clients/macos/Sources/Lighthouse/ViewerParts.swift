@@ -167,7 +167,7 @@ struct PresetsView: View {
                         }
                     } label: { Text("Camera styles").font(.headline) }
                 }
-                if shown.isEmpty { Text("No presets").foregroundStyle(.secondary) }
+                if shown.isEmpty { Text(query.isEmpty ? "No presets yet. Save the look of this photo, or import a file." : "No preset has that name.").foregroundStyle(.secondary) }
             }
             .listStyle(.plain)
             Divider()

@@ -14,8 +14,29 @@ from lighthouse_gtk.engine import Engine  # noqa: E402
 from lighthouse_gtk.presets import parse_list, revert_call  # noqa: E402
 
 
+def data_folder_elsewhere(binary, tmp):
+    """The data folder of a Mac app is not in the share folder the engine was built for: its presets must still be found."""
+    data = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(binary)), "..", "share", "darktable"))
+    own = os.path.join(tmp, "data")
+    os.makedirs(os.path.join(own, "styles"))
+    for n in os.listdir(data):
+        if n != "styles":
+            os.symlink(os.path.join(data, n), os.path.join(own, n))
+    one = "darktable_examples_colors_sepia.dtstyle"
+    src = os.path.join(data, "styles", one)
+    if not os.path.exists(src):
+        src = next(os.path.join(data, "styles", n) for n in sorted(os.listdir(os.path.join(data, "styles"))) if n.endswith(".dtstyle"))
+    shutil.copy(src, os.path.join(own, "styles", one))
+    eng = Engine(os.path.join(tmp, "cfg2"), binary, ("--datadir", own))
+    try:
+        assert eng.call("list_styles").result(60).json["total"] == 1, "the presets were read from another data folder"
+    finally:
+        eng.close()
+
+
 def main(binary, image):
     with tempfile.TemporaryDirectory() as tmp:
+        data_folder_elsewhere(binary, tmp)
         photos = os.path.join(tmp, "p")
         os.makedirs(photos)
         for n in ("a.jpg", "b.jpg"):

@@ -1,6 +1,6 @@
 # Masks: changing part of a photo
 
-Press {mac: *Masking*, the half-filled circle in the toolbar // else: *Masks*}. The masks take the place of the sliders on the right, under the histogram. *Done* keeps your work; *Cancel* puts it back as it was when you opened the panel. A photo can have six masks.
+Press *Masks*. The masks take the place of the sliders on the right, under the histogram. *Done* keeps your work; *Cancel* puts it back as it was when you opened the panel. A photo can have six masks.
 
 ![The Masks panel before any mask is made.](shot:masks_panel)
 

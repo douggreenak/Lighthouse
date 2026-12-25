@@ -84,7 +84,7 @@ import LighthouseCore
             case "scroll":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 3 { scroll(p[0], p[1], p[2]) }
-            case "menu": out += menu(arg, NSApp.mainMenu) ? "" : "no menu: \(arg)\n"
+            case "menu": out += menu(arg, NSApp.mainMenu) ? "" : "no menu, or it is grayed out: \(arg)\n"
             case "theme": NSApp.appearance = NSAppearance(named: arg == "dark" ? .darkAqua : .aqua)
             case "shot": shot(dir + "/" + arg)
             case "select", "open", "library", "rate", "set", "mset", "add", "crop", "angle", "curve", "reset", "before": out += edit(bits[0], arg)
@@ -220,6 +220,7 @@ import LighthouseCore
         menu.update()
         for (i, item) in menu.items.enumerated() {
             if item.title == title, item.submenu == nil {
+                guard item.isEnabled else { return false }      // nor could it be chosen
                 DispatchQueue.main.async { menu.performActionForItem(at: i) }
                 return true
             }

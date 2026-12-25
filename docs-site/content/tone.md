@@ -3,7 +3,7 @@
 ## White balance
 
 - **Temp** is the color temperature in Kelvin, **Tint** moves between green and magenta.
-- The **eyedropper** (`W`): click something that should be gray or white, and Temp and Tint are set for it.
+- The **eyedropper** ({mac: *Pick*, // else: }`W`): click something that should be gray or white, and Temp and Tint are set for it.
 
 ![A lower Temp is cooler, a higher one warmer.](assets/pair_temp.webp)
 
@@ -32,7 +32,7 @@
 
 ## Tone curve
 
-Open {mac: *Tone Curve* // else: *Curve*}. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve. *Reset curve* straightens it.
+Open *Curve*. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve. *Reset curve* straightens it.
 
 ![A gentle S-curve: the dark tones a little darker, the light ones a little lighter.](shot:curve)
 

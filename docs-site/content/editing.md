@@ -2,29 +2,31 @@
 
 Double-click a photo to open it. `Esc` or the back arrow returns to the library. The strip below shows the photos by the date they were taken; `Left` and `Right` step through them, `Home` and `End` jump to the ends.
 
-![The editor: tools at the top, sliders on the right, the filmstrip below.](shot:editor)
+![The editor: {mac: tools and sliders on the right // else: tools at the top, sliders on the right}, the filmstrip below.](shot:editor)
 
 Edits are saved as you go. The original file is never changed.
 
-## The tool bar
+## {mac: The tools // else: The tool bar}
+
+{mac: The tools are in a row under the histogram, with *Auto*, *B&W* and *Presets* below them. A dot beside a tool says that the photo has edits made with it. How you see the photo is chosen in the toolbar. All of it is in the *Develop* menu as well. // else: }
 
 | Tool | What it does |
 |---|---|
 | Presets | Apply or save a [preset](presets.html). |
 | Auto | Set the tone sliders from the photo. |
 | B&W | Black and white, and back. |
-| Eyedropper | [White balance](tone.html#white-balance) from a gray point. |
-| Crop, Rotate | [Crop and straighten](crop.html), turn and flip. |
+| {mac: Pick, beside White balance // else: Eyedropper} | [White balance](tone.html#white-balance) from a gray point. |
+| Crop, Rotate | [Crop and straighten](crop.html), turn and flip.{mac:  *Rotate* is in the toolbar. // else: } |
 | Fit | Fit or 100% zoom. |
 | Before | The photo without your edits (backslash key). Your crop and rotation are kept. |
 | Compare | Before on the left, after on the right; drag the line (Y). |
-| Clipping | Show blown highlights and crushed shadows (`J`). |
-| {mac: Masking, Tone Curve, Heal, Color Mixer, Color Grading // else: Masks, Curve, Heal, Color, Grading} | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
+| {mac: The histogram: click it // else: Clipping} | Show blown highlights and crushed shadows (`J`). |
+| Masks, Curve, Heal, Color, Grading | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
 | More | Previous settings, sync, HDR and panorama merge, QR code. |
 
-![{mac: The tool bar. Rest the pointer on a button to see its name. The framed buttons // else: The tool bar. The framed buttons} each open a panel in place of the sliders.](shot:editor_tools)
+![{mac: The tools. The framed ones // else: The tool bar. The framed buttons} each open a panel in place of the sliders.](shot:editor_tools)
 
-{mac: In a small window, the last tools are behind the double arrow at the right end. // windows: In a small window, the tools take a second row. // linux: }
+{windows: In a small window, the tools take a second row. // else: }
 
 ### Before and after, and clipping
 
@@ -39,7 +41,7 @@ Edits are saved as you go. The original file is never changed.
 - **HSL** and **Color Grading:** [color](color.html).
 - **Detail**, **Effects** and **Geometry:** [detail, effects and geometry](detail.html).
 
-The histogram is at the top; click it to show clipping. {mac: The button at the right end of the toolbar hides the panel. // else: `Tab` or `F8` hides the panel.}
+The histogram is at the top; click it to show clipping. {mac: The button at the right end of the toolbar, or `Option+Cmd+I`, hides the panel. // else: `Tab` or `F8` hides the panel.}
 
 ## Sliders
 

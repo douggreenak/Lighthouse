@@ -236,6 +236,9 @@ struct LighthouseApp: App {
                 Button("iPad and Tablet Companion…") { lib.showCompanion = true }
                 Button("Keyboard Shortcuts…") { lib.showShortcuts = true }.keyboardShortcut("/", modifiers: .command)
             }
+            CommandMenu("Develop") {
+                DevelopMenu()
+            }
             CommandGroup(replacing: .textEditing) {}
             // the system's group has a Select All of its own, which would win and find nothing to select in the grid
             CommandGroup(replacing: .pasteboard) {
@@ -263,6 +266,34 @@ struct LighthouseApp: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
+    }
+}
+
+/// What the editor's panel and toolbar do, by name. In the library the selected photo opens for it.
+private struct DevelopMenu: View {
+    private let library = LibraryModel.shared
+
+    private func item(_ title: String, _ what: String) -> some View {
+        Button(title) {
+            if library.opened != nil { NotificationCenter.default.post(name: .develop, object: what) }
+            else if let p = library.selectedPhotos.first { library.developNext = what; library.opened = p }
+        }
+    }
+
+    var body: some View {
+        item("Crop (C)", "crop")
+        ForEach(EditorTool.allCases) { t in item(t.title, t.rawValue) }
+        Divider()
+        item("Auto", "auto").keyboardShortcut("u", modifiers: .command)
+        item("Black and White", "bw")
+        item("White Balance Eyedropper (W)", "white")
+        Divider()
+        item("Before (\\)", "before")
+        item("Compare Before and After (Y)", "compare")
+        item("Show Clipping (J)", "clipping")
+        item("Zoom to 100% or Fit (Z)", "zoom")
+        Divider()
+        item("Show or Hide the Edit Panel", "panel").keyboardShortcut("i", modifiers: [.command, .option])
     }
 }
 

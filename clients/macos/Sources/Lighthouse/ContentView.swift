@@ -226,6 +226,11 @@ struct ContentView: View {
 
     // MARK: - grid
 
+    /// Most photos are 3:2 and fill a cell of that shape, whatever width the columns come out at.
+    private var cellHeight: Double {
+        let width = (gridWidth - 32 - 12 * Double(columns - 1)) / Double(columns)
+        return min(max(width, library.gridSize), library.gridSize * 1.5) * 2 / 3
+    }
     private var columns: Int { max(1, Int((gridWidth - 32 + 12) / (library.gridSize + 12))) }
 
     private var grid: some View {
@@ -254,7 +259,7 @@ struct ContentView: View {
                                                      spacing: 12)], spacing: 12) {
                             ForEach(shown) { photo in
                                 PhotoCell(photo: photo, selected: library.selection.contains(photo.id),
-                                          height: library.gridSize * 0.78)
+                                          height: cellHeight)
                                     .id(photo.id)
                                     .onMiddleClick { library.toggleFlag(for: [photo]) }
                                     .onTapGesture(count: 2) { library.opened = photo }
@@ -290,17 +295,17 @@ struct ContentView: View {
             ToolbarItemGroup {
                 if library.isBusy { ProgressView().controlSize(.small).help(library.importing ? "Importing photos" : "Working…") }
                 QRButton()
-                Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
+                Button { importing = true } label: { Text("Import…") }
                     .help("Add photos from a folder (⇧⌘I)")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
+                    Text("Export…")
                 }
-                .help("Export the selected photos (or all shown)")
+                .help("Export the selected photos, or all shown (⇧⌘E)")
                 .disabled(library.photos.isEmpty)
                 Menu {
                     Button("Merge selected to HDR") { Task { await library.mergeSelected(mode: "hdr") } }
                     Button("Stitch selected into a panorama") { Task { await library.mergeSelected(mode: "panorama") } }
-                } label: { Label("Merge", systemImage: "square.stack.3d.up") }
+                } label: { Text("Merge") }
                     .help("Combine the selected photos into an HDR picture or a panorama")
                     .disabled(library.selection.count < 2)
             }

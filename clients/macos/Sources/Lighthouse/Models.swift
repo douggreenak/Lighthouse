@@ -138,6 +138,7 @@ final class LibraryModel {
     var startupError: String?
     /// The editor on screen, so quitting can save an edit that is still waiting for its delay.
     @ObservationIgnored weak var activeEditor: EditorModel?
+    @ObservationIgnored var developNext: String?     // what the Develop menu asked for, once the photo is open
     var opened: Photo? {                 // the photo in the viewer, if any
         didSet {
             if let old = oldValue, old.id != opened?.id { previousPhoto = old }

@@ -14,7 +14,7 @@ Hue, saturation and luminance for eight colors: red, orange, yellow, green, aqua
 
 ## Color Grading
 
-Open {mac: *Color Grading* // else: *Grading*}. Set a hue and amount for the whole picture, the shadows, the midtones and the highlights. *Hue shift*, *Chroma* and *Brilliance* act on everything.
+Open *Grading*. Set a hue and amount for the whole picture, the shadows, the midtones and the highlights. *Hue shift*, *Chroma* and *Brilliance* act on everything.
 
 ![The Grading tool.](shot:color_grading)
 

@@ -36,7 +36,7 @@ Double-click a photo. The picture opens above the library strip, with the panels
 
 1. Move a slider in the **Basic** panel: white balance, exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation.
 2. Use the other panels for the tone curve, color (HSL), detail (sharpening and noise reduction), lens and geometry, and effects.
-3. *Before* shows the photo without your edits. *Clipping* marks blown highlights and crushed shadows. Undo and redo step back and forward.
+3. *Before* shows the photo without your edits. {mac: A click on the histogram // else: *Clipping*} marks blown highlights and crushed shadows. Undo and redo step back and forward.
 
 ![Before on the left of the line, after on the right.](shot:compare)
 

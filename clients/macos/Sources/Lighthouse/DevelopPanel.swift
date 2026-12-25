@@ -11,9 +11,9 @@ extension EnvironmentValues {
     }
 }
 
-/// The tools that open from the top bar, in the place of the edit sliders.
+/// The tools in the row under the histogram, which open in the place of the edit sliders.
 enum EditorTool: String, CaseIterable, Identifiable {
-    case masks, curve, heal, color, grading
+    case heal, masks, curve, color, grading
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -24,13 +24,23 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .grading: "Color Grading"
         }
     }
+    /// The name under its picture, short enough for six in a row.
+    var short: String {
+        switch self {
+        case .masks: "Masks"
+        case .curve: "Curve"
+        case .heal: "Heal"
+        case .color: "Color"
+        case .grading: "Grading"
+        }
+    }
     var symbol: String {
         switch self {
-        case .masks: "circle.lefthalf.filled"
+        case .masks: "circle.dashed.inset.filled"
         case .curve: "point.topleft.down.curvedto.point.bottomright.up"
         case .heal: "bandage"
         case .color: "drop.halffull"
-        case .grading: "circle.lefthalf.filled.righthalf.striped.horizontal"
+        case .grading: "camera.filters"
         }
     }
     /// The develop section whose sliders the popout shows, for the tools that are one.
@@ -45,7 +55,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
 }
 
 /// A tool's controls, in the place of the edit sliders. The photo stays clickable (masks and spots are placed on it), and
-/// the same top-bar button, Escape or Done bring the sliders back.
+/// the same button, Escape or Done bring the sliders back.
 struct ToolPane: View {
     let tool: EditorTool
     @Bindable var model: EditorModel
@@ -87,6 +97,99 @@ struct ToolPane: View {
     }
 }
 
+/// The tools, each a picture with its name. A dot says that the photo has edits made with it.
+struct ToolStrip: View {
+    @Bindable var model: EditorModel
+    @Binding var tool: EditorTool?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ToolButton(title: "Crop", symbol: "crop", hint: "Crop and straighten (C)", on: model.cropping,
+                       edited: { Develop.stripGroupEdited("Crop", model) }) { model.cropping.toggle() }
+            ForEach(EditorTool.allCases) { t in
+                ToolButton(title: t.short, symbol: t.symbol, hint: t.title, on: tool == t, edited: { t.edited(model) }) {
+                    tool = tool == t ? nil : t
+                }
+            }
+        }
+    }
+}
+
+private extension Develop {
+    @MainActor static func stripGroupEdited(_ title: String, _ model: EditorModel) -> Bool {
+        sections.flatMap(\.groups).first { $0.title == title }?.params.contains { !$0.isNeutral(model.cell($0.key).value) } ?? false
+    }
+}
+
+private extension EditorTool {
+    @MainActor func edited(_ model: EditorModel) -> Bool {
+        switch self {
+        case .masks: model.locals.contains { !$0.removed }
+        case .heal: !model.spotSet.entries().isEmpty
+        case .curve: model.curves.contains { !$0.isIdentity }
+        case .color, .grading:
+            Develop.sections.first { $0.id == sectionID }?.params.contains { !$0.isNeutral(model.cell($0.key).value) } ?? false
+        }
+    }
+}
+
+private struct ToolButton: View {
+    let title: String
+    let symbol: String
+    let hint: String
+    let on: Bool
+    let edited: () -> Bool
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        let dot = edited()
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 15)).frame(height: 18)
+                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).fixedSize()
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 5)
+            .foregroundStyle(on ? Color.white : .primary)
+            .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(over ? 0.08 : 0)), in: .rect(cornerRadius: 7))
+            .overlay(alignment: .topTrailing) {
+                if dot { Circle().fill(on ? Color.white : .accentColor).frame(width: 5, height: 5).padding(5) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+        .help(hint)
+        .accessibilityLabel(title).accessibilityValue(dot ? "has edits" : "").accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// What changes the whole photo in one click, over the sliders.
+private struct QuickRow: View {
+    @Bindable var model: EditorModel
+    @State private var showPresets = false
+
+    var body: some View {
+        let gray = model.cell("colorbalancergb.saturation_global").value == -100
+        HStack(spacing: 8) {
+            Button { Task { await model.autoAdjust() } } label: { Text("Auto").frame(maxWidth: .infinity) }
+                .help("Set the tone sliders to recommended values for this photo (⌘U)")
+            Toggle(isOn: Binding(get: { gray }, set: { _ in model.checkpoint(); model.toggleBlackAndWhite() })) {
+                Text("B&W").frame(maxWidth: .infinity)
+            }
+            .toggleStyle(.button).accessibilityLabel("Black and white")
+            .help("Black and white, and back to color. The Luminance sliders in Color then set how light each color comes out")
+            Button { showPresets.toggle() } label: { Text("Presets").frame(maxWidth: .infinity) }
+                .help("Apply or save a preset")
+                .popover(isPresented: $showPresets, arrowEdge: .leading) {      // beside the panel, so the photo's look can be seen
+                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) }, onLook: { model.tryPreset($0) })
+                        .task { await model.commit() }          // a look goes on top of the saved edits
+                        .onDisappear { model.tryPreset(nil) }
+                }
+        }
+    }
+}
+
 struct DevelopPanel: View {
     @Bindable var model: EditorModel
     @Binding var tool: EditorTool?
@@ -98,15 +201,18 @@ struct DevelopPanel: View {
                 .frame(height: 96)
                 .contentShape(Rectangle())
                 .onTapGesture { model.showClipping.toggle() }
-                .help("Click to show or hide clipping")
+                .help("Click to show clipped shadows in blue and highlights in red (J)")
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+            ToolStrip(model: model, tool: $tool).padding(.horizontal, 12).padding(.bottom, 8)
+            Divider()
             if let tool {
                 ToolPane(tool: tool, model: model, onClose: { self.tool = nil })
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         InfoHost(model: model)
-                            .padding(.horizontal, 16).padding(.bottom, 10)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                        QuickRow(model: model).padding(.horizontal, 16).padding(.bottom, 12)
                         Divider()
                         ForEach(Develop.sections.filter { !EditorTool.sectionIDs.contains($0.id) }) { section in
                             SectionView(section: section, model: model)
@@ -130,23 +236,22 @@ struct InfoHost: View {
     var body: some View { InfoLine(info: model.info, photo: model.photo) }
 }
 
+/// Always two lines, so that the sliders below stay where they are when a photo's details arrive or it has none.
 struct InfoLine: View {
     let info: PhotoInfo?
     let photo: Photo
 
     var body: some View {
+        let shot = info?.summary ?? ""
+        let size = (info?.width ?? 0) > 0 ? "\(info!.width) × \(info!.height)" : ""
+        let rest = [info?.camera ?? "", info?.lens ?? "", size].filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(alignment: .leading, spacing: 2) {
-            if let info {
-                if !info.summary.isEmpty { Text(info.summary).font(.caption.monospacedDigit()) }
-                let cam = [info.camera, info.lens].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !cam.isEmpty { Text(cam).font(.caption).foregroundStyle(.secondary) }
-                if info.width > 0 {
-                    Text("\(info.width) × \(info.height)").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Text(photo.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Text(shot.isEmpty ? photo.name : shot).font(.caption.monospacedDigit())
+            Text(rest.isEmpty ? " " : rest).font(.caption).foregroundStyle(.secondary)
         }
+        .lineLimit(1).truncationMode(.middle)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .help([photo.name, shot, rest].filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 }
 
@@ -190,12 +295,17 @@ struct SectionView: View {
                         }
                         if group.title == "Crop" { CropControls(model: model) }
                         if group.title == "White balance" {
+                            HStack {
                             Menu("Preset…") {
                                 ForEach([("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0), ("Shade", 7500, 0),
                                          ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0)], id: \.0) { name, kelvin, tint in
                                     Button(name) { Task { await model.whiteBalancePreset(kelvin, tint) } }
                                 }
                             }.accessibilityLabel("White balance preset")
+                            Toggle(isOn: $model.pickingWhite) { Label("Pick", systemImage: "eyedropper") }
+                                .toggleStyle(.button).accessibilityLabel("White balance eyedropper")
+                                .help("Click something in the photo that should be gray or white (W)")
+                            }
                         }
                         if group.title == "Noise reduction", DenoiseRun.isRaw(model.photo.path) {
                             Button("AI Denoise…") { Task { await LibraryModel.shared.askDenoise() } }
@@ -691,8 +801,10 @@ struct CurveSection: View {
                 GeometryReader { geo in
                     let w = geo.size.width, h = geo.size.height
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.13))
-                        Canvas { ctx, size in
+                        Canvas { full, whole in         // reaches 8 points past the graph, for the end points on its edge
+                            var ctx = full
+                            ctx.translateBy(x: 8, y: 8)
+                            let size = CGSize(width: whole.width - 16, height: whole.height - 16)
                             if let hist = model.histogram {
                                 let all: [(Int, [Int], Color)] = [(1, hist.red, .red), (2, hist.green, .green), (3, hist.blue, .blue)]
                                 let shown = all.filter { model.channel == 0 || model.channel == $0.0 }
@@ -732,8 +844,9 @@ struct CurveSection: View {
                                 ctx.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: 1.5)
                             }
                         }
+                        .padding(-8)
                     }
-                    .contentShape(Rectangle())
+                    .contentShape(Rectangle().inset(by: -8))
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             let x: Double = Double(v.location.x / max(w, 1))
@@ -754,6 +867,8 @@ struct CurveSection: View {
                     })
                 }
                 .aspectRatio(1, contentMode: .fit)
+                .padding(8)                 // the end points sit on the edge: room for the whole of them
+                .background(Color(white: 0.13), in: .rect(cornerRadius: 8))
                 .accessibilityElement()
                 .accessibilityLabel("Tone curve")
                 .accessibilityHint("Drag a point to move it, click to add one, double-click a point to remove it")

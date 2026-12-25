@@ -2295,7 +2295,10 @@ int dt_init(int argc,
   }
 
   // import default styles from shared directory
-  gchar *styledir = g_build_filename(sharedir, "darktable/styles", NULL);
+  // (in a Mac app the data directory is not inside the share directory)
+  char sysdata[PATH_MAX] = { 0 };
+  dt_loc_get_datadir(sysdata, sizeof(sysdata));
+  gchar *styledir = g_build_filename(sysdata, "styles", NULL);
   if(styledir)
   {
     dt_splash_screen_set_progress(_("importing default styles"));

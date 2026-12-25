@@ -1,6 +1,6 @@
 # Spot removal
 
-Press {mac: *Heal*, the bandage in the toolbar // else: *Heal*}.
+Press *Heal*.
 
 1. Click a blemish. *Place spots on the photo* is already on; turn it off to look around.
 2. Choose **Heal** (blends with the surroundings) or **Clone** (copies exactly).
