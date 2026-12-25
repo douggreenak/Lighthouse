@@ -150,27 +150,6 @@ void dt_iop_clip_and_zoom_8(const uint8_t *i,
     We don't do full RGB->linear and transformation but only use a gamma as that is fully sufficient
     for scaling.
 */
-// dst = sign(src) * |src|^power for the colour channels of `npx` RGBA pixels. This runs over every
-// pixel of the source image when a picture is scaled in linear light, so it uses the vectorised
-// approximation rather than one libm powf per channel (about 11 million calls for a 3 MP photo)
-static void _signed_pow_pixels(float *dst, const float *src, const size_t npx, const float power)
-{
-  const dt_aligned_pixel_t vp = { power, power, power, power };
-  DT_OMP_FOR()
-  for(size_t k = 0; k < npx; k++)
-  {
-    dt_aligned_pixel_t a, r;
-    dt_aligned_pixel_t v;
-    for_each_channel(c)
-    {
-      v[c] = fmaxf(src[4 * k + c], -1e6f);
-      a[c] = fabsf(v[c]);
-    }
-    dt_vector_powf(a, vp, r);
-    for_each_channel(c) dst[4 * k + c] = copysignf(r[c], v[c]);
-  }
-}
-
 void dt_iop_clip_and_zoom(float *out,
                           const float *const in,
                           const dt_iop_roi_t *const roi_out,
@@ -178,14 +157,10 @@ void dt_iop_clip_and_zoom(float *out,
                           const gboolean gamma)
 {
   const dt_interpolation_t *itor = dt_interpolation_new(DT_INTERPOLATION_USERPREF);
-  float *linear = gamma ? dt_alloc_align_float((size_t)roi_in->width * roi_in->height * 4) : NULL;
-  if(!linear)
-    return dt_interpolation_resample(itor, out, roi_out, in, roi_in);
-
-  _signed_pow_pixels(linear, in, (size_t)roi_in->width * roi_in->height, 2.4f);
-  dt_interpolation_resample(itor, out, roi_out, linear, roi_in);
-  dt_free_align(linear);
-  _signed_pow_pixels(out, out, (size_t)roi_out->width * roi_out->height, 1.0f / 2.4f);
+  if(gamma)
+    dt_interpolation_resample_linear(itor, out, roi_out, in, roi_in);
+  else
+    dt_interpolation_resample(itor, out, roi_out, in, roi_in);
 }
 
 // apply clip and zoom on the image region supplied in the input buffer.

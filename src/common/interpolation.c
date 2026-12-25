@@ -987,15 +987,35 @@ static uint32_t _roundToNextPowerOfTwo(uint32_t x)
   return x;
 }
 
+// dst = sign(src) * |src|^power for the colour channels of a line of `npx` RGBA pixels, with the vectorised
+// approximation rather than one libm powf per channel: this runs over every pixel of a picture scaled in linear light
+static inline void _signed_pow_line(float *dst, const float *src, const size_t npx, const float power)
+{
+  const dt_aligned_pixel_t vp = { power, power, power, power };
+  for(size_t k = 0; k < npx; k++)
+  {
+    dt_aligned_pixel_t a, r;
+    dt_aligned_pixel_t v;
+    for_each_channel(c)
+    {
+      v[c] = fmaxf(src[4 * k + c], -1e6f);
+      a[c] = fabsf(v[c]);
+    }
+    dt_vector_powf(a, vp, r);
+    for_each_channel(c) dst[4 * k + c] = copysignf(r[c], v[c]);
+  }
+}
+
 // xshift and yshift are the position of the first output pixel in the
-// output image, the input buffer starts at input position 0
+// output image, the input buffer starts at input position 0. `gamma` filters in linear light
 static void _resample(const dt_interpolation_t *itor,
                       float *out,
                       const dt_iop_roi_t *const roi_out,
                       const float *const in,
                       const dt_iop_roi_t *const roi_in,
                       const float xshift,
-                      const float yshift)
+                      const float yshift,
+                      const gboolean gamma)
 {
   if(out == NULL)
   {
@@ -1011,6 +1031,7 @@ static void _resample(const dt_interpolation_t *itor,
   float *vkernel = NULL;
   int *vmeta = NULL;
   dt_aligned_pixel_t *scratch = NULL;
+  int *tags = NULL;
 
   const size_t in_stride_floats = roi_in->width * 4;
   const size_t out_stride_floats = roi_out->width * 4;
@@ -1067,95 +1088,103 @@ static void _resample(const dt_interpolation_t *itor,
                               &vlength, &vkernel, &vindex, &vmeta))
     goto exit;
 
-  int vmaxtaps = 0;
+  int vmaxtaps = 1;
   for(int oy = 0; oy < roi_out->height; oy++)
     vmaxtaps = MAX(vmaxtaps, vlength[oy]);
-  const uint32_t vtaps = _roundToNextPowerOfTwo((uint32_t)MAX(1, vmaxtaps));
-  const size_t nthreads = dt_get_num_threads();
+  const size_t vtaps = _roundToNextPowerOfTwo((uint32_t)vmaxtaps);
+  const size_t width = roi_out->width;
+  const size_t height = roi_out->height;
+
+  // An input line contributes to several output lines, so every thread keeps the lines it has filtered horizontally:
+  // the lines of one output line are consecutive and at most `vtaps`, which gives each a place of its own at
+  // (line number modulo vtaps). Behind them are the reduction buffer and an input line in linear light
   size_t padded_size = 0;
-  if((size_t)vtaps > (SIZE_MAX / nthreads - (DT_CACHELINE_BYTES - 1)) / sizeof(dt_aligned_pixel_t)
-     || !(scratch = dt_alloc_perthread(vtaps, sizeof(dt_aligned_pixel_t), &padded_size)))
-    dt_print(DT_DEBUG_ALWAYS, "[dt_interpolation_resample] failed to allocate reduction buffer");
+  scratch = dt_alloc_perthread(vtaps * width + vtaps + (gamma ? roi_in->width : 0), sizeof(dt_aligned_pixel_t), &padded_size);
+  size_t padded_tags = 0;
+  tags = dt_alloc_perthread(vtaps, sizeof(int), &padded_tags);
+  if(!scratch || !tags)
+  {
+    dt_print(DT_DEBUG_ALWAYS, "[dt_interpolation_resample] failed to allocate line buffers");
+    memset(out, 0, sizeof(float) * out_stride_floats * height);
+    goto exit;
+  }
 
   dt_get_perf_times(&mid);
 
-  // Process each output line
-  DT_OMP_FOR_CAP_THREADS(nthreads, )
-  for(size_t oy = 0; oy < (size_t)roi_out->height; oy++)
+  // blocks of output lines, as a block filters the lines it shares with its neighbors again
+  const size_t block = MAX(32, height / (4 * dt_get_num_threads()) + 1);
+
+  // Process each block of output lines
+  DT_OMP_FOR()
+  for(size_t start_line = 0; start_line < height; start_line += block)
   {
-    dt_aligned_pixel_t *const buffer = scratch ? dt_get_perthread(scratch, padded_size) : NULL;
-    // Initialize column resampling indexes
-    int vlidx = vmeta[3 * oy + 0]; // V(ertical) L(ength) I(n)d(e)x
-    int vkidx = vmeta[3 * oy + 1]; // V(ertical) K(ernel) I(n)d(e)x
-    int viidx = vmeta[3 * oy + 2]; // V(ertical) I(ndex) I(n)d(e)x
+    dt_aligned_pixel_t *const lines = dt_get_perthread(scratch, padded_size);
+    dt_aligned_pixel_t *const buffer = lines + vtaps * width;
+    float *const linear = (float *)(buffer + vtaps);
+    int *const have = dt_get_perthread(tags, padded_tags);
+    for(size_t k = 0; k < vtaps; k++) have[k] = -1;
 
-    // Initialize row resampling indexes
-    int hlidx = 0; // H(orizontal) L(ength) I(n)d(e)x
-    int hkidx = 0; // H(orizontal) K(ernel) I(n)d(e)x
-
-    // Number of lines contributing to the output line
-    const int vl = vlength[vlidx++]; // V(ertical) L(ength)
-
-    // Process each output column
-    for(size_t ox = 0; ox < (size_t)roi_out->width; ox++)
+    for(size_t oy = start_line; oy < MIN(height, start_line + block); oy++)
     {
-      dt_aligned_pixel_t vs = { 0.0f };
-      // Number of horizontal samples contributing to the output
-      const int hl = hlength[hlidx++]; // H(orizontal) L(ength)
+      const int vl = vlength[vmeta[3 * oy + 0]];               // number of lines contributing to the output line
+      const float *const vkern = vkernel + vmeta[3 * oy + 1];
+      const int *const vidx = vindex + vmeta[3 * oy + 2];
 
-      for(size_t iy = 0; iy < vl; iy++)
+      for(int iy = 0; iy < vl; iy++)
       {
-        // This is our input line
-        const size_t baseidx_vindex = (size_t)vindex[viidx++] * in_stride_floats;
+        const int line = vidx[iy];
+        const size_t slot = line & (vtaps - 1);
+        if(have[slot] == line) continue;
+        have[slot] = line;
 
-        dt_aligned_pixel_t vhs = { 0.0f, 0.0f, 0.0f, 0.0f };
-
-        for(size_t ix = 0; ix < hl; ix++)
+        const float *in_line = in + (size_t)line * in_stride_floats;
+        if(gamma)
         {
-          // Apply the precomputed filter kernel
-          const size_t baseidx = baseidx_vindex + (size_t)hindex[hkidx] * 4;
-          const float htap = hkernel[hkidx++];
-          dt_aligned_pixel_t tmp;
-          copy_pixel(tmp, in + baseidx);
-          for_each_channel(c, aligned(tmp,vhs:16))
-            vhs[c] += tmp[c] * htap;
+          _signed_pow_line(linear, in_line, roi_in->width, 2.4f);
+          in_line = linear;
         }
-
-        const float vtap = vkernel[vkidx++];
-        if(buffer)
+        dt_aligned_pixel_t *const restrict filtered = lines + slot * width;
+        size_t hkidx = 0;
+        for(size_t ox = 0; ox < width; ox++)
         {
-          for_each_channel(c, aligned(vhs:16))
-            buffer[iy][c] = vhs[c] * vtap;
+          dt_aligned_pixel_t vhs = { 0.0f, 0.0f, 0.0f, 0.0f };
+          const int hl = hlength[ox];
+          for(int ix = 0; ix < hl; ix++, hkidx++)
+          {
+            // Apply the precomputed filter kernel
+            const float htap = hkernel[hkidx];
+            dt_aligned_pixel_t tmp;
+            copy_pixel(tmp, in_line + (size_t)hindex[hkidx] * 4);
+            for_each_channel(c, aligned(tmp,vhs:16))
+              vhs[c] += tmp[c] * htap;
+          }
+          copy_pixel(filtered[ox], vhs);
         }
-        else
-        {
-          for_each_channel(c, aligned(vhs,vs:16))
-            vs[c] += vhs[c] * vtap;
-        }
-
-        // Reset horizontal resampling context
-        hkidx -= hl;
       }
-      // Use the same power-of-two reduction tree as interpolation_resample.
-      for(uint32_t iy = vl; iy < vtaps; iy++)
-        for_each_channel(c)
-          buffer[iy][c] = 0.0f;
 
-      for(uint32_t offset = vtaps / 2; offset > 0; offset >>= 1)
-        for(uint32_t iy = 0; iy < offset; iy++)
+      float *const out_line = out + oy * out_stride_floats;
+      for(size_t ox = 0; ox < width; ox++)
+      {
+        for(int iy = 0; iy < vl; iy++)
+        {
+          const float *const vhs = lines[(size_t)(vidx[iy] & (vtaps - 1)) * width + ox];
+          for_each_channel(c, aligned(vhs:16))
+            buffer[iy][c] = vhs[c] * vkern[iy];
+        }
+        // Use the same power-of-two reduction tree as interpolation_resample.
+        for(size_t iy = vl; iy < vtaps; iy++)
           for_each_channel(c)
-            buffer[iy][c] += buffer[iy + offset][c];
+            buffer[iy][c] = 0.0f;
 
+        for(size_t offset = vtaps / 2; offset > 0; offset >>= 1)
+          for(size_t iy = 0; iy < offset; iy++)
+            for_each_channel(c)
+              buffer[iy][c] += buffer[iy + offset][c];
 
-      // Output pixel is ready
-      const size_t baseidx = (size_t)oy * out_stride_floats + (size_t)ox * 4;
-      copy_pixel_nontemporal(out + baseidx, buffer[0]);
-      // Reset vertical resampling context
-      viidx -= vl;
-      vkidx -= vl;
-
-      // Progress in horizontal context
-      hkidx += hl;
+        // Output pixel is ready
+        if(gamma) _signed_pow_line(buffer[0], buffer[0], 1, 1.0f / 2.4f);
+        copy_pixel_nontemporal(out_line + 4 * ox, buffer[0]);
+      }
     }
   }
   dt_omploop_sfence();
@@ -1167,6 +1196,7 @@ exit:
   dt_free_align(hlength);
   dt_free_align(vlength);
   dt_free_align(scratch);
+  dt_free_align(tags);
   _show_2_times(&start, &mid, "resample_plain");
 }
 
@@ -1179,7 +1209,16 @@ void dt_interpolation_resample(const dt_interpolation_t *itor,
                                const float *const in,
                                const dt_iop_roi_t *const roi_in)
 {
-  _resample(itor, out, roi_out, in, roi_in, MAX(0, roi_out->x), MAX(0, roi_out->y));
+  _resample(itor, out, roi_out, in, roi_in, MAX(0, roi_out->x), MAX(0, roi_out->y), FALSE);
+}
+
+void dt_interpolation_resample_linear(const dt_interpolation_t *itor,
+                                      float *out,
+                                      const dt_iop_roi_t *const roi_out,
+                                      const float *const in,
+                                      const dt_iop_roi_t *const roi_in)
+{
+  _resample(itor, out, roi_out, in, roi_in, MAX(0, roi_out->x), MAX(0, roi_out->y), TRUE);
 }
 
 /** Applies resampling (re-scaling) on a specific region-of-interest
@@ -1216,7 +1255,7 @@ void dt_interpolation_resample_tile(const dt_interpolation_t *itor,
 
   _resample(itor, out, &oroi, in, &iroi,
             roi_out->x - roi_in->x * roi_out->scale,
-            roi_out->y - roi_in->y * roi_out->scale);
+            roi_out->y - roi_in->y * roi_out->scale, FALSE);
 }
 
 #ifdef HAVE_OPENCL

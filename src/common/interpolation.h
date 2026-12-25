@@ -132,6 +132,12 @@ void dt_interpolation_resample(const dt_interpolation_t *itor, float *out,
                                const dt_iop_roi_t *const roi_out,
                                const float *const in, const dt_iop_roi_t *const roi_in);
 
+/** As dt_interpolation_resample(), in linear light for an encoded picture: each input line is raised to the power 2.4 as
+ * it is filtered, and each output line put back */
+void dt_interpolation_resample_linear(const dt_interpolation_t *itor, float *out,
+                                      const dt_iop_roi_t *const roi_out,
+                                      const float *const in, const dt_iop_roi_t *const roi_in);
+
 void dt_interpolation_resample_roi(const dt_interpolation_t *itor, float *out,
                                    const dt_iop_roi_t *const roi_out,
                                    const float *const in, const dt_iop_roi_t *const roi_in);
