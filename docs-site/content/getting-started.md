@@ -8,11 +8,11 @@ Lighthouse opens on a welcome screen with your recent projects. A **project** is
 
 ## Import photos
 
-Choose *Import* in the toolbar and pick a folder, or drag a folder or files onto the window. Your photos are not moved or changed; Lighthouse remembers where they are.
+Choose *Import* in the toolbar{windows: , then *Import a folder*, // else: } and pick a folder, or drag a folder or files onto the window. Your photos are not moved or changed; Lighthouse remembers where they are.
 
 ![After importing: the folders and quick filters are on the left, the photos on the right.](shot:library_grid)
 
-{linux: *Import with copy, rename and preset*, in the menu with three lines beside Export, // mac: *Import with Copy, Rename and Preset*, in the *File* menu, // windows: *Import with copy, rename and preset*, under *More ways to import* (the arrow at the end of the toolbar),} can also:
+{linux: *Import with copy, rename and preset*, in the menu with three lines beside Export, // mac: *Import with Copy, Rename and Preset*, in the *File* menu, // windows: *Import with copy, rename and preset*, under *Import*,} can also:
 
 - copy the photos to a destination folder,
 - rename them with a pattern,
@@ -36,7 +36,7 @@ Double-click a photo. The picture opens above the library strip, with the panels
 
 1. Move a slider in the **Basic** panel: white balance, exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation.
 2. Use the other panels for the tone curve, color (HSL), detail (sharpening and noise reduction), lens and geometry, and effects.
-3. *Before* shows the photo without your edits. {mac: A click on the histogram // else: *Clipping*} marks blown highlights and crushed shadows. Undo and redo step back and forward.
+3. *Before* shows the photo without your edits. A click on the histogram marks blown highlights and crushed shadows. Undo and redo step back and forward.
 
 ![Before on the left of the line, after on the right.](shot:compare)
 

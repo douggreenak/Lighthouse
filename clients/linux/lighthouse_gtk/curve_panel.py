@@ -10,6 +10,9 @@ from gi.repository import Gtk  # noqa: E402
 from . import curve  # noqa: E402
 
 
+INSET = 8        # room around the plot, for the whole of the points on its edge
+
+
 class CurvePanel(Gtk.Box):
     """`changed()` is called after any edit; the editor then previews and saves `nodes` and `kind`."""
 
@@ -92,10 +95,10 @@ class CurvePanel(Gtk.Box):
         if notify:
             self.changed()
 
-    # -- geometry: the plot fills the area, y up ------------------------
+    # -- geometry: the plot fills the area but for INSET, y up ----------
     def _to_curve(self, px, py):
-        w, h = self.area.get_width(), self.area.get_height()
-        return px / max(w, 1), 1 - py / max(h, 1)
+        w, h = self.area.get_width() - 2 * INSET, self.area.get_height() - 2 * INSET
+        return (px - INSET) / max(w, 1), 1 - (py - INSET) / max(h, 1)
 
     def _begin(self, _g, x, y):
         cx, cy = self._to_curve(x, y)
@@ -154,6 +157,8 @@ class CurvePanel(Gtk.Box):
         cr.close_path()
         cr.set_source_rgb(0.13, 0.13, 0.14)
         cr.fill()
+        cr.translate(INSET, INSET)
+        w, h = w - 2 * INSET, h - 2 * INSET
         if self.hist is not None:
             shown = {c: getattr(self.hist, c) for c in ("red", "green", "blue")}
             if self.channel in shown:

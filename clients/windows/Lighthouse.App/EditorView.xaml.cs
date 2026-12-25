@@ -68,7 +68,7 @@ public sealed partial class EditorView : UserControl
         _session.PartInView = PartInView;
         _session.PartReady += OnPart;
         _session.PartGone += OnPartGone;
-        _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); ShotText.Text = PhotoInfo.Shot(meta); OnInfoClick(this, new RoutedEventArgs()); };
+        _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); ShotText.Text = PhotoInfo.Shot(meta) is { Length: > 0 } shot ? shot : _photoLong > 0 ? PhotoSize(meta) : ""; OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
         {
             // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
@@ -97,7 +97,7 @@ public sealed partial class EditorView : UserControl
             if (t.Length == 0 && StatusText.Text != _sessionSaid) return;
             StatusText.Text = _sessionSaid = t;
         };
-        _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
+        _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; UpdateToolDots(); };
         _session.Busy += () => { _previewBusy = true; UpdateSpinner(); };
         _session.Idle += () => { _previewBusy = false; UpdateSpinner(); };
         _session.Edited += () => host.PhotoEdited(photo, ownPicture: true);
@@ -131,6 +131,8 @@ public sealed partial class EditorView : UserControl
     public Task SaveNowAsync() => _session.FlushCommitAsync();
 
     private double _photoLong, _photoShort;         // the photo's own pixels
+
+    private static string PhotoSize(System.Text.Json.Nodes.JsonNode? meta) => $"{meta?["dimensions"]?["width"]} × {meta?["dimensions"]?["height"]}";
 
     private void RememberSize(System.Text.Json.Nodes.JsonNode? meta)
     {
@@ -415,7 +417,19 @@ public sealed partial class EditorView : UserControl
                         Text = group.Title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                     });
-                if (group.Title == "White balance") inner.Children.Add(WhiteBalancePresets());
+                if (group.Title == "White balance")
+                {
+                    var line = new Grid { ColumnSpacing = 6 };
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(WbButton, "White balance eyedropper");
+                    ToolTipService.SetToolTip(WbButton, "White balance eyedropper (W): click something that should be gray or white");
+                    WbButton.Click += OnPickWhiteBalance;
+                    Grid.SetColumn(WbButton, 1);
+                    line.Children.Add(WhiteBalancePresets());
+                    line.Children.Add(WbButton);
+                    inner.Children.Add(line);
+                }
                 if (group.Title == "Noise reduction" && DenoiseRun.IsRaw(Photo.Path))
                 {
                     var ai = new Button { Content = "AI Denoise…" };
@@ -460,29 +474,35 @@ public sealed partial class EditorView : UserControl
         BuildToolButtons();
     }
 
-    // -- tools that open from the top bar -----------------------------------
+    // -- the tools under the histogram --------------------------------------
     /// <summary>Develop sections that open as a tool in the place of the side panel instead of sitting in it.</summary>
     private static readonly Dictionary<string, string> PopoutSections = new() { ["hsl"] = "Color mixer", ["grading"] = "Color grading" };
     private readonly List<(string Title, UIElement Content)> _tools = [];
-    private readonly List<ToggleButton> _toolButtons = [];
+    private readonly List<ToolButton> _toolButtons = [];
+    private readonly ToolButton CropButton = new("Crop", "Crop and straighten", "C");
+    private readonly ToggleButton WbButton = new() { Content = new FontIcon { Glyph = "\uEF3C", FontSize = 16 } };
+    private readonly ToggleButton ClipButton = new();       // not shown: a click on the histogram and J turn it on
 
     private void AddTool(string title, StackPanel inner) => _tools.Add((title, inner));
 
     private void BuildToolButtons()
     {
-        // the order of the top bar: masking first, then curve and spots, then the color tools
-        var order = new[] { "Masking", "Tone curve", "Heal", "Color mixer", "Color grading" };
-        var short_ = new Dictionary<string, string> { ["Masking"] = "Masks", ["Tone curve"] = "Curve", ["Heal"] = "Heal", ["Color mixer"] = "Color", ["Color grading"] = "Grading" };
-        foreach (var title in order)
+        CropButton.Click += OnCropClick;
+        var order = new[] { ("Heal", "Heal"), ("Masks", "Masking"), ("Curve", "Tone curve"), ("Color", "Color mixer"), ("Grading", "Color grading") };
+        void Add(ToolButton b)
         {
-            var tool = _tools.FirstOrDefault(t => t.Title == title);
-            if (tool.Content is null) continue;
-            var b = new ToggleButton { Content = short_[title], Tag = title };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
-            ToolTipService.SetToolTip(b, title);
+            Grid.SetColumn(b, ToolStrip.ColumnDefinitions.Count);
+            ToolStrip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            ToolStrip.Children.Add(b);
+        }
+        Add(CropButton);
+        foreach (var (name, title) in order)
+        {
+            if (!_tools.Any(t => t.Title == title)) continue;
+            var b = new ToolButton(name, title);
             b.Click += (_, _) => ShowTool(b.IsChecked == true ? title : null);
             _toolButtons.Add(b);
-            ToolButtons.Children.Add(b);
+            Add(b);
         }
         // for screenshots: `--section curve|local|spots|hsl|grading` opens that tool
         var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masking", "spots" => "Heal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
@@ -534,7 +554,7 @@ public sealed partial class EditorView : UserControl
         _curveCanvas = new Canvas
         {
             Width = CurveSize, Height = CurveSize, HorizontalAlignment = HorizontalAlignment.Center,
-            Background = new SolidColorBrush(Color.FromArgb(255, 33, 33, 36)), IsTabStop = true,
+            Background = new SolidColorBrush(Colors.Transparent), IsTabStop = true,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveCanvas, "Tone curve");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_curveCanvas,
@@ -601,7 +621,12 @@ public sealed partial class EditorView : UserControl
         reset.Click += (_, _) => { _session.Curve.Reset(); _curveGrab = null; CurveEdited(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(_curveChannel);
-        inner.Children.Add(_curveCanvas);
+        // the end points sit on the edge of the canvas: room around it for the whole of them
+        inner.Children.Add(new Border
+        {
+            Child = _curveCanvas, Padding = new Thickness(8), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(Color.FromArgb(255, 33, 33, 36)),
+        });
         row.Children.Add(reset);
         inner.Children.Add(row);
         AddTool("Tone curve", inner);
@@ -622,6 +647,7 @@ public sealed partial class EditorView : UserControl
 
     private void DrawCurve()
     {
+        UpdateToolDots();
         if (_curveCanvas is null) return;
         _curveCanvas.Children.Clear();
         var white = new SolidColorBrush(_session.Channel switch
@@ -1334,7 +1360,25 @@ public sealed partial class EditorView : UserControl
         // read the sliders, not the session: a drag moves them before the session hears of it
         var now = _sliders.ToDictionary(kv => kv.Key, kv => kv.Value.Slider.Value);
         foreach (var s in DevelopTable.Sections)
-            _dots[s.Id].Visibility = DevelopTable.IsEdited(s, now) ? Visibility.Visible : Visibility.Collapsed;
+        {
+            var on = DevelopTable.IsEdited(s, now);
+            _dots[s.Id].Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            if (PopoutSections.TryGetValue(s.Id, out var title)) Tool(title)?.SetEdited(on);
+        }
+        BwButton.IsChecked = now.GetValueOrDefault(BwKey) == -100;
+        UpdateToolDots();
+    }
+
+    private ToolButton? Tool(string title) => _toolButtons.FirstOrDefault(b => (string)b.Tag == title);
+
+    /// <summary>The dots of the tools that are not sliders.</summary>
+    private void UpdateToolDots()
+    {
+        var crop = DevelopTable.Sections.SelectMany(s => s.Groups).SelectMany(g => g.Params.Where(p => g.Title == "Crop" || p.Key == "ashift.rotation"));
+        CropButton.SetEdited(crop.Any(p => !p.IsNeutral(_session.Values.GetValueOrDefault(p.Key, p.Neutral))));
+        Tool("Masking")?.SetEdited(_session.Locals.Any(a => !a.Removed));
+        Tool("Heal")?.SetEdited(_session.Spots.Spots.Count > 0);
+        Tool("Tone curve")?.SetEdited(_session.Curves.Any(c => !c.IsIdentity));
     }
 
     private async void OnQrCode(object sender, RoutedEventArgs e) => await _host.ShowCompanionAsync(turnOn: true);
@@ -1370,11 +1414,12 @@ public sealed partial class EditorView : UserControl
     }
 
     // black and white is all the color taken out; the HSL luminance sliders are then the mix
+    private const string BwKey = "colorbalancergb.saturation_global";
+
     private void OnBlackAndWhite(object sender, RoutedEventArgs e)
     {
-        const string key = "colorbalancergb.saturation_global";
-        var now = _session.Values.TryGetValue(key, out var v) ? v : 0;
-        _session.ApplyValues(new Dictionary<string, double> { [key] = now == -100 ? 0 : -100 });
+        var now = _session.Values.TryGetValue(BwKey, out var v) ? v : 0;
+        _session.ApplyValues(new Dictionary<string, double> { [BwKey] = now == -100 ? 0 : -100 });
     }
 
     private void OnPickWhiteBalance(object sender, RoutedEventArgs e)
@@ -2764,6 +2809,7 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Z: e.Handled = true; SetZoom(!_session.Zoomed); break;
             case VirtualKey.I: e.Handled = true; InfoButton.IsChecked = InfoButton.IsChecked != true; OnInfoClick(this, new RoutedEventArgs()); break;
             case VirtualKey.Y: e.Handled = true; CompareButton.IsChecked = CompareButton.IsChecked != true; OnCompareClick(this, e); break;
+            case VirtualKey.W: e.Handled = true; WbButton.IsChecked = WbButton.IsChecked != true; OnPickWhiteBalance(this, new RoutedEventArgs()); break;
             case VirtualKey.J: e.Handled = true; ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case (VirtualKey)220: e.Handled = true; BeforeButton.IsChecked = BeforeButton.IsChecked != true; OnBeforeClick(this, e); break;
             case VirtualKey.C or VirtualKey.R: e.Handled = true; SetCropping(!_session.CropActive); break;

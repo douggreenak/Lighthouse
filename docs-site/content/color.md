@@ -34,5 +34,5 @@ Tungsten, Fluorescent or Flash.
 
 ## Changing one color
 
-In the {mac: **Color Mixer** // else: **Color** tool}, **Pick a color on the photo** and click, say, the sky: only that color's Hue, Saturation and
+In the **Color** tool, **Pick a color on the photo** and click, say, the sky: only that color's Hue, Saturation and
 Luminance stay in view. **All colors** brings the rest back.

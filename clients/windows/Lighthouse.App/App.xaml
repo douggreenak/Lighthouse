@@ -24,6 +24,14 @@
                 <Setter Property="Padding" Value="12,7" />
             </Style>
 
+            <!-- the pictures of the tools under the histogram, and those of the one that is open -->
+            <Style x:Key="ToolLine" TargetType="Shape"><Setter Property="Stroke" Value="{ThemeResource TextFillColorPrimaryBrush}" /></Style>
+            <Style x:Key="ToolLineOn" TargetType="Shape"><Setter Property="Stroke" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" /></Style>
+            <Style x:Key="ToolFill" TargetType="Shape"><Setter Property="Fill" Value="{ThemeResource TextFillColorPrimaryBrush}" /></Style>
+            <Style x:Key="ToolFillOn" TargetType="Shape"><Setter Property="Fill" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" /></Style>
+            <Style x:Key="ToolDot" TargetType="Shape"><Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" /></Style>
+            <Style x:Key="ToolDotOn" TargetType="Shape"><Setter Property="Fill" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" /></Style>
+
             <!-- a photo in the grid: rounded, lifts a little under the pointer, accent ring when selected -->
             <Style x:Key="PhotoTile" TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
                 <Setter Property="Margin" Value="5" />

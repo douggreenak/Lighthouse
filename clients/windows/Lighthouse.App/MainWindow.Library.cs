@@ -192,9 +192,30 @@ public sealed partial class MainWindow
     private void SizeTile(DependencyObject container)
     {
         if (container is not GridViewItem { ContentTemplateRoot: FrameworkElement tile }) return;
-        var width = _stripTiles ? StripTileWidth : SizeSlider.Value;
+        var width = _stripTiles ? StripTileWidth : GridTileWidth();
         tile.Width = width;
-        if (tile is StackPanel sp && sp.Children.FirstOrDefault() is Border art) art.Height = width * 0.75;
+        // most photos are 3:2: with the picture's margins taken off, that is the shape left for it
+        if (tile is StackPanel sp && sp.Children.FirstOrDefault() is Border art) art.Height = Math.Round((width - 12) * 2 / 3) + 8;
+    }
+
+    /// <summary>At least the size asked for, and wider when the columns would leave a gap at the right end.</summary>
+    private double GridTileWidth()
+    {
+        const double around = 12;           // a tile's margin and border, both sides
+        var room = PhotoGrid.ActualWidth - PhotoGrid.Padding.Left - PhotoGrid.Padding.Right - 1;
+        var columns = Math.Floor(room / (SizeSlider.Value + around));
+        return columns < 1 ? SizeSlider.Value : Math.Floor(room / columns) - around;
+    }
+
+    private double _tilesFor;
+
+    private void OnGridSize(object sender, SizeChangedEventArgs e)
+    {
+        var width = GridTileWidth();
+        if (_stripTiles || width == _tilesFor) return;
+        _tilesFor = width;
+        foreach (var photo in _photos)
+            if (PhotoGrid.ContainerFromItem(photo) is GridViewItem c) SizeTile(c);
     }
 
     // -- drop to import --------------------------------------------------

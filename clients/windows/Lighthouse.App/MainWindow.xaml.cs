@@ -491,6 +491,12 @@ public sealed partial class MainWindow : Window
             EmptyImport.Visibility = narrowed ? Visibility.Collapsed : Visibility.Visible;
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            // the arrow keys belong to the photos from the start, and the menu button is not left with a focus frame
+            if (!_focusedOnce && _editor is null && _photos.Count > 0)
+            {
+                _focusedOnce = true;
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => PhotoGrid.Focus(FocusState.Programmatic));
+            }
             FilterButton.Label = _filter.Active ? "Filter •" : "Filter";
             _ = QueueLibraryThumbsAsync();
         }
@@ -1280,6 +1286,8 @@ public sealed partial class MainWindow : Window
             wrap.MaximumRowsOrColumns = on ? 1 : -1;
         }
     }
+
+    private bool _focusedOnce;
 
     private static IEnumerable<PhotoItem> ByDateTaken(IEnumerable<PhotoItem> photos) =>
         LibraryFilter.Filmstrip(photos, p => p.Taken, p => p.Name, p => p.ImgId);

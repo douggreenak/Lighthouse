@@ -50,7 +50,33 @@ class App(Adw.Application):
             assert any(h["operation"] == "colorbalancergb" and abs(h["fields"]["saturation_global"] + 1) < 1e-4 for h in hist), hist
             ed.toggle_bw()
             pump(500)
-            assert ed.values[key] == 0
+            assert ed.values[key] == 0 and not ed.bw_btn.get_active()
+            pump(1000)                  # changes closer together are one step
+            ed.bw_btn.set_active(True)
+            pump(1000)
+            assert ed.values[key] == -100
+            ed.undo()
+            assert ed.values[key] == 0 and not ed.bw_btn.get_active(), "the button follows undo"
+            # a curve edit is an undo step as well, saved or not, and shows as a dot on its tool
+            steps = len(ed._undo)
+            curve, dot = ed.curve_panel, ed.tool_btns["Tone curve"]._dot
+            ed.tool_btns["Tone curve"].set_active(True)
+            pump(1000)
+            w, h = curve.area.get_width(), curve.area.get_height()
+            curve._begin(None, w * 0.5, h * 0.3)
+            for i in range(5):
+                curve._update(None, 0, -i)
+            curve._grab = None
+            made = [list(n) for n in curve.nodes]
+            assert len(ed._undo) == steps + 1 and dot.get_visible(), "one drag, one step"
+            pump(2500)
+            ed.undo()
+            assert curve.nodes == [[0, 0], [1, 1]] and not dot.get_visible(), curve.nodes
+            pump(2500)
+            hist = eng.call("get_history", imgid=ed.photo.imgid).result(30).json
+            assert not any(m["operation"] == "rgbcurve" and m.get("enabled") for m in hist), "undone, but saved"
+            ed.redo()
+            assert curve.nodes == made and dot.get_visible(), curve.nodes
             print("bw ok")
         except BaseException as e:      # noqa: BLE001 - quit instead of hanging
             failed.append(e)

@@ -105,7 +105,7 @@ struct ToolStrip: View {
     var body: some View {
         HStack(spacing: 2) {
             ToolButton(title: "Crop", symbol: "crop", hint: "Crop and straighten (C)", on: model.cropping,
-                       edited: { Develop.stripGroupEdited("Crop", model) }) { model.cropping.toggle() }
+                       edited: { Develop.cropEdited(model) }) { model.cropping.toggle() }
             ForEach(EditorTool.allCases) { t in
                 ToolButton(title: t.short, symbol: t.symbol, hint: t.title, on: tool == t, edited: { t.edited(model) }) {
                     tool = tool == t ? nil : t
@@ -116,8 +116,9 @@ struct ToolStrip: View {
 }
 
 private extension Develop {
-    @MainActor static func stripGroupEdited(_ title: String, _ model: EditorModel) -> Bool {
-        sections.flatMap(\.groups).first { $0.title == title }?.params.contains { !$0.isNeutral(model.cell($0.key).value) } ?? false
+    @MainActor static func cropEdited(_ model: EditorModel) -> Bool {
+        sections.flatMap(\.groups).flatMap { g in g.params.filter { g.title == "Crop" || $0.key == "ashift.rotation" } }
+            .contains { !$0.isNeutral(model.cell($0.key).value) }
     }
 }
 

@@ -115,6 +115,6 @@ that photo stays where it is and Lighthouse says so.
 
 ## Watching a folder
 
-Choose **Watch a folder for new photos** from {mac: the *File* menu // windows: *More ways to import* // linux: the import menu} and pick a folder, such as the one
+Choose **Watch a folder for new photos** from {mac: the *File* menu // windows: *Import* // linux: the import menu} and pick a folder, such as the one
 another program or a wireless card saves into. Photos that arrive there are added to the library where they are, a few
 seconds after they have finished being written. Watching stops when you choose the item again or close Lighthouse.

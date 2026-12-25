@@ -30,7 +30,7 @@ from .settings import describe, only_sections, section_ops, stack_from_history  
 from .develop import SECTIONS, TRACKS, neutral_values, stack_for, track_class  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
 from . import denoise, folders, more  # noqa: E402
-from . import prefs, projects, updater  # noqa: E402
+from . import prefs, projects, tool_strip, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
 from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
@@ -45,7 +45,7 @@ LABEL_CSS = {"red": "#e01b24", "yellow": "#f5c211", "green": "#33d17a",
              "blue": "#3584e4", "purple": "#9141ac"}
 
 CSS = """
-.tool-row button { padding-left: 8px; padding-right: 8px; }   /* the editor's tools fit one row on a laptop screen */
+gridview.photo-grid > child { padding: 0; margin: 0 2px; border-radius: 12px; }
 .thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }
 .thumb-info { background: alpha(black, 0.62); color: white; padding: 4px 6px;
               border-radius: 0 0 8px 8px; }
@@ -66,7 +66,7 @@ CSS = """
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
 .label-dot { min-width: 9px; min-height: 9px; border-radius: 5px; }
-""" + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items()) + "".join(
+""" + tool_strip.CSS + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items()) + "".join(
     # a slider about color shows the colors; the fill would hide them
     "scale.%s > trough { background: linear-gradient(to right, %s); min-height: 5px; }\nscale.%s > trough > highlight { background: none; }\n"
     % (track_class(key), ", ".join(colors), track_class(key)) for key, colors in TRACKS.items())
@@ -532,6 +532,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         self.update_btn.connect("clicked", lambda _b: self.check_updates())
         header.pack_end(self.update_btn)
         self.tile_px = THUMB // 2 + 24
+        self.tile_h = round(self.tile_px * 2 / 3) + THUMB_BAR
         self.size_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 90, 320, 10)
         self.size_scale.set_value(self.tile_px)
         self.size_scale.set_draw_value(False)
@@ -549,6 +550,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         self.grid = Gtk.GridView(model=self.selection, factory=factory, max_columns=12,
                                  min_columns=2)
         self.grid.add_css_class("navigation-sidebar")
+        self.grid.add_css_class("photo-grid")
         self.grid.set_single_click_activate(False)
         self.grid.connect("activate", self._on_activate_photo)
         # capture phase: the grid itself answers Home and End first (the ends of a row) and keeps the key
@@ -568,6 +570,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             if now != size:
                 size[:] = now
                 self._schedule_visible()
+            self._shape_tiles()
             return GLib.SOURCE_CONTINUE
         scroll.add_tick_callback(resized)
         wheel = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
@@ -632,28 +635,48 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
     def set_tile_size(self, px):
         """Make the thumbnails px wide, in the cells already on screen and in those made later."""
         self.tile_px = px
+        self.tile_h = self._tile_height(px)
+        self._apply_tile_size()
+
+    def _tile_height(self, width):
+        """Most photos are 3:2 and fill a tile of that shape. The strip's tiles are as high as the strip."""
+        return width if self.scroll.get_policy()[1] == Gtk.PolicyType.NEVER else round(width * 2 / 3) + THUMB_BAR
+
+    def _shape_tiles(self):
+        """The columns come out wider than asked for, to fill the window: the height follows."""
+        cell = self.grid.get_first_child()
+        overlay = cell.get_first_child() if cell is not None else None
+        if not isinstance(overlay, Gtk.Overlay) or overlay.get_width() <= 0:
+            return
+        h = self._tile_height(max(overlay.get_width(), self.tile_px))
+        if h != self.tile_h and self.scroll.get_policy()[1] != Gtk.PolicyType.NEVER:
+            self.tile_h = h
+            self._apply_tile_size()
+
+    def _apply_tile_size(self):
+        px, high = self.tile_px, self.tile_h
         cell = self.grid.get_first_child()
         while cell is not None:
             overlay = cell.get_first_child()
             if isinstance(overlay, Gtk.Overlay):
-                overlay.set_size_request(px, px)
+                overlay.set_size_request(px, high)
                 (overlay.add_css_class if px < TIGHT_TILE else overlay.remove_css_class)("tight")
                 if overlay.get_child() is not None:
-                    overlay.get_child().set_size_request(px, px - THUMB_BAR)
+                    overlay.get_child().set_size_request(px, high - THUMB_BAR)
             cell = cell.get_next_sibling()
         self.grid.queue_resize()
 
     def _cell_setup(self, _f, item):
-        overlay = Gtk.Overlay(width_request=self.tile_px, height_request=self.tile_px,
+        overlay = Gtk.Overlay(width_request=self.tile_px, height_request=self.tile_h,
                               margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         overlay.add_css_class("thumb")
         if self.tile_px < TIGHT_TILE:
             overlay.add_css_class("tight")
         # the picture is centered in the room above the stars bar, so the empty space is even above and below it
         pic = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, margin_bottom=THUMB_BAR)
-        pic.set_size_request(self.tile_px, self.tile_px - THUMB_BAR)
+        pic.set_size_request(self.tile_px, self.tile_h - THUMB_BAR)
         overlay.set_child(pic)
-        info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=2)
+        info = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.FILL, spacing=2, height_request=THUMB_BAR)
         info.add_css_class("thumb-info")
         stars = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)   # a wider bar would widen the tile
         stars.add_css_class("stars")

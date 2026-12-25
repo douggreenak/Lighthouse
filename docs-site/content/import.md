@@ -2,11 +2,11 @@
 
 ## Add a folder
 
-Choose *Import* and pick a folder, or drag folders or files onto the window. Subfolders are included. You can also import individual pictures. The photos stay where they are.
+Choose *Import*{windows: , then *Import a folder*, // else: } and pick a folder, or drag folders or files onto the window. Subfolders are included. You can also import individual pictures. The photos stay where they are.
 
 ## Import with options
 
-{linux: The menu with three lines beside *Export* has more choices. Choose *Import with copy, rename and preset*. // mac: The *File* menu has more choices. Choose *Import with Copy, Rename and Preset*. // windows: *More ways to import*, the arrow at the end of the toolbar, has more choices. Choose *Import with copy, rename and preset*.}
+{linux: The menu with three lines beside *Export* has more choices. Choose *Import with copy, rename and preset*. // mac: The *File* menu has more choices. Choose *Import with Copy, Rename and Preset*. // windows: The *Import* menu has more choices. Choose *Import with copy, rename and preset*.}
 
 ![{mac: The File menu. // else: The import menu.}](shot:import_menu)
 

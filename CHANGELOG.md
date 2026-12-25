@@ -4,13 +4,17 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## Unreleased
 
-- Mac: the editor's tools have names. Crop, Heal, Masks, Curve, Color and Grading are in a row under the histogram, with
-  Auto, B&W and Presets below them and the eyedropper beside White balance; a dot shows which tools the photo was edited
-  with. The toolbar keeps undo, view and export, so nothing is hidden behind its double arrow any more.
+- The editor's tools have names. Crop, Heal, Masks, Curve, Color and Grading are in a row under the histogram, with Auto,
+  B&W and Presets below them and the eyedropper beside White balance; a dot shows which tools the photo was edited with.
+  The bar at the top keeps undo, view and export, and the photo gets the room. The Clipping button is gone: click the
+  histogram or press J.
 - Mac: a Develop menu with every tool and view. From the library, it opens the selected photo with that tool.
 - Mac: a new library has its presets. It showed none.
-- Mac: B&W can be undone, the sliders no longer move down when a photo's details arrive, photos fill their cells in the
-  library, and the ends of the tone curve can be seen and grabbed.
+- Mac: B&W can be undone, and the sliders no longer move down when a photo's details arrive.
+- Linux: changes to the tone curve can be undone.
+- Windows: every way to import is in the Import menu.
+- Photos fill their tiles in the library, with less empty space between them, and the ends of the tone curve can be seen
+  and grabbed.
 
 ## 1.0.81
 

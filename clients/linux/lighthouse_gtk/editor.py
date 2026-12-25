@@ -40,6 +40,7 @@ from . import ai_remove  # noqa: E402
 from .centered_scale import CenteredScale  # noqa: E402
 from .status_line import StatusLine  # noqa: E402
 from .subject import SubjectFlow  # noqa: E402
+from .tool_strip import ToolButton  # noqa: E402
 from .spot_overlay import SpotOverlay  # noqa: E402
 from .spot_panel import SpotPanel  # noqa: E402
 from . import spots as spots_mod  # noqa: E402
@@ -74,26 +75,10 @@ HISTOGRAM_WIDTH = 384     # the picture is shrunk to this before it is counted
 CLIP_SHOWN = 0.001        # clip markers light up above this fraction of the pixels
 
 
-# develop sections that open from the top bar instead of the side panel: id -> (title, icon)
-POPOUT_SECTIONS = {"hsl": ("Color mixer", "color-select-symbolic"),
-                   "grading": ("Color grading", "applications-graphics-symbolic")}
-
-
+# develop sections that are tools of their own instead of part of the side panel: id -> title
+POPOUT_SECTIONS = {"hsl": "Color mixer", "grading": "Color grading"}
+CROP_SLIDERS = [s for sec in SECTIONS for g in sec.groups for s in g.sliders if g.title == "Crop" or s.key == "ashift.rotation"]
 TOOL_NAMES = {"Tone curve": "Curve", "Color mixer": "Color", "Color grading": "Grading"}
-
-
-def _tool_row():
-    """A row of buttons that wraps onto more lines in a narrow window; `pack_start` adds one, as on a title bar."""
-    if hasattr(Adw, "WrapBox"):
-        row = Adw.WrapBox(child_spacing=6, line_spacing=6)
-    else:
-        row = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=6, row_spacing=6, max_children_per_line=40)
-    for side in ("start", "end"):
-        getattr(row, "set_margin_" + side)(8)
-    row.set_margin_bottom(6)
-    row.add_css_class("tool-row")
-    row.pack_start = row.append
-    return row
 
 
 class EditorPage(Gtk.Box):
@@ -114,8 +99,8 @@ class EditorPage(Gtk.Box):
         self._shown = 0              # newest preview on screen
         self._commit_id = 0
         self._scales = {}
-        self._undo = []              # (slider values, preset tag, masks and spots) before each step, oldest first
-        self._extras_base = None     # the masks and spots as they were when the last undo step closed
+        self._undo = []              # (slider values, preset tag, masks, spots and curves) before each step, oldest first
+        self._extras_base = None     # the masks, spots and curves as they were when the last undo step closed
         self._redo = []
         self._group_id = 0           # while set, further changes join the open undo step
         self._hist = None
@@ -136,7 +121,6 @@ class EditorPage(Gtk.Box):
         self._photo_handlers = [photo.connect("notify::" + n, self._show_rating)
                                 for n in ("rating", "rejected")]
         self._show_rating()
-        header.pack_start(export_btn)
         self.undo_btn = Gtk.Button(icon_name="edit-undo-symbolic", sensitive=False,
                                    tooltip_text="Undo (Ctrl+Z)")
         self.redo_btn = Gtk.Button(icon_name="edit-redo-symbolic", sensitive=False,
@@ -153,8 +137,6 @@ class EditorPage(Gtk.Box):
         header.pack_start(self.redo_btn)
         self.history_btn = HistoryButton(self)
         header.pack_start(self.history_btn)
-        # the tools have a row of their own that wraps: in the title bar they made the window wider than a laptop's screen
-        tools = _tool_row()
         self._presets = None            # fetched when the popover first opens
         self._trying = None             # the preset under the pointer, whose look is on screen
         self._try_png = None
@@ -175,26 +157,21 @@ class EditorPage(Gtk.Box):
         self._zoom_tick = 0
         self.img_w = self.img_h = 0
         self.long_edge = 0              # the photo's own long edge, once known
-        self._build_presets(tools)
+        self._build_presets()
         self.auto_btn = Gtk.Button(label="Auto", tooltip_text="Set the tone sliders to recommended values for this photo (Ctrl+U)")
         self.auto_btn.connect("clicked", lambda _b: self._auto())
-        tools.pack_start(self.auto_btn)
-        bw = Gtk.Button(label="B&W", tooltip_text="Black and white, and back to color. The HSL Luminance sliders then set how light each color comes out")
-        bw.update_property([Gtk.AccessibleProperty.LABEL], ["Black and white"])
-        bw.connect("clicked", lambda _b: self.toggle_bw())
-        tools.pack_start(bw)
+        self.bw_btn = Gtk.ToggleButton(label="B&W", tooltip_text="Black and white, and back to color. The Luminance sliders in Color then set how light each color comes out")
+        self.bw_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Black and white"])
+        self.bw_btn.connect("toggled", lambda b: b.get_active() != self._is_bw() and self.toggle_bw())
         self.wb_btn = Gtk.ToggleButton(icon_name="color-select-symbolic",
                                        tooltip_text="White balance eyedropper (W): click something that should be gray or white")
         self.wb_btn.update_property([Gtk.AccessibleProperty.LABEL], ["White balance eyedropper"])
         self.wb_btn.connect("toggled", self._wb_toggled)
-        tools.pack_start(self.wb_btn)
         turn = Gtk.MenuButton(icon_name="object-rotate-right-symbolic", menu_model=transform_menu(),
                               tooltip_text="Rotate and flip")
         turn.update_property([Gtk.AccessibleProperty.LABEL], ["Rotate and flip"])
-        self.crop_btn = Gtk.ToggleButton(label="Crop", tooltip_text="Crop and straighten on the picture (C)")
+        self.crop_btn = ToolButton("Crop", "Crop and straighten (C)")
         self.crop_btn.connect("toggled", lambda b: self._set_cropping(b.get_active()))
-        tools.pack_start(self.crop_btn)
-        tools.pack_start(turn)
         more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         more_pop = Gtk.Popover(child=more)
 
@@ -219,25 +196,26 @@ class EditorPage(Gtk.Box):
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
         self.zoom_btn.get_child().set_width_chars(5)      # room for "100%": the tools must not wrap when it changes
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
-        tools.pack_start(self.zoom_btn)
         self._last_png = self._before_png = self._try_png = self._trying = None
         self.before_btn = Gtk.ToggleButton(label="Before", tooltip_text="Show the photo without any edits (backslash key)")
         self.before_btn.connect("toggled", self._on_before)
-        self.compare_btn = Gtk.ToggleButton(icon_name="view-dual-symbolic",
+        self.compare_btn = Gtk.ToggleButton(label="Compare",
                                             tooltip_text="Compare before and after side by side; drag the line (Y)")
         self.compare_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Compare before and after"])
         self.compare_btn.connect("toggled", self._on_compare)
         both = Gtk.Box(css_classes=["linked"])          # one control: what to see of the unedited photo
         both.append(self.before_btn)
         both.append(self.compare_btn)
-        tools.pack_start(both)
+        for w in (both, self.zoom_btn, turn):
+            header.pack_start(w)
+        # not shown: a click on the histogram and J turn it on
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
         self.clip_btn.connect("toggled", self._on_clip)
-        tools.pack_start(self.clip_btn)
         panel_btn = Gtk.ToggleButton(icon_name="sidebar-show-symbolic", active=True,
                                      tooltip_text="Show or hide the edit panel")
         panel_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Show or hide the edit panel"])
         header.pack_end(panel_btn)
+        header.pack_end(export_btn)
         header.pack_end(self.more_btn)
         self.panel_btn = panel_btn
         self.info_meta = None
@@ -330,15 +308,17 @@ class EditorPage(Gtk.Box):
         self.side.connect("notify::visible-child-name", lambda *_a: (self.set_focusable(True), self.grab_focus()))
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)       # the histogram stays in view, whatever the tool
         column.append(self._build_histogram())
+        strip = Gtk.Box(homogeneous=True, spacing=2, margin_start=12, margin_end=12, margin_top=4, margin_bottom=6)
+        column.append(strip)
+        column.append(Gtk.Separator())
         self.side.set_vexpand(True)
         column.append(self.side)
         split.set_sidebar(column)
-        self._tool_buttons(tools)
+        self._tool_buttons(strip)
         panel_btn.bind_property("active", split, "show-sidebar",
                                 GObject.BindingFlags.BIDIRECTIONAL)
         view = Adw.ToolbarView(content=split)
         view.add_top_bar(header)
-        view.add_top_bar(tools)
         view.add_top_bar(self._build_crop_bar())
         view.add_bottom_bar(self._build_amount_bar())
         view.set_vexpand(True)
@@ -389,11 +369,15 @@ class EditorPage(Gtk.Box):
         line.append(self.shot_label)
         line.append(self.reset_btn)
         box.append(line)
-        # these tools open from the top bar, in the place of this panel, instead of crowding it
-        self._tools = []        # (title, icon, widget)
+        quick = Gtk.Box(spacing=6, homogeneous=True, margin_bottom=6)      # what changes the whole photo in one click
+        for w in (self.auto_btn, self.bw_btn, self.preset_btn):
+            quick.append(w)
+        box.append(quick)
+        # these tools open in the place of this panel, instead of crowding it
+        self._tools = []        # (title, widget)
         for sec in SECTIONS:
             if sec.id in POPOUT_SECTIONS:
-                self._tools.append((POPOUT_SECTIONS[sec.id][0], POPOUT_SECTIONS[sec.id][1], self._section(sec, expander=False)))
+                self._tools.append((POPOUT_SECTIONS[sec.id], self._section(sec, expander=False)))
             else:
                 box.append(self._section(sec))
         self.curve_panel = CurvePanel(self._curve_changed)
@@ -404,8 +388,7 @@ class EditorPage(Gtk.Box):
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: (self.stop_picking(), self.mask_btn.set_active(True))
         self.connect("unmap", lambda _w: self.stop_picking())
-        self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
-                        ("Heal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
+        self._tools = [("Tone curve", self.curve_panel), ("Heal", self.spot_panel)] + self._tools
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         return panel
 
@@ -479,21 +462,20 @@ class EditorPage(Gtk.Box):
             self.grab_focus()
         return GLib.SOURCE_REMOVE
 
-    def _tool_buttons(self, header):
-        """One top-bar button per tool. Its panel takes the place of the edit sliders, so nothing covers the photo."""
+    def _tool_buttons(self, strip):
+        """A button per tool. Its panel takes the place of the edit sliders, so nothing covers the photo."""
         self.masking = False
-        self.mask_btn = Gtk.ToggleButton(label="Masks", tooltip_text="Masking: paint, radial and gradient masks")
-        self.mask_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Masking"])
+        self.mask_btn = ToolButton("Masks", "Masking")
         self.mask_btn.connect("toggled", self._masking_toggled)
         self.tool_btns = {}               # title -> button; one is down at a time, Masks and Crop included
-        header.pack_start(self.mask_btn)
-        for title, _icon, widget in self._tools:
+        for title, widget in self._tools:
             self.side.add_named(self._tool_side(title, widget), title)
-            btn = Gtk.ToggleButton(label=TOOL_NAMES.get(title, title), tooltip_text=title)      # named: the icons said little
-            btn.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            btn = ToolButton(TOOL_NAMES.get(title, title), title)
             btn.connect("toggled", self._tool_toggled, title)
             self.tool_btns[title] = btn
-            header.pack_start(btn)
+        for btn in (self.crop_btn, self.tool_btns["Heal"], self.mask_btn, self.tool_btns["Tone curve"],
+                    self.tool_btns["Color mixer"], self.tool_btns["Color grading"]):
+            strip.append(btn)
 
     def stop_picking(self):
         """Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off."""
@@ -539,7 +521,10 @@ class EditorPage(Gtk.Box):
                 inner.append(Gtk.Label(label=group.title, xalign=0,
                                        css_classes=["heading", "dim-label"]))
             if group.title == "White balance":
-                inner.append(self._wb_presets())
+                line = Gtk.Box(spacing=6)
+                line.append(self._wb_presets())
+                line.append(self.wb_btn)
+                inner.append(line)
             if group.title == "Noise reduction" and is_raw(self.photo.path):
                 ai = Gtk.Button(label="AI Denoise…", halign=Gtk.Align.START, action_name="win.ai-denoise",
                                 tooltip_text="Make a clean copy of a grainy photo. Best for photos taken in low light")
@@ -996,7 +981,10 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     def _fill_info(self):
-        self.shot_label.set_text(shot_line(self.info_meta))
+        meta = self.info_meta or {}
+        dim = meta.get("dimensions") or {}
+        size = "%d × %d" % (dim["width"], dim["height"]) if dim.get("width") and dim.get("height") else ""
+        self.shot_label.set_text(shot_line(meta) or size)
         self.info_label.set_text("\n".join(info_lines(self.info_meta)) or os.path.basename(self.photo.path))
 
     def toggle_info(self):
@@ -1004,7 +992,7 @@ class EditorPage(Gtk.Box):
         self.info_label.set_visible(not self.info_label.get_visible())
 
     # -- presets --------------------------------------------------------
-    def _build_presets(self, header):
+    def _build_presets(self):
         self.preset_search = Gtk.SearchEntry(placeholder_text="Search presets")
         self.preset_search.connect("search-changed", lambda _e: self._fill_presets())
         self.preset_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1026,7 +1014,6 @@ class EditorPage(Gtk.Box):
         pop.connect("closed", lambda _p: self._try_preset(None))
         self.preset_btn = Gtk.MenuButton(label="Presets", popover=pop,
                                          tooltip_text="Apply or save a preset")
-        header.pack_start(self.preset_btn)
 
     def _load_presets(self):
         if self._presets is not None:
@@ -1414,11 +1401,12 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     def _extras(self):
-        """The edits that are not sliders (masks and spots), copied, so an undo step can put them back."""
+        """The edits that are not sliders (masks, spots and curves), copied, so an undo step can put them back."""
         panel = self.local_panel
         return {"locals": copy.deepcopy([a for a in panel.adjustments if not a.removed]),
                 "sel": panel.selected.k if panel.selected is not None else None,
-                "spots": copy.deepcopy(self.spot_panel.spots.spots)}
+                "spots": copy.deepcopy(self.spot_panel.spots.spots),
+                "curves": copy.deepcopy(self.curve_panel.curves())}
 
     def _restore_extras(self, extras):
         panel = self.local_panel
@@ -1438,6 +1426,9 @@ class EditorPage(Gtk.Box):
         self.spot_panel.spots.spots = copy.deepcopy(extras["spots"])
         self.spot_panel.spots.selected = None
         self.spot_panel.refresh()
+        curves = copy.deepcopy(extras["curves"])
+        self.curve_panel.set_channels(curves)
+        self.curve_panel.set_linked(*curves["rgb"])
         self.spot_view.queue_draw()
         self.mask_view.queue_draw()
 
@@ -1522,7 +1513,22 @@ class EditorPage(Gtk.Box):
 
     def _update_dots(self):
         for sec in SECTIONS:
-            self._dots[sec.id].set_visible(is_edited(sec, self.values))
+            on = is_edited(sec, self.values)
+            self._dots[sec.id].set_visible(on)
+            if sec.id in POPOUT_SECTIONS:
+                self.tool_btns[POPOUT_SECTIONS[sec.id]].set_edited(on)
+        self.bw_btn.set_active(self._is_bw())
+        self._update_tool_dots()
+
+    def _update_tool_dots(self):
+        """The dots of the tools that are not sliders."""
+        self.crop_btn.set_edited(any(abs(self.values.get(s.key, s.neutral) - s.neutral) > 0.005 for s in CROP_SLIDERS))
+        self.mask_btn.set_edited(any(not a.removed for a in self.local_panel.adjustments))
+        self.tool_btns["Heal"].set_edited(bool(self.spot_panel.spots.spots))
+        self.tool_btns["Tone curve"].set_edited(not all(curve_mod.is_identity(n) for n, _k in self.curve_panel.curves().values()))
+
+    def _is_bw(self):
+        return self.values.get("colorbalancergb.saturation_global") == -100
 
     def _schedule_settle(self):
         if self._settle_id:
@@ -1693,6 +1699,7 @@ class EditorPage(Gtk.Box):
     def _wb_presets(self):
         """A menu of light sources; choosing one sets Temp and Tint for it."""
         drop = Gtk.DropDown.new_from_strings(["Preset\u2026"] + [p[0] for p in WB_PRESETS])
+        drop.set_hexpand(True)
         drop.update_property([Gtk.AccessibleProperty.LABEL], ["White balance preset"])
 
         def chosen(d, _p):
@@ -2381,6 +2388,9 @@ class EditorPage(Gtk.Box):
         return [e for e in entries if e]
 
     def _curve_changed(self):
+        if not self._loading:
+            self._checkpoint()
+        self._update_tool_dots()
         self._request_preview(self._draft_size())
         self._schedule_settle()
         self._schedule_commit()
@@ -2427,6 +2437,7 @@ class EditorPage(Gtk.Box):
             len(found[:room]), "" if len(found[:room]) == 1 else "s"))
 
     def _spots_changed(self):
+        self._update_tool_dots()
         if not self._loading:
             self._checkpoint()
         self.spot_view.queue_draw()
@@ -2485,6 +2496,7 @@ class EditorPage(Gtk.Box):
 
     def _local_changed(self, removed=False):
         """A local adjustment was added, moved or removed: preview it and save it shortly."""
+        self._update_tool_dots()
         if not self._loading:
             self._checkpoint()
         self.mask_view.queue_draw()
