@@ -455,7 +455,7 @@ public sealed partial class MainWindow
                 taken = t[..10].Replace(':', '-') + t[10..19];
         }
         catch (EngineException) { /* the box starts with a made-up time */ }
-        var others = photos.Count > 1 ? $"; the other {photos.Count - 1} move by the same amount" : "";
+        var others = photos.Count > 2 ? $"; the other {photos.Count - 1} photos move by the same amount" : photos.Count == 2 ? "; the other photo moves by the same amount" : "";
         var to = await AskTextAsync("Change capture time", $"The new time of {photos[0].Name}{others}.",
             taken.Length > 0 ? taken : "2025-01-01 12:00:00", "Change");
         if (!string.IsNullOrEmpty(to)) await ChangeFilesAsync("set_capture_time", photos, "to", to);

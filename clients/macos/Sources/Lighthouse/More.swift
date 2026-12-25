@@ -290,7 +290,7 @@ extension LibraryModel {
            let exif = json["exif"] as? [String: Any], let t = exif["datetime_taken"] as? String, t.count >= 19 {
             taken = t.prefix(10).replacingOccurrences(of: ":", with: "-") + t.dropFirst(10).prefix(9)
         }
-        let others = photos.count > 1 ? "; the other \(photos.count - 1) move by the same amount" : ""
+        let others = photos.count > 2 ? "; the other \(photos.count - 1) photos move by the same amount" : photos.count == 2 ? "; the other photo moves by the same amount" : ""
         guard let to = ask("Change capture time", "The new time of \(first.name)\(others).",
                            taken.isEmpty ? "2025-01-01 12:00:00" : taken, ok: "Change") else { return }
         await changeFiles("set_capture_time", photos, ["to": to])

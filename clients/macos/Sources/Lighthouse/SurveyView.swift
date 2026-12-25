@@ -23,7 +23,7 @@ struct SurveyView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done", action: onClose).keyboardShortcut(.cancelAction)
-            }.padding(8)
+            }.padding(.horizontal, 14).padding(.vertical, 10)
             HStack(spacing: 8) {
                 ForEach(Array(photos.enumerated()), id: \.element.id) { i, photo in
                     VStack(alignment: .leading, spacing: 4) {

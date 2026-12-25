@@ -434,7 +434,8 @@ class MoreActions:
             GLib.idle_add(lambda: self._ask(
                 "Change capture time",
                 "The new time of %s%s." % (os.path.basename(photos[0].path),
-                                           "; the other %d move by the same amount" % (len(photos) - 1) if len(photos) > 1 else ""),
+                                           ("; the other photo moves by the same amount" if len(photos) == 2 else
+                                            "; the other %d photos move by the same amount" % (len(photos) - 1)) if len(photos) > 1 else ""),
                 "Date and time", date or "2025-01-01 12:00:00", "Change",
                 lambda to: self._change_files("set_capture_time", photos, "change the time", to=to)) and False)
 

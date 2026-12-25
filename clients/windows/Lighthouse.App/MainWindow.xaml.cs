@@ -1457,18 +1457,31 @@ public sealed partial class MainWindow : Window
         }
         catch (EngineException) { }
         var panel = new StackPanel { Spacing = 10, Width = 440 };
+        // what it is, what is chosen, and the button to choose: in the same columns on every row
+        Grid Row(string title, TextBlock value, Button button)
+        {
+            value.TextTrimming = TextTrimming.CharacterEllipsis;
+            value.HorizontalTextAlignment = TextAlignment.Right;
+            value.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+            var label = new TextBlock { Text = title };
+            label.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(92) });
+            Grid.SetColumn(value, 1);
+            Grid.SetColumn(button, 2);
+            row.Children.Add(label); row.Children.Add(value); row.Children.Add(button);
+            return row;
+        }
         TextBlock FolderRow(string title, Action<string> set)
         {
-            var text = new TextBlock { Text = "Choose a folder…", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            var button = new Button { Content = title };
+            var text = new TextBlock { Text = "None" };
+            var button = new Button { Content = "Choose…" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, title + ": choose a folder");
             button.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { set(f); text.Text = f; } };
-            var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new() { Width = new GridLength(190) });
-            row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            row.Children.Add(button);
-            Grid.SetColumn(text, 1);
-            row.Children.Add(text);
-            panel.Children.Add(row);
+            panel.Children.Add(Row(title, text, button));
             return text;
         }
         // the preset row goes first, so the folder rows below are added after it
@@ -1482,9 +1495,7 @@ public sealed partial class MainWindow : Window
         var deleteButton = new Button { Content = "Delete", IsEnabled = false };
         var presetRow = new Grid { ColumnSpacing = 8 };
         presetRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        for (var i = 0; i < 3; i++) presetRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         presetRow.Children.Add(presetBox);
         Grid.SetColumn(nameBox, 1); presetRow.Children.Add(nameBox);
         Grid.SetColumn(saveButton, 2); presetRow.Children.Add(saveButton);
@@ -1492,14 +1503,15 @@ public sealed partial class MainWindow : Window
         saveButton.VerticalAlignment = deleteButton.VerticalAlignment = VerticalAlignment.Bottom;
         panel.Children.Add(presetRow);
         // the photos themselves, to tick the ones wanted; shown inside this window, as only one dialog can be open
-        var choose = new Button { Content = "Choose photos…" };
-        var chosenText = new TextBlock { Text = "Everything new", VerticalAlignment = VerticalAlignment.Center };
+        var choose = new Button { Content = "Choose…" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choose, "Photos: choose");
+        var chosenText = new TextBlock { Text = "Everything new" };
         var cards = new GridView { SelectionMode = ListViewSelectionMode.Multiple, Height = 300, Visibility = Visibility.Collapsed };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cards, "Photos to import");
         var listing = 0;      // the latest listing; an older one stops reading pictures
         void Forget() { listing++; cards.Items.Clear(); cards.Visibility = Visibility.Collapsed; chosenText.Text = "Everything new"; }
         cards.SelectionChanged += (_, _) => chosenText.Text = $"{cards.SelectedItems.Count} chosen";
-        var sourceText = FolderRow("Copy from…", f => { source = f; Forget(); });
+        var sourceText = FolderRow("Copy from", f => { source = f; Forget(); });
         choose.Click += async (_, _) =>
         {
             if (source.Length == 0) { chosenText.Text = "Choose where to copy from first"; return; }
@@ -1543,14 +1555,11 @@ public sealed partial class MainWindow : Window
             }
             catch (EngineException ex) { chosenText.Text = ex.Message; }
         };
-        var chooseRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        chooseRow.Children.Add(choose);
-        chooseRow.Children.Add(chosenText);
-        panel.Children.Add(chooseRow);
+        panel.Children.Add(Row("Photos", chosenText, choose));
         panel.Children.Add(cards);
         if (cardFolder is not null) sourceText.Text = cardFolder;
-        var destinationText = FolderRow("Copy to…", f => destination = f);
-        var backupText = FolderRow("Second copy (optional)…", f => backup = f);
+        var destinationText = FolderRow("Copy to", f => destination = f);
+        var backupText = FolderRow("Second copy (optional)", f => backup = f);
         var rename = new TextBox { Header = "Rename as ({name} {ext} {seq} {date} {year} {month} {day})", Text = Ingest.DefaultRename };
         var keywords = new TextBox { Header = "Keywords (comma separated)" };
         var style = new ComboBox { Header = "Develop preset", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = presets, SelectedIndex = 0 };
@@ -1559,8 +1568,8 @@ public sealed partial class MainWindow : Window
         void ApplyPreset(IngestPreset p)
         {
             destination = p.Destination; backup = p.Backup;
-            destinationText.Text = destination.Length > 0 ? destination : "Choose a folder…";
-            backupText.Text = backup.Length > 0 ? backup : "Choose a folder…";
+            destinationText.Text = destination.Length > 0 ? destination : "None";
+            backupText.Text = backup.Length > 0 ? backup : "None";
             rename.Text = p.Rename.Length > 0 ? p.Rename : Ingest.DefaultRename;
             keywords.Text = p.Keywords;
             style.SelectedIndex = Math.Max(presets.IndexOf(p.Style), 0);

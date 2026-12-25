@@ -46,7 +46,7 @@ struct MapSheet: View {
                 Spacer()
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
                 Button("Done", action: onClose).keyboardShortcut(.cancelAction)
-            }.padding(8)
+            }.padding(.horizontal, 14).padding(.vertical, 10)
             MapReader { proxy in
                 Map(position: $camera) {
                     ForEach(pins) { p in

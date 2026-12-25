@@ -16,8 +16,13 @@ RAW, SYSTEM, THEME, OUT = sys.argv[1:5]
 MARK = "#ff8c1a"
 
 
-def tool(x, y=26, half=19):
+def bar(x, y=26, half=19):
     return (x - half, y - 18, x + half, y + 18)
+
+
+# the tools under the histogram, by their place in the row
+def tool(i, x=956, y=189, step=49.6, half=24):
+    return (x + i * step - half, y - 22, x + i * step + half, y + 22)
 
 
 # name: (the part to keep, None for all of it; frames)
@@ -26,28 +31,28 @@ MAC = {
     "import_menu": ((170, 0, 1100, 420), []), "photo_menu": ((170, 0, 1100, 690), []),
     "import_options": ((330, 80, 910, 600), []), "export": ((370, 80, 870, 620), []), "info": ((370, 160, 870, 530), []),
     "merge_hdr": ((330, 40, 910, 670), []), "merge_pano": ((330, 80, 910, 640), []), "side_by_side": (None, []), "welcome": (None, []),
-    "editor": (None, []), "editor_tools": ((0, 0, 1240, 52), [(719, 6, 908, 46)]), "slider_reset": ((920, 52, 1240, 690), []),
-    "presets": ((640, 0, 1290, 420), [tool(1141)]), "history": ((230, 0, 900, 330), [tool(448)]),
-    "compare": (None, [tool(526)]), "clipping": (None, [tool(565)]), "curve": (None, [tool(774)]), "spots": (None, [tool(812)]),
-    "color_mixer": (None, [tool(850)]), "color_grading": (None, [tool(890)]), "crop": (None, [tool(983)]), "straighten": (None, []),
-    "masks_panel": (None, [tool(736)]), "mask_gradient": (None, []), "mask_radial": (None, []), "mask_brush": (None, []),
+    "editor": (None, []), "editor_tools": ((600, 0, 1240, 310), [(930, 166, 1230, 212)]), "slider_reset": ((920, 52, 1240, 690), []),
+    "presets": ((640, 0, 1240, 520), [bar(1180, 281, 48)]), "history": ((400, 0, 1060, 340), [bar(706)]),
+    "compare": (None, [bar(836, half=38)]), "clipping": (None, [(936, 62, 1228, 160)]), "curve": (None, [tool(3)]), "spots": (None, [tool(1)]),
+    "color_mixer": (None, [tool(4)]), "color_grading": (None, [tool(5)]), "crop": (None, [tool(0)]), "straighten": (None, []),
+    "masks_panel": (None, [tool(2)]), "mask_gradient": (None, []), "mask_radial": (None, []), "mask_brush": (None, []),
     "mask_luminance": (None, []), "mask_combine": (None, []), "mask_combine_menu": ((640, 100, 1240, 690), []),
 }
 WINDOWS = {
-    "library_grid": (None, []), "library_filter": ((620, 0, 1284, 640), [(888, 44, 964, 77)]),
-    "import_menu": ((620, 0, 1284, 330), [(1196, 44, 1262, 77)]), "photo_menu": ((620, 0, 1284, 839), []),
+    "library_grid": (None, []), "library_filter": ((620, 0, 1284, 640), [(958, 44, 1030, 77)]),
+    "import_menu": ((620, 0, 1284, 400), [(872, 44, 954, 77)]), "photo_menu": ((620, 0, 1284, 839), []),
     "import_options": ("dialog", []), "export": ("dialog", []), "info": ("dialog", []), "merge_hdr": ("dialog", []), "merge_pano": ("dialog", []),
-    "side_by_side": (None, []), "welcome": (None, []), "editor": (None, []), "editor_tools": ((0, 28, 1284, 126), []),
-    "slider_reset": ((950, 126, 1284, 650), []), "presets": ((0, 28, 800, 700), []), "history": ((0, 28, 800, 480), []),
+    "side_by_side": (None, []), "welcome": (None, []), "editor": (None, []), "editor_tools": ((640, 28, 1284, 350), []),
+    "slider_reset": ((950, 190, 1284, 660), []), "presets": ((560, 28, 1284, 700), []), "history": ((0, 28, 800, 480), []),
     "compare": (None, []), "clipping": (None, []), "curve": (None, []), "spots": (None, []), "color_mixer": (None, []), "color_grading": (None, []),
     "crop": (None, []), "straighten": (None, []), "masks_panel": (None, []), "mask_gradient": (None, []), "mask_radial": (None, []),
     "mask_brush": (None, []), "mask_luminance": (None, []), "mask_combine": (None, []), "mask_combine_menu": ((640, 330, 1284, 839), []),
     "subject_click": (None, []), "subject_done": (None, []),
 }
 # the buttons of the Windows editor, from the left and top of the window
-WIN_TOOLS = {"history": (159, 48, 200, 82), "presets": (206, 48, 270, 82), "compare": (670, 48, 745, 82), "clipping": (752, 48, 824, 82),
-             "crop": (830, 48, 880, 82), "masks_panel": (824, 88, 888, 122), "curve": (890, 88, 950, 122), "spots": (954, 88, 1006, 122),
-             "color_mixer": (1008, 88, 1066, 122), "color_grading": (1068, 88, 1140, 122), "editor_tools": (824, 88, 1140, 122)}
+WIN_TOOLS = {"history": bar(181, 62, 22), "presets": bar(1215, 311, 52), "compare": bar(312, 62, 42), "clipping": (956, 94, 1268, 194)}
+WIN_TOOLS.update({name: tool(i, 983, 228, 51.8, 26) for i, name in enumerate(("crop", "spots", "masks_panel", "curve", "color_mixer", "color_grading"))})
+WIN_TOOLS["editor_tools"] = (954, 202, 1272, 254)
 
 
 def run(*args):

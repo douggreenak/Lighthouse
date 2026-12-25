@@ -323,6 +323,7 @@ public sealed partial class EditorView : UserControl
                 CurveEdited();
                 break;
             case "reset": await _session.ResetAllAsync(); break;
+            case "clipping": ClipButton.IsChecked = ClipButton.IsChecked != true; await ShowAsync(); break;
             case "pick" when _pickingSubject: await PickSubject(Number(1), Number(2)); break;
         }
     }

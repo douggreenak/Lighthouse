@@ -42,7 +42,13 @@ struct ExportSheet: View {
                 ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
             }
             if options.format.isLossy {
-                Stepper("Quality: \(options.quality)", value: $options.quality, in: 1...100)
+                LabeledContent("Quality") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(options.quality) }, set: { options.quality = Int($0.rounded()) }), in: 1...100)
+                            .labelsHidden().frame(width: 160).accessibilityLabel("Quality")
+                        Text("\(options.quality)").monospacedDigit().foregroundStyle(.secondary).frame(width: 28, alignment: .trailing)
+                    }
+                }
             }
             Picker("Longest side", selection: $options.longEdge) {
                 ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }

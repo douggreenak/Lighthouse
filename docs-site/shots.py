@@ -214,6 +214,8 @@ def library(s):
     w.survey()
     pump(5000)
     s.snap("side_by_side")
+    w.nav.pop()
+    pump(1000)
 
 
 def welcome(s):
@@ -229,14 +231,14 @@ def welcome(s):
 def editor(s):
     ed = s.open("Lake")
     s.snap("editor")
-    bar = (0, 0, SIZE[0], 105)
-    s.snap("editor_tools", crop=bar, mark=[ed.mask_btn] + [b for b in ed.tool_btns.values()])
+    strip = s.box(ed.crop_btn.get_parent(), 5)
+    s.snap("editor_tools", crop=(SIZE[0] - 640, 0, SIZE[0], strip[3] + 130), mark=[strip])
     ed._scales["exposure.exposure"][0].set_value(0.6)
     pump(2500)
     s.snap("slider_reset", crop=ed.side, pad=0)
     ed.preset_btn.popup()
     pump(3000)
-    s.snap("presets", crop=(0, 0, 760, 640), mark=[ed.preset_btn])
+    s.snap("presets", crop=(SIZE[0] - 760, 0, SIZE[0], 700), mark=[ed.preset_btn])
     ed.preset_btn.popdown()
     pump(400)
     for key, v in (("exposure.exposure", 0.3), ("hazeremoval.strength", 20), ("vignette.brightness", -30)):
@@ -256,8 +258,11 @@ def editor(s):
     ed._scales["exposure.exposure"][0].set_value(1.6)
     ed.clip_btn.set_active(True)
     pump(3000)
-    s.snap("clipping", mark=[ed.clip_btn])
+    s.snap("clipping", mark=[ed.hist_area])
     ed.clip_btn.set_active(False)
+    for key in ("exposure.exposure", "hazeremoval.strength", "vignette.brightness", "shadhi.shadows"):       # as it was, for the next pictures
+        ed._scales[key][0].set_value(0)
+    pump(3500)
 
 
 def tools(s):
@@ -441,6 +446,9 @@ class App(Adw.Application):
     def do_activate(self):
         Adw.StyleManager.get_default().set_color_scheme(
             Adw.ColorScheme.FORCE_DARK if THEME == "dark" else Adw.ColorScheme.FORCE_LIGHT)
+        css = Gtk.CssProvider()
+        css.load_from_data(A.CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         bad = 0
         s = Shots(self, self.eng)
         for name in GROUPS or ALL:

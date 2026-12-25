@@ -12,7 +12,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Mac: a new library has its presets. It showed none.
 - Mac: B&W can be undone, and the sliders no longer move down when a photo's details arrive.
 - Linux: changes to the tone curve can be undone.
-- Windows: every way to import is in the Import menu.
+- The masks tool is called Masks everywhere, and its buttons take one row for each kind.
+- Windows: every way to import is in the Import menu, and Import with options is easier to read.
+- Mac: the export quality is a slider.
 - Photos fill their tiles in the library, with less empty space between them, and the ends of the tone curve can be seen
   and grabbed.
 
