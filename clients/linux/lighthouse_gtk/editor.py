@@ -37,6 +37,7 @@ from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
 from .local_panel import LocalPanel  # noqa: E402
 from . import ai_remove  # noqa: E402
+from .status_line import StatusLine  # noqa: E402
 from .subject import SubjectFlow  # noqa: E402
 from .spot_overlay import SpotOverlay  # noqa: E402
 from .spot_panel import SpotPanel  # noqa: E402
@@ -57,6 +58,8 @@ def preview_store():
     return _STORE[0]
 
 
+NO_PREVIEW = "could not show the preview"
+WHITE_HINT = "Click something in the photo that should be gray or white"
 PREVIEW_SIZE = 1600       # the sharp picture, shown once the slider stops
 DRAG_BUDGET_MS = 90        # what one draft preview may cost while dragging
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
@@ -119,14 +122,13 @@ class EditorPage(Gtk.Box):
         self._dots = {}              # section id -> its "edited" marker
 
         header = Adw.HeaderBar(show_back_button=False)      # it has its own way back to the library
-        self.status = Gtk.Label(css_classes=["dim-label"])
+        self.status = StatusLine(lambda: self._range_pick is not None or self.wb_btn.get_active())
         export_btn = Gtk.Button(label="Export…", tooltip_text="Export this photo")
         export_btn.connect("clicked", lambda _b: self._export())
         # the bar's own title is the library page's ("Photos", cut to "Pho..."): show the file instead
         header.set_title_widget(Gtk.Label(label=os.path.basename(photo.path), css_classes=["heading"],
                                           ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=22,
                                           tooltip_text=photo.path))
-        header.pack_end(self.status)
         self.rating_label = Gtk.Label(css_classes=["dim-label"],
                                       tooltip_text="Keys 0-5 rate, X rejects, 6-9 label")
         header.pack_end(self.rating_label)
@@ -309,6 +311,7 @@ class EditorPage(Gtk.Box):
         self.spot_view = SpotOverlay(self.picture, self._spot_panel, self._spots_changed)
         overlay.add_overlay(self.spot_view)
         overlay.add_controller(self.spot_view.gesture)
+        overlay.add_overlay(self.status)
 
         split = Adw.OverlaySplitView(sidebar_position=Gtk.PackType.END,
                                      max_sidebar_width=340, min_sidebar_width=280,
@@ -944,7 +947,7 @@ class EditorPage(Gtk.Box):
         try:
             self.region_view.show(self._texture(res.image_bytes, made_from[1]), res.raw["place"], made_from)
         except GLib.Error:
-            self.status.set_text("could not show the preview")
+            self.status.set_text(NO_PREVIEW)
         self._note_size(res)
         if seq == self._seq:
             self.spinner.set_visible(False)
@@ -1634,7 +1637,9 @@ class EditorPage(Gtk.Box):
             self._end_compare()
         self.picture.set_cursor_from_name("crosshair" if btn.get_active() else None)
         if btn.get_active():
-            self.status.set_text("Click something in the photo that should be gray or white")
+            self.status.set_text(WHITE_HINT)
+        else:
+            self.status.clear(WHITE_HINT)
 
     def _wb_click(self, gesture, _n, x, y):
         if not (self.wb_btn.get_active() or self._range_pick):
@@ -1794,9 +1799,9 @@ class EditorPage(Gtk.Box):
             return
         try:
             self.picture.set_paintable(self._texture(png, self.clip_btn.get_active()))
-            self.status.set_text("")
+            self.status.clear(NO_PREVIEW)
         except GLib.Error:
-            self.status.set_text("could not show the preview")
+            self.status.set_text(NO_PREVIEW)
 
     def _on_before(self, btn):
         # the button names what a click shows next: "Before" while the edit is on screen, "After" while the original is
@@ -2519,7 +2524,7 @@ class EditorPage(Gtk.Box):
                 GLib.source_remove(getattr(self, attr))
                 setattr(self, attr, 0)
         self.spinner.set_visible(False)
-        self.status.set_visible(False)      # "the engine stopped" in the corner would only repeat the window's error
+        self.status.mute()      # "the engine stopped" here would only repeat the window's error
 
     def close(self):
         """Called when the editor leaves the window: drop handlers, save a pending edit."""

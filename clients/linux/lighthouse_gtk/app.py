@@ -60,6 +60,7 @@ CSS = """
 .side-row { min-height: 0; }
 .side-row > box.header { min-height: 36px; }
 .slideshow { background: black; }
+.stack-badge { min-height: 0; min-width: 0; padding: 2px 7px; border-radius: 999px; font-size: 0.8em; }
 .loading-badge { color: white; background: rgba(0,0,0,0.6); border-radius: 999px; padding: 5px 14px 5px 10px; }
 .slideshow-caption { color: rgba(255,255,255,0.8); background: rgba(0,0,0,0.45); border-radius: 6px; padding: 4px 10px; }
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
@@ -661,7 +662,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         info.append(dots)
         overlay.add_overlay(info)
         badge = Gtk.Button(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=4, margin_end=4, visible=False,
-                           css_classes=["osd"], tooltip_text="Open or close this stack")
+                           css_classes=["osd", "stack-badge"], tooltip_text="Open or close this stack")
         badge.connect("clicked", lambda _b: self.toggle_stack(item.get_item()))
         overlay.add_overlay(badge)
         spinner = Adw.Spinner(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=24, height_request=24)

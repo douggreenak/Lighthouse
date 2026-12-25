@@ -43,6 +43,8 @@ Fixed
 - Pressing Subject and then choosing something else left the next click on the photo spoken for. Esc or another tool calls
   it off now.
 - On some raw files the red preview of a selection was drawn a little beside the subject.
+- Linux: hints and messages show over the photo, where the next redraw used to wipe them from the corner, and the stack
+  badge no longer covers a small thumbnail.
 - Windows: one click on a photo in the filmstrip opens it, and hints such as "Click the subject" show on the photo.
   The Photo menu no longer runs off the right edge of a maximized window, and shortcuts such as Ctrl+A and the star
   numbers work after clicking beside the photos.
