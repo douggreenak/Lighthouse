@@ -7,6 +7,7 @@ import AppKit
 ///   click X Y        a mouse click in the front window (or its sheet), from its top left corner
 ///   menu TITLE       a menu bar item, by its title
 ///   close            sheets and panels
+///   random SEED N    N random presses, slider moves and menu picks; DIR/random.txt has each one and every hold-up
 @MainActor enum Drive {
     static var timer: Timer?
 
@@ -39,6 +40,9 @@ import AppKit
             case "close":
                 for w in NSApp.windows { if let s = w.attachedSheet { w.endSheet(s) } }
                 if NSApp.modalWindow != nil { NSApp.abortModal() }
+            case "random":
+                let p = arg.split(separator: " ").compactMap { UInt64($0) }
+                if p.count == 2 { random(dir + "/random.txt", seed: p[0], count: Int(p[1])) }
             default: break
             }
         }
@@ -104,5 +108,128 @@ import AppKit
             if Drive.menu(title, item.submenu) { return true }
         }
         return false
+    }
+
+    // -- random use -------------------------------------------------------
+    /// What would leave the test photos, the app or the machine's own state.
+    private static let left = try! NSRegularExpression(pattern: "library$|develop panel|^close|^minimize|^zoom$|full screen|quit|hide|remove|trash|delete|move to|choose|browse|folder|import|export|lightroom|update|another app|print|copy originals|gps|project|subject|sky|background|restore|watch|finder|rename|save|merge|hdr|panorama|map|qr|companion|clear filter|settings|services|minimise|help|website|github|share",
+                                                       options: .caseInsensitive)
+    private static var seen: NSMenu?
+    private static var watching = false
+
+    private static func random(_ path: String, seed: UInt64, count: Int) {
+        FileManager.default.createFile(atPath: path, contents: nil)
+        guard let log = FileHandle(forWritingAtPath: path) else { return }
+        @Sendable func say(_ s: String) { log.write((s + "\n").data(using: .utf8)!) }
+        if !watching {
+            watching = true
+            NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+                MainActor.assumeIsolated { seen = n.object as? NSMenu }
+            }
+            NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { seen = nil }
+            }
+        }
+        // a thread that asks the main one for a sign of life
+        let over = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while over.wait(timeout: .now() + 0.05) == .timedOut {
+                let t0 = Date(), back = DispatchSemaphore(value: 0)
+                RunLoop.main.perform(inModes: [.common]) { back.signal() }
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+                back.wait()
+                let s = Date().timeIntervalSince(t0)
+                if s > 0.25 { say("HELD \(Int(s * 1000)) ms") }
+            }
+        }
+        var state = seed &* 0x9E37_79B9_7F4A_7C15 | 1
+        func next(_ n: Int) -> Int { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return Int(state % UInt64(n)) }
+        var done = 0, empty = 0
+        let t = Timer(timeInterval: 0.3, repeats: true) { t in MainActor.assumeIsolated {
+            if done >= count || empty > 60 {
+                t.invalidate()
+                over.signal()
+                say("END \(done) steps, \(windows().count) windows")
+                return
+            }
+            if let m = seen {
+                let items = m.items.indices.filter { m.items[$0].isEnabled && !m.items[$0].isSeparatorItem && m.items[$0].submenu == nil && allowed(m.items[$0].title) }
+                m.cancelTracking()
+                if !items.isEmpty {
+                    let i = items[next(items.count)]
+                    say("\(done) item \(m.items[i].title)")
+                    DispatchQueue.main.async { m.performActionForItem(at: i) }
+                }
+                return
+            }
+            // an open panel or alert of the system is not ours to press
+            if let w = NSApp.modalWindow { say("\(done) modal \(w.title)"); NSApp.abortModal(); return }
+            // most controls are drawn by SwiftUI, which shows them to a screen reader only: use the mouse and the keys
+            let pick = next(10)
+            if pick < 7, let base = NSApp.keyWindow ?? windows().first {
+                let w = base.attachedSheet ?? base
+                let size = w.frame.size
+                // two of three in the edit panel, where the controls are; never the sidebar or the way back to the library
+                let panel = size.width > 700 && next(3) > 0
+                let x = panel ? Double(size.width) - 8 - Double(next(300))
+                    : size.width > 700 ? 280 + Double(next(Int(size.width) - 290)) : 8 + Double(next(max(Int(size.width) - 16, 1)))
+                let y = 6 + Double(next(max(Int(size.height) - (size.width > 700 ? 60 : 12), 1)))
+                done += 1
+                empty = 0
+                if pick < 4 {
+                    say("\(done) click \(Int(x)) \(Int(y)) in \(w.title)")
+                    mouse(w, [NSPoint(x: x, y: y)])
+                } else if pick < 6 {
+                    let to = NSPoint(x: x + Double(next(240)) - 120, y: y + (panel ? 0 : Double(next(160)) - 80))
+                    say("\(done) drag \(Int(x)) \(Int(y)) to \(Int(to.x)) \(Int(to.y))")
+                    mouse(w, (0...8).map { NSPoint(x: x + (to.x - x) * Double($0) / 8, y: y + (to.y - y) * Double($0) / 8) })
+                } else {
+                    let keys: [(String, UInt16)] = [("\u{F702}", 123), ("\u{F703}", 124), ("[", 33), ("]", 30)]
+                    let k = keys[next(keys.count)]
+                    say("\(done) key \(k.1)")
+                    for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                        if let e = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: w.windowNumber, context: nil, characters: k.0, charactersIgnoringModifiers: k.0,
+                                                    isARepeat: false, keyCode: k.1) { NSApp.postEvent(e, atStart: false) }
+                    }
+                }
+                return
+            }
+            var found: [NSAccessibilityProtocol] = []
+            for w in windows() { walk(w, 0) { e, _ in
+                guard let role = e.accessibilityRole(), e.isAccessibilityEnabled(), e.accessibilityFrame().width > 1 else { return }
+                if [.button, .menuButton, .checkBox, .popUpButton, .radioButton, .disclosureTriangle, .slider].contains(role), allowed(name(e)) { found.append(e) }
+            } }
+            guard !found.isEmpty else { empty += 1; for w in NSApp.windows { if let s = w.attachedSheet { w.endSheet(s) } }; return }
+            empty = 0
+            let e = found[next(found.count)]
+            done += 1
+            say("\(done) \(e.accessibilityRole()?.rawValue ?? "") \(name(e).prefix(70))")
+            if e.accessibilityRole() == .slider {
+                let up = next(2) == 0
+                for _ in 0..<(1 + next(6)) { _ = up ? e.accessibilityPerformIncrement() : e.accessibilityPerformDecrement() }
+            } else {
+                DispatchQueue.main.async { _ = e.accessibilityPerformPress() }
+            }
+        } }
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    /// Down at the first point, through the others, up at the last. All are queued at once: a control that follows the
+    /// mouse takes them from the queue itself.
+    private static func mouse(_ w: NSWindow, _ path: [NSPoint]) {
+        func post(_ kind: NSEvent.EventType, _ at: NSPoint) {
+            if let e = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                NSApp.postEvent(e, atStart: false)
+            }
+        }
+        post(.leftMouseDown, path[0])
+        for p in path.dropFirst() { post(.leftMouseDragged, p) }
+        post(.leftMouseUp, path[path.count - 1])
+    }
+
+    private static func allowed(_ s: String) -> Bool {
+        !s.isEmpty && left.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) == nil
     }
 }
