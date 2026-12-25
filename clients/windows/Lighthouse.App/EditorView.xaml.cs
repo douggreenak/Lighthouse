@@ -967,11 +967,12 @@ public sealed partial class EditorView : UserControl
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { if (!ReferenceEquals(_maskLocal, a)) ShowMask(a); }), true);   // the card you touch is the mask drawn
         var title = (a.Range is { } named ? (named.Type == "color" ? "Color range " : "Luminance range ") : a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
-        head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        var remove = new Button { Content = "Remove" };
+        head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+        var remove = new Button { Content = new SymbolIcon(Symbol.Delete) };
+        ToolTipService.SetToolTip(remove, "Remove this adjustment");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + title);
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
-        var twin = new Button { Content = "Duplicate", IsEnabled = _session.Locals.Count(x => !x.Removed) < LocalAdjustment.MaxCount };
+        var twin = new Button { Content = new SymbolIcon(Symbol.Copy), IsEnabled = _session.Locals.Count(x => !x.Removed) < LocalAdjustment.MaxCount };
         ToolTipService.SetToolTip(twin, "Duplicate this mask and its sliders");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(twin, "Duplicate " + title);
         twin.Click += (_, _) =>
