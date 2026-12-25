@@ -227,12 +227,14 @@
     var grid = $('grid');
     var top = grid.scrollTop - 400, bottom = grid.scrollTop + grid.clientHeight + 600;
     var tiles = grid.childNodes;
+    // a sharp screen with big tiles shows more than 256 pixels; an old iPad's memory is better off without them
+    var size = tiles.length && tiles[0].offsetWidth * (window.devicePixelRatio || 1) > 400 ? 512 : 256;
     for (var i = 0; i < tiles.length; i++) {
       var t = tiles[i];
       if (t.offsetTop + t.offsetHeight < top) { continue; }
       if (t.offsetTop > bottom) { break; }
       var img = t.firstChild;
-      if (!img.getAttribute('src')) { img.src = thumbUrl(img.getAttribute('data-id'), 256); }
+      if (!img.getAttribute('src')) { img.src = thumbUrl(img.getAttribute('data-id'), size); }
     }
   }
   function scheduleVisible() { if (!loadTimer) { loadTimer = window.setTimeout(loadVisible, 120); } }
