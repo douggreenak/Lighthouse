@@ -2,6 +2,7 @@
 usage: test_engine_exit.py ENGINE [IMAGE]   (a segfault here once ran a debugger and kept the library locked)"""
 import json
 import subprocess
+import os
 import sys
 import tempfile
 import time
@@ -26,4 +27,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert time.time() - t < 30
         if busy:
             assert p.stdout.read().count('"result"') == 4, "requests waiting at the end of input were dropped"
+# a request from another thread while the window is closing the engine gets the answer that it is gone
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lighthouse_gtk.engine import Engine, EngineError  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    eng = Engine(tmp + "/cfg", engine)
+    eng._proc.stdin.close()
+    try:
+        eng.call("list_film_rolls").result(20)
+        raise AssertionError("an answer from a closed engine")
+    except EngineError:
+        pass
+    eng.live(imgid=1)
+    eng.close()
 print("engine exit ok")

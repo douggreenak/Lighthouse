@@ -153,7 +153,7 @@ class Engine:
             try:
                 self._proc.stdin.write(line.encode())
                 self._proc.stdin.flush()
-            except (BrokenPipeError, OSError):
+            except (OSError, ValueError):      # ValueError: closed by close() just now
                 self._pending.pop(rid, None)
                 fut.set_exception(EngineError("the engine stopped"))
         return fut
@@ -167,7 +167,7 @@ class Engine:
             try:
                 self._proc.stdin.write(line.encode())
                 self._proc.stdin.flush()
-            except (BrokenPipeError, OSError):
+            except (OSError, ValueError):      # ValueError: closed by close() just now
                 pass
 
     def call(self, tool, **arguments):
