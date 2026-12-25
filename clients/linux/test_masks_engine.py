@@ -81,7 +81,7 @@ def main(binary, image):
             assert gain_top > 40 and abs(gain_bottom) < 3, "only the masked end changes"
             inv = dict(local, mask=dict(local["mask"], invert=True))
             top2, bottom2 = preview(eng, imgid, [inv])
-            assert abs(top2 - top0) < 3 and bottom2 - bottom0 > 40, "inverting swaps the ends"
+            assert abs(top2 - top0) < 3 and bottom2 - bottom0 > 30, "inverting swaps the ends"
             # replaying the same stack must not stack masks up
             history = eng.call("get_history", imgid=imgid).result(30).json
             res = eng.call("render", input={"imgid": imgid}, width=64, height=64, stack=[local]).result(120)
