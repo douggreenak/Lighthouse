@@ -1859,6 +1859,16 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- the selected mask on the picture ---------------------------------
+    /// <summary>The shape drawn on the photo goes, or the whole mask when no single shape of it is shown.</summary>
+    private void RemoveSelectedMask()
+    {
+        if (_maskLocal is not { Removed: false } a) return;
+        if (_shownPart is { } part && a.Parts.Contains(part)) a.Parts.Remove(part);
+        else a.Removed = true;
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
     private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
         ? Erasing && a.Erasable ? a.Eraser() : _shownPart is { } part && a.Parts.Contains(part) ? part.Shape : a : null;
 
@@ -2693,6 +2703,7 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.Home or VirtualKey.End when focus is not Slider: e.Handled = true; _host.OpenEnd(e.Key == VirtualKey.End); break;
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Delete or VirtualKey.Back when _tool == "Heal": e.Handled = true; RemoveSpot(); break;
+            case VirtualKey.Delete or VirtualKey.Back when _tool == "Masking": e.Handled = true; RemoveSelectedMask(); break;
             case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;

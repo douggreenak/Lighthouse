@@ -230,6 +230,15 @@ class App(Adw.Application):
         assert not ed.masking and ed.side.get_visible_child_name() == "edit"
         ed.mask_btn.set_active(True)
 
+        # Delete takes the selected mask away, and undo brings it back
+        from gi.repository import Gdk
+        ed.local_panel._add("gradient")
+        pump(300)
+        made = ed.local_panel.selected
+        ed.picture.grab_focus()
+        assert ed._on_key(None, Gdk.KEY_Delete, 0, Gdk.ModifierType(0)) and made.removed
+        assert [x.k for x in ed.local_panel.adjustments if not x.removed] == have
+
         # Done goes back to the sliders
         ed.mask_btn.set_active(False)
         assert ed.side.get_visible_child_name() == "edit" and ed.local_panel_adjustment() is None

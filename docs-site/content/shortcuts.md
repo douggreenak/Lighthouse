@@ -69,6 +69,7 @@ With Caps Lock on, marking a photo goes on to the next one.
 | Keys | What it does |
 |---|---|
 | `Alt` + arrows | Move the selected mask. |
+| `Delete` | Remove the selected mask, or the shape of it that is shown. |
 | `Alt+Shift` + arrows | Turn it, or make a radial mask larger or smaller. |
 | add `Ctrl` | Smaller steps. |
 

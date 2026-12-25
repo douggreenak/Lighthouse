@@ -157,6 +157,9 @@ struct EditorView: View {
         case .delete where model.healing, .deleteForward where model.healing:
             if model.spotSet.current != nil { model.editSpots { $0.removeSelected() } }
             return .handled
+        case .delete where model.masking, .deleteForward where model.masking:
+            model.removeSelectedMask()
+            return .handled
         case .escape:
             if tool != nil { tool = nil } else if model.cropping { model.cropping = false } else { onClose() }
             return .handled

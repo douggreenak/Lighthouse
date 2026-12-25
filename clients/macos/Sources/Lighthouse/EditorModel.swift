@@ -929,9 +929,18 @@ final class EditorModel {
     /// The crop may have changed: ask for the selections' pictures again.
     func forgetMattes() { mattes = [:]; mattesAsked = [] }
 
+    /// The shape drawn on the photo goes, or the whole mask when no single shape of it is shown.
+    func removeSelectedMask() {
+        guard let k = selectedLocal, let a = locals.first(where: { $0.k == k && !$0.removed }) else { return }
+        if let id = shownPart, a.parts.contains(where: { $0.id == id }) {
+            editLocal(k) { $0.parts.removeAll { $0.id == id } }
+        } else { removeLocal(k) }
+    }
+
     func removeLocal(_ k: Int) {
         checkpointExtras()
         if let i = locals.firstIndex(where: { $0.k == k }) { locals[i].removed = true }
+        if selectedLocal == k { selectedLocal = locals.first { !$0.removed }?.k }
         changed()
     }
 

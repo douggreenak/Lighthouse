@@ -327,6 +327,16 @@ class LocalPanel(Gtk.Box):
             return False
         card.add_tick_callback(tick)
 
+    def remove_selected(self):
+        """The shape drawn on the photo goes, or the whole mask when no single shape of it is shown."""
+        a = self.selected
+        if a is None or a.removed:
+            return
+        if self.part is not None and self.part in a.parts:
+            self._remove_part(a, self.part)
+        else:
+            self._remove(a)
+
     def _remove(self, a):
         a.removed = True
         if self.selected is a:

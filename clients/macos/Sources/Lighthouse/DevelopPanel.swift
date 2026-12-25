@@ -826,11 +826,11 @@ struct SpotSection: View {
                 }
                 Text(model.spotSet.spots.isEmpty ? "No spots yet." : "\(model.spotSet.spots.count) spot\(model.spotSet.spots.count == 1 ? "" : "s")")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Remove this spot") { model.editSpots { $0.removeSelected() } }
-                    .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.current == nil)
+                Button { model.editSpots { $0.removeSelected() } } label: { Text("Remove this spot").frame(maxWidth: .infinity) }
+                    .font(.callout).disabled(model.spotSet.current == nil)
                     .help("Remove the orange spot (Delete)")
-                Button("Remove all spots") { model.editSpots { $0.spots = []; $0.selected = nil } }
-                    .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.spots.isEmpty)
+                Button { model.editSpots { $0.spots = []; $0.selected = nil } } label: { Text("Remove all spots").frame(maxWidth: .infinity) }
+                    .font(.callout).disabled(model.spotSet.spots.isEmpty)
             }
             .padding(.top, 8).padding(.bottom, 14)
     }

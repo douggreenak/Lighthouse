@@ -2220,6 +2220,9 @@ class EditorPage(Gtk.Box):
         if plain and keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and self.spot_panel.get_mapped():
             self.spot_panel.remove_selected()
             return True                     # never on to the window, where Delete is about whole photos
+        if plain and keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and self.masking:
+            self.local_panel.remove_selected()
+            return True
         if self.cropping and plain and keyval in (Gdk.KEY_x, Gdk.KEY_X):     # X is Reject everywhere else
             self._swap_shape()
             return True
