@@ -36,8 +36,8 @@ struct HistoryList: View {
             }
             .padding(10)
         }
-        .frame(width: 280)
-        .frame(maxHeight: 480)
+        // a popover takes its size before the list is here and keeps it, unless the height itself changes
+        .frame(width: 280, height: min(480, 116 + 20 * CGFloat(list.steps.count + list.versions.count)))
         .task { await load() }
     }
 

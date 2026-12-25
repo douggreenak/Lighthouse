@@ -286,6 +286,37 @@ public sealed partial class EditorView : UserControl
         CurveEdited();
     }
 
+    /// <summary>One command of the test driver, see MainWindow.Drive.cs.</summary>
+    public async Task DoForScreenshotAsync(string[] words)
+    {
+        double Number(int i) => double.Parse(words[i], System.Globalization.CultureInfo.InvariantCulture);
+        switch (words[0])
+        {
+            case "set": MoveSlider(words[1], Number(2)); break;
+            case "mset" when _maskLocal is { } a:
+                a.Values[words[1]] = Number(2);
+                RebuildLocals();
+                _session.LocalsChanged();
+                break;
+            case "add" when words[1] == "brush": AddBrushForScreenshot(); break;
+            case "add" when words[1] == "spot": AddSpotForScreenshot(); break;
+            case "add" when words[1] == "luminance": AddRange("luminance"); break;
+            case "add": AddLocalForScreenshot(words[1] == "radial"); break;
+            case "crop":
+                SetCropping(true);
+                var shape = words[1].Split(':');
+                ChooseShape(words[1], double.Parse(shape[0]) / double.Parse(shape[1]));
+                break;
+            case "curve":
+                _session.Curve.Add(0.25, 0.18);
+                _session.Curve.Add(0.75, 0.84);
+                CurveEdited();
+                break;
+            case "reset": await _session.ResetAllAsync(); break;
+            case "pick" when _pickingSubject: await PickSubject(Number(1), Number(2)); break;
+        }
+    }
+
     public Task UndoNowAsync() => _session.UndoAsync();
 
     /// <summary>Apply the first preset whose title contains the text (for screenshots).</summary>
@@ -1374,7 +1405,12 @@ public sealed partial class EditorView : UserControl
         {
             var end = steps[i]!["end"]!.GetValue<int>();
             var row = Row(steps[i]!["name"]!.GetValue<string>(), () => _session.ChangeHistoryAsync("go", end));
-            if (i == current) row.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            if (i == current)       // a check mark: the accent style's white text has no color behind it here
+            {
+                row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                row.Content = new Grid { Children = { new TextBlock { Text = steps[i]!["name"]!.GetValue<string>() },
+                                                      new FontIcon { Glyph = "\uE73E", FontSize = 14, HorizontalAlignment = HorizontalAlignment.Right } } };
+            }
             else if (i > current) row.Opacity = 0.55;        // stepped back over: still there to return to
             HistoryPanel.Children.Add(row);
         }

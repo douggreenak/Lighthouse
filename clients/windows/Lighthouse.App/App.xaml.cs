@@ -9,6 +9,10 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        // for screenshots: `--theme light` or `--theme dark`; it follows Windows otherwise. It can only be set this early
+        var args = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(args, "--theme") is > 0 and var t && t + 1 < args.Length)
+            RequestedTheme = args[t + 1] == "dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
         UnhandledException += (_, e) =>
         {
             Lighthouse.Core.ErrorLog.Write("Unhandled error in the app", e.Exception);

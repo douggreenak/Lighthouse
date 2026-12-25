@@ -71,7 +71,7 @@ struct EditorView: View {
                     .padding(.bottom, 14)
                 } else if !model.status.isEmpty { statusNote.padding(.bottom, 14) }
             }
-            Filmstrip(current: photo, onOpen: onOpen)
+            Filmstrip(current: photo, onOpen: onOpen).clipped()      // it would show through the panel beside it
         }
         .navigationTitle(photo.name)
         // keys a slider handles itself never reach these: Escape goes back, arrows move between photos

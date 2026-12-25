@@ -1,4 +1,5 @@
 import AppKit
+import LighthouseCore
 
 /// For UI tests: with `--drive DIR`, the lines of DIR/ask are carried out one by one, then the file is removed.
 ///   snap NAME        a picture of every window, DIR/NAME.png, NAME-1.png ...
@@ -6,8 +7,20 @@ import AppKit
 ///   press LABEL      a button, wherever it is
 ///   scroll X Y N     the panel under the point, down by N points
 ///   click X Y        a mouse click in the front window (or its sheet), from its top left corner
+///   rclick X Y       the same with the right button
+///   esc              the Escape key, for a sheet
+///   openmenu TITLE   a whole menu of the menu bar, over the window
+///   merge hdr|panorama   the settings asked before merging the selected photos
 ///   menu TITLE       a menu bar item, by its title
 ///   close            sheets and panels
+///   theme light|dark whatever the system is set to
+///   shot NAME        one picture of the front window with the menus and popovers over it, DIR/NAME.png
+///   select NAME ...  the photos whose file names start so; `open NAME` opens one, `library` goes back to the grid
+///   rate KEYS        rating, flag and label keys for the selected photos
+///   set KEY VALUE    a slider of the open photo, as in exposure.exposure 0.5; `mset` is one of the selected mask
+///   add KIND         gradient, radial, brush, luminance, combined or spot
+///   crop SHAPE       opens the crop tool with that shape; `angle N` turns the photo
+///   curve            a gentle S; `reset` takes every edit of the open photo away
 ///   random SEED N    N random presses, slider moves and menu picks; DIR/random.txt has each one and every hold-up
 @MainActor enum Drive {
     static var timer: Timer?
@@ -16,6 +29,12 @@ import AppKit
         let t = Timer(timeInterval: 0.2, repeats: true) { _ in MainActor.assumeIsolated { step(dir) } }
         RunLoop.main.add(t, forMode: .common)      // also while a panel is up
         timer = t
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            MainActor.assumeIsolated { seen = n.object as? NSMenu }
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { seen = nil }
+        }
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
     }
 
@@ -37,11 +56,30 @@ import AppKit
             case "click":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 2 { click(p[0], p[1]) }
+            case "rclick":
+                let p = arg.split(separator: " ").compactMap { Double($0) }
+                if p.count == 2 { click(p[0], p[1], [.rightMouseDown, .rightMouseUp]) }
+            case "esc":
+                if let w = NSApp.windows.compactMap(\.attachedSheet).first,
+                   let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: w.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                            isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) }
+            case "openmenu":
+                // a copy: the menu bar's own menus look as the system does, whatever the app is set to
+                if let m = NSApp.mainMenu?.items.first(where: { $0.title == arg })?.submenu?.copy() as? NSMenu, let v = windows().first?.contentView {
+                    m.appearance = NSApp.appearance
+                    DispatchQueue.main.async { m.popUp(positioning: nil, at: NSPoint(x: 400, y: v.isFlipped ? 60 : v.frame.height - 60), in: v) }
+                }
+            case "merge": Task { await LibraryModel.shared.mergeSelected(mode: arg) }
             case "scroll":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 3 { scroll(p[0], p[1], p[2]) }
             case "menu": out += menu(arg, NSApp.mainMenu) ? "" : "no menu: \(arg)\n"
+            case "theme": NSApp.appearance = NSAppearance(named: arg == "dark" ? .darkAqua : .aqua)
+            case "shot": shot(dir + "/" + arg)
+            case "select", "open", "library", "rate", "set", "mset", "add", "crop", "angle", "curve", "reset": out += edit(bits[0], arg)
             case "close":
+                seen?.cancelTracking()
                 for w in NSApp.windows { if let s = w.attachedSheet { w.endSheet(s) } }
                 if NSApp.modalWindow != nil { NSApp.abortModal() }
             case "random":
@@ -55,11 +93,11 @@ import AppKit
 
     private static func windows() -> [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.frame.width > 40 } }
 
-    private static func click(_ x: Double, _ y: Double) {
+    private static func click(_ x: Double, _ y: Double, _ kinds: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp]) {
         guard let base = NSApp.modalWindow ?? windows().first(where: { $0.isKeyWindow }) ?? windows().first else { return }
         let w = base.attachedSheet ?? base
         let at = NSPoint(x: x, y: w.frame.height - y)
-        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        for kind in kinds {
             if let e = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
                 NSApp.postEvent(e, atStart: false)
@@ -86,6 +124,58 @@ import AppKit
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { continue }
             try? png.write(to: URL(fileURLWithPath: i == 0 ? path + ".png" : "\(path)-\(i).png"))
         }
+    }
+
+    private static func shot(_ path: String) {
+        guard let main = NSApp.windows.filter({ $0.isVisible }).max(by: { $0.frame.width < $1.frame.width }) else { return }
+        let ids = NSApp.windows.filter { $0.isVisible && $0.windowNumber > 0 && $0.frame.intersects(main.frame) }.map(\.windowNumber)
+        // menus are not in NSApp.windows, so this asks the window server for everything of this app, front to back
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let own = all.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }.compactMap { $0[kCGWindowNumber as String] as? Int }
+        let top = own.filter { n in ids.contains(n) || !NSApp.windows.contains { $0.windowNumber == n } }
+        var list = top.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        // a popover near the edge reaches past the window
+        let f = NSApp.windows.filter { $0.isVisible && "\(type(of: $0))".contains("Popover") }.reduce(main.frame) { $0.union($1.frame) }
+        let h = NSScreen.screens.first?.frame.height ?? 0
+        guard let array = CFArrayCreate(nil, &list, list.count, nil),
+              let cg = CGImage(windowListFromArrayScreenBounds: CGRect(x: f.minX, y: h - f.maxY, width: f.width, height: f.height),
+                               windowArray: array, imageOption: [.nominalResolution]),
+              let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: path + ".png"))
+    }
+
+    private static func edit(_ what: String, _ arg: String) -> String {
+        let lib = LibraryModel.shared, words = arg.split(separator: " ").map(String.init)
+        func photo(_ name: String) -> Photo? { lib.photos.first { $0.url.lastPathComponent.hasPrefix(name) } }
+        switch what {
+        case "select": lib.selection = Set(words.compactMap { photo($0)?.id }); return ""
+        case "open":
+            guard let p = photo(arg) else { return "no photo: \(arg)\n" }
+            lib.selection = [p.id]; lib.opened = p
+            return ""
+        case "library": lib.opened = nil; return ""
+        case "rate": for c in arg { _ = lib.handleRatingKey(String(c), for: lib.selectedPhotos) }; return ""
+        default: break
+        }
+        guard let ed = lib.editor else { return "no photo open: \(what)\n" }
+        switch what {
+        case "set":
+            guard words.count == 2, let v = Double(words[1]), Develop.param(words[0]) != nil else { return "no slider: \(arg)\n" }
+            ed.checkpoint(); ed.set(words[0], to: v)
+        case "mset":
+            guard words.count == 2, let v = Double(words[1]), let k = ed.selectedLocal else { return "no mask: \(arg)\n" }
+            ed.editLocal(k) { $0.values[words[0]] = v }
+        case "add": if arg == "luminance" { ed.addLocal(.luminance) } else { ed.addForScreenshot(arg) }
+        case "crop":
+            ed.cropping = true
+            let p = arg.split(separator: ":").compactMap { Double($0) }
+            if p.count == 2 { ed.chooseAspect(arg, p[0] / p[1]) }
+        case "angle": ed.setWhileDragging("ashift.rotation", to: Double(arg) ?? 0)
+        case "reset": Task { await ed.resetEverything() }
+        case "curve": ed.checkpoint(); ed.editCurve { $0.active = true; $0.nodes = [CGPoint(x: 0, y: 0), CGPoint(x: 0.25, y: 0.18), CGPoint(x: 0.75, y: 0.84), CGPoint(x: 1, y: 1)] }
+        default: break
+        }
+        return ""
     }
 
     private static func walk(_ e: Any, _ depth: Int, _ visit: (NSAccessibilityProtocol, Int) -> Void) {
@@ -132,21 +222,11 @@ import AppKit
     private static let left = try! NSRegularExpression(pattern: "library$|develop panel|^close|^minimize|^zoom$|full screen|quit|hide|remove|trash|delete|move to|choose|browse|folder|import|export|lightroom|update|another app|print|copy originals|gps|project|subject|sky|background|restore|watch|finder|rename|save|merge|hdr|panorama|map|qr|companion|clear filter|settings|services|minimise|help|website|github|share",
                                                        options: .caseInsensitive)
     private static var seen: NSMenu?
-    private static var watching = false
 
     private static func random(_ path: String, seed: UInt64, count: Int) {
         FileManager.default.createFile(atPath: path, contents: nil)
         guard let log = FileHandle(forWritingAtPath: path) else { return }
         @Sendable func say(_ s: String) { log.write((s + "\n").data(using: .utf8)!) }
-        if !watching {
-            watching = true
-            NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
-                MainActor.assumeIsolated { seen = n.object as? NSMenu }
-            }
-            NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in
-                MainActor.assumeIsolated { seen = nil }
-            }
-        }
         // a thread that asks the main one for a sign of life
         let over = DispatchSemaphore(value: 0)
         Thread.detachNewThread {

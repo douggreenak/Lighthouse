@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.81
+
+- The documentation site shows the app on your own system: choose Linux, Mac or Windows, and light or dark, at the top of
+  any page.
+- Fixed on Windows: the current step in the History list was invisible in the light theme. It has a check mark now.
+- Fixed on Mac: the History list was cut off after its first step, and thumbnails showed through the edit panel.
+
 ## 1.0.80
 
 - Combine masks: add another shape to a mask, take one out of it, or keep only where they overlap. Works with gradients,
