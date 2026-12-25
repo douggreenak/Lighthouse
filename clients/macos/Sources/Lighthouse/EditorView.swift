@@ -358,7 +358,10 @@ struct EditorCanvas: View {
     /// 1 image pixel to 1 screen pixel, scrollable; a zoom keeps the point under the pointer in place.
     private func zoomed(_ img: NSImage) -> some View {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let size = CGSize(width: img.size.width / scale * model.zoomLevel, height: img.size.height / scale * model.zoomLevel)
+        // by the photo's own pixels, not the picture's: a thumbnail stands in until the full size arrives
+        let edge = Double(max(model.info?.width ?? 0, model.info?.height ?? 0)), shown = Double(max(img.size.width, img.size.height))
+        let k = (edge > 0 && shown > 0 ? edge / shown : 1) / scale * model.zoomLevel
+        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
         let overlay: NSImage? = (model.showClipping && !model.showBefore) ? model.clipping : nil
         return ZoomedScroll(model: model, image: img, overlay: overlay, size: size, crisp: model.zoomLevel > 2,
                             onDoubleClick: { model.zoom100 = false })

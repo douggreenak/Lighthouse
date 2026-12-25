@@ -455,7 +455,6 @@ struct FilterBar: View {
         @Bindable var library = library
         HStack(spacing: 14) {
             HStack(spacing: 2) {
-                Text("Rating").font(.caption).foregroundStyle(.secondary)
                 ForEach(1...5, id: \.self) { n in
                     Button { library.filter.minRating = library.filter.minRating == n ? 0 : n } label: {
                         Image(systemName: n <= library.filter.minRating ? "star.fill" : "star")

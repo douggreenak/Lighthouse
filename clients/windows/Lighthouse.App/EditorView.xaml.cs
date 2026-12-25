@@ -1532,7 +1532,7 @@ public sealed partial class EditorView : UserControl
         if (_session.Zoomed && _pixelWidth > 0)
         {
             var scale = XamlRoot?.RasterizationScale ?? 1.0;
-            Picture.Stretch = Stretch.None;
+            Picture.Stretch = Stretch.Uniform;
             Picture.Width = _pixelWidth / scale;
             Picture.Height = double.NaN;
         }
@@ -1840,8 +1840,10 @@ public sealed partial class EditorView : UserControl
         {
             var bmp = await MakeBitmapAsync(png, ClipButton.IsChecked == true);
             Picture.Source = bmp;
-            _pixelWidth = bmp.PixelWidth;
-            _pixelHeight = bmp.PixelHeight;
+            // the photo's own pixels, not the picture's: at 100% a smaller one stands in until the full size arrives
+            var k = _session.LongEdge > 0 && bmp.PixelWidth > 0 ? _session.LongEdge / (double)Math.Max(bmp.PixelWidth, bmp.PixelHeight) : 1.0;
+            _pixelWidth = Math.Max(1, (int)Math.Round(bmp.PixelWidth * k));
+            _pixelHeight = Math.Max(1, (int)Math.Round(bmp.PixelHeight * k));
             ApplyFit();
             if (_recenter)
             {

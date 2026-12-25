@@ -12,6 +12,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Fixed: ending the app during a save could lose the last edits of a photo.
 - Fixed: the first preview or export of a photo that had never been drawn could look slightly different from later
   ones, and count a mask twice.
+- Auto straighten is more exact: a photo tilted by 7 degrees was turned by only 6.4.
+- Fixed on Mac and Windows: a photo opened at 100% showed small until its full size had loaded, and photos under 2400
+  pixels showed larger than 100%.
 
 ## 1.0.79
 
