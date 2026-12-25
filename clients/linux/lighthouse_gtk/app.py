@@ -29,7 +29,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, TRACKS, neutral_values, stack_for, track_class  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
-from . import more  # noqa: E402
+from . import folders, more  # noqa: E402
 from . import prefs, projects, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
@@ -69,17 +69,6 @@ CSS = """
     # a slider about color shows the colors; the fill would hide them
     "scale.%s > trough { background: linear-gradient(to right, %s); min-height: 5px; }\nscale.%s > trough > highlight { background: none; }\n"
     % (track_class(key), ", ".join(colors), track_class(key)) for key, colors in TRACKS.items())
-
-
-def _import_from():
-    """Where the import dialog starts: beside the last folder imported, else the user's pictures."""
-    last = prefs.get("import_from")
-    pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
-    for path in (last, pictures, GLib.get_home_dir()):
-        # a folder on a share is not looked for, which could hang
-        if path and (projects.is_network_path(path, resolve=False) or os.path.isdir(path)):
-            return Gio.File.new_for_path(path)
-    return None
 
 
 def import_words(res):
@@ -843,7 +832,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if not photos:
             self.toast("Select the photos to copy")
             return
-        dlg = Gtk.FileDialog(title="Copy %d photo%s with edits to" % (len(photos), "" if len(photos) == 1 else "s"))
+        dlg = Gtk.FileDialog(title="Copy %d photo%s with edits to" % (len(photos), "" if len(photos) == 1 else "s"),
+                             initial_folder=folders.start())
 
         def chosen(d, r):
             try:
@@ -2808,13 +2798,13 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             if files.get_active():
                 self._choose_pictures()
             else:
-                chooser = Gtk.FileDialog(title="Import photos from a folder", accept_label="Import", initial_folder=_import_from())
+                chooser = Gtk.FileDialog(title="Import photos from a folder", accept_label="Import", initial_folder=folders.start(prefs.get("import_from")))
                 chooser.select_folder(self, None, self._import_chosen)
         dlg.connect("response", answered)
         dlg.present(self)
 
     def _choose_pictures(self):
-        chooser = Gtk.FileDialog(title="Import individual pictures", accept_label="Import", initial_folder=_import_from())
+        chooser = Gtk.FileDialog(title="Import individual pictures", accept_label="Import", initial_folder=folders.start(prefs.get("import_from")))
         flt = Gtk.FileFilter(name="Pictures")
         for ext in sorted(cards.PICTURE_EXTENSIONS):
             flt.add_suffix(ext[1:])

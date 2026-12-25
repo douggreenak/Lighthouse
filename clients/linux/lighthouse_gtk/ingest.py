@@ -7,6 +7,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 import os  # noqa: E402
 
+from . import folders  # noqa: E402
 from .pick_photos import PickPhotos  # noqa: E402
 from .ingest_args import DEFAULT_RENAME, ingest_args, rename_problem, summary  # noqa: E402
 from .ingest_presets import IngestPresets  # noqa: E402
@@ -164,7 +165,7 @@ class IngestDialog(Adw.Dialog):
         PickPhotos(self.window.engine, self.paths["source"], self._chose, self.chosen).present(self)
 
     def _pick(self, key):
-        dlg = Gtk.FileDialog(title=self.rows[key].get_title())
+        dlg = Gtk.FileDialog(title=self.rows[key].get_title(), initial_folder=folders.start(self.paths[key]))
 
         def done(d, r):
             try:

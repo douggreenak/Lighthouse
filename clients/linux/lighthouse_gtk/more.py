@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import prefs  # noqa: E402
+from . import folders, prefs  # noqa: E402
 from . import info as info_dialog  # noqa: E402
 from . import preset_list  # noqa: E402
 from .engine import EngineError  # noqa: E402
@@ -64,7 +64,7 @@ class MoreActions:
     _watch_new = 0
 
     def ask_watch(self):
-        dlg = Gtk.FileDialog(title="Watch a folder for new photos")
+        dlg = Gtk.FileDialog(title="Watch a folder for new photos", initial_folder=folders.start())
 
         def chosen(d, r):
             try:
@@ -408,7 +408,8 @@ class MoreActions:
         if not photos:
             self.toast("Select photos first")
             return
-        dlg = Gtk.FileDialog(title="Move %d photo%s to" % (len(photos), "" if len(photos) == 1 else "s"))
+        dlg = Gtk.FileDialog(title="Move %d photo%s to" % (len(photos), "" if len(photos) == 1 else "s"),
+                             initial_folder=folders.start(os.path.dirname(photos[0].path or "")))
 
         def chosen(d, r):
             try:

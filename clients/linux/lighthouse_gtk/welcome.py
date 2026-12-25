@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from . import projects  # noqa: E402
+from . import folders, projects  # noqa: E402
 
 
 class WelcomeWindow(Adw.ApplicationWindow):
@@ -85,9 +85,13 @@ class WelcomeWindow(Adw.ApplicationWindow):
         store.append(flt)
         return store, flt
 
+    def _start(self):
+        """Beside the last project, else in the pictures."""
+        return folders.start(*(os.path.dirname(i["path"]) for i in self.recents.items()[:1]))
+
     def _on_new(self, _b):
         dlg = Gtk.FileDialog(title="Where should the project be saved?", accept_label="Create",
-                             initial_name="Untitled" + projects.EXTENSION)
+                             initial_name="Untitled" + projects.EXTENSION, initial_folder=self._start())
         store, flt = self._filters()
         dlg.set_filters(store)
         dlg.set_default_filter(flt)
@@ -106,7 +110,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
         self.opened(project)
 
     def _on_open(self, _b):
-        dlg = Gtk.FileDialog(title="Open a project", accept_label="Open")
+        dlg = Gtk.FileDialog(title="Open a project", accept_label="Open", initial_folder=self._start())
         store, flt = self._filters()
         dlg.set_filters(store)
         dlg.set_default_filter(flt)

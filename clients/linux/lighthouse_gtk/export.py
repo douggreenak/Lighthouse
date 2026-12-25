@@ -7,7 +7,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from . import prefs  # noqa: E402
+from . import folders, prefs  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .export_run import short_path  # noqa: E402
 
@@ -146,7 +146,7 @@ class ExportDialog(Adw.Dialog):
         self.quality_row.set_visible(FORMATS[self.format_row.get_selected()][2])
 
     def _choose_folder(self, _btn):
-        dlg = Gtk.FileDialog(title="Export to folder")
+        dlg = Gtk.FileDialog(title="Export to folder", initial_folder=folders.start(self.folder))
         dlg.select_folder(self.window, None, self._folder_chosen)
 
     def _folder_chosen(self, dlg, result):
