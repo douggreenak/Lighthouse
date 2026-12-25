@@ -160,7 +160,7 @@
                             </MenuFlyout>
                         </AppBarButton.Flyout>
                     </AppBarButton>
-                    <AppBarButton Icon="Download" Label="Lightroom" LabelPosition="Collapsed" ToolTipService.ToolTip="Import with options, and Lightroom edits">
+                    <AppBarButton Icon="Download" Label="More ways to import" LabelPosition="Collapsed" ToolTipService.ToolTip="More ways to import: with options, from a watched folder, from Lightroom">
                         <AppBarButton.Flyout>
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Import pictures…" Click="OnImportPictures" />
