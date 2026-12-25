@@ -54,7 +54,13 @@ class HistoryButton(Gtk.MenuButton):
         for i in range(len(steps) - 1, -1, -1):        # newest first
             row = self._row(steps[i]["name"], lambda end=steps[i]["end"]: self.editor.change_history(action="go", end=end))
             if i == data["current"]:
-                row.add_css_class("suggested-action")
+                # not "suggested-action": on a flat button that is white text on the popover's own white
+                line = Gtk.Box(spacing=8)
+                name = row.get_child()
+                row.set_child(line)
+                name.set_hexpand(True)
+                line.append(name)
+                line.append(Gtk.Image(icon_name="object-select-symbolic", tooltip_text="The photo as it is now"))
             elif i > data["current"]:
                 row.add_css_class("dim-label")         # stepped back over: still there to return to
             self.box.append(row)

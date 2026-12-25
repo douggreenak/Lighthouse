@@ -18,6 +18,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
   ones, and count a mask twice.
 - Mac: adding a mask took over a second on older computers, and its sliders now fill from the middle like all others.
 - Auto straighten is more exact: a photo tilted by 7 degrees was turned by only 6.4.
+- Fixed on Linux: the current step in the History list was invisible in the light theme. It has a check mark now.
 - Fixed on Mac and Windows: a photo opened at 100% showed small until its full size had loaded, and photos under 2400
   pixels showed larger than 100%.
 
