@@ -39,6 +39,7 @@ class SpotSet:
     algo: str = "heal"                   # what a new spot does
     radius: float = DEFAULT_RADIUS       # how big a new spot is
     active: bool = False                 # retouch is switched on in the image's history
+    selected: int = None                 # the one that size, kind and Delete act on
 
     def add(self, px, py, rect):
         """Place a spot under (px, py), a point in the widget. Returns it, or None when it would fall outside the picture."""
@@ -49,22 +50,53 @@ class SpotSet:
             return None
         s = Spot([fx, fy], auto_source([fx, fy], self.radius, rect), self.radius, self.algo)
         self.spots.append(s)
+        self.selected = len(self.spots) - 1
         return s
 
-    def hit_source(self, px, py, rect, reach=geo.HIT):
-        """The index of the spot whose source handle is within `reach` pixels of (px, py), or None."""
+    def hit(self, px, py, rect):
+        """(index, "target" or "source") of the circle to take hold of at (px, py), or None. The nearest center wins: circles overlap."""
+        best, found = None, None
         for i in range(len(self.spots) - 1, -1, -1):
-            sx, sy = self.spots[i].source
-            hx, hy = rect[0] + sx * rect[2], rect[1] + sy * rect[3]
-            if math.hypot(hx - px, hy - py) <= reach:
-                return i
-        return None
+            s = self.spots[i]
+            for part, (cx, cy), reach in (("source", s.source, geo.HIT),
+                                          ("target", s.target, max(s.radius * min(rect[2], rect[3]), geo.HIT))):
+                d = math.hypot(rect[0] + cx * rect[2] - px, rect[1] + cy * rect[3] - py)
+                if d <= reach and (best is None or d < best):
+                    best, found = d, (i, part)
+        return found
 
-    def move_source(self, i, px, py, rect):
+    def drag(self, i, part, start, dx, dy, rect):
+        """Move spot `i` by (dx, dy) pixels from `start`, its copy at the press: where it copies from, or the whole of it."""
         if rect[2] <= 0 or rect[3] <= 0:
             return
-        self.spots[i].source = [min(max((px - rect[0]) / rect[2], 0.0), 1.0),
-                                min(max((py - rect[1]) / rect[3], 0.0), 1.0)]
+
+        def by(p):
+            return [min(max(p[0] + dx / rect[2], 0.0), 1.0), min(max(p[1] + dy / rect[3], 0.0), 1.0)]
+        self.spots[i].source = by(start.source)
+        if part == "target":
+            self.spots[i].target = by(start.target)
+
+    def current(self):
+        """The selected spot, or None."""
+        return self.spots[self.selected] if self.selected is not None and self.selected < len(self.spots) else None
+
+    def change(self, **values):
+        """Set the radius or kind for new spots and for the selected one. True when a spot changed."""
+        s = self.current()
+        for k, v in values.items():
+            setattr(self, k, v)
+        if s is None or all(getattr(s, k) == v for k, v in values.items()):
+            return False
+        for k, v in values.items():
+            setattr(s, k, v)
+        return True
+
+    def remove_selected(self):
+        if self.current() is None:
+            return False
+        del self.spots[self.selected]
+        self.selected = None
+        return True
 
     def entries(self):
         """The stack entry for the engine: the spots, or retouch switched off once they are all gone."""

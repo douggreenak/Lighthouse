@@ -420,7 +420,8 @@ struct MaskOverlay: View {
 struct SpotLayer: View {
     @Bindable var model: EditorModel
     let rect: CGRect
-    @State private var grab: Int?
+    @State private var grab: (index: Int, source: Bool, start: Spot)?
+    @State private var pressed = false
 
     var body: some View {
         ZStack {
@@ -428,7 +429,7 @@ struct SpotLayer: View {
                 var c = ctx
                 c.clip(to: Path(rect))
                 let unit = Double(min(rect.width, rect.height))
-                for s in model.healing ? model.spotSet.spots : [] {
+                for (i, s) in (model.healing ? model.spotSet.spots : []).enumerated() {
                     let t = CGPoint(x: Double(rect.minX) + s.tx * Double(rect.width), y: Double(rect.minY) + s.ty * Double(rect.height))
                     let o = CGPoint(x: Double(rect.minX) + s.sx * Double(rect.width), y: Double(rect.minY) + s.sy * Double(rect.height))
                     let r = max(s.radius * unit, 3)
@@ -437,7 +438,8 @@ struct SpotLayer: View {
                     for (p, dashed) in [(t, false), (o, true)] {
                         let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
                         c.stroke(ring, with: .color(.black.opacity(0.55)), lineWidth: 4)
-                        c.stroke(ring, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, dash: dashed ? [5, 4] : []))
+                        let chosen = i == model.spotSet.selected && !dashed
+                        c.stroke(ring, with: .color(chosen ? .orange : .white), style: StrokeStyle(lineWidth: chosen ? 2.5 : 1.5, dash: dashed ? [5, 4] : []))
                     }
                 }
             }
@@ -447,15 +449,19 @@ struct SpotLayer: View {
                     .position(x: rect.midX, y: rect.midY)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("mask"))
                         .onChanged { v in
-                            if grab == nil, v.translation == .zero {
-                                // the press: grab a source circle, or place a new spot
-                                if let i = model.spotSet.hitSource(at: v.startLocation, in: rect) { grab = i }
-                                else { model.editSpots { $0.add(at: v.startLocation, in: rect) }; grab = -1 }
-                            } else if let i = grab, i >= 0 {
-                                model.editSpots { $0.moveSource(i, to: v.location, in: rect) }
+                            if !pressed {
+                                // the press: take hold of a spot or of its source circle, or place a new spot
+                                pressed = true
+                                if let on = model.spotSet.hit(at: v.startLocation, in: rect) {
+                                    model.spotSet.select(on.index)
+                                    grab = (on.index, on.source, model.spotSet.spots[on.index])
+                                } else { model.editSpots { $0.add(at: v.startLocation, in: rect) } }
+                            }
+                            if let g = grab, v.translation != .zero {
+                                model.editSpots { $0.drag(g.index, source: g.source, from: g.start, by: v.translation, in: rect) }
                             }
                         }
-                        .onEnded { _ in grab = nil })
+                        .onEnded { _ in grab = nil; pressed = false })
                     .accessibilityLabel("Click to place a spot on the photo")
             }
         }

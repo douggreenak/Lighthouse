@@ -25,6 +25,10 @@ public struct SpotSet: Equatable {
     public var algo = "heal"                  // what a new spot does
     public var radius = defaultRadius         // how big a new spot is
     public var active = false                 // retouch is switched on in the image's history
+    public var selected: Int?                 // the one that size, kind and Delete act on
+
+    /// The selected spot, or nil.
+    public var current: Spot? { selected.flatMap { spots.indices.contains($0) ? spots[$0] : nil } }
 
     public init() {}
 
@@ -44,23 +48,57 @@ public struct SpotSet: Equatable {
         guard (0...1).contains(fx), (0...1).contains(fy) else { return nil }
         let (sx, sy) = Self.autoSource(tx: fx, ty: fy, radius: radius, in: r)
         spots.append(Spot(tx: fx, ty: fy, sx: sx, sy: sy, radius: radius, algo: algo))
+        selected = spots.count - 1
         return spots.count - 1
     }
 
-    /// The index of the spot whose source handle is within `reach` points of `p`, or nil.
-    public func hitSource(at p: CGPoint, in r: CGRect, reach: Double = MaskGeometry.hit) -> Int? {
+    /// The circle to take hold of at `p`, its target or its source, or nil. The nearest center wins: circles overlap.
+    public func hit(at p: CGPoint, in r: CGRect) -> (index: Int, source: Bool)? {
+        var best = Double.infinity, found: (Int, Bool)?
         for i in spots.indices.reversed() {
-            let hx = Double(r.minX) + spots[i].sx * Double(r.width), hy = Double(r.minY) + spots[i].sy * Double(r.height)
-            let dx = hx - Double(p.x), dy = hy - Double(p.y)
-            if (dx * dx + dy * dy).squareRoot() <= reach { return i }
+            let s = spots[i]
+            let own = max(s.radius * Double(min(r.width, r.height)), MaskGeometry.hit)
+            for (source, x, y, reach) in [(true, s.sx, s.sy, MaskGeometry.hit), (false, s.tx, s.ty, own)] {
+                let dx = Double(r.minX) + x * Double(r.width) - Double(p.x), dy = Double(r.minY) + y * Double(r.height) - Double(p.y)
+                let d = (dx * dx + dy * dy).squareRoot()
+                if d <= reach && d < best { best = d; found = (i, source) }
+            }
         }
-        return nil
+        return found
     }
 
-    public mutating func moveSource(_ i: Int, to p: CGPoint, in r: CGRect) {
+    /// Move spot `i` by (dx, dy) points from `start`, its copy at the press: where it copies from, or the whole of it.
+    public mutating func drag(_ i: Int, source: Bool, from start: Spot, by d: CGSize, in r: CGRect) {
         guard r.width > 0, r.height > 0, spots.indices.contains(i) else { return }
-        spots[i].sx = min(max(Double(p.x - r.minX) / Double(r.width), 0), 1)
-        spots[i].sy = min(max(Double(p.y - r.minY) / Double(r.height), 0), 1)
+        let dx = Double(d.width / r.width), dy = Double(d.height / r.height)
+        spots[i].sx = min(max(start.sx + dx, 0), 1)
+        spots[i].sy = min(max(start.sy + dy, 0), 1)
+        guard !source else { return }
+        spots[i].tx = min(max(start.tx + dx, 0), 1)
+        spots[i].ty = min(max(start.ty + dy, 0), 1)
+    }
+
+    /// Set the size or kind for new spots and for the selected one.
+    public mutating func change(radius: Double? = nil, algo: String? = nil) {
+        if let radius { self.radius = radius }
+        if let algo { self.algo = algo }
+        guard let i = selected, spots.indices.contains(i) else { return }
+        if let radius { spots[i].radius = radius }
+        if let algo { spots[i].algo = algo }
+    }
+
+    public mutating func removeSelected() {
+        guard let i = selected, spots.indices.contains(i) else { return }
+        spots.remove(at: i)
+        selected = nil
+    }
+
+    /// Select a spot; the size and kind for the next one follow it.
+    public mutating func select(_ i: Int) {
+        guard spots.indices.contains(i) else { return }
+        selected = i
+        radius = spots[i].radius
+        algo = spots[i].algo
     }
 
     /// The stack entry for the engine: the spots, or retouch switched off once they are all gone.

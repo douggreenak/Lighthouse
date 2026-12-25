@@ -10,7 +10,7 @@ Press {mac: *Heal*, the bandage in the toolbar // else: *Heal*}.
 
 **AI Remove** heals over a larger object you outline or click: it picks where to copy from for you. The result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
 
-*Remove all spots* clears them.
+Drag a spot to move it. The one you touched last is orange: *Spot size*, Heal and Clone change it, and `Delete` or *Remove this spot* takes it away. *Remove all spots* clears them all.
 
 ## Finding dust
 

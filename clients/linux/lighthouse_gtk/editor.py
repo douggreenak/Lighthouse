@@ -1415,6 +1415,7 @@ class EditorPage(Gtk.Box):
                 gone.append(c)
         panel.restore(back + gone, extras["sel"])
         self.spot_panel.spots.spots = copy.deepcopy(extras["spots"])
+        self.spot_panel.spots.selected = None
         self.spot_panel.refresh()
         self.spot_view.queue_draw()
         self.mask_view.queue_draw()
@@ -2216,6 +2217,9 @@ class EditorPage(Gtk.Box):
         alt = bool(state & Gdk.ModifierType.ALT_MASK)
         shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
         plain = not (ctrl or alt)
+        if plain and keyval in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and self.spot_panel.get_mapped():
+            self.spot_panel.remove_selected()
+            return True                     # never on to the window, where Delete is about whole photos
         if self.cropping and plain and keyval in (Gdk.KEY_x, Gdk.KEY_X):     # X is Reject everywhere else
             self._swap_shape()
             return True
@@ -2388,6 +2392,7 @@ class EditorPage(Gtk.Box):
             return
         self._checkpoint()
         self.spot_panel.spots.spots += found[:room]
+        self.spot_panel.spots.selected = None
         self.spot_panel.refresh()
         self._spots_changed()
         self.window.toast("Removed it with %d heal spot%s. Open Heal to adjust them." % (

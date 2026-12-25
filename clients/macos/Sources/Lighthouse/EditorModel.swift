@@ -342,6 +342,7 @@ final class EditorModel {
         for var gone in locals where !kept.contains(gone.k) { gone.removed = true; back.append(gone) }
         locals = back
         spotSet.spots = e.spots
+        spotSet.selected = nil
         selectedLocal = e.selected
         if !locals.contains(where: { $0.k == selectedLocal && $0.parts.contains { $0.id == shownPart } }) { shownPart = nil }
         extrasStep = nil

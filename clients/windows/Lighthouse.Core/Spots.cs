@@ -31,6 +31,10 @@ public sealed class SpotSet
     public string Algo { get; set; } = "heal";          // what a new spot does
     public double Radius { get; set; } = DefaultRadius; // how big a new spot is
     public bool Active { get; set; }                    // retouch is switched on in the image's history
+    public int Selected { get; set; } = -1;             // the one that size, kind and Delete act on
+
+    /// <summary>The selected spot, or null.</summary>
+    public Spot? Current => Selected >= 0 && Selected < Spots.Count ? Spots[Selected] : null;
 
     /// <summary>Where to copy from when a spot is placed: beside it, on the side with more room.</summary>
     public static (double X, double Y) AutoSource(double tx, double ty, double radius, MaskGeometry.Rect r)
@@ -50,25 +54,56 @@ public sealed class SpotSet
         var (sx, sy) = AutoSource(fx, fy, Radius, r);
         var s = new Spot { TX = fx, TY = fy, SX = sx, SY = sy, Radius = Radius, Algo = Algo };
         Spots.Add(s);
+        Selected = Spots.Count - 1;
         return s;
     }
 
-    /// <summary>The index of the spot whose source handle is within <paramref name="reach"/> pixels of (px, py), or -1.</summary>
-    public int HitSource(double px, double py, MaskGeometry.Rect r, double reach = MaskGeometry.Hit)
+    /// <summary>The circle to take hold of at (px, py), its target or its source, or null. The nearest center wins: circles overlap.</summary>
+    public (int Index, bool Source)? Hit(double px, double py, MaskGeometry.Rect r)
     {
+        (int, bool)? found = null;
+        var best = double.MaxValue;
         for (var i = Spots.Count - 1; i >= 0; i--)
         {
-            double hx = r.X + Spots[i].SX * r.W, hy = r.Y + Spots[i].SY * r.H;
-            if (Math.Sqrt((hx - px) * (hx - px) + (hy - py) * (hy - py)) <= reach) return i;
+            var s = Spots[i];
+            foreach (var (source, cx, cy, reach) in new[] { (true, s.SX, s.SY, MaskGeometry.Hit),
+                                                            (false, s.TX, s.TY, Math.Max(s.Radius * Math.Min(r.W, r.H), MaskGeometry.Hit)) })
+            {
+                double dx = r.X + cx * r.W - px, dy = r.Y + cy * r.H - py;
+                var d = Math.Sqrt(dx * dx + dy * dy);
+                if (d <= reach && d < best) (best, found) = (d, (i, source));
+            }
         }
-        return -1;
+        return found;
     }
 
-    public void MoveSource(int i, double px, double py, MaskGeometry.Rect r)
+    /// <summary>Move spot <paramref name="i"/> by (dx, dy) pixels from <paramref name="start"/>, its copy at the press:
+    /// where it copies from, or the whole of it.</summary>
+    public void Drag(int i, bool source, Spot start, double dx, double dy, MaskGeometry.Rect r)
     {
-        if (r.W <= 0 || r.H <= 0) return;
-        Spots[i].SX = Math.Clamp((px - r.X) / r.W, 0, 1);
-        Spots[i].SY = Math.Clamp((py - r.Y) / r.H, 0, 1);
+        if (r.W <= 0 || r.H <= 0 || i >= Spots.Count) return;
+        (dx, dy) = (dx / r.W, dy / r.H);
+        (Spots[i].SX, Spots[i].SY) = (Math.Clamp(start.SX + dx, 0, 1), Math.Clamp(start.SY + dy, 0, 1));
+        if (!source) (Spots[i].TX, Spots[i].TY) = (Math.Clamp(start.TX + dx, 0, 1), Math.Clamp(start.TY + dy, 0, 1));
+    }
+
+    /// <summary>Set the size or kind for new spots and for the selected one. True when a spot changed.</summary>
+    public bool Change(double? radius = null, string? algo = null)
+    {
+        Radius = radius ?? Radius;
+        Algo = algo ?? Algo;
+        if (Current is not { } s || (s.Radius == (radius ?? s.Radius) && s.Algo == (algo ?? s.Algo))) return false;
+        s.Radius = radius ?? s.Radius;
+        s.Algo = algo ?? s.Algo;
+        return true;
+    }
+
+    public bool RemoveSelected()
+    {
+        if (Current is null) return false;
+        Spots.RemoveAt(Selected);
+        Selected = -1;
+        return true;
     }
 
     /// <summary>The stack entry for the engine: the spots, or retouch switched off once they are all gone.</summary>

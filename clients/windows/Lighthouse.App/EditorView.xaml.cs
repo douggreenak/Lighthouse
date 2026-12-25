@@ -871,7 +871,11 @@ public sealed partial class EditorView : UserControl
     // -- spot removal -----------------------------------------------------
     private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? _spotTool;
     private TextBlock? _spotCount;
-    private int _spotGrab = -1;
+    private (int Index, bool Source, Spot Start, double X, double Y)? _spotGrab;
+    private Slider? _spotSize;
+    private Button? _spotRemove;
+    private readonly Dictionary<string, RadioButton> _spotAlgos = [];
+    private bool _spotSync;             // the panel is being set to show the selected spot
 
     private bool PlacingSpots => _spotTool?.IsChecked == true;
 
@@ -879,14 +883,15 @@ public sealed partial class EditorView : UserControl
     {
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
         _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo", HorizontalAlignment = HorizontalAlignment.Stretch };
-        ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it; drag the dashed circle to choose what it copies");
+        ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it. Drag a spot to move it, or its dashed circle to choose what it copies");
         _spotTool.Click += (_, _) => { EndCompare(); DrawMask(); };
         inner.Children.Add(_spotTool);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var (algo, text) in new[] { ("heal", "Heal"), ("clone", "Clone") })
         {
             var rb = new RadioButton { Content = text, GroupName = "spotAlgo", IsChecked = algo == "heal" };
-            rb.Checked += (_, _) => _session.Spots.Algo = algo;
+            _spotAlgos[algo] = rb;
+            rb.Checked += (_, _) => { if (!_spotSync && _session.Spots.Change(algo: algo)) _session.LocalsChanged(); };
             modes.Children.Add(rb);
         }
         inner.Children.Add(modes);
@@ -921,13 +926,37 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(aiRemove, "Click an object and Lighthouse heals over it (runs on this computer)");
         aiRemove.Click += async (_, _) => { _spotTool.IsChecked = false; await StartSubject("remove"); };
         inner.Children.Add(aiRemove);
-        inner.Children.Add(LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Radius = v / 100, 0, "%"));
+        var size = (StackPanel)LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Change(radius: v / 100), 0, "%");
+        _spotSize = (Slider)size.Children[1];
+        inner.Children.Add(size);
         _spotCount = new TextBlock { Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
         inner.Children.Add(_spotCount);
+        _spotRemove = new Button { Content = "Remove this spot", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false };
+        ToolTipService.SetToolTip(_spotRemove, "Remove the orange spot (Delete)");
+        _spotRemove.Click += (_, _) => RemoveSpot();
+        inner.Children.Add(_spotRemove);
         var clear = new Button { Content = "Remove all spots", HorizontalAlignment = HorizontalAlignment.Stretch };
         clear.Click += (_, _) => { _session.Spots.Spots.Clear(); DrawMask(); _session.LocalsChanged(); };
         inner.Children.Add(clear);
         AddTool("Heal", inner);
+    }
+
+    private void RemoveSpot()
+    {
+        if (!_session.Spots.RemoveSelected()) return;
+        DrawMask();
+        _session.LocalsChanged();
+    }
+
+    /// <summary>Size and kind show the selected spot's own.</summary>
+    private void ShowSpot()
+    {
+        if (_spotRemove is not null) _spotRemove.IsEnabled = _session.Spots.Current is not null;
+        if (_session.Spots.Current is not { } s) return;
+        _spotSync = true;
+        if (_spotSize is not null) _spotSize.Value = s.Radius * 100;
+        if (_spotAlgos.TryGetValue(s.Algo, out var rb)) rb.IsChecked = true;
+        _spotSync = false;
     }
 
     private void DrawSpots(MaskGeometry.Rect r)
@@ -935,15 +964,17 @@ public sealed partial class EditorView : UserControl
         var unit = Math.Min(r.W, r.H);
         var white = new SolidColorBrush(Colors.White);
         var shade = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0));
+        var orange = new SolidColorBrush(Color.FromArgb(255, 255, 128, 38));
         foreach (var sp in _session.Spots.Spots)
         {
+            var chosen = ReferenceEquals(sp, _session.Spots.Current);
             double tx = r.X + sp.TX * r.W, ty = r.Y + sp.TY * r.H, sx = r.X + sp.SX * r.W, sy = r.Y + sp.SY * r.H;
             var rad = Math.Max(sp.Radius * unit, 3);
             MaskCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Line { X1 = tx, Y1 = ty, X2 = sx, Y2 = sy, Stroke = white, StrokeThickness = 1, Opacity = 0.6 });
             foreach (var (cx, cy, dashed) in new[] { (tx, ty, false), (sx, sy, true) })
             {
                 var back = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = rad * 2, Height = rad * 2, Stroke = shade, StrokeThickness = 4 };
-                var ring = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = rad * 2, Height = rad * 2, Stroke = white, StrokeThickness = 1.5 };
+                var ring = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = rad * 2, Height = rad * 2, Stroke = chosen && !dashed ? orange : white, StrokeThickness = chosen && !dashed ? 2.5 : 1.5 };
                 if (dashed) ring.StrokeDashArray = [4, 3];
                 foreach (var el in new[] { back, ring })
                 {
@@ -955,6 +986,7 @@ public sealed partial class EditorView : UserControl
         }
         if (_spotCount is not null)
             _spotCount.Text = _session.Spots.Spots.Count == 0 ? "No spots yet." : $"{_session.Spots.Spots.Count} spot{(_session.Spots.Spots.Count == 1 ? "" : "s")}";
+        ShowSpot();
     }
 
     private UIElement LocalRow(string label, double lo, double hi, double step, double value, Action<double> set,
@@ -970,7 +1002,7 @@ public sealed partial class EditorView : UserControl
         var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
         ShowColors(slider, key);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
+        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); if (_spotSync) return; set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
         var row = new StackPanel { Spacing = 2 };
         row.Children.Add(head);
         row.Children.Add(slider);
@@ -1967,13 +1999,15 @@ public sealed partial class EditorView : UserControl
         {
             var q = e.GetCurrentPoint(Scroller).Position;
             var rect = MaskRect();
-            _spotGrab = _session.Spots.HitSource(q.X, q.Y, rect);
-            if (_spotGrab < 0 && _session.Spots.Add(q.X, q.Y, rect) is null) return false;
+            var hit = _session.Spots.Hit(q.X, q.Y, rect);
+            if (hit is null && _session.Spots.Add(q.X, q.Y, rect) is null) return false;
+            _spotGrab = hit is { } h ? (h.Index, h.Source, _session.Spots.Spots[h.Index].Clone(), q.X, q.Y) : null;
+            if (hit is { } on1) _session.Spots.Selected = on1.Index;
             _maskGrab = "spot";
             Scroller.CapturePointer(e.Pointer);
             e.Handled = true;
             DrawMask();
-            _session.LocalsChanged();
+            if (hit is null) _session.LocalsChanged();
             return true;
         }
         if (_pickingSubject && _pixelWidth > 0)
@@ -2020,9 +2054,10 @@ public sealed partial class EditorView : UserControl
     {
         if (_maskGrab == "spot")
         {
-            if (_spotGrab < 0) return;
+            if (_spotGrab is not { } g) return;
             var q = e.GetCurrentPoint(Scroller).Position;
-            _session.Spots.MoveSource(_spotGrab, q.X, q.Y, MaskRect());
+            if (q.X == g.X && q.Y == g.Y) return;
+            _session.Spots.Drag(g.Index, g.Source, g.Start, q.X - g.X, q.Y - g.Y, MaskRect());
             DrawMask();
             _session.LocalsChanged();
             return;
@@ -2041,7 +2076,7 @@ public sealed partial class EditorView : UserControl
         if (_maskGrab is null) return false;
         var wasSpot = _maskGrab == "spot";
         _maskGrab = null;
-        _spotGrab = -1;
+        _spotGrab = null;
         Scroller.ReleasePointerCapture(e.Pointer);
         _session.MaskDragging = false;
         if (wasSpot) return true;
@@ -2657,6 +2692,7 @@ public sealed partial class EditorView : UserControl
             case VirtualKey.L: e.Handled = true; _host.LightsOut(); break;
             case VirtualKey.Home or VirtualKey.End when focus is not Slider: e.Handled = true; _host.OpenEnd(e.Key == VirtualKey.End); break;
             case VirtualKey.Enter when _session.CropActive: e.Handled = true; SetCropping(false); break;
+            case VirtualKey.Delete or VirtualKey.Back when _tool == "Heal": e.Handled = true; RemoveSpot(); break;
             case VirtualKey.Escape when _tool is not null: e.Handled = true; ShowTool(null); break;
             case VirtualKey.Escape when _session.CropActive: e.Handled = true; SetCropping(false); break;
             case VirtualKey.Escape: e.Handled = true; await CloseAsync(); break;

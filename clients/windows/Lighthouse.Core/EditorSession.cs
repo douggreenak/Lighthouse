@@ -530,6 +530,7 @@ public sealed class EditorSession
         }
         Locals = back;
         Spots.Spots = e.Spots.Select(s => s.Clone()).ToList();
+        Spots.Selected = -1;
         for (var i = 0; i < Curves.Length && i < e.Curves.Count; i++)
         {
             Curves[i].SetNodes(e.Curves[i].Nodes);

@@ -15,9 +15,22 @@ assert a.source[0] > a.target[0] and a.source[1] == a.target[1], "the source is 
 edge = s.add(400, 120, rect)
 assert edge.source[0] < edge.target[0], "near the right edge the source moves to the left"
 assert s.add(5, 5, rect) is None, "outside the picture"
-assert s.hit_source(10 + a.source[0] * 400, 20 + a.source[1] * 300, rect) == 0
-s.move_source(0, 210, 220, rect)
-assert abs(a.source[0] - 0.5) < 1e-9 and abs(a.source[1] - 2 / 3) < 1e-9
+assert s.current() is edge, "a new spot is the selected one"
+assert s.hit(10 + a.source[0] * 400, 20 + a.source[1] * 300, rect) == (0, "source")
+assert s.hit(112, 121, rect) == (0, "target") and s.hit(200, 250, rect) is None
+import copy  # noqa: E402
+was = copy.deepcopy(a)
+s.drag(0, "source", was, 40, 30, rect)
+assert a.target == was.target and abs(a.source[0] - was.source[0] - 0.1) < 1e-9 and abs(a.source[1] - was.source[1] - 0.1) < 1e-9
+s.drag(0, "target", was, 40, -30, rect)
+assert abs(a.target[0] - 0.35) < 1e-9 and abs(a.source[0] - was.source[0] - 0.1) < 1e-9, "the whole spot moves"
+s.drag(0, "target", was, 4000, 0, rect)
+assert a.target[0] == 1.0, "and stays on the picture"
+s.selected = 0
+assert s.change(radius=0.05) and a.radius == 0.05 == s.radius and edge.radius != 0.05 and not s.change(radius=0.05)
+third = s.add(200, 250, rect)
+assert third.radius == 0.05 and s.remove_selected() and third not in s.spots and not s.remove_selected()
+assert not s.change(algo="heal"), "nothing is selected"
 e = s.entries()
 assert len(e) == 1 and e[0]["operation"] == "retouch" and len(e[0]["spots"]) == 2 and e[0]["spots"][0]["algo"] == "heal"
 s.commit(e)

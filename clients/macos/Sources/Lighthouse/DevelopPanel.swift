@@ -794,18 +794,23 @@ struct SpotSection: View {
     @Bindable var model: EditorModel
     @AppStorage("section.spots") private var open = false
 
+    /// Size and kind are for the next spot, and an edit when a placed one is selected.
+    private func changeSpot(_ change: (inout SpotSet) -> Void) {
+        if model.spotSet.current == nil { change(&model.spotSet) } else { model.editSpots(change) }
+    }
+
     @Environment(\.inPopout) private var inPopout
 
     private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(isOn: $model.placingSpots) { Text("Place spots on the photo").frame(maxWidth: .infinity) }.toggleStyle(.button).font(.callout)
-                    .help("Click a blemish to remove it; drag the dashed circle to choose what it copies")
+                    .help("Click a blemish to remove it. Drag a spot to move it, or its dashed circle to choose what it copies")
                 Button { model.startEyeFix() } label: { Text("Fix red or pet eye").frame(maxWidth: .infinity) }.font(.callout).help("Click the glowing pupil. Spot size sets how big an area is fixed")
                 Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
                     .help("Shows edges only, white on black, so faint sensor spots stand out")
                 Button { model.placingSpots = false; model.startSubject("remove") } label: { Text("AI Remove…").frame(maxWidth: .infinity) }
                     .font(.callout).help("Click an object and Lighthouse heals over it (runs on this computer)")
-                Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in model.spotSet.algo = v })) {
+                Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in changeSpot { $0.change(algo: v) } })) {
                     Text("Heal").tag("heal")
                     Text("Clone").tag("clone")
                 }
@@ -816,12 +821,15 @@ struct SpotSection: View {
                         Spacer()
                         Text(String(format: "%.0f", model.spotSet.radius * 100) + "%").foregroundStyle(.secondary).monospacedDigit()
                     }.font(.callout)
-                    Slider(value: Binding(get: { model.spotSet.radius * 100 }, set: { v in model.spotSet.radius = v.rounded() / 100 }), in: 1...20)
+                    Slider(value: Binding(get: { model.spotSet.radius * 100 }, set: { v in changeSpot { $0.change(radius: v.rounded() / 100) } }), in: 1...20)
                         .accessibilityLabel("Spot size")
                 }
                 Text(model.spotSet.spots.isEmpty ? "No spots yet." : "\(model.spotSet.spots.count) spot\(model.spotSet.spots.count == 1 ? "" : "s")")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Remove all spots") { model.editSpots { $0.spots = [] } }
+                Button("Remove this spot") { model.editSpots { $0.removeSelected() } }
+                    .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.current == nil)
+                    .help("Remove the orange spot (Delete)")
+                Button("Remove all spots") { model.editSpots { $0.spots = []; $0.selected = nil } }
                     .buttonStyle(.borderless).font(.callout).disabled(model.spotSet.spots.isEmpty)
             }
             .padding(.top, 8).padding(.bottom, 14)

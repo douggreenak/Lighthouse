@@ -25,7 +25,7 @@ With Caps Lock on, marking a photo goes on to the next one.
 | `Ctrl+I` | Invert the selection. |
 | `N` | Compare the selected photos side by side. |
 | `B` | Add to the Quick Collection. |
-| `Delete` | Remove the selected photos, or move them to the {windows: Recycle Bin // else: trash}. |
+| `Delete` | Remove the selected photos, or move them to the {windows: Recycle Bin // else: trash}. In Heal: remove the selected spot. |
 | `Ctrl+[`, `Ctrl+]` | Rotate left, right. |
 | `Ctrl+K` | Title, caption and keywords. |
 | `Ctrl+'` | Make a virtual copy. |

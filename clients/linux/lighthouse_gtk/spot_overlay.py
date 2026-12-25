@@ -1,4 +1,5 @@
 """The spots drawn on the picture: a circle on each target, a dashed circle on its source, a line between."""
+import copy
 import math
 
 import gi
@@ -33,20 +34,27 @@ class SpotOverlay(Gtk.DrawingArea):
             return
         rect = self._rect()
         self._start = (x, y)
-        self._grab = panel.spots.hit_source(x, y, rect)
-        if self._grab is None and panel.spots.add(x, y, rect) is None:
+        hit = panel.spots.hit(x, y, rect)
+        if hit is None and panel.spots.add(x, y, rect) is None:
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        if hit:
+            panel.spots.selected = hit[0]
+            self._grab = hit + (copy.deepcopy(panel.spots.spots[hit[0]]),)
         panel.refresh()
         self.queue_draw()
-        self.moved()
+        if not hit:
+            self.moved()
 
     def _update(self, _g, dx, dy):
         panel = self.get_panel()
         if panel is None or self._grab is None:
             return
-        panel.spots.move_source(self._grab, self._start[0] + dx, self._start[1] + dy, self._rect())
+        i, part, start = self._grab
+        if i >= len(panel.spots.spots) or (dx, dy) == (0, 0):
+            return
+        panel.spots.drag(i, part, start, dx, dy, self._rect())
         self.queue_draw()
         self.moved()
 
@@ -62,7 +70,7 @@ class SpotOverlay(Gtk.DrawingArea):
             return              # the many circles of an AI Remove would hide the result; "Place spots" shows them again
         unit = min(rect[2], rect[3])
 
-        def circle(c, r, dashed=False):
+        def circle(c, r, dashed=False, chosen=False):
             cx, cy = rect[0] + c[0] * rect[2], rect[1] + c[1] * rect[3]
             cr.new_sub_path()
             cr.arc(cx, cy, max(r * unit, 3), 0, 2 * math.pi)
@@ -70,8 +78,8 @@ class SpotOverlay(Gtk.DrawingArea):
             cr.set_line_width(4)
             cr.set_dash([])
             cr.stroke_preserve()
-            cr.set_source_rgba(1, 1, 1, 0.95)
-            cr.set_line_width(1.5)
+            cr.set_source_rgba(*((1, 0.5, 0.15, 1) if chosen else (1, 1, 1, 0.95)))
+            cr.set_line_width(2.5 if chosen else 1.5)
             cr.set_dash([5, 4] if dashed else [])
             cr.stroke()
             return cx, cy
@@ -79,7 +87,7 @@ class SpotOverlay(Gtk.DrawingArea):
         cr.rectangle(*rect)
         cr.clip()
         for s in panel.spots.spots:
-            tx, ty = circle(s.target, s.radius)
+            tx, ty = circle(s.target, s.radius, chosen=s is panel.spots.current())
             sx, sy = circle(s.source, s.radius, True)
             cr.move_to(tx, ty)
             cr.line_to(sx, sy)

@@ -18,7 +18,7 @@ class SpotPanel(Gtk.Box):
         self.on_toggled = toggled or (lambda: None)
         self.spots = spots_mod.SpotSet()
         self.place = Gtk.ToggleButton(label="Place spots on the photo",
-                                      tooltip_text="Click a blemish to remove it; drag the dot of its source circle to choose what it copies")
+                                      tooltip_text="Click a blemish to remove it. Drag a spot to move it, or its dashed circle to choose what it copies")
         self.place.connect("toggled", lambda _b: self.on_toggled())
         self.append(self.place)
         if ai_remove:
@@ -40,15 +40,21 @@ class SpotPanel(Gtk.Box):
         self.append(self.dust)
         modes = Gtk.Box(css_classes=["linked"], homogeneous=True)
         first = None
+        self._algos = {}
         for algo, label in spots_mod.ALGOS:
             b = Gtk.ToggleButton(label=label, group=first, active=algo == "heal")
             first = first or b
-            b.connect("toggled", lambda b, algo=algo: b.get_active() and setattr(self.spots, "algo", algo))
+            self._algos[algo] = b
+            b.connect("toggled", lambda b, algo=algo: b.get_active() and self._set(algo=algo))
             modes.append(b)
         self.append(modes)
-        self.append(_row("Spot size", 1, 20, 1, spots_mod.DEFAULT_RADIUS * 100, lambda v: setattr(self.spots, "radius", v / 100), 0, "%"))
+        self.size = _row("Spot size", 1, 20, 1, spots_mod.DEFAULT_RADIUS * 100, lambda v: self._set(radius=v / 100), 0, "%")
+        self.append(self.size)
         self.count = Gtk.Label(xalign=0, css_classes=["dim-label"])
         self.append(self.count)
+        self.remove = Gtk.Button(label="Remove this spot", tooltip_text="Remove the orange spot (Delete)")
+        self.remove.connect("clicked", lambda _b: self.remove_selected())
+        self.append(self.remove)
         self.clear = Gtk.Button(label="Remove all spots")
         self.clear.connect("clicked", lambda _b: self._clear())
         self.append(self.clear)
@@ -68,8 +74,26 @@ class SpotPanel(Gtk.Box):
         n = len(self.spots.spots)
         self.count.set_text("No spots yet." if n == 0 else "%d spot%s" % (n, "" if n == 1 else "s"))
         self.clear.set_sensitive(n > 0)
+        one = self.spots.current()
+        self.remove.set_sensitive(one is not None)
+        if one:                                     # size and kind show the selected spot's own
+            self.size.scale.set_value(one.radius * 100)
+            self._algos[one.algo].set_active(True)
+
+    def _set(self, **values):
+        if self.spots.change(**values):
+            self.changed()
+
+    def remove_selected(self):
+        """Take the selected spot away. True when there was one."""
+        if not self.spots.remove_selected():
+            return False
+        self.refresh()
+        self.changed()
+        return True
 
     def _clear(self):
         self.spots.spots = []
+        self.spots.selected = None
         self.refresh()
         self.changed()

@@ -21,10 +21,29 @@ public class SpotTests
         var edge = s.Add(400, 120, R)!;
         Assert.True(edge.SX < edge.TX);
         Assert.Null(s.Add(5, 5, R));
-        Assert.Equal(0, s.HitSource(10 + a.SX * 400, 20 + a.SY * 300, R));
-        s.MoveSource(0, 210, 220, R);
-        Assert.Equal(0.5, a.SX, 9);
-        Assert.Equal(2.0 / 3, a.SY, 9);
+        Assert.Same(edge, s.Current);
+        Assert.Equal((0, true), s.Hit(10 + a.SX * 400, 20 + a.SY * 300, R));
+        Assert.Equal((0, false), s.Hit(112, 121, R));
+        Assert.Null(s.Hit(200, 250, R));
+        var was = a.Clone();
+        s.Drag(0, true, was, 40, 30, R);
+        Assert.Equal(was.TX, a.TX, 9);
+        Assert.Equal(was.SX + 0.1, a.SX, 9);
+        s.Drag(0, false, was, 40, -30, R);              // the whole spot
+        Assert.Equal(0.35, a.TX, 9);
+        Assert.Equal(was.SX + 0.1, a.SX, 9);
+        s.Drag(0, false, was, 4000, 0, R);
+        Assert.Equal(1.0, a.TX, 9);
+        s.Selected = 0;
+        Assert.True(s.Change(radius: 0.05));
+        Assert.Equal(0.05, a.Radius, 9);
+        Assert.NotEqual(0.05, edge.Radius);
+        Assert.False(s.Change(radius: 0.05));
+        var third = s.Add(200, 250, R)!;
+        Assert.Equal(0.05, third.Radius, 9);
+        Assert.True(s.RemoveSelected());
+        Assert.DoesNotContain(third, s.Spots);
+        Assert.False(s.RemoveSelected());
 
         var e = Assert.Single(s.Entries());
         Assert.Equal("retouch", e["operation"]!.GetValue<string>());
