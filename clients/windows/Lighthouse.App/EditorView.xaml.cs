@@ -1054,7 +1054,7 @@ public sealed partial class EditorView : UserControl
         head.Children.Add(new TextBlock { Text = label });
         head.Children.Add(shown);
         var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
-        ShowColors(slider, key);
+        ShowColors(slider, key, Math.Max(lo, 0));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); if (_spotSync) return; set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
         var row = new StackPanel { Spacing = 2 };
@@ -1246,7 +1246,7 @@ public sealed partial class EditorView : UserControl
             IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
-        ShowColors(slider, p.Key);
+        ShowColors(slider, p.Key, p.Neutral);
         reset.Click += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
         ToolTipService.SetToolTip(slider, p.Hint);
         var held = false;
@@ -1276,10 +1276,10 @@ public sealed partial class EditorView : UserControl
         return row;
     }
 
-    /// <summary>A slider about color shows the colors on its track; the fill would hide them.</summary>
-    private static void ShowColors(Slider slider, string? key)
+    /// <summary>A slider about color shows the colors on its track, where a bar would hide them; the others get their bar.</summary>
+    private static void ShowColors(Slider slider, string? key, double neutral)
     {
-        if (key is null || !DevelopTable.Tracks.TryGetValue(key, out var colors)) return;
+        if (key is null || !DevelopTable.Tracks.TryGetValue(key, out var colors)) { slider.GrowFrom(neutral); return; }
         var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0) };
         for (var i = 0; i < colors.Length; i++)
         {
