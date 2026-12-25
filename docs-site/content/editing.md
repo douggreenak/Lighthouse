@@ -19,7 +19,7 @@ Edits are saved as you go. The original file is never changed.
 | Before | The photo without your edits (backslash key). Your crop and rotation are kept. |
 | Compare | Before on the left, after on the right; drag the line (Y). |
 | Clipping | Show blown highlights and crushed shadows (`J`). |
-| {mac: Masking, Tone Curve, Spot Removal, Color Mixer, Color Grading // else: Masks, Curve, Heal, Color, Grading} | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
+| {mac: Masking, Tone Curve, Heal, Color Mixer, Color Grading // else: Masks, Curve, Heal, Color, Grading} | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
 | More | Previous settings, sync, HDR and panorama merge, QR code. |
 
 ![{mac: The tool bar. Rest the pointer on a button to see its name. The framed buttons // else: The tool bar. The framed buttons} each open a panel in place of the sliders.](shot:editor_tools)

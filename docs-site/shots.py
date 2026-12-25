@@ -380,7 +380,7 @@ def subject(s):
 
 def spots(s):
     ed = s.open("Snowy")
-    btn = ed.tool_btns["Spot removal"]
+    btn = ed.tool_btns["Heal"]
     btn.set_active(True)
     pump(1500)
     begin = ed.spot_view

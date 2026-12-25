@@ -46,7 +46,7 @@ def check(a):
         b.set_active(True)
         assert shown() == title
         assert [t for t, x in ed.tool_btns.items() if x.get_active()] == [title]
-        assert ed.spot_panel.placing == (title == "Spot removal")
+        assert ed.spot_panel.placing == (title == "Heal")
         assert ed.hist_area.get_mapped()
     ed.mask_btn.set_active(True)
     assert ed.masking and shown() == "mask" and not any(x.get_active() for x in ed.tool_btns.values())

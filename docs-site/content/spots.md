@@ -1,6 +1,6 @@
 # Spot removal
 
-Press {mac: *Spot Removal*, the bandage in the toolbar // else: *Heal*}.
+Press {mac: *Heal*, the bandage in the toolbar // else: *Heal*}.
 
 1. Click a blemish. *Place spots on the photo* is already on; turn it off to look around.
 2. Choose **Heal** (blends with the surroundings) or **Clone** (copies exactly).
@@ -19,6 +19,6 @@ show as small white dots. Place spots as usual, then turn it off again; it chang
 
 ## Red eye and pet eye
 
-In {mac: **Spot Removal** // else: **Heal**}, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
+In **Heal**, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
 leaving the skin or fur around it alone. **Spot size** sets how big an area it covers. The fix is an ordinary mask, so
 you can open **Masks** to adjust its exposure or size, or remove it.

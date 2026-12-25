@@ -105,6 +105,7 @@ struct EditorView: View {
             focused = true
         }
         .onChange(of: tool, initial: true) { _, t in
+            model.healing = t == .heal
             model.placingSpots = t == .heal          // opened to place spots: ready for the first click
             model.masking = t == .masks
             if t == .masks { model.beginMasking() }

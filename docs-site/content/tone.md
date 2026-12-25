@@ -32,7 +32,7 @@
 
 ## Tone curve
 
-Open {mac: *Tone Curve* // else: *Curve*}. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve, and the kind of line. *Reset curve* straightens it.
+Open {mac: *Tone Curve* // else: *Curve*}. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve. *Reset curve* straightens it.
 
 ![A gentle S-curve: the dark tones a little darker, the light ones a little lighter.](shot:curve)
 

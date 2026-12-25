@@ -22,7 +22,7 @@ class SpotPanel(Gtk.Box):
         self.place.connect("toggled", lambda _b: self.on_toggled())
         self.append(self.place)
         if ai_remove:
-            ai = Gtk.Button(label="AI Remove", css_classes=["suggested-action"],
+            ai = Gtk.Button(label="AI Remove",
                             tooltip_text="Click an object and Lighthouse outlines it and heals it away from the "
                                          "surrounding picture (runs on this computer)")
             ai.update_property([Gtk.AccessibleProperty.DESCRIPTION],

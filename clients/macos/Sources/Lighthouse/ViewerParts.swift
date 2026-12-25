@@ -428,7 +428,7 @@ struct SpotLayer: View {
                 var c = ctx
                 c.clip(to: Path(rect))
                 let unit = Double(min(rect.width, rect.height))
-                for s in model.spotSet.spots {
+                for s in model.healing ? model.spotSet.spots : [] {
                     let t = CGPoint(x: Double(rect.minX) + s.tx * Double(rect.width), y: Double(rect.minY) + s.ty * Double(rect.height))
                     let o = CGPoint(x: Double(rect.minX) + s.sx * Double(rect.width), y: Double(rect.minY) + s.sy * Double(rect.height))
                     let r = max(s.radius * unit, 3)

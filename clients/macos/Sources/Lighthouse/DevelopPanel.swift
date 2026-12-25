@@ -19,7 +19,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         switch self {
         case .masks: "Masking"
         case .curve: "Tone Curve"
-        case .heal: "Spot Removal"
+        case .heal: "Heal"
         case .color: "Color Mixer"
         case .grading: "Color Grading"
         }
@@ -837,7 +837,7 @@ struct SpotSection: View {
             HStack(spacing: 8) {
                 Image(systemName: "bandage").frame(width: 18)
                     .foregroundStyle(model.spotSet.spots.isEmpty ? Color.secondary : Color.accentColor)
-                Text("Spot removal").font(.headline)
+                Text("Heal").font(.headline)
                 Spacer()
             }
             .contentShape(Rectangle())

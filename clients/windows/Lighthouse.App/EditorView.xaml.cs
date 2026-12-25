@@ -455,8 +455,8 @@ public sealed partial class EditorView : UserControl
     private void BuildToolButtons()
     {
         // the order of the top bar: masking first, then curve and spots, then the color tools
-        var order = new[] { "Masking", "Tone curve", "Spot removal", "Color mixer", "Color grading" };
-        var short_ = new Dictionary<string, string> { ["Masking"] = "Masks", ["Tone curve"] = "Curve", ["Spot removal"] = "Heal", ["Color mixer"] = "Color", ["Color grading"] = "Grading" };
+        var order = new[] { "Masking", "Tone curve", "Heal", "Color mixer", "Color grading" };
+        var short_ = new Dictionary<string, string> { ["Masking"] = "Masks", ["Tone curve"] = "Curve", ["Heal"] = "Heal", ["Color mixer"] = "Color", ["Color grading"] = "Grading" };
         foreach (var title in order)
         {
             var tool = _tools.FirstOrDefault(t => t.Title == title);
@@ -469,7 +469,7 @@ public sealed partial class EditorView : UserControl
             ToolButtons.Children.Add(b);
         }
         // for screenshots: `--section curve|local|spots|hsl|grading` opens that tool
-        var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masking", "spots" => "Spot removal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
+        var start = InitialSection switch { "curve" => "Tone curve", "local" => "Masking", "spots" => "Heal", "hsl" => "Color mixer", "grading" => "Color grading", _ => null };
         if (start is not null && _toolButtons.Any(b => (string?)b.Tag == start)) ShowTool(start);
     }
 
@@ -486,7 +486,7 @@ public sealed partial class EditorView : UserControl
         ToolPane.Visibility = title is null ? Visibility.Collapsed : Visibility.Visible;
         Panel.Visibility = title is null ? Visibility.Visible : Visibility.Collapsed;
         ToolCancel.Visibility = title == "Masking" ? Visibility.Visible : Visibility.Collapsed;
-        if (_spotTool is not null) _spotTool.IsChecked = title == "Spot removal";       // opened to place spots: ready for the first click
+        if (_spotTool is not null) _spotTool.IsChecked = title == "Heal";       // opened to place spots: ready for the first click
         if (title is not null)
         {
             if (_session.CropActive) SetCropping(false);
@@ -828,7 +828,7 @@ public sealed partial class EditorView : UserControl
         catch (Exception) { return null; }       // without the picture the source is simply beside the object
     }
 
-    /// <summary>AI Remove: heal over the outlined object. The spots stay editable in Spot removal.</summary>
+    /// <summary>AI Remove: heal over the outlined object. The spots stay editable in Heal.</summary>
     private async Task RemoveObjectAsync(JsonNode? shape)
     {
         if (shape?["nodes"] is not JsonArray raw) { StatusText.Text = "Could not find the object"; return; }
@@ -837,12 +837,12 @@ public sealed partial class EditorView : UserControl
         var room = SpotSet.MaxSpots - _session.Spots.Spots.Count;
         if (found.Count == 0 || room <= 0)
         {
-            StatusText.Text = found.Count == 0 ? "That is too big to remove; click a smaller object" : "Spot removal is full; remove some spots first";
+            StatusText.Text = found.Count == 0 ? "That is too big to remove; click a smaller object" : "There are too many spots; remove some first";
             return;
         }
         _session.Spots.Spots.AddRange(found.Take(room));
         var n = Math.Min(found.Count, room);
-        StatusText.Text = $"Removed it with {n} heal spot{(n == 1 ? "" : "s")}. Open Spot removal to adjust them.";
+        StatusText.Text = $"Removed it with {n} heal spot{(n == 1 ? "" : "s")}. Open Heal to adjust them.";
         DrawMask();
         _session.LocalsChanged();
     }
@@ -927,7 +927,7 @@ public sealed partial class EditorView : UserControl
         var clear = new Button { Content = "Remove all spots", HorizontalAlignment = HorizontalAlignment.Stretch };
         clear.Click += (_, _) => { _session.Spots.Spots.Clear(); DrawMask(); _session.LocalsChanged(); };
         inner.Children.Add(clear);
-        AddTool("Spot removal", inner);
+        AddTool("Heal", inner);
     }
 
     private void DrawSpots(MaskGeometry.Rect r)
@@ -1874,7 +1874,7 @@ public sealed partial class EditorView : UserControl
             var whole = MaskRect();
             DrawGuides(MaskCanvas, whole.X, whole.Y, whole.W, whole.H);
         }
-        if (_pixelWidth > 0) DrawSpots(MaskRect());
+        if (_pixelWidth > 0 && _tool == "Heal") DrawSpots(MaskRect());       // in the other tools they would cover the photo
         if (ShownMask is not { } a || _pixelWidth <= 0) return;
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);

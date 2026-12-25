@@ -74,7 +74,7 @@ POPOUT_SECTIONS = {"hsl": ("Color mixer", "color-select-symbolic"),
                    "grading": ("Color grading", "applications-graphics-symbolic")}
 
 
-TOOL_NAMES = {"Tone curve": "Curve", "Spot removal": "Heal", "Color mixer": "Color", "Color grading": "Grading"}
+TOOL_NAMES = {"Tone curve": "Curve", "Color mixer": "Color", "Color grading": "Grading"}
 
 
 def _tool_row():
@@ -399,7 +399,7 @@ class EditorPage(Gtk.Box):
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: self.mask_btn.set_active(True)
         self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
-                        ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
+                        ("Heal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         return panel
 
@@ -495,7 +495,8 @@ class EditorPage(Gtk.Box):
             self.side.set_visible_child_name(title)
         elif self.side.get_visible_child_name() == title:
             self.side.set_visible_child_name("edit")
-        if title == "Spot removal":
+        self.spot_view.queue_draw()
+        if title == "Heal":
             self.spot_panel.place.set_active(btn.get_active())      # opened to place spots: ready for the first click
 
     def _only_tool(self, btn):
@@ -803,7 +804,7 @@ class EditorPage(Gtk.Box):
     def _double_click(self, _gesture, n_press, x, y):
         """To 100% with the clicked point in the middle, and back; not while a click means something to a tool."""
         if n_press == 2 and not (self.cropping or self.masking or self.wb_btn.get_active()
-                                 or self.tool_btns["Spot removal"].get_active()):
+                                 or self.tool_btns["Heal"].get_active()):
             self.set_zoom(not self.zoomed, at=(x, y))
 
     def set_zoom(self, on, animate=True, at=None):
@@ -2377,19 +2378,19 @@ class EditorPage(Gtk.Box):
             return None
 
     def remove_object(self, shape):
-        """AI Remove: heal over the outlined object. One undo step; the spots stay editable in Spot removal."""
+        """AI Remove: heal over the outlined object. One undo step; the spots stay editable in Heal."""
         pt = self.picture.get_paintable()
         aspect = pt.get_intrinsic_width() / max(pt.get_intrinsic_height(), 1) if pt else 1.5
         found = ai_remove.plan(shape, aspect, self._photo_pixels())
         room = spots_mod.MAX_SPOTS - len(self.spot_panel.spots.spots)
         if not found or room <= 0:
-            self.window.toast("That is too big to remove; click a smaller object" if not found else "Spot removal is full; remove some spots first")
+            self.window.toast("That is too big to remove; click a smaller object" if not found else "There are too many spots; remove some first")
             return
         self._checkpoint()
         self.spot_panel.spots.spots += found[:room]
         self.spot_panel.refresh()
         self._spots_changed()
-        self.window.toast("Removed it with %d heal spot%s. Open Spot removal to adjust them." % (
+        self.window.toast("Removed it with %d heal spot%s. Open Heal to adjust them." % (
             len(found[:room]), "" if len(found[:room]) == 1 else "s"))
 
     def _spots_changed(self):

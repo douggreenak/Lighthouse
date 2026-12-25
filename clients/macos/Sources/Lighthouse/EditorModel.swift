@@ -271,6 +271,7 @@ final class EditorModel {
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var spotSet = SpotSet()                // spot removal: heal and clone circles
     var showDust = false { didSet { requestPreview() } }     // previews show fine detail alone, so sensor dust stands out
+    var healing = false             // the Heal tool is open: its circles are over the photo
     var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
@@ -891,18 +892,18 @@ final class EditorModel {
         return AiRemove.Pixels(width: w, height: h, rgb: rgb)
     }
 
-    /// AI Remove: heal over the outlined object. The spots stay editable in Spot Removal.
+    /// AI Remove: heal over the outlined object. The spots stay editable in Heal.
     private func removeObject(_ shape: [String: Any]) {
         guard let raw = shape["nodes"] as? [[NSNumber]] else { status = "Could not find the object"; return }
         let nodes = raw.map { $0.map(\.doubleValue) }
         let found = AiRemove.plan(nodes: nodes, aspect: max(pictureRatio, 0.01), pixels: photoPixels())
         let room = SpotSet.maxSpots - spotSet.spots.count
         if found.isEmpty || room <= 0 {
-            status = found.isEmpty ? "That is too big to remove; click a smaller object" : "Spot removal is full; remove some spots first"
+            status = found.isEmpty ? "That is too big to remove; click a smaller object" : "There are too many spots; remove some first"
             return
         }
         editSpots { $0.spots += found.prefix(room) }
-        status = "Removed it with \(min(found.count, room)) heal spot\(found.count == 1 ? "" : "s"). Open Spot Removal to adjust them."
+        status = "Removed it with \(min(found.count, room)) heal spot\(found.count == 1 ? "" : "s"). Open Heal to adjust them."
     }
 
     /// Precise selections as pictures to lay over the photo, each asked of the engine once.
