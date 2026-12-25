@@ -60,6 +60,7 @@ struct ContentView: View {
                         } else {
                             grid
                         }
+                        exportBar
                     }
                 }
             }
@@ -279,14 +280,14 @@ struct ContentView: View {
         .safeAreaInset(edge: .top, spacing: 0) { FilterBar() }
         .searchable(text: $library.filter.text, placement: .toolbar, prompt: "Search file names")
         .navigationTitle(title)
-        .navigationSubtitle(library.importing ? (library.importFraction > 0 ? "Importing… \(Int((library.importFraction * 100).rounded()))%" : "Importing…") : (library.exportStatus ?? subtitle(n)))
+        .navigationSubtitle(library.importing ? (library.importFraction > 0 ? "Importing… \(Int((library.importFraction * 100).rounded()))%" : "Importing…") : subtitle(n))
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button { library.closeProject() } label: { Label("Projects", systemImage: "square.grid.2x2") }
                     .help("Back to your projects")
             }
             ToolbarItemGroup {
-                if library.isBusy { ProgressView().controlSize(.small).help(library.exportStatus ?? (library.importing ? "Importing photos" : "Working…")) }
+                if library.isBusy { ProgressView().controlSize(.small).help(library.importing ? "Importing photos" : "Working…") }
                 QRButton()
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }
                     .help("Add photos from a folder (⇧⌘I)")
@@ -422,6 +423,23 @@ struct ContentView: View {
         Button("Title, Caption and Keywords…") { pick(photo); library.askInfo() }
     }
 
+    /// How far an export is, with a button to stop it, below the photos and the editor alike.
+    @ViewBuilder private var exportBar: some View {
+        if !library.exports.isEmpty {
+            let now = ExportRun.progress(library.exports)
+            let stopping = library.exports.contains { $0.cancelled }
+            HStack(spacing: 12) {
+                Text(stopping ? "Stopping…" : now.text).monospacedDigit()
+                ProgressView(value: now.fraction)
+                Button("Stop") { library.stopExports() }
+                    .disabled(stopping)
+                    .help("Stop the export. The photos already exported stay.")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(.bar)
+        }
+    }
+
     @ViewBuilder private var toast: some View {
         if let card = library.card {
             HStack(spacing: 12) {
@@ -436,7 +454,7 @@ struct ContentView: View {
         } else if let m = library.message {
             HStack(spacing: 12) {
                 Text(m)
-                if m.hasPrefix("Exported"), let folder = library.lastExportFolder {
+                if m.hasPrefix("Export"), let folder = library.lastExportFolder {
                     Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.buttonStyle(.borderless)
                 }
                 if let change = library.undoable, change.message == m {

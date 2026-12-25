@@ -1099,6 +1099,37 @@ final class EngineDeathTests: XCTestCase {
     }
 }
 
+final class ExportRunTests: XCTestCase {
+    private let folder = URL(fileURLWithPath: "/x/Wedding prints")
+
+    func testOneBadPhotoDoesNotEndTheBatch() {
+        var r = ExportRun(total: 5, folder: folder)
+        r.exported()
+        r.wentWrong("the file is missing")
+        XCTAssertFalse(r.isOver)
+        XCTAssertEqual(ExportRun.progress([r]).text, "Exporting 3 of 5")
+        for _ in 0..<3 { r.exported() }
+        XCTAssertTrue(r.isOver)
+        XCTAssertEqual(r.summary.text, "Exported 4 of 5 photos to Wedding prints. The first problem: the file is missing")
+    }
+
+    func testGivesUpWhenNothingWorks() {
+        var r = ExportRun(total: 200, folder: folder)
+        for _ in 0..<3 { r.wentWrong("disk full") }
+        XCTAssertTrue(r.isOver)
+        XCTAssertEqual(r.summary.text, "Export failed: disk full")
+        XCTAssertFalse(r.summary.anyDone)
+    }
+
+    func testStopped() {
+        var r = ExportRun(total: 20, folder: folder)
+        r.exported()
+        r.cancelled = true
+        XCTAssertTrue(r.isOver)
+        XCTAssertEqual(r.summary.text, "Export stopped after 1 of 20 photos")
+    }
+}
+
 final class CullUndoTests: XCTestCase {
     func testStarsComeBackBeforeTheRejectFlag() {
         let old = CullState(rating: 3, rejected: false, labels: [], flagged: false)

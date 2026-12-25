@@ -128,7 +128,7 @@ final class LibraryModel {
     var importing = false
     /// Slow jobs running (checking, pasting, restoring...): the toolbar spinner shows while this is above zero.
     var busyCount = 0
-    var isBusy: Bool { importing || busyCount > 0 || exportStatus != nil }
+    var isBusy: Bool { importing || busyCount > 0 }
     var update: ReleaseInfo?             // a newer release GitHub offers, shown in the update sheet
     var updateProgress: Double?          // while it downloads
     private var updateTask: Task<Void, Never>?
@@ -1407,8 +1407,8 @@ final class LibraryModel {
 
     // MARK: - export
 
-    /// "Exporting 3 of 20…" while an export runs in the background; nil otherwise.
-    var exportStatus: String?
+    /// The exports on their way, for the bar at the bottom of the window.
+    var exports: [ExportRun] = []
     /// The photos whose information sheet is up.
     var infoRequest: InfoRequest?
 
@@ -1422,29 +1422,35 @@ final class LibraryModel {
     /// the photo being exported, not after the whole batch.
     func export(_ photos: [Photo], options: ExportOptions) async {
         guard let engine else { return }
-        defer { exportStatus = nil }
-        var done = 0
+        let run = ExportRun(total: photos.count, folder: options.folder)
+        exports.append(run)
         for (i, photo) in photos.enumerated() {
-            exportStatus = "Exporting \(i + 1) of \(photos.count)…"
+            guard let at = exports.firstIndex(where: { $0.id == run.id }), !exports[at].isOver else { break }
             var args = exportArguments(imgids: [photo.id], folder: options.folder.path, format: options.format,
                                        quality: options.format.isLossy ? options.quality : nil,
                                        longEdge: options.longEdge, stripMetadata: options.stripMetadata)
             options.add(to: &args)
             args["sequence"] = i + 1
+            var failure: String?
             do {
                 let r = try await engine.call("export_images", args)
-                guard !r.isError, let info = try r.decodeJSON() as? [String: Any], let n = info["exported"] as? Int else {
-                    message = "Export failed: \(r.text)"
-                    return
-                }
-                done += n
+                let info = r.isError ? nil : try r.decodeJSON() as? [String: Any]
+                if info?["exported"] as? Int == nil { failure = r.text }
             } catch {
-                message = "Export failed: \(error.localizedDescription)"
-                return
+                failure = error.localizedDescription
             }
+            guard let now = exports.firstIndex(where: { $0.id == run.id }) else { return }
+            if let failure { exports[now].wentWrong(failure) } else { exports[now].exported() }
         }
-        message = "Exported \(done) photo\(done == 1 ? "" : "s") to \(options.folder.lastPathComponent)"
-        lastExportFolder = options.folder
+        guard let at = exports.firstIndex(where: { $0.id == run.id }) else { return }
+        let said = exports.remove(at: at).summary
+        lastExportFolder = said.anyDone ? options.folder : nil
+        message = said.text
+    }
+
+    /// Stop after the photo being exported; the ones already exported stay.
+    func stopExports() {
+        for i in exports.indices { exports[i].cancelled = true }
     }
     var lastExportFolder: URL?
 }

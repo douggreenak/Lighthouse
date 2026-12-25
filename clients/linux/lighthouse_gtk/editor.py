@@ -2176,6 +2176,9 @@ class EditorPage(Gtk.Box):
             chord = "sync-settings"
         elif ctrl and shift and keyval in (Gdk.KEY_e, Gdk.KEY_E):
             chord = "export-again"
+        elif ctrl and not alt and keyval in (Gdk.KEY_e, Gdk.KEY_E):
+            self._export()
+            return True
         elif plain and keyval in (Gdk.KEY_l, Gdk.KEY_L):
             chord = "lights-out"
         if chord:

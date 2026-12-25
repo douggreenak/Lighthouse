@@ -298,6 +298,30 @@ public class PresetTests
 public class ExportTests
 {
     [Fact]
+    public void AnExportGoesOnPastABadPhotoAndGivesUpWhenNothingWorks()
+    {
+        var r = new ExportRun(5, @"C:\out\Wedding prints");
+        r.Exported();
+        r.WentWrong("the file is missing");
+        Assert.False(r.Over);
+        Assert.Equal(("Exporting 3 of 5", 0.4), ExportRun.Progress([r]));
+        for (var i = 0; i < 3; i++) r.Exported();
+        Assert.True(r.Over);
+        Assert.Equal(("Exported 4 of 5 photos to Wedding prints. The first problem: the file is missing", true), r.Summary());
+
+        r = new ExportRun(200, @"C:\out");
+        for (var i = 0; i < 3; i++) r.WentWrong("disk full");
+        Assert.True(r.Over);
+        Assert.Equal(("Export failed: disk full", false), r.Summary());
+
+        r = new ExportRun(20, @"C:\out");
+        r.Exported();
+        r.Cancelled = true;
+        Assert.True(r.Over);
+        Assert.Equal(("Export stopped after 1 of 20 photos", true), r.Summary());
+    }
+
+    [Fact]
     public void LongEdgeIsABoundingBox()
     {
         var a = ExportOptions.Arguments([1, 2], @"C:\out", "jpeg", 90, 1920);

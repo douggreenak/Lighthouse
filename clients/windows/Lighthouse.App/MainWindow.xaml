@@ -28,7 +28,20 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition x:Name="EditorRow" Height="0" />
                     <RowDefinition x:Name="GridRow" Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
+
+                <Grid x:Name="ExportBar" Grid.Row="3" Padding="20,6,16,6" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ExportText" VerticalAlignment="Center" />
+                    <ProgressBar x:Name="ExportProgress" Grid.Column="1" Maximum="1" VerticalAlignment="Center" />
+                    <Button x:Name="ExportStop" Grid.Column="2" Content="Stop" Click="OnStopExport"
+                            ToolTipService.ToolTip="Stop the export. The photos already exported stay." />
+                </Grid>
 
                 <Grid x:Name="PageHeader" Margin="24,8,16,4" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>

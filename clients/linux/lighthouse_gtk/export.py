@@ -9,6 +9,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import prefs  # noqa: E402
 from .engine import EngineError  # noqa: E402
+from .export_run import short_path  # noqa: E402
 
 FORMATS = [("JPEG", "jpeg", True), ("PNG", "png", False), ("TIFF", "tiff", False),
            ("WebP", "webp", True), ("JPEG XL", "jxl", True)]
@@ -118,8 +119,8 @@ class ExportDialog(Adw.Dialog):
         extra.add_row(self.limit_row)
         group.add(extra)
 
-        self.folder_row = Adw.ActionRow(title="Folder", subtitle=self.folder,
-                                        subtitle_lines=1)
+        self.folder_row = Adw.ActionRow(title="Folder", subtitle=short_path(self.folder),
+                                        subtitle_lines=2)
         choose = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
         choose.connect("clicked", self._choose_folder)
         self.folder_row.add_suffix(choose)
@@ -153,7 +154,7 @@ class ExportDialog(Adw.Dialog):
             self.folder = dlg.select_folder_finish(result).get_path()
         except GLib.Error:
             return
-        self.folder_row.set_subtitle(self.folder)
+        self.folder_row.set_subtitle(short_path(self.folder))
 
     def settings(self):
         """Everything chosen here, as it is remembered and saved under a name."""
@@ -175,7 +176,7 @@ class ExportDialog(Adw.Dialog):
         pick(self.size_row, [s[1] for s in SIZES], settings.get("size"))
         if os.path.isabs(str(settings.get("folder", ""))):
             self.folder = settings["folder"]
-            self.folder_row.set_subtitle(self.folder)
+            self.folder_row.set_subtitle(short_path(self.folder))
         self.private_row.set_active(bool(settings.get("private")))
         self.location_row.set_active(bool(settings.get("no_location")))
         more = settings.get("more") or {}

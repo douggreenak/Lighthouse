@@ -16,6 +16,7 @@ from . import __version__  # noqa: E402
 from . import stacks  # noqa: E402
 from . import albums
 from .app_text import describe_photo, rating_text  # noqa: E402
+from . import export_run  # noqa: E402
 from .culling import action_for, plan, state_of, undo_calls  # noqa: E402
 from . import cards, filters, render_cache  # noqa: E402
 from .filters import COLORS, SORTS, LibraryFilter  # noqa: E402
@@ -95,7 +96,7 @@ SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last change to the marks or to several photos")]),
     ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+Shift+I", "Import photos"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
-                 ("L", "Lights out"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
+                 ("L", "Lights out"), ("Ctrl+E", "Export"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
                  ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
     ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo, even with a slider selected"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
@@ -626,6 +627,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.strip_grip.add_controller(grip)
         body.append(self.strip_grip)
         body.append(self.stack)
+        self._exports = []          # the ExportRuns on their way
+        body.append(self._export_bar())
         view = Adw.ToolbarView(content=body)
         view.add_top_bar(header)
         return Adw.NavigationPage(title="Photos", child=view)
@@ -1544,6 +1547,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if keyval == Gdk.KEY_apostrophe and state & Gdk.ModifierType.CONTROL_MASK:
             self.make_virtual_copy()
             return True
+        if (state & ctrl_shift) == Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_e, Gdk.KEY_E) and self.editor is None:
+            self.activate_action("win.export-selected", None)
+            return True
         if (state & ctrl_shift) == ctrl_shift and keyval in (Gdk.KEY_e, Gdk.KEY_E):
             self.export_again()
             return True
@@ -2126,43 +2132,62 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         """Export in the background, one photo per request: a preview or a list asked for in between is
         answered after the photo being exported, not after the whole batch."""
         ids = list(args["imgids"])
-        self.busy_begin()
-        # a second export started while one runs must not take "Exporting 1 of 3..." as the text to put back
-        self._exports = getattr(self, "_exports", 0) + 1
-        if self._exports == 1:
-            self._shown_before_export = self.count_label.get_text()
-        shown = self._shown_before_export
+        run = export_run.ExportRun(len(ids), folder)
+        self._exports.append(run)
+        self._show_exports()
 
         def work():
-            done, failure = 0, None
             for n, imgid in enumerate(ids, 1):
-                GLib.idle_add(self.count_label.set_text, "Exporting %d of %d…" % (n, len(ids)))
+                if run.over:
+                    break
                 try:
                     res = self.engine.call("export_images", **dict(args, imgids=[imgid], sequence=n)).result(900)
                     info = res.json if not res.is_error else None
                     if info and info.get("ok"):
-                        done += info["exported"]
+                        run.exported()
                     else:
-                        failure = res.text
-                        break
+                        run.went_wrong(res.text)
                 except (EngineError, ValueError, KeyError) as e:
-                    failure = str(e)
-                    break
-            GLib.idle_add(self._export_finished, done, folder, failure, shown)
+                    run.went_wrong(str(e))
+                GLib.idle_add(self._show_exports)
+            GLib.idle_add(self._export_finished, run)
         threading.Thread(target=work, daemon=True).start()
 
-    def _export_finished(self, done, folder, failure, shown):
-        self._exports = max(0, getattr(self, "_exports", 1) - 1)
-        self.busy_end()
-        if self._exports == 0:
-            self.count_label.set_text(shown)
-        if failure:
-            self.toast("Export failed: %s" % failure)
-        else:
-            t = Adw.Toast(title="Exported %d photo%s to %s" % (done, "" if done == 1 else "s", folder),
-                          button_label="Show folder", timeout=10)
-            t.connect("button-clicked", lambda _t: Gtk.FileLauncher.new(Gio.File.new_for_path(folder)).launch(self, None, None))
+    def _export_bar(self):
+        """How far an export is, with a button to stop it, below the photos and the editor alike."""
+        self.export_label = Gtk.Label(xalign=0, css_classes=["numeric"])
+        self.export_progress = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER)
+        stop = Gtk.Button(label="Stop", tooltip_text="Stop the export. The photos already exported stay.")
+        stop.connect("clicked", lambda _b: self._stop_exports())
+        bar = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
+        for w in (self.export_label, self.export_progress, stop):
+            bar.append(w)
+        self.export_bar = Gtk.Revealer(child=bar, transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+        return self.export_bar
+
+    def _stop_exports(self):
+        for run in self._exports:
+            run.cancelled = True
+        self.export_label.set_text("Stopping…")
+
+    def _show_exports(self):
+        if self._exports and not any(run.cancelled for run in self._exports):
+            text, fraction = export_run.progress(self._exports)
+            self.export_label.set_text(text)
+            self.export_progress.set_fraction(fraction)
+        self.export_bar.set_reveal_child(bool(self._exports))
+        return GLib.SOURCE_REMOVE
+
+    def _export_finished(self, run):
+        self._exports.remove(run)
+        self._show_exports()
+        text, any_done = run.summary()
+        if any_done:
+            t = Adw.Toast(title=text, button_label="Show folder", timeout=10)
+            t.connect("button-clicked", lambda _t: Gtk.FileLauncher.new(Gio.File.new_for_path(run.folder)).launch(self, None, None))
             self._show_toast(t)
+        else:
+            self.toast(text)
         return GLib.SOURCE_REMOVE
 
     # -- stacks -----------------------------------------------------------

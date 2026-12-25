@@ -31,6 +31,7 @@ With Caps Lock on, marking a photo goes on to the next one.
 | `Ctrl+'` | Make a virtual copy. |
 | `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
 | `Ctrl+Shift+S` | Sync settings to the selection. |
+| {mac: `Shift+Cmd+E` // else: `Ctrl+E`} | Export. |
 | {mac: `Option+Cmd+E` // else: `Ctrl+Shift+E`} | Export again. |
 | `L` | Lights out. |
 | {mac: `Control+Cmd+F` // else: `F11`} | Full screen. |

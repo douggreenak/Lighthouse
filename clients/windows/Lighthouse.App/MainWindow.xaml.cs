@@ -958,6 +958,13 @@ public sealed partial class MainWindow : Window
             await TransformAsync(e.Key == (VirtualKey)219 ? "rotate_left" : "rotate_right");
             return;
         }
+        if (ctrl && !shift && e.Key == VirtualKey.E)
+        {
+            e.Handled = true;
+            if (SelectedPhotos() is { Count: > 0 } chosen) await ExportAsync(chosen);
+            else ShowToast("Select the photos to export first.", InfoBarSeverity.Informational);
+            return;
+        }
         if (ctrl && shift && e.Key is VirtualKey.S or VirtualKey.E)
         {
             e.Handled = true;
@@ -1067,6 +1074,12 @@ public sealed partial class MainWindow : Window
         var undo = new Button { Content = "Undo" };
         undo.Click += async (_, _) => { Toast.IsOpen = false; await PutBackAsync(kept); };
         Toast.ActionButton = undo;
+        KeepToastLonger();
+    }
+
+    /// <summary>For a message with a button: time to read it and reach for it.</summary>
+    private void KeepToastLonger()
+    {
         _toastTimer!.Stop();
         _toastTimer.Interval = TimeSpan.FromSeconds(10);
         _toastTimer.Start();
@@ -1147,7 +1160,7 @@ public sealed partial class MainWindow : Window
     private static readonly (string, (string, string)[])[] Shortcuts =
     [
         ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Caps Lock", "Go to the next photo after marking"), ("Ctrl+Z", "Undo the last change to the marks or to several photos")]),
-        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
+        ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+E", "Export"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
         ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"), ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("\\", "Before"), ("Y", "Compare before and after"), ("J", "Show clipping"), ("I", "Photo information"), ("Ctrl+U", "Auto tone"), ("Tab or F8", "Hide or show the edit panel")]),
     ];
 
@@ -1710,30 +1723,58 @@ public sealed partial class MainWindow : Window
     {
         if (_engine is null) return;
         var ids = photos.Select(p => p.ImgId).ToList();
-        var shown = CountText.Text;
-        BusyBegin();
-        var done = 0;
-        string? failure = null;
-        try
+        var run = new ExportRun(ids.Count, folder);
+        _exports.Add(run);
+        ShowExports();
+        for (var i = 0; i < ids.Count && !run.Over; i++)
         {
-            for (var i = 0; i < ids.Count && failure is null; i++)
+            var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
+            if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
+            else if (Prefs.GetBool("export.nolocation")) args["remove_location"] = true;
+            ExportOptions.Add(args, JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject);
+            args["sequence"] = i + 1;
+            try
             {
-                CountText.Text = $"Exporting {i + 1} of {ids.Count}…";
-                var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
-                if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
-                else if (Prefs.GetBool("export.nolocation")) args["remove_location"] = true;
-                ExportOptions.Add(args, JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject);
-                args["sequence"] = i + 1;
                 var res = await _engine.CallAsync("export_images", args);
-                var info = res.IsError ? null : res.Json;
-                if (info?["ok"]?.GetValue<bool>() == true) done += info["exported"]!.GetValue<int>();
-                else failure = res.Text;
+                if (!res.IsError && res.Json?["ok"]?.GetValue<bool>() == true) run.Exported();
+                else run.WentWrong(res.Text);
             }
+            catch (EngineException e) { run.WentWrong(e.Message); }
+            ShowExports();
         }
-        catch (EngineException e) { failure = e.Message; }
-        finally { BusyEnd(); CountText.Text = shown; }
-        ShowToast(failure is null ? $"Exported {done} photo{(done == 1 ? "" : "s")} to {folder}" : "Export failed: " + failure,
-                  failure is null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        _exports.Remove(run);
+        ShowExports();
+        var (said, anyDone) = run.Summary();
+        ShowToast(said, !anyDone && run.Failed > 0 ? InfoBarSeverity.Error : run.Failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+        if (!anyDone) return;
+        var show = new Button { Content = "Show folder" };
+        show.Click += (_, _) =>
+        {
+            Toast.IsOpen = false;
+            try { System.Diagnostics.Process.Start("explorer.exe", $"\"{folder}\""); }
+            catch (Exception) { /* nothing to show */ }
+        };
+        Toast.ActionButton = show;
+        KeepToastLonger();
+    }
+
+    /// <summary>The exports on their way, for the bar at the bottom of the window.</summary>
+    private readonly List<ExportRun> _exports = [];
+
+    private void ShowExports()
+    {
+        ExportBar.Visibility = _exports.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_exports.Count == 0 || _exports.Any(r => r.Cancelled)) return;
+        (ExportText.Text, ExportProgress.Value) = ExportRun.Progress(_exports);
+        ExportStop.IsEnabled = true;
+    }
+
+    /// <summary>Stop after the photo being exported; the ones already exported stay.</summary>
+    private void OnStopExport(object sender, RoutedEventArgs e)
+    {
+        foreach (var run in _exports) run.Cancelled = true;
+        ExportText.Text = "Stopping…";
+        ExportStop.IsEnabled = false;
     }
 
     // -- Lightroom -------------------------------------------------------
@@ -1842,7 +1883,7 @@ public sealed partial class MainWindow : Window
             _toastTimer.Tick += (_, _) => Toast.IsOpen = false;
         }
         _toastTimer.Stop();
-        _toastTimer.Interval = TimeSpan.FromSeconds(5);     // one with an Undo button stays longer
+        _toastTimer.Interval = TimeSpan.FromSeconds(5);     // one with a button stays longer
         _toastTimer.Start();
     }
 

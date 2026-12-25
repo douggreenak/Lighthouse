@@ -2579,6 +2579,7 @@ public sealed partial class EditorView : UserControl
         {
             if (e.Key == VirtualKey.Z) { e.Handled = true; await (shift ? _session.RedoAsync() : _session.UndoAsync()); }
             else if (e.Key == VirtualKey.Y) { e.Handled = true; await _session.RedoAsync(); }
+            else if (e.Key == VirtualKey.E && !shift && !alt) { e.Handled = true; OnExport(this, e); }
             return;
         }
         // rating keys work with a slider focused too: it keeps the focus after a drag

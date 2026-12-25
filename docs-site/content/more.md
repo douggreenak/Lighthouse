@@ -27,6 +27,10 @@ Exports run in the background. *Export again* ({mac: `Option+Cmd+E` // else: `Ct
 
 *Print* in the Photo menu develops the photo at print size and opens the print dialog.
 
+## While it exports
+
+Keep working: a bar at the bottom of the window shows how far the export is. **Stop** ends it after the photo it is on, and the photos already exported stay. A photo that cannot be exported is left out and the rest go on; the message at the end says how many and why. **{mac: Show // else: Show folder}** opens the folder with the copies.
+
 ## Saved export settings
 
 In the export window, **Save** keeps everything you chose (format, size, folder, names, watermark and the rest) under a
