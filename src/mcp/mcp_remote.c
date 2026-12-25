@@ -54,7 +54,7 @@
 // computer (import, export, backups, settings, file paths) is here
 static const char *const _allowed[] = {
   "list_images", "list_film_rolls", "get_history", "get_metadata", "set_rating", "set_color_label", "list_styles",
-  "apply_style", "reset_history", "auto_settings", "commit_edit", "list_tags", NULL
+  "apply_style", "keep_history", "reset_history", "auto_settings", "commit_edit", "list_tags", NULL
 };
 
 static GMutex _lock;

@@ -752,8 +752,39 @@
   // ---- undo and redo
   function syncUndo() { $('v-undo').disabled = !undoStack.length; $('v-redo').disabled = !redoStack.length; }
   function applySnapshot(snap) { values = snap; updateSliders(); changed(true); }
-  function undo() { if (!undoStack.length || !loaded) { return; } redoStack.push(copyValues(values)); applySnapshot(undoStack.pop()); syncUndo(); }
-  function redo() { if (!redoStack.length || !loaded) { return; } undoStack.push(copyValues(values)); applySnapshot(redoStack.pop()); syncUndo(); }
+  // a step is the sliders' values, or `kept`: all of the photo's edits as the engine remembers them, for what changes more than sliders
+  function undo() { takeBack(undoStack, redoStack); }
+  function redo() { takeBack(redoStack, undoStack); }
+  function takeBack(from, to) {
+    if (!from.length || !loaded) { return; }
+    var s = from.pop();
+    if (!s.kept) { to.push(copyValues(values)); applySnapshot(s); syncUndo(); return; }
+    replaceEdits('reset_history', s.kept, to);
+  }
+  // run a tool that replaces the photo's edits, having kept the ones it has now on `steps`
+  function replaceEdits(tool, args, steps) {
+    var id = idOf(cur);
+    function failed(err) { if (cur && idOf(cur) === id) { loaded = true; $('v-msg').textContent = err; setBusy(false); syncUndo(); } }
+    flushCommit();
+    loaded = false;             // no slider moves until the new edits are read
+    setBusy(true);
+    write('keep_history', { imgids: [id] }, function (err, kept) {
+      if (err || !kept || !kept.length) { failed(err || 'Could not do that'); return; }
+      write(tool, args, function (e2) {
+        if (e2) { failed(e2); return; }
+        thumbVersion[id] = (thumbVersion[id] || 0) + 1;
+        call('get_history', { imgid: id }, function (e3, data) {
+          if (!cur || idOf(cur) !== id) { return; }
+          if (e3) { failed(e3); return; }
+          var history = data.history || data;
+          steps.push({ kept: kept[0] });
+          values = valuesFromHistory(history); sent = copyValues(values); readActive(history);
+          loaded = true;
+          updateSliders(); syncUndo(); requestPreview(FIT_SIZE, beforeOn);
+        });
+      });
+    });
+  }
 
   // ---- buttons of the editor
   function toggleBefore() {
@@ -765,15 +796,8 @@
 
   function resetAll() {
     if (!cur || !loaded) { return; }
-    beginChange(); endStep();
-    var id = idOf(cur);
-    flushCommit();
-    write('reset_history', { imgid: id }, function (err) {
-      if (err) { $('v-msg').textContent = err; return; }
-      values = neutralValues(); activeOps = {};
-      updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1;
-      requestPreview(FIT_SIZE);
-    });
+    redoStack = [];
+    replaceEdits('reset_history', { imgid: idOf(cur) }, undoStack);
   }
 
   function auto() {
@@ -797,27 +821,32 @@
       var first = el('option', null, 'Presets'); first.value = ''; sel.appendChild(first);
       if (err) { return; }
       var list = data.styles || data;
+      var groups = {}, order = [], mine = 'My presets';
       for (var i = 0; i < list.length; i++) {
-        if (list[i].name.indexOf('_l10n_') >= 0) { continue; }      // the camera styles that come with the program: hundreds, and not for a tablet
-        var o = el('option', null, list[i].name); o.value = list[i].name; sel.appendChild(o);
+        var parts = list[i].name.replace(/_l10n_/g, '').split('|');
+        var own = list[i].name.indexOf('_l10n_') !== 0;
+        if (!own && parts[0] === 'darktable') { parts.shift(); }
+        if (!own && parts[0] === 'camera styles') { continue; }      // hundreds, and not for a tablet
+        var title = parts.pop();
+        if (!own) { title = title.charAt(0).toUpperCase() + title.slice(1); if (parts[0] === 'examples') { parts.shift(); } }
+        var group = parts.join(' / ') || (own ? mine : 'Built in');
+        group = group.charAt(0).toUpperCase() + group.slice(1);
+        if (!groups[group]) {
+          groups[group] = el('optgroup');
+          groups[group].label = group;
+          if (own) { order.unshift(group); } else { order.push(group); }
+        }
+        var o = el('option', null, title); o.value = list[i].name; groups[group].appendChild(o);
       }
+      for (var k = 0; k < order.length; k++) { sel.appendChild(groups[order[k]]); }
     });
   }
   function applyPreset() {
     var name = $('v-preset').value;
-    if (!name || !cur) { return; }
-    var id = idOf(cur);
-    flushCommit();
-    write('apply_style', { name: name, imgid: id }, function (err) {
-      $('v-preset').value = '';
-      if (err) { $('v-msg').textContent = err; return; }
-      call('get_history', { imgid: id }, function (e2, data) {
-        if (e2 || !cur || idOf(cur) !== id) { return; }
-        var history = data.history || data;
-        values = valuesFromHistory(history); readActive(history);
-        updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE);
-      });
-    });
+    $('v-preset').value = '';
+    if (!name || !cur || !loaded) { return; }
+    redoStack = [];
+    replaceEdits('apply_style', { name: name, imgid: idOf(cur) }, undoStack);
   }
 
   // ---- rating and labels

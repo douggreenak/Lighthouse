@@ -287,6 +287,23 @@ else:
         check(b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i).startswith("0") or
               b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i).startswith("+0"), "Undo takes the drag back")
         time.sleep(1.5)
+        # a preset, taken back and put back with everything it did
+        def edits():
+            return [json.dumps(eng.call("get_history", imgid=im["imgid"]).result(30).json) for im in eng.call("list_images").result(30).json]
+        plain = edits()
+        b.js("(function(){var s=document.getElementById('v-preset');s.value=Array.prototype.filter.call(s.options,function(o){return o.textContent=='Sepia'})[0].value;"
+             "s.dispatchEvent(new Event('change'))})()")
+        b.wait("!document.getElementById('v-undo').disabled", "a preset can be undone")
+        done = edits()
+        check(done != plain, "the preset is in the library")
+        b.tap_sel("#v-undo")
+        b.wait("!document.getElementById('v-redo').disabled", "undone")
+        check(edits() == plain, "Undo takes the preset back")
+        b.tap_sel("#v-redo")
+        b.wait("document.getElementById('v-redo').disabled", "redone")
+        check(edits() == done, "Redo puts it on again")
+        b.tap_sel("#v-undo")
+        b.wait("!document.getElementById('v-redo').disabled", "undone again")
         # a star, and the next photo
         b.tap_sel("#stars .star:nth-child(3)")
         time.sleep(1.0)

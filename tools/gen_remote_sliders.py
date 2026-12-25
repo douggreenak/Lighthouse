@@ -12,6 +12,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "remote", "sliders.js")
 
+# the tabs share a narrow column: the words the editor's own buttons use
+SHORT = {"tone": "Tone", "hsl": "Color", "grading": "Grading"}
+
 
 def build():
     spec = importlib.util.spec_from_file_location("develop", os.path.join(ROOT, "clients/linux/lighthouse_gtk/develop.py"))
@@ -29,7 +32,7 @@ def build():
                            "step": s.step, "neutral": s.neutral, "factor": s.factor, "offset": s.offset,
                            "unit": s.unit, "dec": s.decimals, "signed": bool(s.signed)})
             groups.append({"title": g.title, "sliders": sl})
-        sections.append({"id": sec.id, "title": sec.title, "groups": groups})
+        sections.append({"id": sec.id, "title": SHORT.get(sec.id, sec.title), "groups": groups})
     text = "// made by tools/gen_remote_sliders.py from clients/linux/lighthouse_gtk/develop.py: do not edit\n"
     text += "var LH_SECTIONS = " + json.dumps(sections, ensure_ascii=True, separators=(",", ":")) + ";\n"
     text += "var LH_FIXED = " + json.dumps(mod.FIXED, separators=(",", ":")) + ";\n"
