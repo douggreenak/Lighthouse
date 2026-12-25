@@ -86,7 +86,7 @@ public sealed partial class MainWindow
         body.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            Text = "Use a tablet's browser as a remote control: browse the library, move the sliders, go back and forward. It works on an iPad Air from 2013 on. "
+            Text = "Use a tablet's browser as a box of sliders: move them, rate, and go back and forward, and watch the photo on this computer. It works on an iPad Air from 2013 on. "
                    + "The tablet must be on the same network as this computer. Only a browser that has the PIN can connect.",
         });
         body.Children.Add(on);

@@ -150,19 +150,35 @@ final class LibraryModel {
         }
     }
     @ObservationIgnored private var followingTablet = false
-    /// What a tablet is doing: its sliders, or the photo it stepped to. Only an open viewer follows along.
+    /// What a tablet is doing: its sliders, or the photo it works on. The tablet shows no picture, so a photo
+    /// picked or changed there is brought up here.
     func tablet(_ change: TabletChange) {
-        guard let now = opened else { return }
-        if change.open {
-            if now.id != change.imgid, let photo = allPhotos.first(where: { $0.id == change.imgid }) {
-                followingTablet = true
-                opened = photo
-                followingTablet = false
+        if change.open, opened?.id != change.imgid, !openForTablet(change.imgid), tabletWants != change.imgid {
+            tabletWants = change.imgid           // it is in another folder
+            filter = LibraryFilter()
+            selectedRoll = nil; selectedTag = nil
+            tabletShowsAll += 1                  // the sidebar follows
+            Task {
+                await reload()
+                if let want = tabletWants { tabletWants = nil; _ = openForTablet(want) }
             }
-        } else if now.id == change.imgid, let editor = activeEditor, editor.photo.id == change.imgid {
-            if change.reload { Task { await editor.reloadFromHistory() } } else { editor.applyLive(change.values) }
         }
+        guard opened?.id == change.imgid, let editor = activeEditor, editor.photo.id == change.imgid else { return }
+        if change.reload { Task { await editor.reloadFromHistory() } } else if !change.values.isEmpty { editor.applyLive(change.values) }
     }
+    private func openForTablet(_ imgid: Int) -> Bool {
+        guard let photo = allPhotos.first(where: { $0.id == imgid }) else { return false }
+        if !photos.contains(where: { $0.id == imgid }) {        // searched or filtered away: the filmstrip would be empty
+            filter = LibraryFilter()
+            tabletShowsAll += 1
+        }
+        followingTablet = true
+        opened = photo
+        followingTablet = false
+        return true
+    }
+    @ObservationIgnored private var tabletWants: Int?
+    var tabletShowsAll = 0
     /// Auto sync: edits to any photo of this group are applied to the others.
     var syncGroup: [Photo] = []
     var previousPhoto: Photo?            // the photo the viewer showed before this one

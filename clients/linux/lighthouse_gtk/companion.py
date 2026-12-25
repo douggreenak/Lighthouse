@@ -55,7 +55,7 @@ def show(window, turn_on=False):
     dlg = Adw.Dialog(title="iPad and tablet companion", content_width=480, content_height=560)
     page = Adw.PreferencesPage()
     intro = Adw.PreferencesGroup(
-        description="Use a tablet's browser as a remote control: browse the library, move the sliders, go back and forward. "
+        description="Use a tablet's browser as a box of sliders: move them, rate, and go back and forward, and watch the photo on this computer. "
                     "It works on an iPad Air from 2013 on. The tablet must be on the same network as this computer. "
                     "Nothing leaves your network, and only a browser that has the PIN can connect.")
     switch = Adw.SwitchRow(title="Allow a tablet to connect")

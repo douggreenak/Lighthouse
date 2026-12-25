@@ -1965,24 +1965,42 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             self.scroll.set_size_request(-1, -1)
             self.stack.set_size_request(-1, -1)
 
+    _tablet_wants = None       # a photo picked on a tablet, waiting for the grid to list it
+
     def _tablet(self, params):
-        """What a tablet is doing (see data/remote): its sliders, or the photo it stepped to."""
-        ed = self.editor
-        if ed is None:
-            return GLib.SOURCE_REMOVE          # only an open editor follows along
+        """What a tablet is doing (see data/remote): its sliders, or the photo it works on. The tablet shows no
+        picture, so a photo picked or changed there is brought up here."""
         imgid = params.get("imgid")
-        if params.get("open"):
-            if ed.photo.imgid != imgid:
-                for i in range(self.store.get_n_items()):
-                    if self.store.get_item(i).imgid == imgid:
-                        self.open_editor(self.store.get_item(i), tell=False)
-                        break
-        elif ed.photo.imgid == imgid:
-            if params.get("reload"):
-                ed.reread()
-            else:
-                ed.apply_live(params.get("values") or {})
+        if params.get("open") and (self.editor is None or self.editor.photo.imgid != imgid):
+            if not self._open_for_tablet(imgid) and self._tablet_wants != imgid:
+                self._tablet_wants = imgid
+                self._show_all_photos()        # it is in another folder, or filtered away
+        ed = self.editor
+        if ed is None or ed.photo.imgid != imgid:
+            return GLib.SOURCE_REMOVE
+        if params.get("reload"):
+            ed.reread()
+        elif params.get("values"):
+            ed.apply_live(params["values"])
         return GLib.SOURCE_REMOVE
+
+    def _open_for_tablet(self, imgid):
+        for i in range(self.store.get_n_items()):
+            if self.store.get_item(i).imgid == imgid:
+                self.open_editor(self.store.get_item(i), tell=False)
+                return True
+        return False
+
+    def _show_all_photos(self):
+        self._clear_filter(None)
+        self.search_entry.set_text("")
+        self.filter.text = ""
+        self._roll = self._tag = self._view = None
+        row = self.roll_list.get_row_at_index(0)
+        if row is not None and self.roll_list.get_selected_row() is not row:
+            self.roll_list.select_row(row)      # lists the photos as it goes
+        else:
+            self.reload()
 
     def open_editor(self, photo, tell=True):
         if self.editor is not None:
@@ -2659,6 +2677,9 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                 if self.store.get_item(i).path == path:
                     self.open_editor(self.store.get_item(i))
                     break
+        want, self._tablet_wants = self._tablet_wants, None
+        if want and not self._open_for_tablet(want):
+            self.toast("The tablet's photo is inside a closed stack: open the stack to see it")
         return GLib.SOURCE_REMOVE
 
     def _build_filter_popover(self):
@@ -2725,6 +2746,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             for _line, drop, _values, _handler in self._facet_rows.values():
                 drop.set_selected(0)
         clear.connect("clicked", reset)
+        self._clear_filter = reset
         ends.append(clear)
         self._filter_popover = Gtk.Popover(child=box)
         self._show_saved_filters()

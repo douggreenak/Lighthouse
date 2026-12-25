@@ -80,6 +80,18 @@ class App(Adw.Application):
 
             http("/api/live", {"imgid": second.imgid, "values": {}, "open": True})
             assert pump(5000, lambda: w.editor.photo.imgid == second.imgid), "the app steps with the tablet"
+            # the tablet shows no picture: what is picked or changed there comes up here, from the grid too
+            w.close_editor()
+            assert pump(5000, lambda: w.editor is None)
+            http("/api/live", {"imgid": first.imgid, "values": {}, "open": True})
+            assert pump(5000, lambda: w.editor is not None and w.editor.photo.imgid == first.imgid), "a photo picked on the tablet opens"
+            assert http("/api/live?since=0&db=-1")["imgid"] == first.imgid, "a reloaded page comes back to it"
+            w.close_editor()
+            w.search_entry.set_text(os.path.basename(second.path))
+            assert pump(10000, lambda: w.store.get_n_items() == 1), "filtered to the other photo"
+            http("/api/live", {"imgid": first.imgid, "values": {}, "open": True})
+            assert pump(10000, lambda: w.editor is not None and w.editor.photo.imgid == first.imgid), "a filtered-away photo still comes up"
+            assert pump(5000, lambda: w.store.get_n_items() == 2) and not w.search_entry.get_text(), ("with the filter cleared", w.search_entry.get_text(), w.filter, w.store.get_n_items())
             print("live app ok")
             w.close_editor()
             pump(1000)

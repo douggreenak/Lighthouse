@@ -200,6 +200,7 @@ struct ContentView: View {
         }
         .navigationSplitViewColumnWidth(min: 190, ideal: 230)
         .onChange(of: sidebarSelection) { _, item in selectSidebar(item) }
+        .onChange(of: library.tabletShowsAll) { _, _ in sidebarSelection = .all }
     }
 
     private func selectSidebar(_ item: SidebarItem?) {

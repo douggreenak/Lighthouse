@@ -14,7 +14,7 @@ struct CompanionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("iPad and tablet companion").font(.title2.weight(.semibold))
-            Text("Use a tablet's browser as a remote control: browse the library, move the sliders, go back and forward. It works on an iPad Air from 2013 on. The tablet must be on the same network as this Mac. Only a browser that has the PIN can connect.")
+            Text("Use a tablet's browser as a box of sliders: move them, rate, and go back and forward, and watch the photo on this Mac. It works on an iPad Air from 2013 on. The tablet must be on the same network as this Mac. Only a browser that has the PIN can connect.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Allow a tablet to connect", isOn: Binding(get: { on }, set: { set($0) }))
                 .toggleStyle(.switch)

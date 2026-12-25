@@ -482,6 +482,7 @@ public sealed partial class MainWindow : Window
                 return item;
             }).ToList();
             _photos.ReplaceAll((_editor is null ? items : ByDateTaken(items)).ToList());      // the grid is the filmstrip while editing
+            if (_tabletWants is { } wanted) { _tabletWants = null; OpenForTablet(wanted); }
             foreach (var p in _photos)          // the tiles on screen stay, so ask about their pictures here
                 if (PhotoGrid.ContainerFromItem(p) is not null) _ = p.LoadThumbnailAsync(_engine);
             CountText.Text = $"{total} photo{(total == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
@@ -1227,15 +1228,31 @@ public sealed partial class MainWindow : Window
             Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
     }
 
-    /// <summary>What a tablet is doing: its sliders, or the photo it stepped to. Only an open editor follows along.</summary>
+    /// <summary>What a tablet is doing: its sliders, or the photo it works on. The tablet shows no picture, so a photo
+    /// picked or changed there is brought up here.</summary>
     private void OnTablet(JsonObject change)
     {
-        if (_editor is null || change["imgid"]?.GetValue<int>() is not { } id) return;
-        if (change["open"] is not null)
+        if (change["imgid"]?.GetValue<int>() is not { } id) return;
+        if (change["open"] is not null && _editor?.Photo.ImgId != id && !OpenForTablet(id) && _tabletWants != id)
         {
-            if (_editor.Photo.ImgId != id && _photos.FirstOrDefault(p => p.ImgId == id) is { } photo) OpenEditor(photo, tell: false);
+            _tabletWants = id;          // it is in another folder, or filtered away: show everything
+            _roll = null; _tag = null; _view = null;
+            TitleText.Text = "All photos";
+            _rebuildingNav = true;
+            if (Nav.MenuItems.Count > 0) Nav.SelectedItem = Nav.MenuItems[0];
+            _rebuildingNav = false;
+            OnClearFilters(this, new RoutedEventArgs());          // lists the photos, then opens the one wanted
         }
-        else if (_editor.Photo.ImgId == id) _editor.FromTablet(change);
+        if (_editor?.Photo.ImgId == id) _editor.FromTablet(change);
+    }
+
+    private int? _tabletWants;
+
+    private bool OpenForTablet(int id)
+    {
+        if (_photos.FirstOrDefault(p => p.ImgId == id) is not { } photo) return false;
+        OpenEditor(photo, tell: false);
+        return true;
     }
 
     private void OpenEditor(PhotoItem photo, bool tell = true)
