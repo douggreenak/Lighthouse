@@ -40,6 +40,7 @@ Easier
 
 Fixed
 
+- Select sky took dark rock for a night sky in a photo that has no sky.
 - Select subject, sky, background and AI Remove picked the wrong part of the photo once it was cropped or straightened.
 - Pressing Subject and then choosing something else left the next click on the photo spoken for. Esc or another tool calls
   it off now.

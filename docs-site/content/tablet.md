@@ -9,7 +9,7 @@ Lighthouse can serve a web page that works as a control surface for the open pro
 1. In Lighthouse, press **QR** (or Photo menu, *iPad and tablet companion*).
 2. Scan the QR code with the tablet, or type the address shown and enter the PIN.
 
-Both devices must be on the same network.
+Both devices must be on the same network. If a bookmark on the tablet stops working, scan the code again: the address changes when another program, or a second Lighthouse window, is using the usual one.
 
 ## What you can do
 

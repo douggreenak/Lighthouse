@@ -35,7 +35,7 @@ The first use needs an internet connection to download the model. On an Intel Ma
 
 ## Select sky says no sky was found
 
-Sky is found by color and position: smooth blue or overcast area reaching the top of the photo. Night skies, aerial views and photos where the sky is covered by trees are reported as having none. Use Select background, or Select subject with a click, instead.
+Small patches of sky between branches, and skies that look like a plain surface, can be missed. Press *Subject* and click the sky instead, or paint it with the brush.
 
 ## A busy wheel stays on screen
 

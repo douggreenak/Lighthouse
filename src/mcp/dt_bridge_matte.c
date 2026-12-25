@@ -246,7 +246,18 @@ static float *_sky_probability(const float *rgb, const int w, const int h, char 
   if(p && mirrored)
     for(size_t k = 0; k < n; k++) p[k] = 0.5f * (p[k] + mirrored[k]);
   if(p && lit)
-    for(size_t k = 0; k < n; k++) p[k] = MAX(p[k], lit[k]);
+  {
+    // real sky stays sky when it is brightened; dark rock that passed for a night sky does not
+    size_t sure = 0, sure_lit = 0;
+    for(size_t k = 0; k < n; k++)
+    {
+      sure += p[k] > 0.7f;
+      sure_lit += lit[k] > 0.7f;
+    }
+    const gboolean mistaken = sure_lit < sure / 10;
+    for(size_t k = 0; k < n; k++) p[k] = mistaken ? 0.0f : MAX(p[k], lit[k]);
+    dt_print(DT_DEBUG_AI, "[sky] sure of %.3f of the picture, brightened %.3f", (double)sure / n, (double)sure_lit / n);
+  }
   g_free(mirrored);
   g_free(lit);
   if(!p) *err = g_strdup("the sky model failed");

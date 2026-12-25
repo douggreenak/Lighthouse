@@ -28,7 +28,7 @@ The guides show the app on **your system**: choose it at the top of any page, an
 | [Side by side, slideshow, map](views.html) | [Control from an iPad or phone](tablet.html) |
 | [Projects, backups, updates](projects.html) | [Compared with Lightroom Classic](comparison.html) |
 
-All of it runs on your computer. Nothing is uploaded; the only downloads are the app's updates and, if you choose Select subject, sky or background, one model file.
+All of it runs on your computer. Nothing is uploaded; the only downloads are the app's updates and the model files for the AI tools, the first time you use one.
 
 ![The library](shot:library_grid)
 

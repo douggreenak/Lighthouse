@@ -1,6 +1,6 @@
 # Select subject, sky and background
 
-*Select subject* outlines the subject you click and uses the outline as the mask of a new local adjustment. *Select sky* and *Select background* work the same way and share the one model.
+*Select subject* outlines the subject you click and uses the outline as the mask of a new local adjustment. *Select sky* and *Select background* work the same way.
 
 1. Open a photo and the **Masks** panel.
 2. Choose *Select subject*.
@@ -14,7 +14,7 @@
 
 ## Sky and background
 
-- **Select sky** needs no click. Lighthouse looks for smooth blue or overcast areas that reach the top of the photo, outlines them, and adds a new adjustment. If the photo has no sky it says so (night skies and aerial views usually count as none).
+- **Select sky** needs no click. Lighthouse finds the sky, by day or at night, and adds a new adjustment for it. If the photo has no sky it says so.
 - **Select background** asks you to click the subject, then adds that outline with *Invert the mask* switched on, so the adjustment applies to everything else.
 
 ## Privacy
@@ -25,8 +25,4 @@ The subject is found on your computer. The photo is not sent anywhere. The only 
 
 - The outline follows what the model sees as one object. If it picks the wrong thing, remove the adjustment and click somewhere else on the subject.
 - Where the outline takes in too much, use **Erase with brush**. Where it misses a piece, use **Combine with another mask**, *Add to the mask*, *Brush*; see [Combining masks](local.html).
-- The sky is found from color and position, so a sky that is very dark, a sunset that fills the frame, or bright snow high in the frame can be missed or included. Remove the adjustment and try *Select background* with a click if that happens.
-
-::: mac
-
-:::
+- A blurred bright wall or a reflection can pass for sky. Use **Erase with brush** on what should not be in it.
