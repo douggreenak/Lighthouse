@@ -60,6 +60,9 @@ typedef void (*dt_job_destroy_callback)(void *data);
 
 /** create a new initialized job */
 dt_job_t *dt_control_job_create(dt_job_execute_callback execute, const char *msg, ...) __attribute__((format(printf, 2, 3)));
+/** a job for work the caller does in a thread of its own: it only carries the progress and the wish to stop. Works without
+    the job threads, which the headless engine does not have */
+dt_job_t *dt_control_job_create_unqueued(const char *description);
 /** destroy a job object and free its memory. this does NOT remove it from any job queues! */
 void dt_control_job_dispose(dt_job_t *job);
 /** cancel a job, running or in queue. */

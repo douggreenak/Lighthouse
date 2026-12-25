@@ -167,6 +167,9 @@ final class LibraryModel {
     var showCompanion = false            // the tablet companion sheet
     var companionTurnOn = false          // opened by the QR button: switch the server on
     var mergeRequest: MergeRequest?      // the merge sheet
+    var denoiseRequest: DenoiseRequest?  // the AI Denoise sheet
+    var denoising: DenoiseRun?           // on its way, for the bar at the bottom of the window
+    var lastDenoised: (id: Int, message: String)?      // what that message's Open button opens
     var relinkRolls: [RollInfo]?         // the photos-not-found sheet
     var importFraction = 0.0             // how far the running import has got (0 to 1)
     var relinkAsked = false              // said once per project
@@ -698,6 +701,11 @@ final class LibraryModel {
                 }
             }
             engine?.onProgress = { what, fraction in
+                if what == "download_ai_model" {
+                    Task { @MainActor in
+                        if LibraryModel.shared.denoising?.downloading != nil { LibraryModel.shared.denoising?.downloading = fraction }
+                    }
+                }
                 guard what == "import_images" else { return }
                 Task { @MainActor in LibraryModel.shared.importFraction = fraction }
             }

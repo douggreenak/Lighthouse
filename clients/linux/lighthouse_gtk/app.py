@@ -29,7 +29,7 @@ from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
 from .develop import SECTIONS, TRACKS, neutral_values, stack_for, track_class  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
-from . import folders, more  # noqa: E402
+from . import denoise, folders, more  # noqa: E402
 from . import prefs, projects, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
@@ -283,7 +283,7 @@ class KeptEdits(list):
     """A step for Ctrl+Z in the grid: (photo, what reset_history takes to put its edits back) for each photo changed."""
 
 
-class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
+class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWindow):
     def __init__(self, app, engine, project=None):
         win = prefs.get("window") or {}
         super().__init__(application=app, title=project.name if project else "Lighthouse",
@@ -426,7 +426,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                               ("Apply a Lightroom preset…", "lr-preset"), ("Reset edits", "reset-edits")):
             settings.append(label, "win." + action)
         marking = group(("Compare side by side", "survey"), ("Title, caption and keywords… (Ctrl+K)", "info"),
-                        ("Make virtual copy (Ctrl+')", "virtual-copy"), ("Edit in another app…", "edit-external"),
+                        ("Make virtual copy (Ctrl+')", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"),
+                        ("Edit in another app…", "edit-external"),
                         ("Add to collection\u2026", "add-to-collection"), ("Auto advance after marking", "auto-advance"))
         changing = Gio.Menu()
         changing.append_submenu("Edit settings", settings)
@@ -621,6 +622,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         body.append(self.stack)
         self._exports = []          # the ExportRuns on their way
         body.append(self._export_bar())
+        body.append(self.denoise_bar())
         view = Adw.ToolbarView(content=body)
         view.add_top_bar(header)
         return Adw.NavigationPage(title="Photos", child=view)
@@ -1018,18 +1020,22 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         self.toast("%s done: %s" % ("HDR merge" if mode == "hdr" else "Panorama", os.path.basename(res.json["path"])))
         self.refresh()
+        self.open_when_listed(newid)
+        return GLib.SOURCE_REMOVE
+
+    def open_when_listed(self, imgid):
+        """Open a photo the engine just added, once the list, which is re-read in the background, has it."""
         tries = [0]
 
         def open_it():
             for i in range(self.store.get_n_items()):
                 p = self.store.get_item(i)
-                if p.imgid == newid:
+                if p.imgid == imgid:
                     self.open_editor(p)
                     return GLib.SOURCE_REMOVE
             tries[0] += 1
-            return GLib.SOURCE_CONTINUE if tries[0] < 40 else GLib.SOURCE_REMOVE   # the list is re-read in the background
+            return GLib.SOURCE_CONTINUE if tries[0] < 40 else GLib.SOURCE_REMOVE
         GLib.timeout_add(150, open_it)
-        return GLib.SOURCE_REMOVE
 
     def selected_photos(self):
         """What export acts on: the selection, or everything when nothing is selected."""
@@ -1788,7 +1794,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                      group(("Copy settings", "copy-settings"), ("Paste settings", "paste-settings"),
                            ("Apply a preset…", "apply-preset"), ("Reset edits", "reset-edits")),
                      group(("Rotate and flip", more.transform_menu()), ("Stacks", stack_menu()), ("Collections", collections),
-                           ("Make virtual copy", "virtual-copy"), ("Title, caption and keywords…", "info")),
+                           ("Make virtual copy", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"),
+                           ("Title, caption and keywords…", "info")),
                      group(("Export…", "export-selected"), ("Edit in another app…", "edit-external"),
                            ("Show in folder", "show-in-folder"), ("Files", files)),
                      group(("Remove or move to trash\u2026", "remove-photos"))):

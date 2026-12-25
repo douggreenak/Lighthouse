@@ -1117,6 +1117,30 @@ final class EngineDeathTests: XCTestCase {
     }
 }
 
+final class DenoiseRunTests: XCTestCase {
+    func testWhatTheBarAndTheMessageSay() {
+        XCTAssertTrue(DenoiseRun.isRaw("/x/a.CR3") && !DenoiseRun.isRaw("/x/a.jpg"))
+        var r = DenoiseRun(total: 1)
+        r.fraction = 0.345
+        XCTAssertEqual(r.progress.text, "Denoising, 34%")
+        r.finished(7)
+        XCTAssertTrue(r.isOver)
+        XCTAssertEqual(r.summary, "The denoised photo is ready")
+        r = DenoiseRun(total: 4)
+        r.finished(7)
+        r.fraction = 0.5
+        XCTAssertEqual(r.progress.text, "Denoising 2 of 4")
+        XCTAssertEqual(r.progress.fraction, 0.375, accuracy: 1e-9)
+        r.wentWrong("not a raw photo")
+        r.cancelled = true
+        XCTAssertEqual(r.summary, "Denoise stopped after 1 of 4 photos")
+        r = DenoiseRun(total: 2)
+        r.finished(7)
+        r.wentWrong("not a raw photo")
+        XCTAssertEqual(r.summary, "Denoised 1 of 2 photos. The first problem: not a raw photo")
+    }
+}
+
 final class ExportRunTests: XCTestCase {
     private let folder = URL(fileURLWithPath: "/x/Wedding prints")
 

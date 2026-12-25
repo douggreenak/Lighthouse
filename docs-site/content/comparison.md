@@ -58,7 +58,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Reference view (another photo beside the one you edit) | Not planned: rarely used |  |
 | Presets, copy, paste, sync, auto sync, previous | Yes, with a preset Amount slider |  |
 | Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
-| AI Denoise, Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
+| AI Denoise | Yes | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
+| Super Resolution | No | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
 | Histogram and clipping | Yes |  |
 | Navigator, color readout under the pointer, loupe grid | Not planned: rarely used (the crop tool has its own grids) |  |
 

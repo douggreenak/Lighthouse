@@ -208,6 +208,16 @@ Download an AI model (from the project's GitHub release assets) so it can be use
 |---|---|---|---|
 | `model` | string | yes | an id from list_ai_models, such as mask-object-sam21-small |
 
+### `denoise_photo`
+
+Clean a raw photo of noise with a local AI model, on the sensor data. The result is a new raw (DNG) kept inside the project, with the edits of the original, stacked with it; the original is not changed. Runs in the background and takes from seconds to many minutes: `start` answers at once with {state: running}, then call with action `status` about once a second for {state: running, progress 0..1}, {state: done, imgid: the new photo}, {state: stopped} or {state: idle}. One photo at a time. Needs download_ai_model rawdenoise-nind first.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | no | the raw photo to clean; only needed to start |
+| `amount` | number | no | how much of the noise to take away, in percent |
+| `action` | string | no |  |
+
 ### `matte_preview`
 
 A precise selection (the `matte` that segment returns, used by a mask shape {type: raster, matte}) as it lies on the picture as edited: a see-through PNG to draw over a view, red where selected.

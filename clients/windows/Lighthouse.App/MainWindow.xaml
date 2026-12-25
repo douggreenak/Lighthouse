@@ -29,6 +29,7 @@
                     <RowDefinition x:Name="EditorRow" Height="0" />
                     <RowDefinition x:Name="GridRow" Height="*" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <Grid x:Name="ExportBar" Grid.Row="3" Padding="20,6,16,6" ColumnSpacing="12" Visibility="Collapsed">
@@ -41,6 +42,17 @@
                     <ProgressBar x:Name="ExportProgress" Grid.Column="1" Maximum="1" VerticalAlignment="Center" />
                     <Button x:Name="ExportStop" Grid.Column="2" Content="Stop" Click="OnStopExport"
                             ToolTipService.ToolTip="Stop the export. The photos already exported stay." />
+                </Grid>
+                <Grid x:Name="DenoiseBar" Grid.Row="4" Padding="20,6,16,6" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="DenoiseText" VerticalAlignment="Center" />
+                    <ProgressBar x:Name="DenoiseProgress" Grid.Column="1" Maximum="1" VerticalAlignment="Center" />
+                    <Button x:Name="DenoiseStop" Grid.Column="2" Content="Stop" Click="OnStopDenoise"
+                            ToolTipService.ToolTip="Stop denoising. The photos already done stay." />
                 </Grid>
 
                 <Grid x:Name="PageHeader" Margin="24,8,16,4" ColumnSpacing="8">
@@ -138,6 +150,7 @@
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem Text="Title, caption and keywords…" Click="OnEditInfoMenu" />
                                 <MenuFlyoutItem Text="Make virtual copy" Click="OnVirtualCopyMenu" />
+                                <MenuFlyoutItem Text="AI Denoise…" Click="OnDenoiseMenu" />
                                 <MenuFlyoutSubItem Text="Stacks">
                                     <MenuFlyoutItem Text="Stack the selected photos" Tag="stack" Click="OnStackMenu" />
                                     <MenuFlyoutItem Text="Unstack" Tag="unstack" Click="OnStackMenu" />

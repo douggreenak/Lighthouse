@@ -150,6 +150,17 @@ dt_job_t *dt_control_job_create(dt_job_execute_callback execute,
   return job;
 }
 
+dt_job_t *dt_control_job_create_unqueued(const char *description)
+{
+  _dt_job_t *job = calloc(1, sizeof(_dt_job_t));
+  if(!job) return NULL;
+  g_strlcpy(job->description, description, DT_CONTROL_DESCRIPTION_LEN);
+  job->state = DT_JOB_STATE_INITIALIZED;
+  dt_pthread_mutex_init(&job->state_mutex);
+  dt_pthread_mutex_init(&job->wait_mutex);
+  return job;
+}
+
 dt_view_type_flags_t dt_control_job_get_view_creator(const dt_job_t *job)
 {
   return job && job->view_creator;

@@ -407,6 +407,13 @@ public sealed partial class EditorView : UserControl
                         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                     });
                 if (group.Title == "White balance") inner.Children.Add(WhiteBalancePresets());
+                if (group.Title == "Noise reduction" && DenoiseRun.IsRaw(Photo.Path))
+                {
+                    var ai = new Button { Content = "AI Denoise…" };
+                    ToolTipService.SetToolTip(ai, "Make a clean copy of a grainy photo. Best for photos taken in low light");
+                    ai.Click += async (_, _) => await _host.AskDenoiseAsync([Photo]);
+                    inner.Children.Add(ai);
+                }
                 foreach (var p in group.Params)
                 {
                     var control = SliderRow(p);         // a partner's is made and not shown: it is set like any other

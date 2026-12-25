@@ -40,7 +40,7 @@ class MoreActions:
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure),
                               ("apply-preset", self.apply_preset), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("ai-denoise", self.ask_denoise), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)

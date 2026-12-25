@@ -147,6 +147,7 @@ public sealed partial class MainWindow : Window
             _engine.Progress += (what, fraction) =>
             {
                 if (what == "import_images") DispatcherQueue.TryEnqueue(() => CountText.Text = $"Importing… {(int)Math.Round(fraction * 100)}%");
+                if (what == "download_ai_model") DispatcherQueue.TryEnqueue(() => DenoiseDownloading(fraction));
             };
             _engine.Tablet += change => DispatcherQueue.TryEnqueue(() => OnTablet(change));
             _engine.Changed += what => { if (what.Contains("external")) DispatcherQueue.TryEnqueue(ScheduleExternalReload); };   // another program changed the library

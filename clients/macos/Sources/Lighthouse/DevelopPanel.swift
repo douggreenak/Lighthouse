@@ -197,6 +197,10 @@ struct SectionView: View {
                                 }
                             }.accessibilityLabel("White balance preset")
                         }
+                        if group.title == "Noise reduction", DenoiseRun.isRaw(model.photo.path) {
+                            Button("AI Denoise…") { Task { await LibraryModel.shared.askDenoise() } }
+                                .help("Make a clean copy of a grainy photo. Best for photos taken in low light")
+                        }
                         ForEach(group.params.filter { !Develop.hidden.contains($0.key) && (mixerColor == nil || $0.label == mixerColor) }) { DevSlider(param: $0, model: model) }
                     }
                 }

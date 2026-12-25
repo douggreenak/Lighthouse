@@ -284,6 +284,7 @@ public sealed partial class MainWindow
             collections.Items.Add(Item("Remove from this collection", () => CollectAsync(tag, true)));
         menu.Items.Add(collections);
         menu.Items.Add(Item("Make virtual copy", () => MakeVirtualCopyAsync(targets)));
+        menu.Items.Add(Item("AI Denoise…", () => AskDenoiseAsync(targets)));
         menu.Items.Add(Item("Title, caption and keywords…", () => EditInfoAsync(targets)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Item("Export…", () => ExportAsync(targets)));

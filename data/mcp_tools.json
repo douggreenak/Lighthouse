@@ -486,6 +486,19 @@
     }
   },
   {
+    "name": "denoise_photo",
+    "description": "Clean a raw photo of noise with a local AI model, on the sensor data. The result is a new raw (DNG) kept inside the project, with the edits of the original, stacked with it; the original is not changed. Runs in the background and takes from seconds to many minutes: `start` answers at once with {state: running}, then call with action `status` about once a second for {state: running, progress 0..1}, {state: done, imgid: the new photo}, {state: stopped} or {state: idle}. One photo at a time. Needs download_ai_model rawdenoise-nind first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {"type": "integer", "description": "the raw photo to clean; only needed to start"},
+        "amount": {"type": "number", "minimum": 0, "maximum": 100, "default": 100, "description": "how much of the noise to take away, in percent"},
+        "action": {"type": "string", "enum": ["start", "status", "stop"], "default": "start"}
+      },
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "matte_preview",
     "description": "A precise selection (the `matte` that segment returns, used by a mask shape {type: raster, matte}) as it lies on the picture as edited: a see-through PNG to draw over a view, red where selected.",
     "inputSchema": {

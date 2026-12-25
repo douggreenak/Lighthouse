@@ -73,7 +73,7 @@ static char *_helper_path(void)
 }
 
 // <merged folder>/<first source's name>-HDR.jpg, or -Pano.jpg, numbered when that is taken
-static char *_default_out(const int imgid, const char *suffix)
+char *dt_bridge_project_picture(const int imgid, const char *suffix, const char *ext)
 {
   char full[PATH_MAX] = { 0 };
   gboolean from_cache = FALSE;
@@ -86,8 +86,8 @@ static char *_default_out(const int imgid, const char *suffix)
   for(int n = 0; n < 1000; n++)
   {
     g_free(out);
-    out = n ? g_strdup_printf("%s/%s-%s-%d.jpg", dir, base, suffix, n + 1)
-            : g_strdup_printf("%s/%s-%s.jpg", dir, base, suffix);
+    out = n ? g_strdup_printf("%s/%s-%s-%d.%s", dir, base, suffix, n + 1, ext)
+            : g_strdup_printf("%s/%s-%s.%s", dir, base, suffix, ext);
     if(!g_file_test(out, G_FILE_TEST_EXISTS)) break;
   }
   g_free(dir);
@@ -308,6 +308,60 @@ static gboolean _ids_from_array(JsonArray *a, GArray *out)
   return out->len > 0;
 }
 
+int dt_bridge_add_project_picture(const char *path, const char *roll_name, char **err)
+{
+  JsonArray *one = json_array_new();
+  json_array_add_string_element(one, path);
+  char *ierr = NULL;
+  char *imp = dt_bridge_import_images_json(one, NULL, FALSE, &ierr);
+  json_array_unref(one);
+  int newid = 0;
+  if(imp)
+  {
+    JsonParser *p = json_parser_new();
+    if(json_parser_load_from_data(p, imp, -1, NULL))
+    {
+      JsonObject *o = json_node_get_object(json_parser_get_root(p));
+      JsonArray *imgs = o && json_object_has_member(o, "images") ? json_object_get_array_member(o, "images") : NULL;
+      JsonObject *i0 = imgs && json_array_get_length(imgs) ? json_array_get_object_element(imgs, 0) : NULL;
+      if(i0 && json_object_has_member(i0, "imgid")) newid = (int)json_object_get_int_member(i0, "imgid");
+    }
+    g_object_unref(p);
+    g_free(imp);
+  }
+  if(newid <= 0)
+  {
+    _merge_err(err, "the new picture was written to %s but could not be added to the library: %s", path,
+               ierr ? ierr : "import failed");
+    g_free(ierr);
+    return 0;
+  }
+  g_free(ierr);
+
+  dt_bridge_lh_tables();
+  sqlite3_stmt *st = NULL;
+  // the folder holding it is the project's own: it follows the project, and is named for what it holds
+  char *mdir = dt_bridge_merged_dir();
+  char *odir = g_path_get_dirname(path);
+  if(!g_strcmp0(mdir, odir) && sqlite3_prepare_v2(dt_database_get(darktable.db),
+       "INSERT INTO main.lighthouse_roll_info (film_id, name, internal)"
+       " SELECT film_id, ?2, 1 FROM main.images WHERE id = ?1"
+       " ON CONFLICT(film_id) DO UPDATE SET internal = 1,"
+       "   name = CASE WHEN lighthouse_roll_info.name IS NULL THEN excluded.name"
+       "               WHEN lighthouse_roll_info.name IN ('Merged photos', 'Denoised photos')"
+       "                    AND lighthouse_roll_info.name != excluded.name THEN 'Merged and denoised photos'"
+       "               ELSE lighthouse_roll_info.name END", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, newid);
+    sqlite3_bind_text(st, 2, roll_name, -1, SQLITE_TRANSIENT);
+    sqlite3_step(st);
+    sqlite3_finalize(st);
+  }
+  g_free(mdir);
+  g_free(odir);
+  return newid;
+}
+
 char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, void *settings_jsonobject, gboolean hide_sources,
                                   const char *out_path, char **err)
 {
@@ -328,54 +382,17 @@ char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, void
     return NULL;
   }
   JsonObject *settings = (JsonObject *)settings_jsonobject;
-  char *out = out_path && *out_path ? g_strdup(out_path) : _default_out(g_array_index(ids, int, 0), hdr ? "HDR" : "Pano");
+  char *out = out_path && *out_path ? g_strdup(out_path) : dt_bridge_project_picture(g_array_index(ids, int, 0), hdr ? "HDR" : "Pano", "jpg");
   int w = 0, h = 0;
   char *result = NULL;
   if(_run_merge(ids, hdr, settings, out, &w, &h, err))
   {
-    // bring the new file into the library
-    JsonArray *one = json_array_new();
-    json_array_add_string_element(one, out);
-    char *ierr = NULL;
-    char *imp = dt_bridge_import_images_json(one, NULL, FALSE, &ierr);
-    json_array_unref(one);
-    int newid = 0;
-    if(imp)
-    {
-      JsonParser *p = json_parser_new();
-      if(json_parser_load_from_data(p, imp, -1, NULL))
-      {
-        JsonObject *o = json_node_get_object(json_parser_get_root(p));
-        JsonArray *imgs = o && json_object_has_member(o, "images") ? json_object_get_array_member(o, "images") : NULL;
-        JsonObject *i0 = imgs && json_array_get_length(imgs) ? json_array_get_object_element(imgs, 0) : NULL;
-        if(i0 && json_object_has_member(i0, "imgid")) newid = (int)json_object_get_int_member(i0, "imgid");
-      }
-      g_object_unref(p);
-      g_free(imp);
-    }
-    if(newid <= 0)
-      _merge_err(err, "merge_images: the merged picture was written to %s but could not be added to the library: %s", out,
-                 ierr ? ierr : "import failed");
-    else
+    const int newid = dt_bridge_add_project_picture(out, "Merged photos", err);
+    if(newid > 0)
     {
       sqlite3 *db = dt_database_get(darktable.db);
       dt_bridge_lh_tables();
       sqlite3_stmt *st = NULL;
-      // the folder holding it is the project's own: it follows the project, and is named for what it holds
-      char *mdir = dt_bridge_merged_dir();
-      char *odir = g_path_get_dirname(out);
-      if(!g_strcmp0(mdir, odir) && sqlite3_prepare_v2(db,
-           "INSERT INTO main.lighthouse_roll_info (film_id, name, internal)"
-           " SELECT film_id, 'Merged photos', 1 FROM main.images WHERE id = ?1"
-           " ON CONFLICT(film_id) DO UPDATE SET internal = 1,"
-           "   name = COALESCE(lighthouse_roll_info.name, 'Merged photos')", -1, &st, NULL) == SQLITE_OK)
-      {
-        sqlite3_bind_int(st, 1, newid);
-        sqlite3_step(st);
-        sqlite3_finalize(st);
-      }
-      g_free(mdir);
-      g_free(odir);
       char *stext = _settings_text(settings);
       if(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO main.lighthouse_merges (result_id, mode, settings, hide_sources)"
                                 " VALUES (?1, ?2, ?3, ?4)", -1, &st, NULL) == SQLITE_OK)
@@ -402,7 +419,6 @@ char *dt_bridge_merge_images_json(void *imgids_jsonarray, const char *mode, void
       sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
       result = _result_json(newid, out, hdr, ids->len, w, h);
     }
-    g_free(ierr);
   }
   g_array_free(ids, TRUE);
   g_free(out);

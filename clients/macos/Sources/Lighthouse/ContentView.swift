@@ -61,6 +61,7 @@ struct ContentView: View {
                             grid
                         }
                         exportBar
+                        DenoiseBar()
                     }
                 }
             }
@@ -420,6 +421,7 @@ struct ContentView: View {
             }
         }
         Button("Make Virtual Copy") { pick(photo); Task { await library.makeVirtualCopy() } }
+        Button("AI Denoise…") { pick(photo); Task { await library.askDenoise() } }
         Button("Title, Caption and Keywords…") { pick(photo); library.askInfo() }
     }
 
@@ -456,6 +458,9 @@ struct ContentView: View {
                 Text(m)
                 if m.hasPrefix("Export"), let folder = library.lastExportFolder {
                     Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.buttonStyle(.borderless)
+                }
+                if let done = library.lastDenoised, done.message == m {
+                    Button("Open") { library.openDenoised(); library.message = nil }.buttonStyle(.borderless)
                 }
                 if let change = library.undoable, change.message == m {
                     Button("Undo") { Task { await library.putBack(change.kept) } }.buttonStyle(.borderless)
@@ -660,6 +665,7 @@ struct LibrarySheets: ViewModifier {
                 Task { if req.redo != nil { await library.remerge(req, settings: settings, hide: hide) } else { await library.startMerge(req, settings: settings, hide: hide) } }
             }, onCancel: { library.mergeRequest = nil })
         }
+        .sheet(item: $library.denoiseRequest) { DenoiseSheet(request: $0).environment(library) }
         .sheet(item: $library.infoRequest) { InfoSheet(request: $0).environment(library) }
         .sheet(isPresented: $library.showCompanion) { CompanionSheet(onClose: { library.showCompanion = false }).environment(library) }
         .sheet(item: $library.update) { rel in UpdateSheet(release: rel).environment(library) }

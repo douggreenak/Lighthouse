@@ -668,6 +668,14 @@ static JsonNode *_tool_segment(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_denoise_photo(JsonObject *args)
+{
+  char *err = NULL;
+  const double amount = args && json_object_has_member(args, "amount") ? json_object_get_double_member(args, "amount") : 100.0;
+  char *json = dt_bridge_denoise_json(_arg_int(args, "imgid", 0), amount / 100.0, _arg_string(args, "action"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_matte_preview(JsonObject *args)
 {
   uint8_t *png = NULL;
@@ -1169,6 +1177,7 @@ static const mcp_handler_t _handlers[] = {
   { "list_ai_models",   _tool_list_ai_models },
   { "download_ai_model", _tool_download_ai_model },
   { "segment",          _tool_segment },
+  { "denoise_photo",    _tool_denoise_photo },
   { "set_location",     _tool_set_location },
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },

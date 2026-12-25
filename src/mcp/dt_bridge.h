@@ -187,6 +187,12 @@ char *dt_bridge_change_tag_json(const char *name, const char *to, char **err);
 /** Stack photos under the first one, take stacks apart, or stack those taken within `burst_seconds` of each other. */
 char *dt_bridge_stack_images_json(void *ids_jsonarray, gboolean remove, double burst_seconds, char **err);
 char *dt_bridge_merged_dir(void);
+/** A free file name there for a picture made from `imgid`, and adding the finished file to the library (its new id, or 0). */
+char *dt_bridge_project_picture(int imgid, const char *suffix, const char *ext);
+int dt_bridge_add_project_picture(const char *path, const char *roll_name, char **err);
+/** Clean a raw photo of noise with a local model, in the background: action "start", "status" or "stop". */
+char *dt_bridge_denoise_json(int imgid, double strength, const char *action, char **err);
+void dt_bridge_denoise_shutdown(void);
 
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);

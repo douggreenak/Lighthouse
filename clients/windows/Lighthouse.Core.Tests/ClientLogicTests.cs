@@ -298,6 +298,29 @@ public class PresetTests
 public class ExportTests
 {
     [Fact]
+    public void DenoiseSaysHowFarItIsAndWhatCameOfIt()
+    {
+        Assert.True(DenoiseRun.IsRaw(@"C:\x\a.CR3"));
+        Assert.False(DenoiseRun.IsRaw(@"C:\x\a.jpg"));
+        var r = new DenoiseRun(1) { Fraction = 0.345 };
+        Assert.Equal("Denoising, 34%", r.Progress().Text);
+        r.Finished(7);
+        Assert.True(r.Over);
+        Assert.Equal("The denoised photo is ready", r.Summary());
+        r = new DenoiseRun(4);
+        r.Finished(7);
+        r.Fraction = 0.5;
+        Assert.Equal(("Denoising 2 of 4", 0.375), r.Progress());
+        r.WentWrong("not a raw photo");
+        r.Cancelled = true;
+        Assert.Equal("Denoise stopped after 1 of 4 photos", r.Summary());
+        r = new DenoiseRun(2);
+        r.Finished(7);
+        r.WentWrong("not a raw photo");
+        Assert.Equal("Denoised 1 of 2 photos. The first problem: not a raw photo", r.Summary());
+    }
+
+    [Fact]
     public void AnExportGoesOnPastABadPhotoAndGivesUpWhenNothingWorks()
     {
         var r = new ExportRun(5, @"C:\out\Wedding prints");

@@ -19,6 +19,7 @@ from .region_view import RegionView, covers, part_in_view, picture_rect  # noqa:
 from .history_view import HistoryButton  # noqa: E402
 from .app_text import info_lines, shot_line, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
+from .denoise_run import is_raw  # noqa: E402
 from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
 from .crop_overlay import CropOverlay  # noqa: E402
 gi.require_version("Graphene", "1.0")
@@ -523,6 +524,10 @@ class EditorPage(Gtk.Box):
                                        css_classes=["heading", "dim-label"]))
             if group.title == "White balance":
                 inner.append(self._wb_presets())
+            if group.title == "Noise reduction" and is_raw(self.photo.path):
+                ai = Gtk.Button(label="AI Denoise…", halign=Gtk.Align.START, action_name="win.ai-denoise",
+                                tooltip_text="Make a clean copy of a grainy photo. Best for photos taken in low light")
+                inner.append(ai)
             for s in group.sliders:
                 row = self._slider_row(s)          # a partner's is made and not shown: it is set like any other
                 if s.key not in HIDDEN:
