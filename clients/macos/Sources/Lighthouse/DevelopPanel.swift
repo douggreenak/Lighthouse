@@ -584,7 +584,7 @@ struct LocalCard: View {
         Picker("Limit the mask to", selection: Binding(
             get: { a.limit?.type },
             set: { kind in model.editLocal(k) { $0.limit = kind.map { LocalAdjustment.RangeSpec($0) } } })) {
-            Text("Nothing").tag(LocalAdjustment.Kind?.none)
+            Text("Everything").tag(LocalAdjustment.Kind?.none)
             Text("A luminance range").tag(LocalAdjustment.Kind?.some(.luminance))
             Text("A color range").tag(LocalAdjustment.Kind?.some(.color))
         }.font(.callout)

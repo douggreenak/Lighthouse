@@ -34,11 +34,31 @@ colors near the chosen **Hue**. **Range softness** blends the edge of the select
 On a gradient, radial, brush or selection, **Limit the mask to** keeps the adjustment to a range inside that shape, for
 example only the bright clouds under a sky gradient. Tick **Leave that range out instead** to do the opposite.
 
+## Combining masks
+
+A mask can be made of several shapes. Under the mask's own numbers, open **Combine with another mask** and choose:
+
+- **Add to the mask:** the adjustment also reaches the new shape. *Two windows with one mask: a radial on the first, add a radial for the second.*
+- **Take out of the mask:** the adjustment stays off the new shape. *Darken a sky with a linear gradient, then take out the subject, so the person in front of it keeps their brightness.*
+- **Keep only the overlap:** the adjustment stays where both are. *Find the sky, then keep only the overlap with a linear gradient: the sky gets darker toward the top and the trees are left alone.*
+
+Then pick the shape: a linear gradient, a radial, the brush, the subject or the sky. The brush is there for adding; to take
+something out by hand, use **Erase with brush**.
+
+Each added shape gets a row, such as **Plus radial**, **Without subject** or **Only inside linear gradient**. Press the row to
+show the shape on the photo and move it, and press it again to go back to the first one. The bin beside it removes that shape
+only. A mask can have four shapes besides its first. They work from top to bottom, so a shape added after another was
+taken out is adjusted in full.
+
+The button with two sheets at the top of a mask **duplicates** it with its shapes and sliders.
+
 ## Erasing part of a mask
 
-On a linear gradient, radial or outlined subject mask, choose **Erase with brush** and paint over what the mask should
-not reach. Red shows what is taken out; **Bring everything back** undoes all of it. A painted mask erases with Alt
-(Option on a Mac). A precise AI selection cannot be erased from; limit it to a range or invert it instead.
+Choose **Erase with brush** and paint over what the mask should not reach. It works on gradients, radials, combined masks and
+what *Find for me* outlined. Red shows what is taken out; **Bring everything back** undoes all of it. A painted mask erases
+with `Alt` (`Option` on a Mac), and you can go back and forth between painting and erasing as often as you like.
+
+## Picking a range from the photo
 
 For a luminance or color range, **Pick from the photo** and then click a spot: the range is set around its brightness
 or its color.
