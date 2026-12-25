@@ -2414,6 +2414,8 @@ static void _dev_merge_history(dt_develop_t *dev,
 static void _dev_write_history(dt_develop_t *dev,
                                const dt_imgid_t imgid)
 {
+  // all or nothing: a process ended in between would leave half of the edits
+  dt_database_start_transaction(darktable.db);
   _cleanup_history(imgid);
   // write history entries
   GList *history = dev->history;
@@ -2423,6 +2425,7 @@ static void _dev_write_history(dt_develop_t *dev,
     _dev_write_history_item(imgid, hist, i);
     history = g_list_next(history);
   }
+  dt_database_release_transaction(darktable.db);
 }
 
 // helper function for debug strings

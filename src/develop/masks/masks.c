@@ -2582,6 +2582,8 @@ void dt_masks_read_masks_history(dt_develop_t *dev, const dt_imgid_t imgid)
   int num_prev = -1;
 
   sqlite3_stmt *stmt;
+  // the steps after history_end are read too: the history is written back whole
+  // (dt_dev_read_history_ext()), which would lose their masks
   // clang-format off
   if(dev->snapshot_id == -1)
   {
@@ -2590,11 +2592,9 @@ void dt_masks_read_masks_history(dt_develop_t *dev, const dt_imgid_t imgid)
       "SELECT imgid, formid, form, name, version, points, points_count, source, num"
       " FROM main.masks_history"
       " WHERE imgid = ?1"
-      "   AND num < ?2"
       " ORDER BY num",
       -1, &stmt, NULL);
     DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
-    DT_DEBUG_SQLITE3_BIND_INT(stmt, 2, dev->history_end);
   }
   else
   {
