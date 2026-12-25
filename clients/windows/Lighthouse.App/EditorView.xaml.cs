@@ -926,7 +926,7 @@ public sealed partial class EditorView : UserControl
     private TextBlock? _spotCount;
     private (int Index, bool Source, Spot Start, double X, double Y)? _spotGrab;
     private Slider? _spotSize;
-    private Button? _spotRemove;
+    private Button? _spotRemove, _spotClear;
     private readonly Dictionary<string, RadioButton> _spotAlgos = [];
     private bool _spotSync;             // the panel is being set to show the selected spot
 
@@ -989,7 +989,7 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(_spotRemove, "Remove the orange spot (Delete)");
         _spotRemove.Click += (_, _) => RemoveSpot();
         inner.Children.Add(_spotRemove);
-        var clear = new Button { Content = "Remove all spots", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var clear = _spotClear = new Button { Content = "Remove all spots", HorizontalAlignment = HorizontalAlignment.Stretch };
         clear.Click += (_, _) => { _session.Spots.Spots.Clear(); DrawMask(); _session.LocalsChanged(); };
         inner.Children.Add(clear);
         AddTool("Heal", inner);
@@ -1006,6 +1006,7 @@ public sealed partial class EditorView : UserControl
     private void ShowSpot()
     {
         if (_spotRemove is not null) _spotRemove.IsEnabled = _session.Spots.Current is not null;
+        if (_spotClear is not null) _spotClear.IsEnabled = _session.Spots.Spots.Count > 0;
         if (_session.Spots.Current is not { } s) return;
         _spotSync = true;
         if (_spotSize is not null) _spotSize.Value = s.Radius * 100;
