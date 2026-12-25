@@ -333,3 +333,31 @@ HINTS = {
 def hint(s):
     about = HINTS.get(s.key) or s.label
     return "%s. Double-click the name to reset it to %s." % (about, s.show(s.neutral))
+
+
+# The colors along the track of a slider that is about color, left to right. The hues were read off the engine: a gray
+# picture, and a patch of each mixer color, rendered with the slider at that place.
+_GRADING_HUES = ("#e9004e", "#d24800", "#b76800", "#8c8300", "#049a00", "#00a968", "#00abac", "#00a9d3", "#009fe7", "#5877f5",
+                 "#d200d6", "#e8009b", "#e9004e")
+_WHEEL = ("#d85a5a", "#d8d85a", "#5ad85a", "#5ad8d8", "#5a5ad8", "#d85ad8", "#d85a5a")
+_MIXER = {          # the color itself, between what its Hue slider turns it into at either end
+    "red": ("#be31a8", "#cc3333", "#936a00"), "orange": ("#d8737e", "#cc7f33", "#ad8f00"),
+    "yellow": ("#ffb548", "#cccc33", "#6edd92"), "green": ("#bcba00", "#33cc33", "#00d6af"),
+    "cyan": ("#7bc891", "#33cccc", "#75c1f2"), "blue": ("#006bc2", "#3359cc", "#7a43c0"),
+    "lavender": ("#006eaf", "#7f33cc", "#c5008b"), "magenta": ("#7c67d1", "#cc33a5", "#ce4608")}
+TRACKS = {
+    "channelmixerrgb.rel_temperature": ("#3f85cd", "#a0a0a0", "#dc9a30"),
+    "channelmixerrgb.rel_tint": ("#4f9a4f", "#a0a0a0", "#b05ac0"),
+    "local.hue": _WHEEL,          # which colors a mask is for
+    "splittoning.shadow_hue": _WHEEL, "splittoning.highlight_hue": _WHEEL,
+}
+TRACKS.update(("colorbalancergb.%s_H" % part, _GRADING_HUES) for part in ("global", "shadows", "midtones", "highlights"))
+for _name, _hues in _MIXER.items():
+    TRACKS["colorequal.hue_" + _name] = _hues
+    TRACKS["colorequal.sat_" + _name] = ("#808080", _hues[1])
+    TRACKS["colorequal.bright_" + _name] = ("#202020", _hues[1], "#f0f0f0")
+
+
+def track_class(key):
+    """The style class of a slider with colors on its track."""
+    return "track-" + key.replace(".", "-") if key in TRACKS else None

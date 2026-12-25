@@ -33,10 +33,9 @@ panel._grab = 0
 n = len(calls)
 assert panel._key(None, Gdk.KEY_Up, 0, 0) and panel.nodes[0][1] > 0 and len(calls) == n + 1
 panel.set_curve([[0, 0], [0.5, 0.7], [1, 1]], "cubic")
-assert panel.type_dd.get_selected() == 1
-m = len(calls)
-panel.type_dd.set_selected(2)
-assert panel.kind == "catmull" and len(calls) == m + 1
+panel._begin(None, w * 0.25, h * 0.6)
+assert panel.kind == "cubic", "a curve of another kind, from an older edit, keeps it"
+panel._grab = None
 
 # channels: each keeps its own curve, switching them does not count as an edit
 panel.set_curve([[0, 0], [0.5, 0.7], [1, 1]], "monotone")

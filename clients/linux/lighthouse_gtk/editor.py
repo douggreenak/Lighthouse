@@ -25,7 +25,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Graphene  # noqa: E402
 
 from .develop import (WB_PRESETS, COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
-                      stack_for, values_from_history)
+                      stack_for, track_class, values_from_history)
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
@@ -589,6 +589,8 @@ class EditorPage(Gtk.Box):
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj,
                           draw_value=False, hexpand=True, css_classes=["slim"],
                           has_origin=(s.neutral == s.lo))   # a centered slider fills from nowhere
+        if track_class(s.key):
+            scale.add_css_class(track_class(s.key))
         if s.key != "ashift.rotation":       # GTK pulls a drag onto a mark, and Angle must go anywhere
             scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
         scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])

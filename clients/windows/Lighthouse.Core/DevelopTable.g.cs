@@ -240,4 +240,42 @@ public static partial class DevelopTable
         ["colorbalancergb.vibrance"] = "Saturation that favours dull colors and leaves strong ones alone, so skin stays natural",
         ["colorbalancergb.saturation_global"] = "How colorful everything is: -100 is black and white, +100 is double",
     };
+
+    // the colors along the track of a slider that is about color, left to right
+    public static readonly Dictionary<string, string[]> Tracks = new()
+    {
+        ["channelmixerrgb.rel_temperature"] = ["#3f85cd", "#a0a0a0", "#dc9a30"],
+        ["channelmixerrgb.rel_tint"] = ["#4f9a4f", "#a0a0a0", "#b05ac0"],
+        ["local.hue"] = ["#d85a5a", "#d8d85a", "#5ad85a", "#5ad8d8", "#5a5ad8", "#d85ad8", "#d85a5a"],
+        ["splittoning.shadow_hue"] = ["#d85a5a", "#d8d85a", "#5ad85a", "#5ad8d8", "#5a5ad8", "#d85ad8", "#d85a5a"],
+        ["splittoning.highlight_hue"] = ["#d85a5a", "#d8d85a", "#5ad85a", "#5ad8d8", "#5a5ad8", "#d85ad8", "#d85a5a"],
+        ["colorbalancergb.global_H"] = ["#e9004e", "#d24800", "#b76800", "#8c8300", "#049a00", "#00a968", "#00abac", "#00a9d3", "#009fe7", "#5877f5", "#d200d6", "#e8009b", "#e9004e"],
+        ["colorbalancergb.shadows_H"] = ["#e9004e", "#d24800", "#b76800", "#8c8300", "#049a00", "#00a968", "#00abac", "#00a9d3", "#009fe7", "#5877f5", "#d200d6", "#e8009b", "#e9004e"],
+        ["colorbalancergb.midtones_H"] = ["#e9004e", "#d24800", "#b76800", "#8c8300", "#049a00", "#00a968", "#00abac", "#00a9d3", "#009fe7", "#5877f5", "#d200d6", "#e8009b", "#e9004e"],
+        ["colorbalancergb.highlights_H"] = ["#e9004e", "#d24800", "#b76800", "#8c8300", "#049a00", "#00a968", "#00abac", "#00a9d3", "#009fe7", "#5877f5", "#d200d6", "#e8009b", "#e9004e"],
+        ["colorequal.hue_red"] = ["#be31a8", "#cc3333", "#936a00"],
+        ["colorequal.sat_red"] = ["#808080", "#cc3333"],
+        ["colorequal.bright_red"] = ["#202020", "#cc3333", "#f0f0f0"],
+        ["colorequal.hue_orange"] = ["#d8737e", "#cc7f33", "#ad8f00"],
+        ["colorequal.sat_orange"] = ["#808080", "#cc7f33"],
+        ["colorequal.bright_orange"] = ["#202020", "#cc7f33", "#f0f0f0"],
+        ["colorequal.hue_yellow"] = ["#ffb548", "#cccc33", "#6edd92"],
+        ["colorequal.sat_yellow"] = ["#808080", "#cccc33"],
+        ["colorequal.bright_yellow"] = ["#202020", "#cccc33", "#f0f0f0"],
+        ["colorequal.hue_green"] = ["#bcba00", "#33cc33", "#00d6af"],
+        ["colorequal.sat_green"] = ["#808080", "#33cc33"],
+        ["colorequal.bright_green"] = ["#202020", "#33cc33", "#f0f0f0"],
+        ["colorequal.hue_cyan"] = ["#7bc891", "#33cccc", "#75c1f2"],
+        ["colorequal.sat_cyan"] = ["#808080", "#33cccc"],
+        ["colorequal.bright_cyan"] = ["#202020", "#33cccc", "#f0f0f0"],
+        ["colorequal.hue_blue"] = ["#006bc2", "#3359cc", "#7a43c0"],
+        ["colorequal.sat_blue"] = ["#808080", "#3359cc"],
+        ["colorequal.bright_blue"] = ["#202020", "#3359cc", "#f0f0f0"],
+        ["colorequal.hue_lavender"] = ["#006eaf", "#7f33cc", "#c5008b"],
+        ["colorequal.sat_lavender"] = ["#808080", "#7f33cc"],
+        ["colorequal.bright_lavender"] = ["#202020", "#7f33cc", "#f0f0f0"],
+        ["colorequal.hue_magenta"] = ["#7c67d1", "#cc33a5", "#ce4608"],
+        ["colorequal.sat_magenta"] = ["#808080", "#cc33a5"],
+        ["colorequal.bright_magenta"] = ["#202020", "#cc33a5", "#f0f0f0"],
+    };
 }

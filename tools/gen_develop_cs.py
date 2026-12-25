@@ -82,6 +82,11 @@ def generate():
             "    public static readonly Dictionary<string, string> Hints = new()", "    {"]
     for k, v in d.HINTS.items():
         out.append("        [%s] = %s," % (string(k), string(v)))
+    out += ["    };", "",
+            "    // the colors along the track of a slider that is about color, left to right",
+            "    public static readonly Dictionary<string, string[]> Tracks = new()", "    {"]
+    for k, colors in d.TRACKS.items():
+        out.append("        [%s] = [%s]," % (string(k), ", ".join(string(c) for c in colors)))
     out += ["    };", "}", ""]
     return "\n".join(out)
 

@@ -10,10 +10,6 @@ public sealed class ToneCurve
 {
     public const int MinNodes = 2, MaxNodes = 20;
     public const double Gap = 0.01;       // the closest two nodes may sit, so x keeps rising
-    public static readonly (string Key, string Label)[] Kinds =
-    {
-        ("monotone", "Smooth (monotone)"), ("cubic", "Cubic spline"), ("catmull", "Catmull-Rom"),
-    };
 
     public List<(double X, double Y)> Nodes { get; private set; } = [(0, 0), (1, 1)];
     public string Kind { get; set; } = "monotone";

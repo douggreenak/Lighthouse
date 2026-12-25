@@ -527,6 +527,10 @@
     var minus = el('div', 'step', '−'), plus = el('div', 'step', '+');
     var track = el('div', 'track');
     var rail = el('div', 'rail'), fill = el('div', 'fill'), mid = el('div', 'mid'), knob = el('div', 'knob');
+    if (s.track) {          // a slider about color shows the colors; the fill would hide them
+      rail.style.background = 'linear-gradient(to right, ' + s.track.join(', ') + ')';
+      fill.style.display = 'none';
+    }
     track.appendChild(rail); track.appendChild(fill); track.appendChild(mid); track.appendChild(knob);
     ctl.appendChild(minus); ctl.appendChild(track); ctl.appendChild(plus);
     row.appendChild(head); row.appendChild(ctl);

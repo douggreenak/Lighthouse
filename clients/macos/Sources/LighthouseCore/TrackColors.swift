@@ -1,0 +1,40 @@
+// made by tools/gen_tracks_swift.py from clients/linux/lighthouse_gtk/develop.py: do not edit
+
+extension Develop {
+    /// The colors along the track of a slider that is about color, left to right, as 0xRRGGBB.
+    public static let tracks: [String: [UInt32]] = [
+        "channelmixerrgb.rel_temperature": [0x3f85cd, 0xa0a0a0, 0xdc9a30],
+        "channelmixerrgb.rel_tint": [0x4f9a4f, 0xa0a0a0, 0xb05ac0],
+        "local.hue": [0xd85a5a, 0xd8d85a, 0x5ad85a, 0x5ad8d8, 0x5a5ad8, 0xd85ad8, 0xd85a5a],
+        "splittoning.shadow_hue": [0xd85a5a, 0xd8d85a, 0x5ad85a, 0x5ad8d8, 0x5a5ad8, 0xd85ad8, 0xd85a5a],
+        "splittoning.highlight_hue": [0xd85a5a, 0xd8d85a, 0x5ad85a, 0x5ad8d8, 0x5a5ad8, 0xd85ad8, 0xd85a5a],
+        "colorbalancergb.global_H": [0xe9004e, 0xd24800, 0xb76800, 0x8c8300, 0x049a00, 0x00a968, 0x00abac, 0x00a9d3, 0x009fe7, 0x5877f5, 0xd200d6, 0xe8009b, 0xe9004e],
+        "colorbalancergb.shadows_H": [0xe9004e, 0xd24800, 0xb76800, 0x8c8300, 0x049a00, 0x00a968, 0x00abac, 0x00a9d3, 0x009fe7, 0x5877f5, 0xd200d6, 0xe8009b, 0xe9004e],
+        "colorbalancergb.midtones_H": [0xe9004e, 0xd24800, 0xb76800, 0x8c8300, 0x049a00, 0x00a968, 0x00abac, 0x00a9d3, 0x009fe7, 0x5877f5, 0xd200d6, 0xe8009b, 0xe9004e],
+        "colorbalancergb.highlights_H": [0xe9004e, 0xd24800, 0xb76800, 0x8c8300, 0x049a00, 0x00a968, 0x00abac, 0x00a9d3, 0x009fe7, 0x5877f5, 0xd200d6, 0xe8009b, 0xe9004e],
+        "colorequal.hue_red": [0xbe31a8, 0xcc3333, 0x936a00],
+        "colorequal.sat_red": [0x808080, 0xcc3333],
+        "colorequal.bright_red": [0x202020, 0xcc3333, 0xf0f0f0],
+        "colorequal.hue_orange": [0xd8737e, 0xcc7f33, 0xad8f00],
+        "colorequal.sat_orange": [0x808080, 0xcc7f33],
+        "colorequal.bright_orange": [0x202020, 0xcc7f33, 0xf0f0f0],
+        "colorequal.hue_yellow": [0xffb548, 0xcccc33, 0x6edd92],
+        "colorequal.sat_yellow": [0x808080, 0xcccc33],
+        "colorequal.bright_yellow": [0x202020, 0xcccc33, 0xf0f0f0],
+        "colorequal.hue_green": [0xbcba00, 0x33cc33, 0x00d6af],
+        "colorequal.sat_green": [0x808080, 0x33cc33],
+        "colorequal.bright_green": [0x202020, 0x33cc33, 0xf0f0f0],
+        "colorequal.hue_cyan": [0x7bc891, 0x33cccc, 0x75c1f2],
+        "colorequal.sat_cyan": [0x808080, 0x33cccc],
+        "colorequal.bright_cyan": [0x202020, 0x33cccc, 0xf0f0f0],
+        "colorequal.hue_blue": [0x006bc2, 0x3359cc, 0x7a43c0],
+        "colorequal.sat_blue": [0x808080, 0x3359cc],
+        "colorequal.bright_blue": [0x202020, 0x3359cc, 0xf0f0f0],
+        "colorequal.hue_lavender": [0x006eaf, 0x7f33cc, 0xc5008b],
+        "colorequal.sat_lavender": [0x808080, 0x7f33cc],
+        "colorequal.bright_lavender": [0x202020, 0x7f33cc, 0xf0f0f0],
+        "colorequal.hue_magenta": [0x7c67d1, 0xcc33a5, 0xce4608],
+        "colorequal.sat_magenta": [0x808080, 0xcc33a5],
+        "colorequal.bright_magenta": [0x202020, 0xcc33a5, 0xf0f0f0],
+    ]
+}

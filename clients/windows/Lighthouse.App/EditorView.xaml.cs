@@ -85,9 +85,6 @@ public sealed partial class EditorView : UserControl
         };
         _session.ExtrasRestored += () =>
         {
-            _applying = true;
-            if (_curveKind is not null) _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
-            _applying = false;
             RebuildLocals();
             DrawCurve();
         };
@@ -511,7 +508,6 @@ public sealed partial class EditorView : UserControl
     // -- tone curve ------------------------------------------------------
     private Canvas? _curveCanvas;
     private int? _curveGrab;
-    private ComboBox? _curveKind;
     private ComboBox _curveChannel = null!;
     private const double CurveSize = 264;
 
@@ -573,16 +569,6 @@ public sealed partial class EditorView : UserControl
             e.Handled = true;
             CurveEdited();
         };
-        _curveKind = new ComboBox();
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_curveKind, "Curve shape");
-        foreach (var k in ToneCurve.Kinds) _curveKind.Items.Add(k.Label);
-        _curveKind.SelectedIndex = 0;
-        _curveKind.SelectionChanged += (_, _) =>
-        {
-            if (_applying || _curveKind.SelectedIndex < 0) return;
-            _session.Curve.Kind = ToneCurve.Kinds[_curveKind.SelectedIndex].Key;
-            if (!_session.Curve.IsIdentity) _session.CurveChanged();
-        };
         _curveChannel = new ComboBox();
         foreach (var n in new[] { "RGB", "Red", "Green", "Blue" }) _curveChannel.Items.Add(n);
         _curveChannel.SelectedIndex = 0;
@@ -592,19 +578,15 @@ public sealed partial class EditorView : UserControl
             if (_curveChannel.SelectedIndex < 0) return;
             _session.Channel = _curveChannel.SelectedIndex;
             _curveGrab = null;
-            _applying = true;
-            _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
-            _applying = false;
             DrawCurve();
         };
         var reset = new Button { Content = "Reset curve" };
         reset.Click += (_, _) => { _session.Curve.Reset(); _curveGrab = null; CurveEdited(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(_curveChannel);
-        row.Children.Add(_curveKind);
         inner.Children.Add(_curveCanvas);
+        row.Children.Add(reset);
         inner.Children.Add(row);
-        inner.Children.Add(reset);          // beside the two lists it is wider than the panel
         AddTool("Tone curve", inner);
         DrawCurve();
     }
@@ -976,7 +958,7 @@ public sealed partial class EditorView : UserControl
     }
 
     private UIElement LocalRow(string label, double lo, double hi, double step, double value, Action<double> set,
-                               int decimals = 0, string unit = "")
+                               int decimals = 0, string unit = "", string? key = null)
     {
         var shown = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right,
                                     Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
@@ -986,6 +968,7 @@ public sealed partial class EditorView : UserControl
         head.Children.Add(new TextBlock { Text = label });
         head.Children.Add(shown);
         var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
+        ShowColors(slider, key);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
         var row = new StackPanel { Spacing = 2 };
@@ -1068,7 +1051,7 @@ public sealed partial class EditorView : UserControl
         if (a.Brush || a.Range is not null) Heading("Adjust");
         foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
             card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
-                                       v => a.Set(p.Key, v), p.Decimals, p.Unit));
+                                       v => a.Set(p.Key, v), p.Decimals, p.Unit, p.Key));
         Heading("Mask");
         if (!a.Brush && !a.Path && !a.Raster && a.Range is null)
         {
@@ -1115,7 +1098,7 @@ public sealed partial class EditorView : UserControl
         card.Children.Add(pick);
         if (now.Type == "color")
         {
-            card.Children.Add(LocalRow("Hue (0 red, 120 green, 240 blue)", 0, 360, 1, now.Hue, v => set(get() with { Hue = v }), 0, "\u00b0"));
+            card.Children.Add(LocalRow("Hue", 0, 360, 1, now.Hue, v => set(get() with { Hue = v }), 0, "\u00b0", "local.hue"));
             card.Children.Add(LocalRow("Hue width", 5, 180, 1, now.Width, v => set(get() with { Width = v }), 0, "\u00b0"));
         }
         else
@@ -1176,6 +1159,7 @@ public sealed partial class EditorView : UserControl
             IsThumbToolTipEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
+        ShowColors(slider, p.Key);
         reset.Click += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
         ToolTipService.SetToolTip(slider, p.Hint);
         var held = false;
@@ -1203,6 +1187,24 @@ public sealed partial class EditorView : UserControl
         row.Children.Add(head);
         row.Children.Add(slider);
         return row;
+    }
+
+    /// <summary>A slider about color shows the colors on its track; the fill would hide them.</summary>
+    private static void ShowColors(Slider slider, string? key)
+    {
+        if (key is null || !DevelopTable.Tracks.TryGetValue(key, out var colors)) return;
+        var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0) };
+        for (var i = 0; i < colors.Length; i++)
+        {
+            var c = Convert.ToUInt32(colors[i][1..], 16);
+            brush.GradientStops.Add(new GradientStop { Offset = (double)i / (colors.Length - 1), Color = Windows.UI.Color.FromArgb(255, (byte)(c >> 16), (byte)(c >> 8), (byte)c) });
+        }
+        var none = new SolidColorBrush(Colors.Transparent);
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            slider.Resources["SliderTrackFill" + state] = brush;
+            slider.Resources["SliderTrackValueFill" + state] = none;
+        }
     }
 
     private void OnLiveMoved(IReadOnlyList<string> keys)
@@ -1235,10 +1237,6 @@ public sealed partial class EditorView : UserControl
         }
         _applying = false;
         RebuildLocals();
-        _applying = true;
-        if (_curveKind is not null)
-            _curveKind.SelectedIndex = Math.Max(0, Array.FindIndex(ToneCurve.Kinds, k => k.Key == _session.Curve.Kind));
-        _applying = false;
         DrawCurve();
         UpdateDots();
     }

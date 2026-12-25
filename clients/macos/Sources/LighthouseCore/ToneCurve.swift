@@ -5,8 +5,6 @@ import Foundation
 public struct ToneCurve: Equatable {
     public static let minNodes = 2, maxNodes = 20
     public static let gap = 0.01          // the closest two nodes may sit, so x keeps rising
-    public static let kinds: [(key: String, label: String)] = [("monotone", "Smooth (monotone)"), ("cubic", "Cubic spline"),
-                                                                ("catmull", "Catmull-Rom")]
 
     public var nodes: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1)]
     public var kind = "monotone"

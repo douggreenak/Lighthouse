@@ -47,11 +47,8 @@ class CurvePanel(Gtk.Box):
         self.channel_dd.connect("notify::selected", self._channel_changed)
         self.insert_child_after(self.channel_dd, None)
         row = Gtk.Box(spacing=8)
-        self.type_dd = Gtk.DropDown.new_from_strings([label for _k, label in curve.TYPES])
-        self.type_dd.connect("notify::selected", self._type_changed)
         reset = Gtk.Button(label="Reset curve", css_classes=["flat"])
         reset.connect("clicked", lambda _b: self.set_curve(curve.IDENTITY, "monotone", notify=True))
-        row.append(self.type_dd)
         row.append(reset)
         self.append(row)
 
@@ -75,8 +72,6 @@ class CurvePanel(Gtk.Box):
         nodes, kind = self.store[channel]
         self.nodes = [list(p) for p in nodes]
         self.kind = kind
-        keys = [k for k, _l in curve.TYPES]
-        self.type_dd.set_selected(keys.index(kind) if kind in keys else 0)
         self.area.queue_draw()
 
     def set_linked(self, nodes, kind):
@@ -93,17 +88,8 @@ class CurvePanel(Gtk.Box):
     def set_curve(self, nodes, kind, notify=False):
         self.nodes = [list(p) for p in nodes]
         self.kind = kind
-        keys = [k for k, _l in curve.TYPES]
-        self.type_dd.set_selected(keys.index(kind) if kind in keys else 0)
         self.area.queue_draw()
         if notify:
-            self.changed()
-
-    def _type_changed(self, dd, _p):
-        if self._quiet:
-            return
-        self.kind = curve.TYPES[dd.get_selected()][0]
-        if not curve.is_identity(self.nodes):
             self.changed()
 
     # -- geometry: the plot fills the area, y up ------------------------

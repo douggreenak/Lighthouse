@@ -5,7 +5,6 @@ A curve is a list of [x, y] points in 0..1, x strictly rising, 2 to 20 of them. 
 MIN_NODES, MAX_NODES = 2, 20
 GAP = 0.01            # the closest two nodes may sit, so x keeps rising
 IDENTITY = [[0.0, 0.0], [1.0, 1.0]]
-TYPES = (("monotone", "Smooth (monotone)"), ("cubic", "Cubic spline"), ("catmull", "Catmull-Rom"))
 
 
 def is_identity(nodes):

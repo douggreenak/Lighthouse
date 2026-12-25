@@ -87,7 +87,8 @@ def swift_dict(name, src):
 
 def main():
     problems = []
-    for tool, what in (("gen_develop_cs.py", "the C# table"), ("gen_remote_sliders.py", "the web remote's table")):
+    for tool, what in (("gen_develop_cs.py", "the C# table"), ("gen_remote_sliders.py", "the web remote's table"),
+                       ("gen_tracks_swift.py", "the Swift track colors")):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", tool), "--check"], capture_output=True, text=True)
         if r.returncode:
             problems.append("%s is out of date: run tools/%s (%s)" % (what, tool, (r.stdout + r.stderr).strip()[:200]))

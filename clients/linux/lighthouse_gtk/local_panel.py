@@ -8,6 +8,7 @@ from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
+from .develop import track_class  # noqa: E402
 
 
 PART_NAMES = {"gradient": "Linear gradient", "ellipse": "Radial", "brush": "Brush", "path": "Outline", "raster": "Selection",
@@ -15,7 +16,7 @@ PART_NAMES = {"gradient": "Linear gradient", "ellipse": "Radial", "brush": "Brus
 PART_SIGNS = {"add": "Plus", "subtract": "Without", "intersect": "Only inside"}
 
 
-def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=None):
+def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=None, key=None):
     """A labelled slider; `on_change(value)` is called when the user moves it."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     head = Gtk.Box()
@@ -25,6 +26,8 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=Non
     adj = Gtk.Adjustment(value=value, lower=lo, upper=hi, step_increment=step, page_increment=step * 10)
     scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj, draw_value=False, hexpand=True,
                       has_origin=lo >= 0 and neutral in (None, lo))     # a centered slider fills from nowhere, as in the main panel
+    if track_class(key):
+        scale.add_css_class(track_class(key))
     if not scale.get_has_origin():
         scale.add_mark(neutral or 0, Gtk.PositionType.BOTTOM, None)
     scale.update_property([Gtk.AccessibleProperty.LABEL], [label])
@@ -376,7 +379,7 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Darkest", 0, 100, 1, shape["range"][0] * 100, put("range", 0.01, 0), 0, "%"))
             inner.append(_row("Brightest", 0, 100, 1, shape["range"][1] * 100, put("range", 0.01, 1), 0, "%"))
         else:
-            inner.append(_row("Hue (0 red, 120 green, 240 blue)", 0, 360, 1, shape["hue"], put("hue"), 0, "°"))
+            inner.append(_row("Hue", 0, 360, 1, shape["hue"], put("hue"), 0, "°", key="local.hue"))
             inner.append(_row("Hue width", 5, 180, 1, shape["width"], put("width"), 0, "°"))
         inner.append(_row("Range softness", 0, 50, 1, shape.get("feather", 0.1) * 100, put("feather", 0.01), 0, "%"))
 
@@ -483,7 +486,7 @@ class LocalPanel(Gtk.Box):
                 a.set(key, v)
                 self.changed()
             inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
-                              s.unit, neutral=s.neutral))
+                              s.unit, neutral=s.neutral, key=s.key))
         inner.append(Gtk.Label(label="Mask", xalign=0, css_classes=["heading", "dim-label"]))
         if a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))

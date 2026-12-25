@@ -27,7 +27,7 @@ from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
 from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
-from .develop import SECTIONS, neutral_values, stack_for  # noqa: E402
+from .develop import SECTIONS, TRACKS, neutral_values, stack_for, track_class  # noqa: E402
 from .lightroom import parse_preset, to_values  # noqa: E402
 from . import more  # noqa: E402
 from . import prefs, projects, updater  # noqa: E402
@@ -65,7 +65,10 @@ CSS = """
 .survey-current { outline: 3px solid @accent_bg_color; outline-offset: -3px; }
 .local-selected { outline: 2px solid @accent_bg_color; border-radius: 8px; }
 .label-dot { min-width: 9px; min-height: 9px; border-radius: 5px; }
-""" + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items())
+""" + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items()) + "".join(
+    # a slider about color shows the colors; the fill would hide them
+    "scale.%s > trough { background: linear-gradient(to right, %s); min-height: 5px; }\nscale.%s > trough > highlight { background: none; }\n"
+    % (track_class(key), ", ".join(colors), track_class(key)) for key, colors in TRACKS.items())
 
 
 def _import_from():

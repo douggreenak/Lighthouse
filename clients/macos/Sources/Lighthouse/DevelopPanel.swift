@@ -264,7 +264,7 @@ struct DevSlider: View {
                          onChange: { v in live = v; model.setWhileDragging(param.key, to: v) },
                          onEnd: { dragging = false; model.finishDragging(); live = nil },
                          onStep: { v in model.checkpoint(); model.set(param.key, to: v) },
-                         magnet: param.key != "ashift.rotation")     // fine angles near level must stay reachable
+                         magnet: param.key != "ashift.rotation", track: Develop.tracks[param.key])     // fine angles near level must stay reachable
                 .background { if param.key == "ashift.rotation" { AngleWheel { turn($0) } } }
                 .help(Develop.hint(param))
                 .accessibilityLabel(param.label)
@@ -283,6 +283,12 @@ struct DevSlider: View {
     }
 }
 
+private extension Color {
+    init(rgb: UInt32) {
+        self.init(.sRGB, red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
 /// A slider that shows where "no change" is: a tick at the default, a fill that runs from the default to the thumb (so a
 /// slider left of the default fills leftwards), and a small magnet that lands the thumb on the default.
 struct CenterSlider: View {
@@ -295,6 +301,7 @@ struct CenterSlider: View {
     let onEnd: () -> Void
     let onStep: (Double) -> Void
     var magnet = true
+    var track: [UInt32]?            // a slider about color shows the colors; the fill would hide them
     @State private var active = false
     @GestureState private var held = false      // resets by itself when the drag is cancelled, which `onEnded` never hears of
 
@@ -306,9 +313,13 @@ struct CenterSlider: View {
             let span = range.upperBound - range.lowerBound
             let x = { (v: Double) -> CGFloat in CGFloat((v - range.lowerBound) / span) * (w - thumb) + thumb / 2 }
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary).frame(height: 4)
-                Capsule().fill(Color.accentColor).frame(width: abs(x(value) - x(neutral)), height: 4)
-                    .offset(x: min(x(value), x(neutral)))
+                if let track {
+                    Capsule().fill(LinearGradient(colors: track.map(Color.init(rgb:)), startPoint: .leading, endPoint: .trailing)).frame(height: 5)
+                } else {
+                    Capsule().fill(.quaternary).frame(height: 4)
+                    Capsule().fill(Color.accentColor).frame(width: abs(x(value) - x(neutral)), height: 4)
+                        .offset(x: min(x(value), x(neutral)))
+                }
                 Capsule().fill(.secondary).frame(width: 2, height: 12).offset(x: x(neutral) - 1)
                 Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
                     .frame(width: thumb, height: thumb).offset(x: x(value) - thumb / 2)
@@ -472,7 +483,7 @@ struct LocalCard: View {
     private func slider(_ label: String, _ get: @escaping (LocalAdjustment) -> Double,
                         _ set: @escaping (inout LocalAdjustment, Double) -> Void,
                         in range: ClosedRange<Double>, step: Double = 1, unit: String = "", decimals: Int = 0,
-                        neutral: Double? = nil) -> some View {
+                        neutral: Double? = nil, track: [UInt32]? = nil) -> some View {
         let value = a.map(get) ?? 0
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -484,17 +495,17 @@ struct LocalCard: View {
             CenterSlider(value: min(max(value, range.lowerBound), range.upperBound), range: range,
                          neutral: neutral ?? (range.lowerBound < 0 ? 0 : range.lowerBound), step: step,
                          onBegin: {}, onChange: { v in model.editLocal(k) { set(&$0, v) } }, onEnd: {},
-                         onStep: { v in model.editLocal(k) { set(&$0, v) } }, magnet: neutral != nil)
+                         onStep: { v in model.editLocal(k) { set(&$0, v) } }, magnet: neutral != nil, track: track)
                 .accessibilityLabel(label).accessibilityValue(String(format: "%.\(decimals)f", value) + unit)
         }
     }
 
     private func rangeRow(_ label: String, _ path: WritableKeyPath<LocalAdjustment.RangeSpec, Double>, _ range: ClosedRange<Double>,
-                          scale: Double = 1, unit: String,
+                          scale: Double = 1, unit: String, track: [UInt32]? = nil,
                           _ get: @escaping (LocalAdjustment) -> LocalAdjustment.RangeSpec,
                           _ set: @escaping (inout LocalAdjustment, LocalAdjustment.RangeSpec) -> Void) -> some View {
         slider(label, { get($0)[keyPath: path] * scale }, { a, v in var r = get(a); r[keyPath: path] = v / scale; set(&a, r) },
-               in: range, unit: unit)
+               in: range, unit: unit, track: track)
     }
 
     /// The sliders of a luminance or color range.
@@ -506,7 +517,7 @@ struct LocalCard: View {
             model.pickRange = { r, g, b in model.editLocal(k) { set(&$0, get($0).around(r, g, b)) } }
         }.buttonStyle(.borderless).font(.callout).help("Then click a spot on the photo to take its range")
         if let a, get(a).type == .color {
-            rangeRow("Hue (0 red, 120 green, 240 blue)", \.hue, 0...360, unit: "°", get, set)
+            rangeRow("Hue", \.hue, 0...360, unit: "°", track: Develop.tracks["local.hue"], get, set)
             rangeRow("Hue width", \.width, 5...180, unit: "°", get, set)
         } else {
             rangeRow("Darkest", \.low, 0...100, scale: 100, unit: "%", get, set)
@@ -632,7 +643,7 @@ struct LocalCard: View {
                 if a.kind == .brush || a.kind.isRange { Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
                     slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
-                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals, neutral: p.neutral)
+                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals, neutral: p.neutral, track: Develop.tracks[p.key])
                 }
                 Text("Mask").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 if a.kind == .gradient || a.kind == .ellipse {
@@ -748,9 +759,6 @@ struct CurveSection: View {
                 .pickerStyle(.segmented).labelsHidden()
                 .onChange(of: model.channel) { grab = nil; selected = nil }
                 HStack {
-                    Picker("Spline", selection: Binding(get: { model.curve.kind }, set: { k in model.editCurve { $0.kind = k } })) {
-                        ForEach(ToneCurve.kinds, id: \.key) { Text($0.label).tag($0.key) }
-                    }.labelsHidden().fixedSize()
                     Spacer()
                     Button("Reset curve") { model.checkpoint(); model.editCurve { var c = ToneCurve(); c.active = $0.active; $0 = c } }
                         .buttonStyle(.borderless)

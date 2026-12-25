@@ -24,7 +24,8 @@ def build():
         for g in sec.groups:
             sl = []
             for s in g.sliders:
-                sl.append({"key": s.key, "label": s.label, "op": s.op, "field": s.field, "lo": s.lo, "hi": s.hi,
+                extra = {"track": mod.TRACKS[s.key]} if s.key in mod.TRACKS else {}
+                sl.append({**extra, "key": s.key, "label": s.label, "op": s.op, "field": s.field, "lo": s.lo, "hi": s.hi,
                            "step": s.step, "neutral": s.neutral, "factor": s.factor, "offset": s.offset,
                            "unit": s.unit, "dec": s.decimals, "signed": bool(s.signed)})
             groups.append({"title": g.title, "sliders": sl})
