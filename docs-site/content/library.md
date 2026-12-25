@@ -19,6 +19,8 @@ The library is the grid of every photo in the project.
 - **Sort** by import order, file name or rating.
 - The size slider changes the thumbnails.
 
+![The filter menu, opened from the right end of the toolbar.](assets/library_filter.jpg)
+
 ## Selecting
 
 Click a photo, `Ctrl+click` to add one, `Shift+click` for a range (`Cmd` on macOS). `Ctrl+A` selects all. On Linux, `Ctrl+Shift+A` selects none and `Ctrl+I` inverts.
@@ -26,6 +28,8 @@ Click a photo, `Ctrl+click` to add one, `Shift+click` for a range (`Cmd` on macO
 ## Right-click a photo
 
 Open, rate and label, rotate, rename, change capture time, copy and paste settings, reset edits, export, show in folder, copy the file path, add to a collection, remove.
+
+![The Photo menu has the same actions for the selected photos.](assets/photo_menu.jpg)
 
 ## Collections
 
@@ -66,6 +70,8 @@ Select one or more photos, then right-click and choose **Title, caption and keyw
 title, caption, creator, copyright and keywords, then **Save**. With several photos selected, a field you leave alone
 stays as each photo has it. Separate keywords with commas; use `|` for a hierarchy, such as `Places|Alaska`. Exports
 carry all of it, unless you choose to remove information.
+
+![Title, caption and keywords.](assets/info.jpg)
 
 **Fill in my creator and copyright** puts in the two you saved last, so you type your name once.
 

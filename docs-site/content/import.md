@@ -8,6 +8,8 @@ Choose *Import* and pick a folder, or drag folders or files onto the window. Sub
 
 The arrow next to *Import* opens more choices:
 
+![The import menu, beside Export on Linux.](assets/import_menu.jpg)
+
 | Option | What it does |
 |---|---|
 | Copy from | The folder or card to read. |
@@ -16,6 +18,8 @@ The arrow next to *Import* opens more choices:
 | Rename as | A pattern using `{name}`, `{ext}`, `{seq}`, `{date}`, `{year}`, `{month}`, `{day}`. |
 | Keywords | Added to every imported photo, separated by commas. |
 | Develop preset | Applied to every imported photo. |
+
+![Import with options.](assets/import_options.jpg)
 
 The save button keeps the combination as a **named import preset**.
 
@@ -40,3 +44,5 @@ copied again. The message after the import says how many were skipped.
 
 In **Import with options**, after choosing where to copy from, **Choose photos** shows what is there. Photos already in
 your library are dimmed and unticked. Untick any you do not want, then import.
+
+![Choosing photos: the ticked ones are imported.](assets/import_choose.jpg)

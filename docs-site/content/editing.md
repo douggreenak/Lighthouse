@@ -2,7 +2,7 @@
 
 Double-click a photo to open it. `Esc` or the back arrow returns to the library. The strip below shows the photos by the date they were taken; `Left` and `Right` step through them, `Home` and `End` jump to the ends.
 
-![The editor](assets/guide_editor.jpg)
+![The editor: tools at the top, sliders on the right, the filmstrip below.](assets/editor.jpg)
 
 Edits are saved as you go. The original file is never changed.
 
@@ -22,7 +22,15 @@ Edits are saved as you go. The original file is never changed.
 | Masks, Curve, Heal, Color, Grading | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
 | More | Previous settings, sync, HDR and panorama merge, QR code. |
 
+![The tool bar. The framed buttons each open a panel in place of the sliders.](assets/editor_tools.jpg)
+
 The exact layout differs a little by system, because each app uses the system's own controls.
+
+### Before and after, and clipping
+
+![Compare: before on the left of the line, after on the right. Drag the line.](assets/compare.jpg)
+
+![Clipping: red covers what is too bright to hold any detail. Lower Exposure or Highlights until most of it goes.](assets/clipping.jpg)
 
 ## The panels
 
@@ -50,6 +58,8 @@ In a small window the folder list steps aside while you edit, to leave more room
 
 `Ctrl+Z` and `Ctrl+Shift+Z` step back and forward, including presets and Auto. *Reset all* puts every setting back to its default and can be undone.
 
+![A red dot marks a section with edits, and an arrow beside a slider puts that one back.](assets/slider_reset.jpg)
+
 ## Zoom
 
 `Z` or a double-click switches between fit and 100%. Zoom up to 1600% by pinching, or by holding `Ctrl` or `Alt` (`Option` on macOS) and scrolling. Drag to pan.
@@ -69,6 +79,8 @@ not in the lens database. **Remove lens correction** turns it off.
 The **History** button (a clock, beside Undo and Redo) lists every step of this photo's edit, newest first. Choose one
 to see the photo as it was then; the later steps stay, dimmed, until you change something. **As imported** resets the
 photo. Undo takes you back from either.
+
+![The History list. The tick marks the photo as it is now.](assets/history.jpg)
 
 To keep a look you may want again, type a name under **Saved versions** and press Enter (Lightroom Classic calls these
 snapshots). Saved versions stay with the library on this computer.

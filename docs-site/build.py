@@ -62,16 +62,21 @@ nav hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:12px 4px}
 main{flex:1;min-width:0;max-width:860px;padding:36px 40px 80px}
 h1{font-size:2em;margin:.2em 0 .6em}h2{margin-top:1.8em;border-bottom:1px solid var(--line);padding-bottom:.2em}
 a{color:var(--accent)}img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}
+figure{margin:1.4em 0}figure a{display:block}figure img{display:block;margin:0 auto;max-height:640px;width:auto}
+figcaption{color:var(--muted);font-size:14px;margin-top:6px;text-align:center}
 code{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:.92em}
 pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}pre code{border:0;padding:0;background:none}
 table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--card)}
 footer{margin-top:60px;color:var(--muted);font-size:14px}
-@media (max-width:760px){body{display:block}nav{width:auto;height:auto;position:static}main{padding:20px}}
+@media (max-width:760px){body{display:block}nav{width:auto;height:auto;max-height:36vh;position:static}main{padding:20px}}
 """
 
 
 def render(text):
-    return markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists", "toc"], output_format="html5")
+    body = markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists", "toc"], output_format="html5")
+    # a picture on its own line gets its text as a caption, and opens in full size
+    return re.sub(r'<p><img alt="([^"]*)" src="([^"]*)"\s*/?></p>',
+                  r'<figure><a href="\2"><img alt="\1" src="\2" loading="lazy"></a><figcaption>\1</figcaption></figure>', body)
 
 
 def fix_links(body, current):
@@ -83,7 +88,7 @@ def fix_links(body, current):
         base = os.path.basename(target.split("#")[0])
         if base in pages:
             return 'href="%s.html"' % pages[base]
-        if target.startswith(("http", "#", "mailto:")) or target.endswith(".html"):
+        if target.startswith(("http", "#", "mailto:", "assets/")) or target.endswith(".html"):
             return m.group(0)
         return 'href="https://github.com/douggreenak/Lighthouse/blob/main/%s"' % target.lstrip("./")
     return re.sub(r'href="([^"]+)"', swap, body)
@@ -106,15 +111,18 @@ def page(name, title, body):
 def main(out):
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(os.path.join(out, "assets"))
-    shots = os.path.join(REPO, "doc", "screenshots")
-    for f in os.listdir(shots):
-        if f.endswith(".jpg"):
-            shutil.copy(os.path.join(shots, f), os.path.join(out, "assets", f))
+    for shots in (os.path.join(REPO, "doc", "screenshots"), os.path.join(HERE, "images")):      # images: see shots.py
+        for f in os.listdir(shots):
+            if f.endswith(".jpg"):
+                shutil.copy(os.path.join(shots, f), os.path.join(out, "assets", f))
     for name, title, src, _head in PAGES:
         text = open(os.path.join(REPO, src), encoding="utf-8").read()
         body = fix_links(render(text).replace('src="doc/screenshots/', 'src="assets/'), name)
         with open(os.path.join(out, name + ".html"), "w", encoding="utf-8") as f:
             f.write(page(name, title, body))
+        gone = [a for a in re.findall(r'src="(assets/[^"]+)"', body) if not os.path.exists(os.path.join(out, a))]
+        if gone:
+            sys.exit("%s: no such picture: %s" % (src, ", ".join(gone)))
     open(os.path.join(out, ".nojekyll"), "w").close()
     print("built %d pages into %s" % (len(PAGES), out))
 

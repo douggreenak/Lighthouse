@@ -5,6 +5,8 @@
 - **Temp** is the color temperature in Kelvin, **Tint** moves between green and magenta.
 - The **eyedropper** (`W`): click something that should be grey or white, and Temp and Tint are set for it.
 
+![A lower Temp is cooler, a higher one warmer.](assets/pair_temp.jpg)
+
 ## Tone
 
 | Slider | Changes |
@@ -14,13 +16,25 @@
 | Highlights / Whites | The bright parts and the white point, on one slider. |
 | Shadows / Blacks | The dark parts and the black point, on one slider. |
 
+![Exposure, one stop down and one stop up.](assets/pair_exposure.jpg)
+
+![Shadows / Blacks raised: the bark and the forest behind it open up, the rest stays.](assets/pair_shadows.jpg)
+
+![Highlights / Whites lowered: the sky gets its blue back.](assets/pair_highlights.jpg)
+
 ## Presence
 
 **Texture** sharpens or softens fine detail, **Clarity** local contrast, **Dehaze** removes haze, **Vibrance** boosts weak colors first and **Saturation** boosts all of them.
 
+![Dehaze brings back contrast in the distance.](assets/pair_dehaze.jpg)
+
+![Vibrance is gentle on colors that are already strong; Saturation pushes all of them.](assets/pair_vibrance.jpg)
+
 ## Tone curve
 
 Open *Curve*. The histogram behind the line shows where the tones of the photo are. Drag a point, or click the line to add one. Choose the combined curve or the red, green or blue curve, and the kind of line. *Reset curve* straightens it.
+
+![A gentle S-curve: the dark tones a little darker, the light ones a little lighter.](assets/curve.jpg)
 
 ## Tone Equalizer
 

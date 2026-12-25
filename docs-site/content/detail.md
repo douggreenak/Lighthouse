@@ -7,6 +7,10 @@
 
 Zoom to 100% to judge both.
 
+![Sharpening, seen at 100%.](assets/pair_sharpen.jpg)
+
+![Noise reduction on a night sky, seen at 100%: the speckle goes, the stars stay.](assets/pair_noise.jpg)
+
 ## Effects
 
 - **Vignette:** amount, midpoint and feather.
@@ -14,6 +18,12 @@ Zoom to 100% to judge both.
 - **Glow:** a soft bloom around bright parts.
 - **Graduated filter:** density, rotation, position and feather.
 - **Split toning:** see [Color](color.html).
+
+![A vignette darkens the corners and leads the eye to the middle.](assets/pair_vignette.jpg)
+
+![Grain, seen at 100%.](assets/pair_grain.jpg)
+
+![Glow softens and blooms the bright parts.](assets/pair_glow.jpg)
 
 ## Geometry
 

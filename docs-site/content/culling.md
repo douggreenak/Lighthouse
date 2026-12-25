@@ -15,6 +15,8 @@ The right-click menu has the same actions.
 
 The pick flag is stored as the tag `Lighthouse|Flagged`, so it is kept with the photo's sidecar. The **Flagged** entry in the sidebar shows only flagged photos. A flag mark shows on the thumbnail.
 
+![Stars and flags show under each photo. A rejected photo is faded.](assets/library_grid.jpg)
+
 ## Cull mode
 
 Turn on *Undecided only* in the filters. Only photos with no star rating and not rejected are shown. When you rate or reject one it leaves the list, and an open photo moves on to the next undecided one, so you can work through a shoot with the keyboard.
@@ -22,6 +24,8 @@ Turn on *Undecided only* in the filters. Only photos with no star rating and not
 ## Side by side
 
 Select a few photos and press `N`, or choose *Compare side by side* from the menu (Lightroom Classic calls these Compare and Survey). Zoom and pan apply to all of them together, so you can compare sharpness or detail. Rate, reject and label from here too.
+
+![Three photos side by side.](assets/side_by_side.jpg)
 
 ## Finding the sharpest shot
 

@@ -6,6 +6,8 @@ Press *Heal*.
 2. Choose **Heal** (blends with the surroundings) or **Clone** (copies exactly).
 3. A dashed circle shows where the spot copies from. Drag it to choose a better source.
 
+![A healed spot in the sky: the plain circle is the spot, the dashed one is where it copies from.](assets/spots.jpg)
+
 **AI Remove** heals over a larger object you outline or click: it picks where to copy from for you. The result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
 
 *Remove all spots* clears them.

@@ -8,6 +8,10 @@
 4. Click the subject on the photo.
 5. A few seconds later the outline appears and a new **Subject** adjustment is added. Set its sliders as usual. *Invert the mask* adjusts everything else instead.
 
+![After choosing Subject, Lighthouse asks you to click it on the photo.](assets/subject_click.jpg)
+
+![One click on the trunk: it is outlined to its edges, and only it gets brighter.](assets/subject_done.jpg)
+
 ## Sky and background
 
 - **Select sky** needs no click. Lighthouse looks for smooth blue or overcast areas that reach the top of the photo, outlines them, and adds a new adjustment. If the photo has no sky it says so (night skies and aerial views usually count as none).
