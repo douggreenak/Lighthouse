@@ -54,7 +54,6 @@ def main():
         tool("import_images", folder=photos)
         imgs = text(tool("list_images"))
         imgid = imgs[0]["imgid"]
-        history_before = tool("get_history", imgid=imgid)["content"][0]["text"]
         files_before = sorted(os.listdir(photos))
 
         def brightness(r):
@@ -63,6 +62,9 @@ def main():
 
         plain = tool("preview", imgid=imgid, size=128)
         assert not plain["isError"] and not plain.get("cancelled"), plain
+        # the first preview of a photo stores its automatic modules, as opening it does; that is not an edit
+        history_before = tool("get_history", imgid=imgid)["content"][0]["text"]
+        assert not text(tool("list_images"))[0].get("edited"), "a preview counts as an edit"
         bright = tool("preview", imgid=imgid, size=128,
                       stack=[{"operation": "exposure", "params": {"exposure": 2.0}}])
         assert not bright["isError"], bright
@@ -70,6 +72,7 @@ def main():
 
         assert tool("get_history", imgid=imgid)["content"][0]["text"] == history_before, \
             "preview changed the image's history"
+        assert not text(tool("list_images"))[0].get("edited"), "a preview counts as an edit"
         assert len(text(tool("list_images"))) == len(imgs), "preview left a row behind"
         assert sorted(os.listdir(photos)) == files_before, "preview wrote a file"
 

@@ -6,6 +6,7 @@ usage: test_combine_masks_engine.py ENGINE_BINARY
 """
 import io
 import os
+import random
 import sys
 import tempfile
 import tmpclean  # noqa: F401
@@ -84,6 +85,11 @@ def main(binary):
             cases += [[("left", None), ("top", "intersect"), ("stroke", "subtract"), ("disc", None)],
                       [("top", None), ("disc", "subtract"), ("left", "intersect")],
                       [("disc", None), ("left", None), ("top", "intersect")]]
+            # more turns than groups may nest: painting and erasing by turns, and all three by chance
+            rnd = random.Random(262)
+            cases += [[("left", None)] + [(rnd.choice(list(SHAPES)), rnd.choice(ops)) for _ in range(n)]
+                      for n in (9, 12, 24, 39) for ops in ((None, "subtract"), (None, None, "subtract", "intersect"))]
+            cases += [[("stroke", None if n % 2 == 0 else "subtract") for n in range(40)], [("top", None if n % 2 else "subtract") for n in range(1, 20)]]
             bad = []
             for parts in cases:
                 for invert in (False, True):
@@ -96,7 +102,7 @@ def main(binary):
             assert not bad, "%d spots wrong" % len(bad)
 
             # as saved, so read back
-            for parts in cases[-3:] + [c for c in cases if c[0][0] == "left"]:
+            for parts in cases[-13:] + [c for c in cases if c[0][0] == "left"]:
                 r = eng.call("commit_edit", imgid=imgid, stack=[entry(parts)]).result(120)
                 assert not r.is_error, r.text
                 hist = eng.call("get_history", imgid=imgid).result(30).json

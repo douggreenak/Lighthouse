@@ -1614,6 +1614,55 @@ static dt_masks_form_t *_range_form(JsonObject *s, const gboolean color, const i
   return form;
 }
 
+// a new group in the develop's forms, without members yet
+static dt_masks_form_t *_group_new(dt_develop_t *dev, const int n, const dt_masks_state_t op)
+{
+  dt_masks_form_t *g = dt_masks_create(DT_MASKS_GROUP);
+  g_snprintf(g->name, sizeof(g->name), "group #%d", n);
+  g->points = g_list_append(NULL, dt_masks_marker_new(dev->forms, g, op));
+  dev->forms = g_list_append(dev->forms, g);
+  return g;
+}
+
+// a mask that switches between adding and taking away more often than groups may nest. Both ways of taking away are
+// multiplications, which spread over the maximum that adds: ((a - b) + c) - d is (a - b - d) + (c - d). So each run of
+// added shapes gets a group with everything taken away after it, in order, and the mask is the union of those. With
+// "strengthen" the runs are summed, where this differs a little on the soft edge of an eraser.
+// _collect_flat() reads it back. NULL when nothing is added
+static dt_masks_form_t *_flat_mask(dt_develop_t *dev, GList *built, GList *kinds, const dt_masks_state_t add_op)
+{
+  dt_masks_form_t *all = NULL;
+  int n = 0;
+  for(GList *l = built, *k = kinds; l;)
+  {
+    // nothing to take away from yet; a first shape to intersect with is simply the first shape
+    if(!all && GPOINTER_TO_INT(k->data) == 1) { l = g_list_next(l); k = g_list_next(k); continue; }
+    if(all && GPOINTER_TO_INT(k->data) != 0) { l = g_list_next(l); k = g_list_next(k); continue; }
+    dt_masks_form_t *run = _group_new(dev, ++n, add_op);
+    do
+    {
+      _group_add(run, l->data, FALSE);
+      l = g_list_next(l);
+      k = g_list_next(k);
+    } while(l && GPOINTER_TO_INT(k->data) == 0);
+    gboolean product = FALSE;
+    for(GList *q = k; q; q = g_list_next(q)) product |= GPOINTER_TO_INT(q->data) == 2;
+    // a difference draws only where its shapes are, so the product is for masks that need it
+    dt_masks_form_t *part = _group_new(dev, ++n, product ? DT_MASKS_STATE_FLEXI_PRODUCT : DT_MASKS_STATE_FLEXI_DIFFERENCE);
+    _group_add(part, run, TRUE);
+    for(GList *m = l, *q = k; m; m = g_list_next(m), q = g_list_next(q))
+    {
+      if(GPOINTER_TO_INT(q->data) == 0) continue;
+      _group_add(part, m->data, FALSE);
+      if(product && GPOINTER_TO_INT(q->data) == 1)
+        ((dt_masks_point_group_t *)g_list_last(part->points)->data)->state |= DT_MASKS_STATE_INVERSE;
+    }
+    if(!all) all = _group_new(dev, ++n, add_op);
+    _group_add(all, part, TRUE);
+  }
+  return all;
+}
+
 static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject *mask, char **err)
 {
   JsonArray *shapes = json_object_has_member(mask, "shapes") ? json_object_get_array_member(mask, "shapes") : NULL;
@@ -1806,18 +1855,13 @@ static gboolean _apply_mask(dt_develop_t *dev, dt_iop_module_t *mod, JsonObject 
     // everything before it (a group holding the earlier result) with its own shapes: "difference" keeps the first member
     // less the others. The mask's own group holds the last of them
     dt_masks_form_t *acc = NULL;
-    GList *sl = subtract;
     int runs = 0, changes = 0;
     for(GList *q = subtract; q && g_list_next(q); q = g_list_next(q))
       changes += GPOINTER_TO_INT(q->data) != GPOINTER_TO_INT(g_list_next(q)->data);
-    if(changes + 2 > DT_MASKS_NESTING_MAX)
-    {
-      _seterr(err, "the mask switches between painting and erasing too many times (at most %d)", DT_MASKS_NESTING_MAX - 2);
-      g_list_free(built);
-      g_list_free(subtract);
-      return FALSE;
-    }
-    for(GList *l = built; l;)
+    const gboolean flat = changes + 2 > DT_MASKS_NESTING_MAX;
+    if(flat) acc = _flat_mask(dev, built, subtract, add_op);
+    GList *sl = subtract;
+    for(GList *l = flat ? NULL : built; l;)
     {
       const int kind = GPOINTER_TO_INT(sl->data);
       // nothing to take away from yet; a first shape to intersect with is simply the first shape
@@ -6193,6 +6237,79 @@ static float _feather_px_for(sqlite3 *db, const int imgid)
 
 typedef struct { int id, type, count; GBytes *pts; } _hrow_t;
 
+static const _hrow_t *_hrow(const GArray *rows, const int id)
+{
+  for(guint i = 0; i < rows->len; i++)
+    if(g_array_index(rows, _hrow_t, i).id == id) return &g_array_index(rows, _hrow_t, i);
+  return NULL;
+}
+
+// the members of a group without its marker, whose state goes to `state`
+static GArray *_hrow_members(const _hrow_t *r, int *state)
+{
+  GArray *out = g_array_new(FALSE, FALSE, sizeof(dt_masks_point_group_t));
+  gsize len = 0;
+  const dt_masks_point_group_t *p = g_bytes_get_data(r->pts, &len);
+  const int n = (int)MIN((gsize)r->count, len / sizeof(dt_masks_point_group_t));
+  for(int k = 0; k < n; k++)
+    if(dt_masks_point_is_marker(p + k))
+      *state |= p[k].state;
+    else
+      g_array_append_val(out, p[k]);
+  return out;
+}
+
+// the shapes of a mask that _flat_mask() wrote, in the order they were drawn: what a run has taken away and the next
+// run has not came between the two. FALSE when group `r` is not such a mask
+static gboolean _collect_flat(const GArray *rows, const _hrow_t *r, GArray *members, GArray *subs, gboolean *sum)
+{
+  int state = 0;
+  GArray *parts = _hrow_members(r, &state);
+  // only the first member of any other group is a group
+  const _hrow_t *second = parts->len > 1 ? _hrow(rows, g_array_index(parts, dt_masks_point_group_t, 1).formid) : NULL;
+  const gboolean flat = second && (second->type & DT_MASKS_GROUP);
+  if(flat && (state & DT_MASKS_STATE_FLEXI_SUM)) *sum = TRUE;
+  for(guint i = 0; flat && i < parts->len; i++)
+  {
+    guint later = 0;
+    if(i + 1 < parts->len)
+    {
+      const _hrow_t *next = _hrow(rows, g_array_index(parts, dt_masks_point_group_t, i + 1).formid);
+      int unused = 0;
+      GArray *m = next ? _hrow_members(next, &unused) : NULL;
+      if(m) { later = m->len ? m->len - 1 : 0; g_array_free(m, TRUE); }
+    }
+    const _hrow_t *part = _hrow(rows, g_array_index(parts, dt_masks_point_group_t, i).formid);
+    if(!part) continue;
+    int how = 0;
+    GArray *m = _hrow_members(part, &how);
+    const _hrow_t *run = m->len ? _hrow(rows, g_array_index(m, dt_masks_point_group_t, 0).formid) : NULL;
+    if(run)
+    {
+      int unused = 0;
+      GArray *added = _hrow_members(run, &unused);
+      for(guint k = 0; k < added->len; k++)
+      {
+        const int id = g_array_index(added, dt_masks_point_group_t, k).formid, none = 0;
+        g_array_append_val(members, id);
+        g_array_append_val(subs, none);
+      }
+      g_array_free(added, TRUE);
+    }
+    for(guint k = 1; k + later < m->len; k++)
+    {
+      const dt_masks_point_group_t *pt = &g_array_index(m, dt_masks_point_group_t, k);
+      const int id = pt->formid;
+      const int kind = (how & DT_MASKS_STATE_FLEXI_PRODUCT) && !(pt->state & DT_MASKS_STATE_INVERSE) ? 2 : 1;
+      g_array_append_val(members, id);
+      g_array_append_val(subs, kind);
+    }
+    g_array_free(m, TRUE);
+  }
+  g_array_free(parts, TRUE);
+  return flat;
+}
+
 // the shapes under group `gid` in the order they were drawn, nested groups followed down. `sub` is set for a shape the
 // mask subtracts: a member after the first of a "difference" group. `*sum` is set when a group adds its members up
 // (the mask is strengthened where strokes overlap)
@@ -6204,6 +6321,7 @@ static void _collect_shapes(const GArray *rows, const int gid, const int sub, GA
   {
     const _hrow_t *r = &g_array_index(rows, _hrow_t, i);
     if(r->id != gid || !(r->type & DT_MASKS_GROUP)) continue;
+    if(_collect_flat(rows, r, members, subs, sum)) return;
     gsize len = 0;
     const char *p = g_bytes_get_data(r->pts, &len);
     const int n = (int)MIN((gsize)r->count, len / sizeof(dt_masks_point_group_t));

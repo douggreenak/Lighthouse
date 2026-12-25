@@ -7,6 +7,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Combine masks: add another shape to a mask, take one out of it, or keep only where they overlap. Works with gradients,
   radials, the brush, the subject and the sky. "Erase with brush" now works on the subject and the sky too.
 - Duplicate a mask with its sliders.
+- Painting and erasing can go back and forth as often as you like. After six turns the mask was refused.
 - Much faster previews for photos with masks: moving a slider no longer draws the unchanged masked parts again.
 - A photo no longer gets slower the longer it is edited. Each save repeated every mask and adjustment; one photo had
   61,000 stored mask shapes where 400 were in use. Photos edited before are put right when they are opened.
