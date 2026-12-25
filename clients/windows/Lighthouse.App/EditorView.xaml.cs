@@ -88,7 +88,15 @@ public sealed partial class EditorView : UserControl
             RebuildLocals();
             DrawCurve();
         };
-        _session.Status += t => StatusText.Text = t;
+        StatusText.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => ShowStatus());
+        _statusFade.Tick += (_, _) => { _statusFade.Stop(); StatusText.Text = ""; };
+        Unloaded += (_, _) => _statusFade.Stop();
+        // a finished preview takes back what the session said, not a hint the photo is waiting on
+        _session.Status += t =>
+        {
+            if (t.Length == 0 && StatusText.Text != _sessionSaid) return;
+            StatusText.Text = _sessionSaid = t;
+        };
         _session.UndoChanged += () => { UndoButton.IsEnabled = _session.CanUndo; RedoButton.IsEnabled = _session.CanRedo; };
         _session.Busy += () => { _previewBusy = true; UpdateSpinner(); };
         _session.Idle += () => { _previewBusy = false; UpdateSpinner(); };
@@ -356,6 +364,7 @@ public sealed partial class EditorView : UserControl
         }
         pick.Click += (_, _) =>
         {
+            StopPicking();
             _pickRange = (r, g, b) =>
             {
                 var name = MixerColor.Of(r, g, b);
@@ -724,13 +733,30 @@ public sealed partial class EditorView : UserControl
 
     // -- select subject -----------------------------------------------------
     private bool _pickingSubject;
+    private string _sessionSaid = "";
+    private readonly DispatcherTimer _statusFade = new() { Interval = TimeSpan.FromSeconds(8) };
+
+    private bool Picking => _pickingSubject || _pickRange is not null || WbButton.IsChecked == true;
+
+    /// <summary>The line over the photo: a hint stays until the photo is clicked, work until it is done, news for a while.</summary>
+    private void ShowStatus()
+    {
+        var text = StatusText.Text;
+        StatusPill.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StatusCancel.Visibility = Picking ? Visibility.Visible : Visibility.Collapsed;
+        _statusFade.Stop();
+        if (text.Length > 0 && !Picking && !text.EndsWith('\u2026')) _statusFade.Start();
+    }
+
+    private void OnStatusCancel(object sender, RoutedEventArgs e) => StopPicking();
 
     /// <summary>Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off. True when there was one.</summary>
     private bool StopPicking()
     {
-        if (!_pickingSubject && _pickRange is null) return false;
+        if (!Picking) return false;
         _pickingSubject = false;
         _pickRange = null;
+        WbButton.IsChecked = false;
         _combineInto = null;
         StatusText.Text = "";
         return true;
@@ -790,6 +816,8 @@ public sealed partial class EditorView : UserControl
             var ready = new JsonObject { ["imgid"] = Photo.ImgId, ["prepare"] = true };
             if (mode == "remove") ready["target"] = "outline";
             _ = _engine.CallAsync("segment", ready);
+            WbButton.IsChecked = false;
+            _pickRange = null;
             _pickingSubject = true;
             StatusText.Text = mode == "subject" ? "Click the subject" : mode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection";
         }
@@ -926,6 +954,7 @@ public sealed partial class EditorView : UserControl
         {
             EndCompare();
             _spotTool.IsChecked = false;
+            StopPicking();
             _pickRange = (r, g, b) =>
             {
                 if (LocalAdjustment.Eye(_session.Locals, _pickedAt.X, _pickedAt.Y, _session.Spots.Radius * 1.2, r, g, b) is not { } a)
@@ -1149,6 +1178,7 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(pick, "Then click a spot on the photo to take its " + (now.Type == "color" ? "color" : "brightness"));
         pick.Click += (_, _) =>
         {
+            StopPicking();
             _pickRange = (r, g, b) => { set(get().Around(r, g, b)); _session.LocalsChanged(); RebuildLocals(); };
             StatusText.Text = "Click a spot on the photo";
         };
@@ -1349,9 +1379,11 @@ public sealed partial class EditorView : UserControl
     private void OnPickWhiteBalance(object sender, RoutedEventArgs e)
     {
         EndCompare();
-        if (WbButton.IsChecked != true) return;
+        if (WbButton.IsChecked != true) { StatusText.Text = ""; return; }
+        _pickingSubject = false;
+        _pickRange = null;
         if (_session.CropActive) SetCropping(false);
-        StatusText.Text = "Click something in the photo that should be grey or white";
+        StatusText.Text = "Click something in the photo that should be gray or white";
     }
 
     private async void OnPicturePressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -1361,6 +1393,7 @@ public sealed partial class EditorView : UserControl
         var p = e.GetCurrentPoint(Picture).Position;
         e.Handled = true;
         WbButton.IsChecked = false;
+        StatusText.Text = "";
         await _session.PickWhiteBalanceAsync(Math.Clamp(p.X / Picture.ActualWidth, 0, 1), Math.Clamp(p.Y / Picture.ActualHeight, 0, 1));
     }
 
@@ -1765,6 +1798,15 @@ public sealed partial class EditorView : UserControl
             Picture.Width = _pixelWidth / scale;
             Picture.Height = double.NaN;
         }
+        else if (_pixelWidth > 0 && Scroller.ActualWidth > 0 && Scroller.ActualHeight > 0)
+        {
+            // whole pixels: an edge in the middle of one shows as a bright line where the rounded corners clip it
+            var scale = XamlRoot?.RasterizationScale ?? 1.0;
+            var fit = FitFactor();
+            Picture.Stretch = Stretch.Fill;
+            Picture.Width = Math.Max(1, Math.Round(_pixelWidth * fit)) / scale;
+            Picture.Height = Math.Max(1, Math.Round(_pixelHeight * fit)) / scale;
+        }
         else
         {
             Picture.Stretch = Stretch.Uniform;
@@ -2024,6 +2066,7 @@ public sealed partial class EditorView : UserControl
     private void OnScrollerSize(object sender, SizeChangedEventArgs e)
     {
         _session.FitPixels = (int)(Math.Max(e.NewSize.Width, e.NewSize.Height) * (XamlRoot?.RasterizationScale ?? 1.0));
+        if (!_session.Zoomed) ApplyFit();
         DrawMask();
         _session.ViewMoved();
     }
@@ -2340,7 +2383,6 @@ public sealed partial class EditorView : UserControl
     private async void OnBeforeClick(object sender, RoutedEventArgs e)
     {
         if (BeforeButton.IsChecked == true) EndCompare();
-        BeforeButton.Content = BeforeButton.IsChecked == true ? "After" : "Before";     // names what a click shows next
         if (BeforeButton.IsChecked != true) _beforePng = null;        // the framing may change before it is asked for again
         else if (_beforePng is null)
         {

@@ -3,7 +3,7 @@
 ## White balance
 
 - **Temp** is the color temperature in Kelvin, **Tint** moves between green and magenta.
-- The **eyedropper** (`W`): click something that should be grey or white, and Temp and Tint are set for it.
+- The **eyedropper** (`W`): click something that should be gray or white, and Temp and Tint are set for it.
 
 ![A lower Temp is cooler, a higher one warmer.](assets/pair_temp.webp)
 

@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         PhotoGrid.ItemsSource = _photos;
         ((FrameworkElement)Content).PreviewKeyDown += OnWindowKey;
+        ((FrameworkElement)Content).KeyDown += OnLibraryKey;
         // a tile takes the press for its own selection, so ask to hear of handled ones too
         PhotoGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnGridMiddlePress), true);
         BuildFilterControls();
@@ -888,6 +889,17 @@ public sealed partial class MainWindow : Window
         catch (EngineException e) { ShowToast("Could not reset: " + e.Message, InfoBarSeverity.Error); }
     }
 
+    /// <summary>The library's keys work wherever the focus went: a click beside the photos or on the toolbar takes it from the grid.</summary>
+    private void OnLibraryKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Handled || _editor is not null || Welcome.Visibility == Visibility.Visible || e.Key == VirtualKey.Enter) return;
+        var focus = FocusManager.GetFocusedElement(Content.XamlRoot) as DependencyObject;
+        if (focus is TextBox or NumberBox or ComboBox) return;
+        for (var o = focus; o is not null; o = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o))
+            if (o == PhotoGrid) return;               // it has had its turn
+        OnGridKey(sender, e);
+    }
+
     private async void OnGridKey(object sender, KeyRoutedEventArgs e)
     {
         if (_editor is not null) return;
@@ -1189,8 +1201,24 @@ public sealed partial class MainWindow : Window
     // -- the viewer ------------------------------------------------------
     private void OnGridDoubleTap(object sender, DoubleTappedRoutedEventArgs e)
     {
+        if (_editor is not null) return;          // the first of the two clicks opened it
         if (e.OriginalSource is FrameworkElement { DataContext: PhotoItem photo }) OpenEditor(photo);
         else if (SelectedPhotos() is [var one, ..]) OpenEditor(one);
+    }
+
+    /// <summary>In the editor's filmstrip a plain click opens the photo; with Ctrl or Shift it picks several, for a merge.</summary>
+    private void OnGridTap(object sender, TappedRoutedEventArgs e)
+    {
+        if (_editor is null || Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Shift)) return;
+        for (var o = e.OriginalSource as DependencyObject; o is not null && o != PhotoGrid; o = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(o))
+        {
+            if (o is Button) return;              // the stack badge
+            if (o is not GridViewItem { Content: PhotoItem photo }) continue;
+            if (photo.ImgId != _editor.Photo.ImgId) OpenEditor(photo);
+            return;
+        }
+        static bool Down(Windows.System.VirtualKey key) =>
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
     }
 
     /// <summary>What a tablet is doing: its sliders, or the photo it stepped to. Only an open editor follows along.</summary>

@@ -127,8 +127,6 @@
             </StackPanel>
             </Border>
             </ScrollViewer>
-            <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
             <StackPanel x:Name="RightBar" Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" SizeChanged="OnHeaderSize">
                 <StackPanel x:Name="ToolButtons" Orientation="Horizontal" Spacing="2" />
                 <TextBlock x:Name="RatingText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -221,6 +219,16 @@
                         <Slider x:Name="AmountSlider" Width="240" Minimum="0" Maximum="200" StepFrequency="5" Value="100"
                                 VerticalAlignment="Center" ValueChanged="OnAmount" AutomationProperties.Name="Preset amount" />
                         <Button Content="Done" Click="OnAmountDone" />
+                    </StackPanel>
+                </Border>
+                <!-- what to click next, or what just happened: on the photo, where the eyes are -->
+                <Border x:Name="StatusPill" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12" Padding="14,6"
+                        CornerRadius="10" Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock x:Name="StatusText" MinHeight="20" MaxWidth="520" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="StatusCancel" Content="Cancel" Visibility="Collapsed" Click="OnStatusCancel" />
                     </StackPanel>
                 </Border>
                 <ProgressRing x:Name="Spinner" Width="36" Height="36" IsActive="False"

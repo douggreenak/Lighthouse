@@ -295,7 +295,8 @@ def stack_for(values, active_ops=()):
 
 
 def is_edited(section, values):
-    return any(not s.is_neutral(values.get(s.key, s.neutral)) for s in section.sliders)
+    """Whether a slider reads other than its neutral: a raw file starts with a hair of black offset of its own."""
+    return any(abs(values.get(s.key, s.neutral) - s.neutral) >= 0.5 * 10 ** -s.decimals for s in section.sliders)
 
 
 def ops_in_stack(stack):
@@ -317,7 +318,7 @@ HINTS = {
     "channelmixerrgb.rel_temperature": "Warms or cools the whole picture: lower is cooler (bluer), higher is warmer (more orange). 6500 K is the picture as it was shot",
     "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
     "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
-    "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle grey; negative flattens the picture",
+    "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle gray; negative flattens the picture",
     "shadhi.highlights": "The bright parts and the white point together: negative recovers detail, positive brightens",
     "shadhi.shadows": "The dark parts and the black point together: positive opens them up, negative deepens them",
     "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
@@ -325,7 +326,7 @@ HINTS = {
     "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
     "contrastntexture.gain_coarse": "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
     "hazeremoval.strength": "Positive cuts through haze and fog, negative adds a soft haze",
-    "colorbalancergb.vibrance": "Saturation that favours dull colors and leaves strong ones alone, so skin stays natural",
+    "colorbalancergb.vibrance": "Saturation that favors dull colors and leaves strong ones alone, so skin stays natural",
     "colorbalancergb.saturation_global": "How colorful everything is: -100 is black and white, +100 is double",
 }
 

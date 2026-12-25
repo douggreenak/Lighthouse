@@ -101,11 +101,19 @@ public sealed class EditorSession
                                          Values.GetValueOrDefault("crop.cw", 100) / 100, Values.GetValueOrDefault("crop.ch", 100) / 100);
 
     /// <summary>Start a change to the crop: one undo step.</summary>
-    public void BeginCropEdit() => Checkpoint();
+    public void BeginCropEdit() => _cropFresh = true;
+
+    private bool _cropFresh;        // the frame is held and has not moved yet: a press that moves nothing is no step to undo
 
     /// <summary>Move the frame. The picture shown is the whole frame whatever the crop, so only the saved edit changes.</summary>
     public void SetCropFrame(CropFrame f)
     {
+        if (_cropFresh)
+        {
+            if (f == CropFrameNow) return;
+            _cropFresh = false;
+            Checkpoint();
+        }
         Values["crop.cx"] = f.L * 100; Values["crop.cy"] = f.T * 100; Values["crop.cw"] = f.R * 100; Values["crop.ch"] = f.B * 100;
         _dirtyOps.Add("crop");
         ScheduleCommit();

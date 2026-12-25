@@ -114,7 +114,7 @@
                     </AppBarButton>
                     <AppBarButton Icon="Edit" Label="Photo">
                         <AppBarButton.Flyout>
-                            <MenuFlyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
                                 <MenuFlyoutItem Text="Compare side by side (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Invert selection" Click="OnInvertSelection" />
                                 <MenuFlyoutItem Text="Undo last change" Click="OnUndoCull" />
@@ -207,7 +207,7 @@
                 <GridView x:Name="PhotoGrid" Grid.Row="2" Padding="20,4,20,16" SelectionMode="Extended" ItemContainerStyle="{StaticResource PhotoTile}"
                           IsItemClickEnabled="False" ContainerContentChanging="OnContainerChanging" PointerWheelChanged="OnFilmstripWheel"
                           AllowDrop="True" DragOver="OnGridDragOver" Drop="OnGridDrop" RightTapped="OnGridRightTapped"
-                          DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
+                          Tapped="OnGridTap" DoubleTapped="OnGridDoubleTap" KeyDown="OnGridKey">
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="local:PhotoItem">
                             <StackPanel x:Name="Tile" Width="210" Spacing="0">

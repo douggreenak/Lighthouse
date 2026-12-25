@@ -143,7 +143,8 @@ public static partial class DevelopTable
     public const string AbsTemperature = "channelmixerrgb.temperature";
 
     public static bool IsEdited(DevSection section, IReadOnlyDictionary<string, double> values) =>
-        section.Params.Any(p => !p.IsNeutral(values.TryGetValue(p.Key, out var v) ? v : p.Neutral));
+        // reads other than its neutral: a raw file starts with a hair of black offset of its own
+        section.Params.Any(p => Math.Abs((values.TryGetValue(p.Key, out var v) ? v : p.Neutral) - p.Neutral) >= 0.5 * Math.Pow(10, -p.Decimals));
 
     /// <summary>Modules a stack leaves switched on.</summary>
     public static HashSet<string> OpsOn(JsonArray stack) =>

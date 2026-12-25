@@ -1634,7 +1634,7 @@ class EditorPage(Gtk.Box):
             self._end_compare()
         self.picture.set_cursor_from_name("crosshair" if btn.get_active() else None)
         if btn.get_active():
-            self.status.set_text("Click something in the photo that should be grey or white")
+            self.status.set_text("Click something in the photo that should be gray or white")
 
     def _wb_click(self, gesture, _n, x, y):
         if not (self.wb_btn.get_active() or self._range_pick):

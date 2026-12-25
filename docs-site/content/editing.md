@@ -13,7 +13,7 @@ Edits are saved as you go. The original file is never changed.
 | Presets | Apply or save a [preset](presets.html). |
 | Auto | Set the tone sliders from the photo. |
 | B&W | Black and white, and back. |
-| Eyedropper | [White balance](tone.html#white-balance) from a grey point. |
+| Eyedropper | [White balance](tone.html#white-balance) from a gray point. |
 | Crop, Rotate | [Crop and straighten](crop.html), turn and flip. |
 | Fit | Fit or 100% zoom. |
 | Before | The photo without your edits (backslash key). Your crop and rotation are kept. |

@@ -268,7 +268,7 @@ struct MaskOverlay: View {
                     .onTapGesture(coordinateSpace: .local) { p in
                         Task { await model.pickWhiteBalance(Double(p.x / rect.width), Double(p.y / rect.height)) }
                     }
-                    .accessibilityLabel("Click something grey or white")
+                    .accessibilityLabel("Click something gray or white")
             }
             if let a = model.shownMask, rect.width > 0 {
                 ZStack {

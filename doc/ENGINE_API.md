@@ -116,7 +116,7 @@ A small PNG of a library image for grids and lists. Cached on disk by image, siz
 
 ### `pick_white_balance`
 
-The white balance that turns one point of a photo grey (an eyedropper): returns rel_temperature and rel_tint for channelmixerrgb. x and y are fractions of the previewed picture's width and height; stack is the edit as previewed. Nothing is saved.
+The white balance that turns one point of a photo gray (an eyedropper): returns rel_temperature and rel_tint for channelmixerrgb. x and y are fractions of the previewed picture's width and height; stack is the edit as previewed. Nothing is saved.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
