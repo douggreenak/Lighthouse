@@ -59,11 +59,12 @@ import LighthouseCore
             case "rclick":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 2 { click(p[0], p[1], [.rightMouseDown, .rightMouseUp]) }
-            case "esc":
+            case "esc", "enter":        // to the sheet that is up, which clicks do not reach
+                let (key, code) = bits[0] == "esc" ? ("\u{1b}", UInt16(53)) : ("\r", UInt16(36))
                 if let w = NSApp.windows.compactMap(\.attachedSheet).first,
                    let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: w.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                                            isARepeat: false, keyCode: 53) { NSApp.postEvent(e, atStart: false) }
+                                            windowNumber: w.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                                            isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }
             case "openmenu":
                 // a copy: the menu bar's own menus look as the system does, whatever the app is set to
                 if let m = NSApp.mainMenu?.items.first(where: { $0.title == arg })?.submenu?.copy() as? NSMenu, let v = windows().first?.contentView {
