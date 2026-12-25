@@ -1408,6 +1408,24 @@ static gboolean _frame_pt(const gboolean to_photo, float *xy)
   return TRUE;
 }
 
+// a point on the view, on the photo without the sensor's unused border: there the models look at it and the raster
+// file module reads a matte. Drawn shapes count that border in
+static gboolean _frame_pt_matte(const gboolean to_matte, float *xy)
+{
+  dt_iop_module_t *prepare = dt_iop_get_module_by_op_priority(_frame.dev->iop, "rawprepare", -1);
+  dt_dev_pixelpipe_iop_t *piece = prepare ? dt_dev_distort_get_iop_pipe(_frame.dev, &_frame.pipe, prepare) : NULL;
+  if(!piece || piece->buf_out.width < 1 || piece->buf_out.height < 1) return _frame_pt(to_matte, xy);
+  const float mw = piece->buf_out.width, mh = piece->buf_out.height;
+  float q[2] = { xy[0] * (to_matte ? _frame.vw : mw), xy[1] * (to_matte ? _frame.vh : mh) };
+  const gboolean ok = to_matte
+    ? dt_dev_distort_backtransform_plus(_frame.dev, &_frame.pipe, prepare->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, q, 1)
+    : dt_dev_distort_transform_plus(_frame.dev, &_frame.pipe, prepare->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, q, 1);
+  if(!ok || !isfinite(q[0]) || !isfinite(q[1])) return FALSE;
+  xy[0] = q[0] / (to_matte ? mw : _frame.vw);
+  xy[1] = q[1] / (to_matte ? mh : _frame.vh);
+  return TRUE;
+}
+
 // a length given as a fraction of the shorter side, as the same fraction in the other frame, measured near `at`
 static float _frame_len_scale(const gboolean to_photo, const float at[2])
 {
@@ -6792,14 +6810,14 @@ gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size
   const gboolean conv = _frame_for_image(imgid);
   const float vw = _frame.vw > 0 ? _frame.vw : iw, vh = _frame.vh > 0 ? _frame.vh : ih;
   const int w = vw >= vh ? size : MAX(1, (int)(size * vw / vh)), h = vw >= vh ? MAX(1, (int)(size * vh / vw)) : size;
-  // where each point of a coarse grid on the view lies on the sensor's picture, and straight lines between
+  // where each point of a coarse grid on the view lies on the matte, and straight lines between
   enum { GRID = 48 };
   float grid[GRID + 1][GRID + 1][2];
   for(int j = 0; j <= GRID; j++)
     for(int i = 0; i <= GRID; i++)
     {
       float xy[2] = { (float)i / GRID, (float)j / GRID };
-      if(conv) _frame_pt(TRUE, xy);
+      if(conv) _frame_pt_matte(TRUE, xy);
       grid[j][i][0] = xy[0];
       grid[j][i][1] = xy[1];
     }
@@ -6859,12 +6877,21 @@ gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size
   return TRUE;
 }
 
-// a point given on the view, as fractions of the sensor's picture
-void dt_bridge_view_to_sensor(const int imgid, double *x, double *y)
+// a point given on the view, as fractions of the photo a matte covers
+void dt_bridge_view_to_matte(const int imgid, double *x, double *y)
 {
   if(!_frame_for_image(imgid)) return;
   float xy[2] = { (float)*x, (float)*y };
-  _frame_pt(TRUE, xy);
+  _frame_pt_matte(TRUE, xy);
+  *x = xy[0];
+  *y = xy[1];
+}
+
+void dt_bridge_matte_to_view(const int imgid, double *x, double *y)
+{
+  if(!_frame_for_image(imgid)) return;
+  float xy[2] = { (float)*x, (float)*y };
+  _frame_pt_matte(FALSE, xy);
   *x = xy[0];
   *y = xy[1];
 }

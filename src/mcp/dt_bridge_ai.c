@@ -160,10 +160,23 @@ static double _area(const GList *pts)
 }
 
 
-// outline the mask (high inside the subject) as a `path` shape in fractions of the whole picture. The mask covers the
-// part of the picture that starts at (ox, oy) and is fw x fh of it. NULL when there is no outline; `mask` is freed
-static char *_trace(float *mask, const int mw, const int mh, const double ox, const double oy, const double fw,
-                    const double fh, const int turd, const double alpha, const double border, double *area_frac)
+// a point on the upright picture as imported, as one on the picture as edited now: `_to_upright` backwards
+static void _from_upright(const int imgid, double *x, double *y)
+{
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(!img) return;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  dt_image_cache_read_release(img);
+  const double fx = o & ORIENTATION_SWAP_XY ? *y : *x, fy = o & ORIENTATION_SWAP_XY ? *x : *y;
+  *x = o & ORIENTATION_FLIP_X ? 1.0 - fx : fx;
+  *y = o & ORIENTATION_FLIP_Y ? 1.0 - fy : fy;
+  dt_bridge_matte_to_view(imgid, x, y);
+}
+
+// outline the mask (high inside the subject) as a `path` shape in fractions of the picture as edited now. The mask covers
+// the part of the upright picture that starts at (ox, oy) and is fw x fh of it. NULL when there is no outline; `mask` is freed
+static char *_trace(const int imgid, float *mask, const int mw, const int mh, const double ox, const double oy,
+                    const double fw, const double fh, const int turd, const double alpha, const double border, double *area_frac)
 {
   // potrace traces dark ink on white and the mask is high inside the subject: invert both
   const size_t n = (size_t)mw * mh;
@@ -203,10 +216,12 @@ static char *_trace(float *mask, const int mw, const int mh, const double ox, co
       const dt_masks_point_path_t *p = l->data;
       json_builder_begin_array(b);
       const float xs[6] = { p->corner[0], p->corner[1], p->ctrl1[0], p->ctrl1[1], p->ctrl2[0], p->ctrl2[1] };
-      for(int k = 0; k < 6; k++)
+      for(int k = 0; k < 6; k += 2)
       {
-        const double f = xs[k] / (k % 2 ? mh : mw);
-        json_builder_add_double_value(b, CLAMP((k % 2 ? oy : ox) + f * (k % 2 ? fh : fw), -0.05, 1.05));
+        double x = ox + xs[k] / mw * fw, y = oy + xs[k + 1] / mh * fh;
+        _from_upright(imgid, &x, &y);
+        json_builder_add_double_value(b, CLAMP(x, -0.05, 1.05));
+        json_builder_add_double_value(b, CLAMP(y, -0.05, 1.05));
       }
       json_builder_end_array(b);
     }
@@ -293,7 +308,7 @@ static char *_matte_save(const int imgid, const float *mask, const int w, const 
 // a point on the picture as edited now (cropped, turned), as a point on the upright picture as imported
 static void _to_upright(const int imgid, double *x, double *y)
 {
-  dt_bridge_view_to_sensor(imgid, x, y);
+  dt_bridge_view_to_matte(imgid, x, y);
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return;
   const dt_image_orientation_t o = dt_image_orientation(img);
@@ -316,7 +331,7 @@ static char *_matte_answer(const int imgid, float *mask, const int w, const int 
     return NULL;
   }
   double area = 0;
-  char *shape = _trace(mask, w, h, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.001, &area);    // frees `mask`
+  char *shape = _trace(imgid, mask, w, h, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.001, &area);    // frees `mask`
   char *out = g_strdup_printf("{\"matte\":\"%s\",\"area\":%.4f%s%s}", name, (double)n / ((size_t)w * h),
                               shape ? ",\"shape\":" : "", shape ? shape : "");
   g_free(shape);
@@ -622,7 +637,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
                 closer_at[3] = ch_frac;
               }
               if(ok)
-                shape = _trace(mask2, m2w, m2h, ox, oy, cw_frac, ch_frac, 3, 0.7, 0.0015, &area);
+                shape = _trace(imgid, mask2, m2w, m2h, ox, oy, cw_frac, ch_frac, 3, 0.7, 0.0015, &area);
               else
                 g_free(mask2);
             }
@@ -675,7 +690,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     }
   }
   g_free(closer);
-  if(!shape) shape = _trace(mask, mw, mh, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.003, &area);
+  if(!shape) shape = _trace(imgid, mask, mw, mh, 0.0, 0.0, 1.0, 1.0, 50, 1.0, 0.003, &area);
   else g_free(mask);
   if(!shape)
   {

@@ -271,8 +271,10 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err);
 /** the matte named `file` as it lies on the picture as edited, a see-through PNG of long edge `size` to draw over it */
 gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size, const gboolean invert,
                                      const gboolean edge, uint8_t **png_out, size_t *png_len, char **err);
-/** a point of the view, as fractions of the sensor's picture */
-void dt_bridge_view_to_sensor(const int imgid, double *x, double *y);
+/** a point of the view, as fractions of the photo a matte covers (without the sensor's border) */
+void dt_bridge_view_to_matte(const int imgid, double *x, double *y);
+/** and back */
+void dt_bridge_matte_to_view(const int imgid, double *x, double *y);
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target,
                              const gboolean prepare, char **err);
 /** whether the models kept for the next click have not been needed for a while, and letting go of them */
