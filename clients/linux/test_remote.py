@@ -2,8 +2,10 @@
 """The companion web page: a tablet's browser as a remote control. Checks, with a real engine:
  - the page and its scripts are plain ES5 and old-Safari CSS (an iPad Air 1 runs Safari 12) and the slider table is the apps' own,
  - sign-in with a PIN, wrong PINs, only the allowed tools, files that are not the page's are not served,
- - pictures, edits and ratings through the HTTP interface, and the app is told what changed,
- - in a real browser (Chromium, a 1024x768 touch tablet) a library tap, a slider drag, next photo, a star and Undo all reach the engine.
+ - thumbnails, edits and ratings through the HTTP interface, and the app is told what changed; no pictures of edits,
+ - slider values travel on a connection that stays open, and the files that make the page an installable web app,
+ - in a real browser (Chromium, a 1024x768 touch tablet) a slider drag, a slider's reset, next photo, a star and Undo all reach the engine,
+   and the page signs itself back in after the server restarts.
 
 usage: test_remote.py ENGINE_BINARY IMAGE
 """
@@ -101,8 +103,14 @@ def http(method, path, body=None, tok=None, raw=False, headers=None):
 
 
 check(http("GET", "/")[0] == 200 and "Lighthouse" in http("GET", "/")[1], "the page is served")
-for f in ("remote.js", "remote.css", "sliders.js"):
+for f in ("remote.js", "remote.css", "sliders.js", "manifest.webmanifest"):
     check(http("GET", "/web/" + f)[0] == 200, f + " is served")
+check(http("GET", "/sw.js")[0] == 200, "the service worker is served from the root")
+manifest = json.loads(http("GET", "/web/manifest.webmanifest")[1])
+check(manifest["display"] == "standalone" and manifest["start_url"] == "/", "the manifest makes it open like an app")
+for icon in [i["src"] for i in manifest["icons"]] + ["/web/icon-180.png"]:
+    c, d, h = http("GET", icon, raw=True)
+    check(c == 200 and d[:4] == b"\x89PNG" and h.get("Content-Type") == "image/png", "icon " + icon)
 for bad in ("/web/../../etc/passwd", "/web/..%2f..%2fetc%2fpasswd", "/web/.hidden", "/web/a/b", "/web/%2e%2e/x", "/etc/passwd", "/web/index.html%00.js"):
     check(http("GET", bad)[0] == 404, "not served: " + bad)
 check(http("GET", "/api/status")[0] == 401, "API needs a token")
@@ -128,17 +136,28 @@ check(http("POST", "/api/call", {"name": "get_history", "arguments": {"imgid": 9
 c, d, h = http("GET", "/api/thumb?id=%d&size=200&t=%s" % (ids[0], tok), raw=True)
 check(c == 200 and d[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1"), "thumbnail is a picture")
 check(http("GET", "/api/thumb?id=99999&size=200&t=" + tok)[0] == 400, "thumbnail of a missing photo is an error")
-c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "format": "jpeg", "stack": [{"operation": "exposure", "params": {"exposure": 1.5}}], "seq": 50}, tok, raw=True)
-check(c == 200 and d[:2] == b"\xff\xd8" and h.get("Content-Type") == "image/jpeg", "preview is a JPEG")
-c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": [], "seq": 10}, tok, raw=True)
-check(c == 204 and h.get("X-Cancelled"), "an older preview is not made")
-c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": [{"operation": "no_such_module"}], "seq": 60}, tok, raw=True)
-check(c in (200, 400), "a bad module in a preview is answered (%s)" % c)
+check(http("POST", "/api/preview", {"imgid": ids[0], "size": 500, "stack": []}, tok)[0] == 404, "no pictures of edits for the browser")
 
-# each browser counts its pictures for itself: another one with a smaller number still gets its pictures
-tok2 = json.loads(http("POST", "/api/login", {"pin": "4242"})[1])["token"]
-c, d, h = http("POST", "/api/preview", {"imgid": ids[0], "size": 300, "stack": [], "seq": 1}, tok2, raw=True)
-check(c == 200, "a second browser gets its picture (%s)" % c)
+# slider values share one connection; everything else closes its own
+from http.client import HTTPConnection
+kept = HTTPConnection("127.0.0.1", st["port"], timeout=30)
+
+
+def on_kept(method, path, body=None):
+    kept.request(method, path, None if body is None else json.dumps(body), {"X-Token": tok})
+    r = kept.getresponse()
+    r.read()
+    return r.status, r.headers.get("Connection")
+
+
+check(on_kept("POST", "/api/live", {"imgid": ids[0], "values": {}}) == (200, "keep-alive"), "a slider value leaves the connection open")
+sock = kept.sock
+t0 = time.time()
+answers = [on_kept("POST", "/api/live", {"imgid": ids[0], "values": {"exposure.exposure": i / 100}}) for i in range(50)]
+check(all(a == (200, "keep-alive") for a in answers) and kept.sock is sock and time.time() - t0 < 2,
+      "fifty values on one connection (%.2f s)" % (time.time() - t0))
+check(on_kept("GET", "/api/status") == (200, "close"), "the kept connection can carry another question, which closes it")
+kept.close()
 try:
     unsigned = http("POST", "/api/login", b"{" + b" " * 100000)[0]
 except OSError:
@@ -202,7 +221,6 @@ check(code == 401 or code == 429, "five wrong PINs")
 check(http("POST", "/api/login", {"pin": "4242"})[0] == 429, "after five wrong PINs even the right one waits")
 check(http("GET", "/api/status", tok=tok)[0] == 200, "a signed-in browser is not locked out")
 if sys.platform.startswith("linux"):
-    from http.client import HTTPConnection
     other = HTTPConnection("127.0.0.1", st["port"], timeout=30, source_address=("127.0.0.2", 0))
     other.request("POST", "/api/login", json.dumps({"pin": "4242"}))
     check(other.getresponse().status == 200, "wrong PINs from one address do not lock out another")
@@ -251,20 +269,34 @@ else:
         b.wait("document.getElementById('login-msg').textContent.length>0", "wrong PIN message")
         b.js("document.getElementById('pin').value='7777'")
         b.tap_sel("#pin-go")
+        b.wait("document.getElementById('viewer').className.indexOf('hidden')<0", "straight to the photo open on the computer")
+        opened_name = os.path.basename([im for im in eng.call("list_images").result(30).json if im["imgid"] == ids[1]][0]["path"])
+        check(b.js("document.getElementById('v-name').textContent") == opened_name, "the computer's photo is the one shown")
+        check(not b.js("!!document.getElementById('pic')"), "no picture of the photo on the page")
+        b.tap_sel("#v-back")
         b.wait("document.querySelectorAll('.tile').length==3", "three tiles")
         b.wait("Array.prototype.every.call(document.querySelectorAll('.tile img'),function(i){return i.complete&&i.naturalWidth>0})", "thumbnails")
         b.tap_sel(".tile")
         b.wait("document.getElementById('viewer').className.indexOf('hidden')<0", "viewer")
         b.wait("document.querySelectorAll('.row').length>60", "sliders")
-        b.wait("document.getElementById('pic').naturalWidth>0", "picture")
+        b.wait("!document.querySelector('#pane-basic .row .reset').hasAttribute('disabled') || document.getElementById('busy').className.indexOf('hidden')>=0", "edits read")
         name = b.js("document.getElementById('v-name').textContent")
         # a drag on Exposure
         rows = b.js("Array.prototype.map.call(document.querySelectorAll('#pane-basic .row'),function(r){return r.querySelector('.name').textContent})")
         i = rows.index("Exposure")
         r = b.js("(function(){var t=document.querySelectorAll('#pane-basic .row')[%d].querySelector('.track');var r=t.getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()" % i)
-        pic0 = b.js("document.getElementById('pic').src")
+        lives.clear()
+        # a finger going down over a slider is a scroll, not a change
+        b.drag(r[0] + r[2] / 2, r[1] + r[3] / 2, r[0] + r[2] / 2 + 3, r[1] + r[3] / 2 + 90)
+        time.sleep(0.3)
+        check(b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i) in ("0.00", "0.00 EV"),
+              "a vertical swipe leaves the slider alone")
         b.drag(r[0] + r[2] / 2, r[1] + r[3] / 2, r[0] + r[2] * 0.75, r[1] + r[3] / 2)
-        b.wait("document.getElementById('pic').src!=" + json.dumps(pic0), "picture changes while sliding")
+        for _ in range(100):
+            if any("exposure.exposure" in m.get("values", {}) for m in lives):
+                break
+            time.sleep(0.02)
+        check(any("exposure.exposure" in m.get("values", {}) for m in lives), "the app hears the drag")
         shown = b.js("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i)
         check(shown.startswith("+2"), "slider shows %s after a drag to 75%%" % shown)
         cur_id = None
@@ -318,20 +350,35 @@ else:
         check(len(rated) >= 1, "a star tapped on the tablet is in the library")
         b.tap_sel("#v-next")
         b.wait("document.getElementById('v-name').textContent!=" + json.dumps(name), "next photo")
-        b.drag(200, 300, 700, 300)      # a swipe right on the photo: back
+        b.tap_sel("#v-prev")
         b.wait("document.getElementById('v-name').textContent==" + json.dumps(name), "swipe back")
         # an edit made on the computer shows on the tablet
         current = [im for im in eng.call("list_images").result(30).json if name in json.dumps(im)][0]["imgid"]
         eng.call("commit_edit", imgid=current, stack=[{"operation": "exposure", "params": {"exposure": -1.25}}]).result(30)
         b.wait("document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent.indexOf('1.25')>=0" % i,
                "an edit made on the computer shows on the tablet", timeout=15)
-        b.tap_sel("#v-before")
-        time.sleep(1.0)
-        check(b.js("document.getElementById('v-before').textContent") == "After", "Before button toggles")
-        b.tap_sel("#v-before")
+        # each slider puts itself back, and Undo brings the value back
+        val = "document.querySelectorAll('#pane-basic .row')[%d].querySelector('.val').textContent" % i
+        reset = "document.querySelectorAll('#pane-basic .row')[%d].querySelector('.reset')" % i
+        edited = b.js(val)
+        check(not b.js(reset + ".disabled"), "an edited slider offers its reset")
+        b.js(reset + ".click()")
+        check(b.js(val).startswith("0") and b.js(reset + ".disabled"), "the slider's reset puts it back (%s)" % b.js(val))
+        time.sleep(1.5)
+        check(not any(x["operation"] == "exposure" and x["enabled"] for x in eng.call("get_history", imgid=current).result(30).json),
+              "the reset reached the library")
+        b.tap_sel("#v-undo")
+        check(b.js(val) == edited, "Undo brings the value back")
+        time.sleep(1.5)
+        # Lighthouse restarted: the page signs in again with the PIN it remembers
+        old = b.js("window.localStorage.getItem('lh_token')")
+        eng.call("remote_stop").result(10)
+        eng.call("remote_start", port=st["port"], pin="7777").result(10)
+        b.wait("!!window.localStorage.getItem('lh_token') && window.localStorage.getItem('lh_token')!=" + json.dumps(old) + " && document.getElementById('login').className.indexOf('hidden')>=0 && "
+               "document.getElementById('viewer').className.indexOf('hidden')<0", "signed in again by itself", timeout=30)
         b.tap_sel("#v-back")
         b.wait("document.getElementById('library').className.indexOf('hidden')<0", "back to the library")
-        errs = [m for m in b.logs if m.startswith("EXC") or ("error" in m and "favicon" not in m and "/api/login" not in m)]
+        errs = [m for m in b.logs if m.startswith("EXC") or ("error" in m and "favicon" not in m and "/api/" not in m)]
         check(not errs, "no script errors in the browser: %r" % errs)
         b.shot(os.path.join(base, "remote.png"))
         print("browser ok" if not errs else "browser FAILED")

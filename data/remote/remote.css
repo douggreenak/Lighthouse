@@ -54,21 +54,20 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-left: 3px; }
 .center-msg { position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: #9aa0a6; margin-top: -12px; pointer-events: none; }
 
-/* viewer: the photo, and the controls beside it (below it when the iPad is upright) */
-#stage { position: absolute; top: 60px; left: 0; right: 0; bottom: 0; }
-#photo { position: absolute; top: 0; left: 0; bottom: 0; right: 380px; background: #0e0f11; overflow: hidden; }
-#pic { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
-#side { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; background: #1d2025; border-left: 1px solid #2c3036; overflow-y: scroll;
-  -webkit-overflow-scrolling: touch; padding: 10px 12px 60px; }
-@media (orientation: portrait) {
-  #photo { right: 0; bottom: 44%; }
-  #side { top: 56%; left: 0; width: auto; border-left: 0; border-top: 1px solid #2c3036; }
-}
-.busy { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 11px; border: 3px solid #4a86c5; border-top-color: transparent;
+/* the editor: the sliders have the whole screen, as the photo is watched on the computer */
+#side { position: absolute; top: 60px; left: 0; right: 0; bottom: 0; background: #1d2025; overflow-y: scroll; -webkit-overflow-scrolling: touch;
+  padding: 10px 16px 60px; }
+.sliders, .quick, .tabs { max-width: 1400px; margin-left: auto; margin-right: auto; }
+.v-msg { text-align: center; color: #f2c46d; margin-bottom: 8px; }
+.v-msg:empty { display: none; }
+.busy { -webkit-flex: none; flex: none; width: 22px; height: 22px; border-radius: 11px; border: 3px solid #4a86c5; border-top-color: transparent;
   -webkit-animation: spin .8s linear infinite; animation: spin .8s linear infinite; }
 @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.quick { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; -webkit-align-items: center; align-items: center; }
+.quick .rate { margin-right: 16px; }
+.quick .actions { -webkit-box-flex: 1; -webkit-flex: 1 1 260px; flex: 1 1 260px; }
 .rate { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin-bottom: 8px; }
 .rate > * { margin-right: 8px; margin-bottom: 6px; }
 .star { display: inline-block; width: 40px; height: 44px; line-height: 44px; text-align: center; font-size: 30px; color: #5f6368; }
@@ -80,7 +79,7 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .actions select { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-width: 0; }
 
 /* on as many lines as it takes: a tab past the edge is one that nobody finds */
-.tabs { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 4px -4px 8px; }
+.tabs { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin-top: 4px; margin-bottom: 8px; }
 .tab { -webkit-flex: 1 1 auto; flex: 1 1 auto; text-align: center; padding: 0 10px; height: 44px; line-height: 44px; margin: 0 4px 6px; border-radius: 8px; background: #2a2d33; color: #c4c7cc; }
 .tab.on { background: #3a6ea5; color: #fff; }
 .phone-tab { display: none; }
@@ -88,15 +87,18 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 
 /* a slider: a wide track you can drag anywhere on, with buttons for the small steps */
 .group-title { margin: 14px 0 2px; color: #9aa0a6; font-size: 14px; text-transform: uppercase; letter-spacing: .5px; }
-.row { margin: 6px 0 10px; }
-.row .head { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; height: 26px; }
+.row { display: inline-block; vertical-align: top; width: 100%; margin: 2px 0 8px; }
+.row .head { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; height: 36px; }
 .row .name { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; }
 .row .val { color: #9aa0a6; font-variant-numeric: tabular-nums; min-width: 80px; text-align: right; }
 .row.edited .val { color: #ffd24d; }
+.reset { -webkit-flex: none; flex: none; width: 44px; height: 36px; margin-left: 6px; padding: 0; border-radius: 8px; border: 1px solid #3c4048;
+  background: #2a2d33; font-size: 20px; -webkit-appearance: none; appearance: none; }
+.reset[disabled] { opacity: .25; }
 .row .ctl { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
 .step { -webkit-flex: none; flex: none; width: 44px; height: 44px; line-height: 40px; text-align: center; font-size: 26px; color: #9aa0a6; }
 .step:active { color: #fff; }
-.track { position: relative; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; height: 44px; -ms-touch-action: none; touch-action: none; }
+.track { position: relative; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; height: 44px; -ms-touch-action: pan-y; touch-action: pan-y; }
 .track .rail { position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: #3c4048; }
 .track .fill { position: absolute; top: 20px; height: 4px; background: #4a86c5; border-radius: 2px; }
 .track .mid { position: absolute; top: 14px; width: 2px; height: 16px; margin-left: -1px; background: #6b7078; }
@@ -106,9 +108,14 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 
 /* ---- the screens: a tablet on its side is the layout above; these change it for others ---- */
 
-/* a tablet held upright: room for two columns of sliders under the photo */
+/* a tablet or wider: the sliders side by side, so that most of a tab is in sight at once */
+@media (min-width: 700px) {
+  .pane .row { width: 48%; margin-right: 2%; }
+}
+@media (min-width: 1000px) {
+  .pane .row { width: 31.3%; }
+}
 @media (orientation: portrait) and (min-width: 700px) {
-  .pane .row { display: inline-block; vertical-align: top; width: 48%; margin-right: 2%; }
   .tile { width: calc(25% - 8px); height: 16vw; }
 }
 
@@ -127,11 +134,9 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   #viewer .bar { height: 104px; -webkit-flex-wrap: wrap; flex-wrap: wrap; -webkit-align-content: center; align-content: center; }
   #viewer .tools { width: 100%; margin-top: 6px; }
   #viewer .tools .btn { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-height: 38px; margin: 0 3px; }
-  #viewer #stage { top: 104px; }
   .grid { top: 56px; padding: 4px 2px 40px; }
   .tile { width: calc(33.333% - 4px); height: 21.5vw; margin: 2px; }
-  #photo { right: 0; bottom: 56%; }
-  #side { top: 44%; left: 0; width: auto; border-left: 0; border-top: 1px solid #2c3036; padding: 8px 10px 48px; }
+  #side { top: 104px; padding: 8px 10px 48px; }
   .star { width: 34px; font-size: 27px; }
   .lab { width: 32px; height: 32px; margin-right: 8px; }
 }
@@ -146,10 +151,8 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   .nav { width: 44px; }
   .grid { top: 48px; }
   .tile { width: calc(16.666% - 6px); height: 10.6vw; margin: 3px; }
-  #stage { top: 48px; }
-  #viewer #stage { top: 48px; }
-  #photo { right: 300px; bottom: 0; }
-  #side { top: 0; left: auto; width: 300px; padding: 6px 8px 40px; border-top: 0; border-left: 1px solid #2c3036; }
+  #side { top: 48px; padding: 6px 8px 40px; }
+  .pane .row { width: 48%; margin-right: 2%; }
   .star { width: 32px; height: 38px; line-height: 38px; font-size: 25px; }
   .lab { width: 26px; height: 26px; margin-right: 3px; }
 }
@@ -171,11 +174,7 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   .rating .rate, .rating .actions { display: -webkit-flex; display: flex; }
 }
 
-/* a computer: a wider panel, and things answer the pointer */
-@media (min-width: 1200px) {
-  #photo { right: 420px; }
-  #side { width: 420px; padding-left: 18px; padding-right: 18px; }
-}
+/* a computer: things answer the pointer */
 @media (min-width: 1800px) {
   .tile { width: calc(12.5% - 8px); height: 8vw; }
 }
@@ -183,9 +182,9 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   .btn:hover, .tab:hover, select:hover { background-color: #343840; }
   .btn.primary:hover, .btn.on:hover, .tab.on:hover { background-color: #4380b8; }
   .tile:hover { -webkit-box-shadow: 0 0 0 2px #4a86c5; box-shadow: 0 0 0 2px #4a86c5; }
-  .tile, .tab, .star, .lab, .step, .track { cursor: pointer; }
+  .tile, .tab, .star, .lab, .step, .track, .reset { cursor: pointer; }
 }
 
 /* a phone with a notch: older browsers ignore these lines */
 .bar { padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right)); }
-#side { padding-right: calc(12px + env(safe-area-inset-right)); }
+#side { padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }

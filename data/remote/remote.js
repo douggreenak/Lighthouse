@@ -7,14 +7,15 @@
 
   var COLORS = ['red', 'yellow', 'green', 'blue', 'purple'];
   var COLOR_CSS = { red: '#e5534b', yellow: '#e3b341', green: '#3fb950', blue: '#4a86c5', purple: '#a371f7' };
-  var DRAG_SIZE = 640;        // the picture while a slider moves
-  var FIT_SIZE = 1400;        // and once it stops: the iPad Air's picture area is about 700 points wide, 2 pixels each
-  var SETTLE_MS = 220;
   var COMMIT_MS = 700;
   var RETRY_MS = 1500;       // after a question the computer could not answer
 
-  var token = null;
-  try { token = window.localStorage.getItem('lh_token'); } catch (e) { token = null; }
+  // kept in the browser: an installed web app signs itself in again after Lighthouse was restarted
+  function saved(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function save(key, value) {
+    try { if (value === null) { window.localStorage.removeItem(key); } else { window.localStorage.setItem(key, value); } } catch (e) { /* private mode */ }
+  }
+  var token = saved('lh_token');
 
   // browsers that treat touch listeners as passive unless told otherwise (newer ones) need {passive:false} for preventDefault;
   // Safari 12 does not know the option and takes the old boolean
@@ -86,32 +87,49 @@
   }
   function saving() { return writing || writes.length > 0 || !!commitTimer; }
 
-  function signedOut() {
-    token = null;
-    try { window.localStorage.removeItem('lh_token'); } catch (e) { /* private mode */ }
+  function showLogin(message) {
     stopPolling();
     show('library', false); show('viewer', false); show('login', true);
+    $('login-msg').textContent = message || '';
+  }
+  // the computer no longer knows this browser: Lighthouse was restarted, or a new PIN was made
+  function signedOut() {
+    token = null;
+    save('lh_token', null);
+    stopPolling();
+    var pin = saved('lh_pin');
+    if (pin) { signIn(pin); } else if (!signingIn) { showLogin(''); }
   }
 
   // ---------------------------------------------------------------- sign in
+  var signingIn = false, retryTimer = 0;
+  function signIn(pin) {
+    if (signingIn) { return; }
+    signingIn = true;
+    if (retryTimer) { window.clearTimeout(retryTimer); retryTimer = 0; }
+    request('POST', '/api/login', { pin: pin }, 'text', function (status, text) {
+      signingIn = false;
+      if (status === 200) {
+        token = JSON.parse(text).token;
+        save('lh_token', token);
+        save('lh_pin', pin);
+        $('pin').value = '';
+        start();
+      } else if (status === 401) {
+        save('lh_pin', null);
+        showLogin('That is not the PIN.');
+      } else if (status === 429) {
+        showLogin('Too many wrong PINs. Wait half a minute.');
+      } else {
+        showLogin('Cannot reach the computer. Is Lighthouse open?');
+        if (saved('lh_pin')) { retryTimer = window.setTimeout(function () { retryTimer = 0; signIn(pin); }, RETRY_MS); }
+      }
+    });
+  }
   function login() {
     var pin = $('pin').value.replace(/\s/g, '');
     $('login-msg').textContent = '';
-    if (!pin) { return; }
-    request('POST', '/api/login', { pin: pin }, 'text', function (status, text) {
-      if (status === 200) {
-        token = JSON.parse(text).token;
-        try { window.localStorage.setItem('lh_token', token); } catch (e) { /* private mode */ }
-        $('pin').value = '';
-        start();
-      } else if (status === 429) {
-        $('login-msg').textContent = 'Too many wrong PINs. Wait half a minute.';
-      } else if (status === 401) {
-        $('login-msg').textContent = 'That is not the PIN.';
-      } else {
-        $('login-msg').textContent = 'Cannot reach the computer.';
-      }
-    });
+    if (pin) { signIn(pin); }
   }
 
   // ---------------------------------------------------------------- library
@@ -121,11 +139,16 @@
   var dbVersion = -1;
   var pollTimer = 0;
   var editing = false;      // a slider is moving: do not rebuild anything under the finger
+  var jumpToOpen = false;   // go to the photo open on the computer, once the list is here
+  var resumeId = 0;
 
   function start() {
     show('login', false);
     show('library', true);
     show('viewer', false);
+    resumeId = cur ? idOf(cur) : 0;          // signed in again: stay on the photo
+    cur = null;
+    jumpToOpen = true;
     loadLibrary(true);
     startPolling();
     loadPresets();
@@ -164,6 +187,19 @@
       if (err) { $('lib-msg').textContent = err; return; }
       images = data.images || data;
       applyFilter();
+      if (jumpToOpen) { jumpToOpen = false; openFromComputer(); }
+    });
+  }
+
+  // the sliders are what this page is for: start on the photo the computer is working on, if it has said
+  function openFromComputer() {
+    var go = function (id) {
+      for (var i = 0; i < shown.length; i++) { if (idOf(shown[i]) === id) { openPhoto(i, true); return true; } }
+      return false;
+    };
+    if (resumeId && go(resumeId)) { return; }
+    request('GET', '/api/live?since=0&db=-1', null, 'text', function (status, text) {
+      if (status === 200 && !cur) { go(JSON.parse(text).imgid); }
     });
   }
 
@@ -278,7 +314,7 @@
         sent[k] = j.values[k];
         if (values[k] !== j.values[k]) { values[k] = j.values[k]; paint(k); moved = true; }
       }
-      if (moved) { liveAt = new Date().getTime(); updateTabs(); dragPreview(); settleSoon(); }
+      if (moved) { liveAt = new Date().getTime(); updateTabs(); }
     }
     catchUp();
   }
@@ -292,19 +328,29 @@
     refreshQuietly();
   }
 
+  var pushFailed = 0;
   function sendLive(open) {
     if (!cur) { return; }
     pushOpen = pushOpen || !!open;
-    if (pushing) { return; }          // what moves meanwhile goes together in the next one
+    if (pushing || !token) { return; }          // what moves meanwhile goes together in the next one
     var changed = {}, k, any = false;
     if (loaded) {
       for (k in values) { if (values.hasOwnProperty(k) && sent[k] !== values[k]) { changed[k] = values[k]; sent[k] = values[k]; any = true; } }
     }
     if (!any && !pushOpen) { return; }
-    var body = { imgid: idOf(cur), values: changed };
+    var id = idOf(cur), body = { imgid: id, values: changed };
     if (pushOpen) { body.open = true; pushOpen = false; }
     pushing = true;
-    request('POST', '/api/live', body, 'text', function () { pushing = false; sendLive(false); });
+    request('POST', '/api/live', body, 'text', function (status) {
+      pushing = false;
+      if (status === 200) { pushFailed = 0; sendLive(false); return; }
+      if (!cur || idOf(cur) !== id) { sendLive(false); return; }
+      // not delivered (a kept connection can close just as it is used): send the same again, once at once
+      for (var key in changed) { if (changed.hasOwnProperty(key)) { delete sent[key]; } }
+      if (body.open) { pushOpen = true; }
+      pushFailed++;
+      if (pushFailed === 1) { sendLive(false); } else { window.setTimeout(function () { sendLive(false); }, RETRY_MS); }
+    });
   }
 
   // the stars and labels may have changed in the app: update them in place, so nothing jumps while someone browses
@@ -343,7 +389,7 @@
       for (k in t) { if (t.hasOwnProperty(k) && Math.abs(fresh[k] - values[k]) > t[k].step / 2) { differs = true; } }
       if (!differs) { return; }
       values = fresh; sent = copyValues(fresh); readActive(history); undoStack = []; redoStack = []; syncUndo();
-      updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1; requestPreview(FIT_SIZE, beforeOn);
+      updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1;
     });
   }
   function readActive(history) {
@@ -359,13 +405,9 @@
   var activeOps = {};        // modules the photo's history has switched on
   var sliderEls = {};        // key -> { row, val, knob, fill, def }
   var undoStack = [], redoStack = [];
-  var seq = 0;
-  var inflight = null, pending = false;
-  var settleTimer = 0, commitTimer = 0;
-  var beforeOn = false;
+  var commitTimer = 0;
   var section = 'basic';
   var loaded = false;
-  var picUrl = null;
   var sliderTable = null;    // key -> definition
 
   function table() {
@@ -437,7 +479,6 @@
     $('v-name').textContent = nameOf(cur);
     syncArrows();
     undoStack = []; redoStack = []; syncUndo();
-    beforeOn = false; setClass($('v-before'), 'on', false); $('v-before').textContent = 'Before';
     loaded = false;
     values = neutralValues(); activeOps = {}; sent = {}; pushOpen = false;
     if (!fromComputer) { sendLive(true); }       // the app's editor, when open, goes to the same photo
@@ -445,8 +486,6 @@
     showRating();
     $('v-msg').textContent = '';
     setBusy(true);
-    // the thumbnail is there already: show it at once, sharper pictures follow
-    $('pic').src = thumbUrl(idOf(cur), 256);
     var id = idOf(cur);
     call('get_history', { imgid: id }, function (err, data) {
       if (!cur || idOf(cur) !== id) { return; }
@@ -457,7 +496,7 @@
       sent = copyValues(values);
       loaded = true;
       updateSliders();
-      requestPreview(FIT_SIZE);
+      setBusy(false);
     });
   }
 
@@ -524,7 +563,11 @@
     var head = el('div', 'head');
     var name = el('div', 'name', s.label);
     var val = el('div', 'val', fmt(s, s.neutral));
-    head.appendChild(name); head.appendChild(val);
+    var back = el('button', 'reset', '\u21BA');
+    back.setAttribute('aria-label', 'Reset ' + s.label);
+    back.disabled = true;
+    back.addEventListener('click', function () { resetOne(s); }, false);
+    head.appendChild(name); head.appendChild(val); head.appendChild(back);
     var ctl = el('div', 'ctl');
     var minus = el('div', 'step', '−'), plus = el('div', 'step', '+');
     var track = el('div', 'track');
@@ -538,19 +581,19 @@
     row.appendChild(head); row.appendChild(ctl);
     var frac = function (v) { return (v - s.lo) / (s.hi - s.lo); };
     mid.style.left = (frac(s.neutral) * 100) + '%';
-    sliderEls[s.key] = { row: row, val: val, knob: knob, fill: fill, s: s, frac: frac };
+    sliderEls[s.key] = { row: row, val: val, knob: knob, fill: fill, back: back, s: s, frac: frac };
 
     // double tap on the name puts the slider back
     var last = 0;
     var resetTap = function (ev) {
       ev.preventDefault();
       var now = new Date().getTime();
-      if (now - last < 450) { setValue(s, s.neutral, true); }
+      if (now - last < 450) { resetOne(s); }
       last = now;
     };
     onTouch(name, 'touchend', resetTap);
     onTouch(val, 'touchend', resetTap);
-    name.addEventListener('dblclick', function () { setValue(s, s.neutral, true); }, false);
+    name.addEventListener('dblclick', function () { resetOne(s); }, false);
 
     var nudge = function (dir) { var v = Math.max(s.lo, Math.min(s.hi, (values[s.key] === undefined ? s.neutral : values[s.key]) + dir * s.step)); setValue(s, v, true); };
     attachRepeat(minus, function () { nudge(-1); });
@@ -567,25 +610,39 @@
       if (s.key !== "ashift.rotation" && Math.abs(v - s.neutral) < (s.hi - s.lo) * 0.012) { v = s.neutral; }      // a small magnet at "no edit"
       return Math.max(s.lo, Math.min(s.hi, v));
     };
-    onTouch(track, 'touchstart', function (ev) {
-      ev.preventDefault();
-      dragging = true; editing = true; dragKey = s.key;
+    var sx = 0, sy = 0, waiting = false;
+    var grab = function (clientX) {
+      waiting = false; dragging = true; editing = true; dragKey = s.key;
       beginChange();
-      setValue(s, fromX(ev.touches[0].clientX), false);
+      setValue(s, fromX(clientX), false);
+    };
+    var release = function () { if (dragging) { dragging = false; editing = false; dragKey = null; endStep(); } };
+    onTouch(track, 'touchstart', function (ev) {
+      sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; waiting = true;
     });
     onTouch(track, 'touchmove', function (ev) {
-      ev.preventDefault();
-      if (dragging) { setValue(s, fromX(ev.touches[0].clientX), false); }
+      var x = ev.touches[0].clientX, dx = Math.abs(x - sx), dy = Math.abs(ev.touches[0].clientY - sy);
+      if (waiting) {
+        if (dy > dx) { waiting = false; return; }      // a scroll: left to the browser
+        if (!dx) { return; }
+        ev.preventDefault(); grab(x);
+      } else if (dragging) {
+        ev.preventDefault(); setValue(s, fromX(x), false);
+      }
     });
-    var end = function (ev) { if (dragging) { ev.preventDefault(); dragging = false; editing = false; dragKey = null; settleSoon(); } };
-    onTouch(track, 'touchend', end);
-    onTouch(track, 'touchcancel', end);
+    onTouch(track, 'touchend', function (ev) {
+      if (!waiting && !dragging) { return; }      // the end of a scroll
+      ev.preventDefault();
+      if (waiting) { grab(sx); }          // a tap puts the slider there
+      release();
+    });
+    onTouch(track, 'touchcancel', function () { waiting = false; release(); });
     // a mouse, for a computer browser
     track.addEventListener('mousedown', function (ev) {
       dragging = true; editing = true; dragKey = s.key; beginChange();
       setValue(s, fromX(ev.clientX), false);
       var move = function (e2) { setValue(s, fromX(e2.clientX), false); };
-      var up = function () { dragging = false; editing = false; dragKey = null; document.removeEventListener('mousemove', move, false); document.removeEventListener('mouseup', up, false); settleSoon(); };
+      var up = function () { document.removeEventListener('mousemove', move, false); document.removeEventListener('mouseup', up, false); release(); };
       document.addEventListener('mousemove', move, false);
       document.addEventListener('mouseup', up, false);
     }, false);
@@ -620,7 +677,23 @@
     var lo = Math.min(a, b), hi = Math.max(a, b);
     e.fill.style.left = 'calc(15px + (100% - 30px) * ' + lo + ')';
     e.fill.style.width = 'calc((100% - 30px) * ' + (hi - lo) + ')';
-    setClass(e.row, 'edited', !isNeutral(e.s, v));
+    var edited = !isNeutral(e.s, v) || partnerEdited(e.s);
+    setClass(e.row, 'edited', edited);
+    e.back.disabled = !edited;
+  }
+  function partnerEdited(s) {
+    var pair = LH_COMBINED[s.key];
+    if (!pair) { return false; }
+    var p = table()[pair[0]], v = values[p.key];
+    return v !== undefined && !isNeutral(p, v);
+  }
+  function resetOne(s) {
+    if (!loaded) { return; }
+    beginChange();
+    var pair = LH_COMBINED[s.key];
+    if (pair) { values[pair[0]] = table()[pair[0]].neutral; }
+    values[s.key] = s.neutral;
+    paint(s.key); updateTabs(); endStep(); changed();
   }
 
   function updateSliders() {
@@ -643,7 +716,10 @@
   var openStep = false;
   function beginChange() {
     if (!loaded) { return; }
-    if (!openStep) { undoStack.push(copyValues(values)); if (undoStack.length > 60) { undoStack.shift(); } redoStack = []; openStep = true; syncUndo(); }
+    if (!openStep) {
+      undoStack.push(copyValues(values)); if (undoStack.length > 60) { undoStack.shift(); } redoStack = []; openStep = true; syncUndo();
+      pushOpen = true;          // the photo is watched on the computer: a change brings it up there, if it was closed
+    }
   }
   function endStep() { openStep = false; }
 
@@ -670,72 +746,17 @@
     values[s.key] = v;
     paint(s.key); updateTabs();
     if (single) { endStep(); }
-    changed(single);
+    changed();
   }
 
-  function changed(settle) {
-    sendLive(false);
-    dragPreview();
-    if (settle) { settleSoon(); }
+  function changed() {
+    $('v-msg').textContent = '';
+    sendLive(false);          // the computer draws the photo as the values arrive
     if (commitTimer) { window.clearTimeout(commitTimer); }
     commitTimer = window.setTimeout(commit, COMMIT_MS);
   }
 
-  function settleSoon() {
-    endStep();
-    if (settleTimer) { window.clearTimeout(settleTimer); }
-    settleTimer = window.setTimeout(function () { settleTimer = 0; requestPreview(FIT_SIZE); }, SETTLE_MS);
-  }
-
-  // ---- pictures
   function setBusy(on) { show('busy', on); }
-
-  var lastDragAt = 0;
-  function dragPreview() {
-    if (beforeOn) { return; }
-    var now = new Date().getTime();
-    if (settleTimer) { window.clearTimeout(settleTimer); settleTimer = 0; }
-    if (now - lastDragAt < 60) { pending = true; return; }
-    lastDragAt = now;
-    requestPreview(DRAG_SIZE);
-  }
-
-  function requestPreview(size, noEdits) {
-    if (!cur) { return; }
-    if (inflight) { pending = size; return; }
-    pending = false;
-    var id = idOf(cur);
-    // ever rising for this browser, across reloads too: the computer skips a picture older than the newest asked for
-    seq = Math.max(seq + 1, new Date().getTime());
-    var body = { imgid: id, size: size, format: 'jpeg', seq: seq };
-    body.stack = noEdits ? [] : stackFor(values);
-    if (noEdits) { body.stack = beforeStack(); }
-    setBusy(true);
-    inflight = request('POST', '/api/preview', body, 'blob', function (status, blob) {
-      inflight = null;
-      if (cur && idOf(cur) === id && status === 200 && blob && blob.size) { showBlob(blob); }
-      else if (status === 400 && cur) { $('v-msg').textContent = 'Could not draw this photo'; }
-      if (pending) { var p = pending; pending = false; requestPreview(typeof p === 'number' ? p : DRAG_SIZE, beforeOn); }
-      else { setBusy(false); }
-    });
-  }
-
-  // "Before": every module our sliders touch is switched off
-  function beforeStack() {
-    var stack = [], seen = {}, t = table(), k;
-    for (k in t) { if (t.hasOwnProperty(k) && !seen[t[k].op]) { seen[t[k].op] = true; stack.push({ operation: t[k].op, enabled: false }); } }
-    return stack;
-  }
-
-  function showBlob(blob) {
-    var u = window.URL || window.webkitURL;
-    var img = $('pic');
-    var old = picUrl;
-    picUrl = u.createObjectURL(blob);
-    img.onload = function () { if (old) { try { u.revokeObjectURL(old); } catch (e) { /* gone */ } } img.onload = null; };
-    img.src = picUrl;
-    $('v-msg').textContent = '';
-  }
 
   function commit() {
     commitTimer = 0;
@@ -747,13 +768,15 @@
     write('commit_edit', { imgid: id, stack: stack }, function (err) {
       if (err) { $('v-msg').textContent = err; return; }
       thumbVersion[id] = (thumbVersion[id] || 0) + 1;
+      // everything once more: an editor that was only just opened for this change may have read the photo before it
+      if (cur && idOf(cur) === id && !editing) { sent = {}; sendLive(false); }
     });
   }
   function flushCommit() { if (commitTimer) { window.clearTimeout(commitTimer); commit(); } }
 
   // ---- undo and redo
   function syncUndo() { $('v-undo').disabled = !undoStack.length; $('v-redo').disabled = !redoStack.length; }
-  function applySnapshot(snap) { values = snap; updateSliders(); changed(true); }
+  function applySnapshot(snap) { values = snap; updateSliders(); changed(); }
   // a step is the sliders' values, or `kept`: all of the photo's edits as the engine remembers them, for what changes more than sliders
   function undo() { takeBack(undoStack, redoStack); }
   function redo() { takeBack(redoStack, undoStack); }
@@ -768,6 +791,7 @@
     var id = idOf(cur);
     function failed(err) { if (cur && idOf(cur) === id) { loaded = true; $('v-msg').textContent = err; setBusy(false); syncUndo(); } }
     flushCommit();
+    sendLive(true);             // up on the computer, to see what this does
     loaded = false;             // no slider moves until the new edits are read
     setBusy(true);
     write('keep_history', { imgids: [id] }, function (err, kept) {
@@ -782,20 +806,13 @@
           steps.push({ kept: kept[0] });
           values = valuesFromHistory(history); sent = copyValues(values); readActive(history);
           loaded = true;
-          updateSliders(); syncUndo(); requestPreview(FIT_SIZE, beforeOn);
+          updateSliders(); syncUndo(); setBusy(false);
         });
       });
     });
   }
 
   // ---- buttons of the editor
-  function toggleBefore() {
-    beforeOn = !beforeOn;
-    setClass($('v-before'), 'on', beforeOn);
-    $('v-before').textContent = beforeOn ? 'After' : 'Before';
-    requestPreview(FIT_SIZE, beforeOn);
-  }
-
   function resetAll() {
     if (!cur || !loaded) { return; }
     redoStack = [];
@@ -807,12 +824,14 @@
     var id = idOf(cur);
     setBusy(true);
     call('auto_settings', { imgid: id }, function (err, data) {
-      if (err || !data || !data.values) { $('v-msg').textContent = err || 'Auto could not read this photo'; setBusy(false); return; }
-      if (data.good) { $('v-msg').textContent = 'This photo already looks good, so Auto left it alone'; setBusy(false); return; }
+      setBusy(false);
+      if (!cur || idOf(cur) !== id) { return; }
+      if (err || !data || !data.values) { $('v-msg').textContent = err || 'Auto could not read this photo'; return; }
+      if (data.good) { $('v-msg').textContent = 'This photo already looks good, so Auto left it alone'; return; }
       beginChange(); endStep();
       var k, t = table();
       for (k in data.values) { if (data.values.hasOwnProperty(k) && t[k]) { values[k] = data.values[k]; } }
-      updateSliders(); changed(true);
+      updateSliders(); changed();
     });
   }
 
@@ -904,21 +923,6 @@
     call('set_color_label', { imgids: [idOf(cur)], color: c, toggle: true }, function (err) { if (err) { $('v-msg').textContent = err; } });
   }
 
-  // ---- swipe on the photo: next and previous
-  function wireSwipe() {
-    var photo = $('photo'), sx = 0, sy = 0, t0 = 0, one = false;
-    onTouch(photo, 'touchstart', function (ev) {
-      one = ev.touches.length === 1;
-      if (one) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; t0 = new Date().getTime(); }
-    });
-    onTouch(photo, 'touchend', function (ev) {
-      if (!one || !ev.changedTouches.length) { return; }
-      var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy;
-      if (Math.abs(dx) > 70 && Math.abs(dy) < 60 && new Date().getTime() - t0 < 700) { step(dx < 0 ? 1 : -1); }
-      one = false;
-    });
-  }
-
   // ---------------------------------------------------------------- wiring
   function tapOrClick(id, fn) {
     var node = $(id), fired = 0;
@@ -949,7 +953,6 @@
     tapOrClick('v-next', function () { step(1); });
     tapOrClick('v-undo', undo);
     tapOrClick('v-redo', redo);
-    tapOrClick('v-before', toggleBefore);
     tapOrClick('v-reject', toggleReject);
     tapOrClick('v-auto', auto);
     tapOrClick('v-reset', resetAll);
@@ -964,18 +967,28 @@
       while (n && n !== document.body) { if (n.id === 'grid' || n.id === 'side' || n.id === 'tabs') { return; } n = n.parentNode; }
       ev.preventDefault();
     });
-    window.addEventListener('orientationchange', function () { window.setTimeout(function () { if (cur) { requestPreview(FIT_SIZE, beforeOn); } }, 300); }, false);
-    wireSwipe();
     syncUndo();
+    // only where the browser allows it (https, or this computer itself); the page works without
+    if (navigator.serviceWorker && window.isSecureContext) { navigator.serviceWorker.register('/sw.js'); }
     if (loginFromLink()) { return; }
     if (token) {
       // is the saved sign-in still good? (the engine may have been restarted)
       request('GET', '/api/status', null, 'text', function (status) {
-        if (status === 200) { start(); } else { signedOut(); }
+        if (status === 200) { start(); }
+        else if (status === 401) { signedOut(); }
+        else { showLogin('Cannot reach the computer. Is Lighthouse open?'); window.setTimeout(waitForComputer, RETRY_MS); }
       });
     } else {
-      show('login', true);
+      signedOut();
     }
+  }
+  // asked again until the computer answers
+  function waitForComputer() {
+    if (!token) { return; }
+    request('GET', '/api/status', null, 'text', function (status) {
+      if (status === 200) { start(); }
+      else if (status !== 401) { window.setTimeout(waitForComputer, RETRY_MS); }
+    });
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init, false); } else { init(); }
 })();

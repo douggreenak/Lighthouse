@@ -17,11 +17,11 @@
 */
 
 // The companion: a small web server in the engine, so a tablet's browser can be a remote control for the library
-// (the photo, the sliders, back and forward). It is the engine's own, so it is the same on Linux, macOS and Windows,
+// (the sliders, back and forward; the photo itself is watched on the computer). It is the engine's own, so it is the same on Linux, macOS and Windows,
 // and it works with whichever app has the engine open: what it changes is told to that app like any other change.
 //
 // It is off until a client asks for it, signs a browser in with a PIN, and only answers a short list of tools.
-// The page is plain HTTP/1.1 with one request per connection, which is all an old Safari needs.
+// The page is plain HTTP/1.1, one request per connection except for slider values, which keep theirs open.
 
 #ifdef _WIN32
 #define _CRT_RAND_S
@@ -49,6 +49,7 @@
 #define PIN_LOCK_SECONDS 30
 #define MAX_UNSIGNED_BODY 4096   // all that a browser that has not signed in needs to send: the PIN
 #define REQUEST_SECONDS 20       // for a whole request to arrive, however slowly it is sent
+#define KEEP_SECONDS 15          // a connection that carries slider values is kept this long while nothing moves
 
 // the only tools a browser may run: looking, rating, editing. Nothing that reads or writes other places on the
 // computer (import, export, backups, settings, file paths) is here
@@ -62,8 +63,7 @@ static GSocketService *_svc = NULL;
 static int _port = 0;
 static gchar *_pin = NULL;
 static gchar *_webdir = NULL;
-// token -> the newest preview number that browser has asked for: its older ones are not worth rendering. Kept per
-// browser, as each counts from its own clock
+// the tokens of the browsers that are signed in
 static GHashTable *_tokens = NULL;
 
 // wrong PINs are counted per network address, so that a stranger cannot lock the owner out
@@ -260,6 +260,9 @@ JsonObject *mcp_remote_status(void)
 // HTTP
 // ---------------------------------------------------------------------------
 
+// set by the handler of a request whose answer should leave the connection open
+static __thread gboolean _keep_alive = FALSE;
+
 typedef struct request_t
 {
   gchar *method;
@@ -286,11 +289,15 @@ static gboolean _send(GOutputStream *out, int status, const char *type, const gu
                      : status == 401 ? "Unauthorized" : status == 403 ? "Forbidden" : status == 404 ? "Not Found"
                      : status == 429 ? "Too Many Requests" : "Error";
   gchar *head = g_strdup_printf("HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %" G_GSIZE_FORMAT "\r\n"
-                                "Cache-Control: no-store\r\nConnection: close\r\n"
+                                "Cache-Control: no-store\r\nConnection: %s\r\n"
                                 "X-Content-Type-Options: nosniff\r\n%s\r\n",
-                                status, text, type, len, extra ? extra : "");
-  gboolean ok = g_output_stream_write_all(out, head, strlen(head), NULL, NULL, NULL);
-  if(ok && len) ok = g_output_stream_write_all(out, data, len, NULL, NULL, NULL);
+                                status, text, type, len, _keep_alive ? "keep-alive" : "close", extra ? extra : "");
+  // in one write: on a connection that stays open, a second small one would wait for the first to be acknowledged
+  GByteArray *all = g_byte_array_new();
+  g_byte_array_append(all, (const guint8 *)head, strlen(head));
+  if(len) g_byte_array_append(all, data, len);
+  const gboolean ok = g_output_stream_write_all(out, all->data, all->len, NULL, NULL, NULL);
+  g_byte_array_free(all, TRUE);
   g_free(head);
   return ok;
 }
@@ -324,7 +331,7 @@ static gchar *_query_value(const char *query, const char *name)
   return out;
 }
 
-static gboolean _read_request(GInputStream *in, request_t *r)
+static gboolean _read_request(GInputStream *in, request_t *r, gboolean *heard)
 {
   GByteArray *buf = g_byte_array_new();
   guint8 chunk[2048];
@@ -335,6 +342,7 @@ static gboolean _read_request(GInputStream *in, request_t *r)
     if(g_get_monotonic_time() > deadline) { g_byte_array_free(buf, TRUE); return FALSE; }
     const gssize n = g_input_stream_read(in, chunk, sizeof(chunk), NULL, NULL);
     if(n <= 0) { g_byte_array_free(buf, TRUE); return FALSE; }
+    *heard = TRUE;
     g_byte_array_append(buf, chunk, n);
     if(buf->len > MAX_HEADER + MAX_BODY) { g_byte_array_free(buf, TRUE); return FALSE; }
     for(guint i = 3; i < buf->len && head_end < 0; i++)
@@ -413,6 +421,7 @@ static const char *_type_for(const char *name)
   if(g_str_has_suffix(name, ".png")) return "image/png";
   if(g_str_has_suffix(name, ".svg")) return "image/svg+xml";
   if(g_str_has_suffix(name, ".json")) return "application/json";
+  if(g_str_has_suffix(name, ".webmanifest")) return "application/manifest+json";
   return "application/octet-stream";
 }
 
@@ -540,22 +549,9 @@ static void _api_call(GOutputStream *out, const request_t *r)
   json_object_unref(body);
 }
 
-// the picture of a tool that returns one: a preview with a stack of edits, or a thumbnail
-static gboolean _superseded(const char *token, gint64 seq)
-{
-  g_mutex_lock(&_lock);
-  gint64 *latest = _tokens && token ? g_hash_table_lookup(_tokens, token) : NULL;
-  const gboolean older = latest && seq < *latest;
-  if(latest && seq > *latest) *latest = seq;
-  g_mutex_unlock(&_lock);
-  return older;
-}
-
-static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args, const char *token, gint64 seq)
+static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args)
 {
   gboolean found = FALSE;
-  // a newer request for the picture is on its way: this one is not worth the time
-  if(seq && _superseded(token, seq)) { _send(out, 204, "text/plain", NULL, 0, "X-Cancelled: 1\r\n"); return; }
   JsonNode *res = mcp_jsonrpc_run_tool(tool, args, &found);
   if(!res || !JSON_NODE_HOLDS_OBJECT(res)) { _send_text(out, 404, "unknown tool"); if(res) json_node_unref(res); return; }
   JsonObject *ro = json_node_get_object(res);
@@ -580,20 +576,6 @@ static void _api_picture(GOutputStream *out, const char *tool, JsonObject *args,
   json_node_unref(res);
 }
 
-static void _api_preview(GOutputStream *out, const request_t *r, const char *token)
-{
-  JsonObject *body = _parse_body(r);
-  if(!body) { _send_text(out, 400, "not JSON"); return; }
-  const gint64 seq = json_object_has_member(body, "seq") ? json_object_get_int_member(body, "seq") : 0;
-  JsonObject *args = json_object_new();
-  const char *keep[] = { "imgid", "size", "format", "stack", NULL };
-  for(int i = 0; keep[i]; i++)
-    if(json_object_has_member(body, keep[i])) json_object_set_member(args, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
-  _api_picture(out, "preview", args, token, seq);
-  json_object_unref(args);
-  json_object_unref(body);
-}
-
 static void _api_thumb(GOutputStream *out, const request_t *r)
 {
   gchar *id = _query_value(r->query, "id");
@@ -601,7 +583,7 @@ static void _api_thumb(GOutputStream *out, const request_t *r)
   JsonObject *args = json_object_new();
   json_object_set_int_member(args, "imgid", id ? g_ascii_strtoll(id, NULL, 10) : 0);
   json_object_set_int_member(args, "size", size ? g_ascii_strtoll(size, NULL, 10) : 256);
-  _api_picture(out, "thumbnail", args, NULL, 0);
+  _api_picture(out, "thumbnail", args);
   json_object_unref(args);
   g_free(id);
   g_free(size);
@@ -629,10 +611,10 @@ static void _api_login(GOutputStream *out, const request_t *r, const char *from)
   else if(_pin && pin && !g_strcmp0(pin, _pin))
   {
     t->fails = 0;
-    if(!_tokens) _tokens = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    if(!_tokens) _tokens = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     if(g_hash_table_size(_tokens) >= MAX_TOKENS) g_hash_table_remove_all(_tokens);   // the oldest devices sign in again
     gchar *token = _new_token();
-    g_hash_table_insert(_tokens, g_strdup(token), g_new0(gint64, 1));
+    g_hash_table_add(_tokens, g_strdup(token));
     g_mutex_unlock(&_lock);
     JsonObject *o = json_object_new();
     json_object_set_string_member(o, "token", token);
@@ -728,24 +710,44 @@ static void _api_live_push(GOutputStream *out, const request_t *r)
     const char *keep[] = { "imgid", "values", "open", NULL };
     for(int i = 0; keep[i]; i++)
       if(json_object_has_member(body, keep[i])) json_object_set_member(params, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
+    // the photo picked there is the one to come back to, say after a reload of the page. Not an "open" of the
+    // app's own, which would send the tablet that just stepped on back to the one before
+    if(json_object_has_member(body, "open"))
+    {
+      const int imgid = (int)json_object_get_int_member(body, "imgid");
+      g_mutex_lock(&_live_lock);
+      if(imgid > 0 && imgid != _live_imgid)
+      {
+        _live_imgid = imgid;
+        if(_live_values) g_hash_table_remove_all(_live_values);
+      }
+      g_mutex_unlock(&_live_lock);
+    }
     mcp_jsonrpc_notify_live(params);      // takes the object
     _send_text(out, 200, "ok");
   }
   if(body) json_object_unref(body);
 }
 
-static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GObject *src, gpointer data)
+// answer one request; TRUE when the connection is to carry another
+static gboolean _serve(GSocketConnection *conn, const gboolean again)
 {
-  (void)svc; (void)src; (void)data;
-  GSocket *sock = g_socket_connection_get_socket(conn);
-  g_socket_set_timeout(sock, 10);   // a connection that goes quiet is let go
   GInputStream *in = g_io_stream_get_input_stream(G_IO_STREAM(conn));
   GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
   request_t r = { 0 };
-  if(!_read_request(in, &r)) { _send_text(out, 400, "bad request"); _request_clear(&r); return TRUE; }
+  gboolean heard = FALSE;
+  _keep_alive = FALSE;
+  if(!_read_request(in, &r, &heard))
+  {
+    if(heard || !again) _send_text(out, 400, "bad request");
+    _request_clear(&r);
+    return FALSE;
+  }
 
   const gboolean get = !g_strcmp0(r.method, "GET"), post = !g_strcmp0(r.method, "POST");
   if(get && !g_strcmp0(r.path, "/")) _serve_file(out, "index.html");
+  // at the root, so that the service worker's scope is the whole page
+  else if(get && !g_strcmp0(r.path, "/sw.js")) _serve_file(out, "sw.js");
   else if(get && g_str_has_prefix(r.path, "/web/")) _serve_file(out, r.path + 5);
   else if(post && !g_strcmp0(r.path, "/api/login"))
   {
@@ -765,14 +767,34 @@ static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GO
     else if(get && !g_strcmp0(r.path, "/api/status")) _api_status(out);
     else if(get && !g_strcmp0(r.path, "/api/thumb")) _api_thumb(out, &r);
     else if(get && !g_strcmp0(r.path, "/api/live")) _api_live(out, &r);
-    else if(post && !g_strcmp0(r.path, "/api/live")) _api_live_push(out, &r);
-    else if(post && !g_strcmp0(r.path, "/api/preview")) _api_preview(out, &r, token);
+    else if(post && !g_strcmp0(r.path, "/api/live"))
+    {
+      // a slider is moving: keeping the connection saves a round trip for every value that follows
+      _keep_alive = TRUE;
+      _api_live_push(out, &r);
+    }
     else if(post && !g_strcmp0(r.path, "/api/call")) _api_call(out, &r);
     else _send_text(out, 404, "not found");
     g_free(qt);
   }
   else _send_text(out, 404, "not found");
   _request_clear(&r);
+  return _keep_alive;
+}
+
+static gboolean _handle(GThreadedSocketService *svc, GSocketConnection *conn, GObject *src, gpointer data)
+{
+  (void)svc; (void)src; (void)data;
+  GSocket *sock = g_socket_connection_get_socket(conn);
+  g_socket_set_timeout(sock, 10);   // a connection that goes quiet is let go
+  for(gboolean again = FALSE; _serve(conn, again); again = TRUE)
+  {
+    g_socket_set_timeout(sock, KEEP_SECONDS);
+    g_mutex_lock(&_live_lock);
+    const gboolean quit = _live_quit;
+    g_mutex_unlock(&_live_lock);
+    if(quit) break;
+  }
   return TRUE;
 }
 

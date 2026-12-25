@@ -7,6 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Lighthouse">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1d2025">
+<link rel="manifest" href="/web/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/web/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%233a6ea5'/%3E%3Cpath d='M6 13l1-8h2l1 8zM5 3h6v1H5z' fill='white'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/web/remote.css">
 </head>
@@ -45,20 +49,17 @@
     <button id="v-back" class="btn" aria-label="Library"><span class="wide">&#9664; Library</span><span class="narrow">&#9638;</span></button>
     <button id="v-prev" class="btn nav" aria-label="Previous photo">&#9664;</button>
     <div id="v-name" class="title"></div>
+    <div id="busy" class="busy hidden"></div>
     <button id="v-next" class="btn nav" aria-label="Next photo">&#9654;</button>
     <div class="tools">
       <button id="v-undo" class="btn">Undo</button>
       <button id="v-redo" class="btn">Redo</button>
-      <button id="v-before" class="btn">Before</button>
+      <button id="v-reset" class="btn">Reset all</button>
     </div>
   </div>
-  <div id="stage">
-    <div id="photo">
-      <img id="pic" alt="">
-      <div id="busy" class="busy hidden"></div>
-      <div id="v-msg" class="center-msg"></div>
-    </div>
-    <div id="side">
+  <div id="side">
+    <div id="v-msg" class="v-msg"></div>
+    <div class="quick">
       <div class="rate">
         <span id="stars"></span>
         <button id="v-reject" class="btn small">Reject</button>
@@ -66,12 +67,11 @@
       </div>
       <div class="actions">
         <button id="v-auto" class="btn small">Auto</button>
-        <button id="v-reset" class="btn small">Reset</button>
         <select id="v-preset"></select>
       </div>
-      <div id="tabs" class="tabs"></div>
-      <div id="sliders" class="sliders"></div>
     </div>
+    <div id="tabs" class="tabs"></div>
+    <div id="sliders" class="sliders"></div>
   </div>
 </div>
 

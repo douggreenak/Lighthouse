@@ -683,7 +683,7 @@ Develop and write image files: one image via input, or several via imgids. names
 
 ### `remote_start`
 
-Start the companion web server: a page for a tablet's browser (made to work on an iPad Air 1 with iOS 12) with the photo, the sliders, back and forward. It answers on the local network, only to a browser that has signed in with the PIN, and only runs the tools for looking, rating and editing. Returns { running, port, pin, urls[], clients }. Starting it twice returns the running one.
+Start the companion web server: a page for a tablet's browser (made to work on an iPad Air 1 with iOS 12) with the sliders, ratings, back and forward, and no picture of the photo (that is watched in the app); it can be added to the Home Screen as an app. It answers on the local network, only to a browser that has signed in with the PIN, and only runs the tools for looking, rating and editing. Returns { running, port, pin, urls[], clients }. Starting it twice returns the running one.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
