@@ -77,6 +77,7 @@ nav .brand{font-weight:700;font-size:20px;color:#fff;text-decoration:none;displa
 nav a{display:block;color:var(--navfg);text-decoration:none;padding:6px 10px;border-radius:6px}
 nav a:hover{background:rgba(255,255,255,.08)}nav a.cur{background:rgba(242,169,59,.18);color:#fff;font-weight:600}
 nav h4{margin:14px 10px 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.55}
+nav .pages{display:none;font:inherit;color:#fff;background:rgba(255,255,255,.12);border:0;border-radius:6px;padding:8px 14px}
 nav hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:12px 4px}
 main{flex:1;min-width:0;max-width:860px;padding:36px 40px 80px}
 h1{font-size:2em;margin:.2em 0 .6em}h2{margin-top:1.8em;border-bottom:1px solid var(--line);padding-bottom:.2em}
@@ -92,7 +93,7 @@ code{background:var(--card);border:1px solid var(--line);border-radius:4px;paddi
 pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}pre code{border:0;padding:0;background:none}
 table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--card)}
 footer{margin-top:60px;color:var(--muted);font-size:14px}
-@media (max-width:760px){body{display:block}nav{width:auto;height:auto;max-height:36vh;position:static}main{padding:20px}.pick{margin:0 0 16px;justify-content:flex-start}}
+@media (max-width:760px){body{display:block}nav{width:auto;height:auto;position:static;padding:12px 14px}nav .brand{display:inline-block;margin:4px 8px}nav .pages{display:block;float:right}nav .links{display:none;clear:both;padding-top:8px}nav.open .links{display:block}main{padding:20px}.pick{margin:0 0 16px;justify-content:flex-start}}
 """.replace("SHOTRULES", _shot_rules())
 
 # before the page is drawn, so that nothing jumps: ?os=mac in the address, then the last choice, then this computer
@@ -210,7 +211,9 @@ def page(name, title, body):
         links.append('<a href="%s.html"%s>%s</a>' % (n, cls, html.escape(t)))
     links.append('<hr><a href="https://github.com/douggreenak/Lighthouse">Source on GitHub</a>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<title>%s</title><script>%s</script><style>%s</style></head><body><nav><a class=\"brand\" href=\"index.html\">Lighthouse</a>%s</nav>"
+            "<title>%s</title><script>%s</script><style>%s</style></head><body><nav><a class=\"brand\" href=\"index.html\">Lighthouse</a>"
+            "<button class=\"pages\" aria-expanded=\"false\" onclick=\"this.setAttribute('aria-expanded',this.parentNode.classList.toggle('open'))\">Pages</button>"
+            "<div class=\"links\">%s</div></nav>"
             "<main>%s%s<footer>Lighthouse is free software under the GPLv3.</footer></main><script>%s</script></body></html>"
             % (html.escape(title if name != "index" else "Lighthouse documentation"), HEAD_JS, CSS, "".join(links), PICK, body, FOOT_JS))
 
