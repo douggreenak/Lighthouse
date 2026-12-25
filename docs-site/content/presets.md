@@ -2,15 +2,15 @@
 
 ## Presets
 
-*Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Click one to apply it. Type a name and choose *Save current* to keep this photo's settings. On Windows you can also import a darktable `.dtstyle` file.
+*Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Click one to apply it. Type a name and choose *Save current* to keep this photo's settings. You can also import a darktable `.dtstyle` file.
 
-![The Presets menu.](assets/presets.jpg)
+![The Presets menu.](shot:presets)
 
 Lightroom presets (`.xmp`, `.lrtemplate`) can be applied from the Photo menu, under *Edit settings*.
 
 ## Copy and paste
 
-Copy the settings of one photo and paste them on others: Photo menu, or `Ctrl+Shift+C` and `Ctrl+Shift+V` (`Cmd` on macOS).
+Copy the settings of one photo and paste them on others: Photo menu, or `Ctrl+Shift+C` and `Ctrl+Shift+V`.
 
 ## Previous and Sync
 

@@ -6,9 +6,9 @@ Choose *Import* and pick a folder, or drag folders or files onto the window. Sub
 
 ## Import with options
 
-The arrow next to *Import* opens more choices:
+{linux: The menu with three lines beside *Export* has more choices. Choose *Import with copy, rename and preset*. // mac: The *File* menu has more choices. Choose *Import with Copy, Rename and Preset*. // windows: *More ways to import*, the arrow at the end of the toolbar, has more choices. Choose *Import with copy, rename and preset*.}
 
-![The import menu, beside Export on Linux.](assets/import_menu.jpg)
+![{mac: The File menu. // else: The import menu.}](shot:import_menu)
 
 | Option | What it does |
 |---|---|
@@ -19,7 +19,7 @@ The arrow next to *Import* opens more choices:
 | Keywords | Added to every imported photo, separated by commas. |
 | Develop preset | Applied to every imported photo. |
 
-![Import with options.](assets/import_options.jpg)
+![Import with options.](shot:import_options)
 
 The save button keeps the combination as a **named import preset**.
 
@@ -29,7 +29,7 @@ Put a card with a `DCIM` folder in the computer. Lighthouse shows how many photo
 
 ## Network drives
 
-A project or folder on a network share works. It opens in the background, and Linux shows the progress.
+A project or folder on a network share works. It opens in the background{linux: , and Lighthouse shows the progress // else: }.
 
 ## From Lightroom
 
@@ -42,7 +42,7 @@ copied again. The message after the import says how many were skipped.
 
 ## Choosing which photos
 
-In **Import with options**, after choosing where to copy from, **Choose photos** shows what is there. Photos already in
+In **Import with options**, after choosing where to copy from, {mac: **Choose Photos** // else: **Choose photos**} shows what is there. Photos already in
 your library are dimmed and unticked. Untick any you do not want, then import.
 
-![Choosing photos: the ticked ones are imported.](assets/import_choose.jpg)
+![Choosing photos: the ticked ones are imported.](shot:import_choose)

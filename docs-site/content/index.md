@@ -2,7 +2,9 @@
 
 Lighthouse is a photo library and non-destructive raw editor for Linux, Windows and macOS, for people who want a Lightroom Classic style workflow without a subscription. It is free software (GPLv3). Your photos stay where they are; edits are kept in a library on your computer and never change the original files.
 
-![Lighthouse for macOS, editing](assets/mac_native_editor.jpg)
+![{linux: Lighthouse on Linux // mac: Lighthouse on the Mac // windows: Lighthouse on Windows}](shot:editor)
+
+The guides show the app on **your system**: choose it at the top of any page, and light or dark beside it.
 
 ## Start here
 
@@ -28,6 +30,6 @@ Lighthouse is a photo library and non-destructive raw editor for Linux, Windows 
 
 All of it runs on your computer. Nothing is uploaded; the only downloads are the app's updates and, if you choose Select subject, sky or background, one model file.
 
-![Lighthouse for GNOME, library](assets/linux_native_library.jpg)
+![The library](shot:library_grid)
 
 Lighthouse is built on [darktable](https://www.darktable.org/); credits are in the [source repository](https://github.com/douggreenak/Lighthouse).

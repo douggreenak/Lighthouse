@@ -2,7 +2,7 @@
 
 The library is the grid of every photo in the project.
 
-![The library](assets/guide_library.jpg)
+![The library: folders and quick filters on the left, the photos on the right.](shot:library_grid)
 
 ## The sidebar
 
@@ -10,26 +10,26 @@ The library is the grid of every photo in the project.
 - **Collections and keywords:** choose one to see its photos.
 - **Quick filters:** Edited, Flagged, Rejected, each color label and each star rating, with counts.
 
-`Tab` hides the sidebar.
+{mac: The sidebar button at the top left hides the sidebar. // else: `Tab` hides the sidebar.}
 
 ## Finding and ordering
 
 - Type part of a file name in the search box.
-- **Filter** narrows by minimum stars, color label, rejected, or undecided photos.
-- **Sort** by import order, file name or rating.
+- {mac: The **bar above the photos** narrows by minimum stars, color label or rejected; **Cull** shows only undecided photos. // else: **Filter** narrows by minimum stars, color label, rejected, or undecided photos.}
+- {mac: **Sort**, at the right end of that bar, orders the photos. // else: **Sort by**, in the same menu, orders the photos.}
 - The size slider changes the thumbnails.
 
-![The filter menu, opened from the right end of the toolbar.](assets/library_filter.jpg)
+![{linux: The filter menu, at the right end of the toolbar. // mac: The filter bar, with Camera and date open. // windows: The filter menu, opened from the toolbar.}](shot:library_filter)
 
 ## Selecting
 
-Click a photo, `Ctrl+click` to add one, `Shift+click` for a range (`Cmd` on macOS). `Ctrl+A` selects all. On Linux, `Ctrl+Shift+A` selects none and `Ctrl+I` inverts.
+Click a photo, `Ctrl+click` to add one, `Shift+click` for a range. `Ctrl+A` selects all, `Ctrl+Shift+A` selects none and `Ctrl+I` inverts the selection.
 
 ## Right-click a photo
 
 Open, rate and label, rotate, rename, change capture time, copy and paste settings, reset edits, export, show in folder, copy the file path, add to a collection, remove.
 
-![The Photo menu has the same actions for the selected photos.](assets/photo_menu.jpg)
+![The Photo menu{mac: , in the menu bar, // else: } has the same actions for the selected photos.](shot:photo_menu)
 
 ## Collections
 
@@ -46,7 +46,7 @@ Both are in the Photo menu.
 
 ## Remove photos
 
-Press `Delete` or choose *Remove or move to trash*. You choose whether to take the photos out of the library only, or also move the files and their sidecars to the trash.
+Press {mac: `Delete` (`Cmd+Delete` from the menu) // else: `Delete`} or choose *Remove or move to {windows: the Recycle Bin // else: trash}*. You choose whether to take the photos out of the library only, or also move the files and their sidecars to the {windows: Recycle Bin // else: trash}.
 
 ## Rotate and flip
 
@@ -61,34 +61,33 @@ See also [Culling photos](culling.html) and [Backups and projects](projects.html
 
 ## Virtual copies
 
-Right-click a photo and choose **Make virtual copy** (Ctrl+' or Command+') to get another version of it. The copy starts
+Right-click a photo and choose **Make virtual copy** (`Ctrl+'`) to get another version of it. The copy starts
 with the same edits and is edited on its own; the file on disk is not duplicated. Copies show a number in the corner.
 
 ## Title, caption and keywords
 
-Select one or more photos, then right-click and choose **Title, caption and keywords** (Ctrl+K or Command+K). Edit the
+Select one or more photos, then right-click and choose **Title, caption and keywords** (`Ctrl+K`). Edit the
 title, caption, creator, copyright and keywords, then **Save**. With several photos selected, a field you leave alone
 stays as each photo has it. Separate keywords with commas; use `|` for a hierarchy, such as `Places|Alaska`. Exports
 carry all of it, unless you choose to remove information.
 
-![Title, caption and keywords.](assets/info.jpg)
+![Title, caption and keywords.](shot:info)
 
 **Fill in my creator and copyright** puts in the two you saved last, so you type your name once.
 
 ## Sorting
 
-**Sort by** in the filter menu orders the grid by import order, date taken (oldest first), last edited (latest
+{mac: The **Sort** menu // else: **Sort by** in the filter menu} orders the grid by import order, date taken (oldest first), last edited (latest
 first), file name, file type or rating. The filmstrip in the editor always runs by date taken.
 
 ## Camera, lens and date
 
-The filter menu also narrows the grid to one camera, lens or month, showing how many photos each has. A menu appears
-only when there is more than one to choose from.
+{mac: **Camera and date**, above the photos, // else: The filter menu also} narrows the grid to one camera, lens or month, showing how many photos each has.
 
 ## Saved filters
 
-Set up a filter, choose **Save this filter** and give it a name. Choosing it again from the filter menu shows every
-photo that matches now, including ones imported since: what Lightroom Classic calls a smart collection.
+Set up a filter, choose {mac: **Saved filters**, **Save This Filter** // else: **Save this filter**} and give it a name. Choosing it again from {mac: **Saved filters** // else: the filter menu} shows every photo
+that matches now, including ones imported since: what Lightroom Classic calls a smart collection.
 
 ## Locations from a GPS track
 
@@ -116,6 +115,6 @@ that photo stays where it is and Lighthouse says so.
 
 ## Watching a folder
 
-Choose **Watch a folder for new photos** from the import menu (the File menu on macOS) and pick a folder, such as the one
+Choose **Watch a folder for new photos** from {mac: the *File* menu // windows: *More ways to import* // linux: the import menu} and pick a folder, such as the one
 another program or a wireless card saves into. Photos that arrive there are added to the library where they are, a few
 seconds after they have finished being written. Watching stops when you choose the item again or close Lighthouse.

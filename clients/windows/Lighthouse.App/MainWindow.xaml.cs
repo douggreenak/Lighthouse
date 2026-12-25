@@ -1533,7 +1533,9 @@ public sealed partial class MainWindow : Window
                                       SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
         var size = new ComboBox { Header = "Longest side", HorizontalAlignment = HorizontalAlignment.Stretch,
                                   ItemsSource = ExportOptions.Sizes.Select(s => s.Title).ToList(), SelectedIndex = 0 };
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Lighthouse Exports");
+        // pictures for the documentation show the shared folder, not the name of whoever takes them
+        var folder = Path.Combine(Environment.GetFolderPath(_snapTimer is null ? Environment.SpecialFolder.MyPictures
+                                                                               : Environment.SpecialFolder.CommonPictures), "Lighthouse Exports");
         var folderText = new TextBlock { Text = folder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var choose = new Button { Content = "Choose…" };
         choose.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { folder = f; folderText.Text = f; } };

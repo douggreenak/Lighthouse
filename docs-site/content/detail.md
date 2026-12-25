@@ -7,9 +7,9 @@
 
 Zoom to 100% to judge both.
 
-![Sharpening, seen at 100%.](assets/pair_sharpen.jpg)
+![Sharpening, seen at 100%.](assets/pair_sharpen.webp)
 
-![Noise reduction on a night sky, seen at 100%: the speckle goes, the stars stay.](assets/pair_noise.jpg)
+![Noise reduction on a night sky, seen at 100%: the speckle goes, the stars stay.](assets/pair_noise.webp)
 
 ## Effects
 
@@ -19,11 +19,11 @@ Zoom to 100% to judge both.
 - **Graduated filter:** density, rotation, position and feather.
 - **Split toning:** see [Color](color.html).
 
-![A vignette darkens the corners and leads the eye to the middle.](assets/pair_vignette.jpg)
+![A vignette darkens the corners and leads the eye to the middle.](assets/pair_vignette.webp)
 
-![Grain, seen at 100%.](assets/pair_grain.jpg)
+![Grain, seen at 100%.](assets/pair_grain.webp)
 
-![Glow softens and blooms the bright parts.](assets/pair_glow.jpg)
+![Glow softens and blooms the bright parts.](assets/pair_glow.webp)
 
 ## Geometry
 

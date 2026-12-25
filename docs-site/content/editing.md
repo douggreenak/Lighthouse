@@ -2,7 +2,7 @@
 
 Double-click a photo to open it. `Esc` or the back arrow returns to the library. The strip below shows the photos by the date they were taken; `Left` and `Right` step through them, `Home` and `End` jump to the ends.
 
-![The editor: tools at the top, sliders on the right, the filmstrip below.](assets/editor.jpg)
+![The editor: tools at the top, sliders on the right, the filmstrip below.](shot:editor)
 
 Edits are saved as you go. The original file is never changed.
 
@@ -19,18 +19,18 @@ Edits are saved as you go. The original file is never changed.
 | Before | The photo without your edits (backslash key). Your crop and rotation are kept. |
 | Compare | Before on the left, after on the right; drag the line (Y). |
 | Clipping | Show blown highlights and crushed shadows (`J`). |
-| Masks, Curve, Heal, Color, Grading | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
+| {mac: Masking, Tone Curve, Spot Removal, Color Mixer, Color Grading // else: Masks, Curve, Heal, Color, Grading} | [Masks](local.html), [tone curve](tone.html), [spot removal](spots.html), [color](color.html). |
 | More | Previous settings, sync, HDR and panorama merge, QR code. |
 
-![The tool bar. The framed buttons each open a panel in place of the sliders.](assets/editor_tools.jpg)
+![{mac: The tool bar. Rest the pointer on a button to see its name. The framed buttons // else: The tool bar. The framed buttons} each open a panel in place of the sliders.](shot:editor_tools)
 
-The exact layout differs a little by system, because each app uses the system's own controls.
+{mac: In a small window, the last tools are behind the double arrow at the right end. // windows: In a small window, the tools take a second row. // linux: }
 
 ### Before and after, and clipping
 
-![Compare: before on the left of the line, after on the right. Drag the line.](assets/compare.jpg)
+![Compare: before on the left of the line, after on the right. Drag the line.](shot:compare)
 
-![Clipping: red covers what is too bright to hold any detail. Lower Exposure or Highlights until most of it goes.](assets/clipping.jpg)
+![Clipping: red covers what is too bright to hold any detail. Lower Exposure or Highlights until most of it goes.](shot:clipping)
 
 ## The panels
 
@@ -39,13 +39,13 @@ The exact layout differs a little by system, because each app uses the system's 
 - **HSL** and **Color Grading:** [color](color.html).
 - **Detail**, **Effects** and **Geometry:** [detail, effects and geometry](detail.html).
 
-The histogram is at the top; click it to show clipping. `Tab` or `F8` hides the panel.
+The histogram is at the top; click it to show clipping. {mac: The button at the right end of the toolbar hides the panel. // else: `Tab` or `F8` hides the panel.}
 
 ## Sliders
 
-- A dot marks a section with edits. Each section has its own reset.
+- {linux: A dot marks a section with edits. // else: }Each section has its own reset.
 - A changed slider shows a reset arrow. Double-clicking its name does the same.
-- `Ctrl+U` (`Cmd+U`) runs Auto. Running it again gives the same answer.
+- `Ctrl+U` runs Auto. Running it again gives the same answer.
 
 ## Tools
 
@@ -58,11 +58,11 @@ In a small window the folder list steps aside while you edit, to leave more room
 
 `Ctrl+Z` and `Ctrl+Shift+Z` step back and forward, including presets and Auto. *Reset all* puts every setting back to its default and can be undone.
 
-![A red dot marks a section with edits, and an arrow beside a slider puts that one back.](assets/slider_reset.jpg)
+![{linux: A dot marks a section with edits, and an arrow beside a slider puts that one back. // else: The arrow beside a slider puts that one back; the one beside a section puts back all of it.}](shot:slider_reset)
 
 ## Zoom
 
-`Z` or a double-click switches between fit and 100%. Zoom up to 1600% by pinching, or by holding `Ctrl` or `Alt` (`Option` on macOS) and scrolling. Drag to pan.
+`Z` or a double-click switches between fit and 100%. Zoom up to 1600% by scrolling over the photo, or by pinching. Drag to pan.
 
 ## Photo information
 
@@ -80,7 +80,7 @@ The **History** button (a clock, beside Undo and Redo) lists every step of this 
 to see the photo as it was then; the later steps stay, dimmed, until you change something. **As imported** resets the
 photo. Undo takes you back from either.
 
-![The History list. The tick marks the photo as it is now.](assets/history.jpg)
+![The History list. The tick marks the photo as it is now.](shot:history)
 
 To keep a look you may want again, type a name under **Saved versions** and press Enter (Lightroom Classic calls these
 snapshots). Saved versions stay with the library on this computer.

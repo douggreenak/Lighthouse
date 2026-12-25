@@ -1,41 +1,67 @@
 # Keyboard shortcuts
 
-On macOS, use `Cmd` where this page says `Ctrl`, and `Option` where it says `Alt`.
+The app has this list too: {mac: *Keyboard Shortcuts* in the *Photo* menu, or `Cmd+/` // else: press `F1`, or choose *Keyboard shortcuts* in the *Photo* menu}.
 
-## Library and viewer
+## Rating and culling
 
 | Keys | What it does |
 |---|---|
 | `0` to `5` | Star rating (`0` clears). |
 | `X` | Reject or unreject. |
 | `P` | Flag or unflag as a pick. |
-| `6` `7` `8` `9` | Color label red, yellow, green, blue (toggle). |
+| `6` `7` `8` `9` | Color label red, yellow, green, blue. Again takes it off. |
+| `Ctrl+Z` | Undo the last rating, flag, reject or label change. |
+
+::: mac windows
+With Caps Lock on, marking a photo goes on to the next one.
+:::
+
+## Library
+
+| Keys | What it does |
+|---|---|
+| `Ctrl+A` | Select all. |
+| `Ctrl+Shift+A` | Select none. |
+| `Ctrl+I` | Invert the selection. |
 | `N` | Compare the selected photos side by side. |
 | `B` | Add to the Quick Collection. |
-| `Delete` | Remove the selected photos, or move them to the trash. |
+| `Delete` | Remove the selected photos, or move them to the {windows: Recycle Bin // else: trash}. |
 | `Ctrl+[`, `Ctrl+]` | Rotate left, right. |
-| `Ctrl+Alt+V` | Apply the previous photo's settings. |
+| `Ctrl+K` | Title, caption and keywords. |
+| `Ctrl+'` | Make a virtual copy. |
+| `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
 | `Ctrl+Shift+S` | Sync settings to the selection. |
-| `Ctrl+Shift+E` (`Option+Cmd+E`) | Export again. |
+| {mac: `Option+Cmd+E` // else: `Ctrl+Shift+E`} | Export again. |
 | `L` | Lights out. |
+| {mac: `Control+Cmd+F` // else: `F11`} | Full screen. |
+
+::: linux windows
+`Tab` hides or shows the sidebar.
+:::
+
+## Editor
+
+| Keys | What it does |
+|---|---|
+| `Esc` | Back to the library. |
+| `Left`, `Right` | Previous, next photo. |
+| `Home`, `End` | First, last photo. |
+| Mouse wheel | Zoom in and out. |
+| `Ctrl+Z`, {windows: `Ctrl+Y` or `Ctrl+Shift+Z` // else: `Ctrl+Shift+Z`} | Undo, redo. |
+| `Z` | Fit or 100%. |
+| `C` or `R` | Crop. `Enter` applies it. |
+| `X`, `O` while cropping | Turn the shape, change the guides. |
+| `Ctrl+Alt+V` | Apply the previous photo's settings. |
+| `Ctrl+U` | Auto: set the tone sliders to recommended values. |
 | `W` | White balance eyedropper. |
 | `J` | Show clipping. |
-| `Z` | Fit or 100%. |
-| `O`, `X` while cropping | Change the guides, turn the shape. |
-| `Home`, `End` | First, last photo. |
-| `Ctrl+A` | Select all. |
-| `Ctrl+Shift+A` | Select none (Linux). |
-| `Ctrl+I` | Invert the selection (Linux). |
-| `Ctrl+Z` in the library grid | Undo the last rating, flag, reject or label change (Linux). |
-| `Tab` | Hide or show the library sidebar; in the viewer, the edit panel. `F8` also hides the edit panel (Linux). |
-| `I` | In the viewer, show the photo's file, size, camera and exposure over the picture (Linux). |
-| `F11` | Full screen (Linux). |
-| `F1` or `Ctrl+?` | List these shortcuts in the app (Linux). |
-| `Ctrl+Z`, `Ctrl+Shift+Z` or `Ctrl+Y` | Undo, redo. |
-| `Ctrl+U` (`Cmd+U` on macOS) | Auto: set the tone sliders to recommended values. |
-| `C` | Crop and straighten on the picture; `Enter` applies it, `Esc` leaves it. |
-| `Ctrl+Shift+C`, `Ctrl+Shift+V` | Copy, paste settings. |
-| `Esc` | Close the viewer and go back to the library (the back button does the same). |
+| `\` | Before. |
+| `Y` | Compare before and after. |
+| `I` | The photo's file, size, camera and exposure over the picture. |
+
+::: linux windows
+`Tab` or `F8` hides or shows the edit panel.
+:::
 
 ## Local masks
 

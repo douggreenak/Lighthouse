@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Take the pictures of the documentation from the running Linux app, with the sample photos.
 
-usage: shots.py ENGINE_BINARY OUT_DIR [GROUP...]     (groups: library welcome editor tools crop masks subject spots pairs; default: all)
+usage: shots.py ENGINE_BINARY OUT_DIR light|dark [GROUP...]     (groups: library welcome editor tools crop masks subject spots pairs; default: all)
 
 Needs a display of at least 1240x800 without a window manager (Xvfb), ImageMagick, and for the subject pictures the
-mask model in the darktable data folder. An orange frame marks the control a picture is about.
+mask model in the darktable data folder. Pictures of the app go to OUT_DIR/linux/NAME.light.webp (or .dark), and the
+comparisons of photos, which look the same everywhere, to OUT_DIR/NAME.webp. An orange frame marks the control a picture is about.
 """
 import os
 import shutil
@@ -23,7 +24,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 BINARY, OUT = sys.argv[1], os.path.abspath(sys.argv[2])
-GROUPS = sys.argv[3:]
+THEME = sys.argv[3]
+GROUPS = sys.argv[4:]
 SIZE = (1240, 800)
 MARK = "#f2a93b"
 TMP = tempfile.mkdtemp(prefix="docshots")
@@ -112,7 +114,7 @@ class Shots:
             x0, y0, x1, y1 = crop if isinstance(crop, tuple) else self.box(crop, pad)
             x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, SIZE[0]), min(y1, SIZE[1])
             args += ["-crop", "%dx%d+%d+%d" % (x1 - x0, y1 - y0, x0, y0), "+repage"]
-        subprocess.run(args + ["-quality", "86", "%s/%s.jpg" % (OUT, name)], check=True)
+        subprocess.run(args + ["-quality", "82", "%s/linux/%s.%s.webp" % (OUT, name, THEME)], check=True)
         print("shot", name, flush=True)
 
     def show_slider(self, panel, text):
@@ -146,8 +148,8 @@ class Shots:
         for caption, path in pictures:
             args += ["(", path] + (["-gravity", "center", "-crop", crop, "+repage"] if crop else []) + [
                 "-resize", "%dx" % (1240 // len(pictures)), "-gravity", "southwest", "-font", "DejaVu-Sans-Bold", "-pointsize", "17",
-                "-undercolor", "#000000a0", "-fill", "white", "-annotate", "+10+10", " %s " % caption, "-bordercolor", "white", "-border", "2x0", ")"]
-        subprocess.run(args + ["+append", "+repage", "-quality", "86", "%s/%s.jpg" % (OUT, out)], check=True)
+                "-undercolor", "#000000a0", "-fill", "white", "-annotate", "+10+10", " %s " % caption, "-bordercolor", "#808080", "-border", "2x0", ")"]
+        subprocess.run(args + ["+append", "+repage", "-quality", "82", "%s/%s.webp" % (OUT, out)], check=True)
         print("shot", out, flush=True)
 
 
@@ -437,6 +439,8 @@ ALL = {"library": library, "welcome": welcome, "editor": editor, "tools": tools,
 
 class App(Adw.Application):
     def do_activate(self):
+        Adw.StyleManager.get_default().set_color_scheme(
+            Adw.ColorScheme.FORCE_DARK if THEME == "dark" else Adw.ColorScheme.FORCE_LIGHT)
         bad = 0
         s = Shots(self, self.eng)
         for name in GROUPS or ALL:
@@ -452,7 +456,7 @@ class App(Adw.Application):
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(OUT + "/linux", exist_ok=True)
     os.makedirs(PHOTOS + "/new")
     src = os.path.join(REPO, "doc", "sample-photos")
     for f in sorted(os.listdir(src)):

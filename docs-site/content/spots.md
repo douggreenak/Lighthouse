@@ -1,12 +1,12 @@
 # Spot removal
 
-Press *Heal*.
+Press {mac: *Spot Removal*, the bandage in the toolbar // else: *Heal*}.
 
 1. Click a blemish. *Place spots on the photo* is already on; turn it off to look around.
 2. Choose **Heal** (blends with the surroundings) or **Clone** (copies exactly).
 3. A dashed circle shows where the spot copies from. Drag it to choose a better source.
 
-![A healed spot in the sky: the plain circle is the spot, the dashed one is where it copies from.](assets/spots.jpg)
+![A healed spot in the sky: the plain circle is the spot, the dashed one is where it copies from.](shot:spots)
 
 **AI Remove** heals over a larger object you outline or click: it picks where to copy from for you. The result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
 
@@ -19,6 +19,6 @@ show as small white dots. Place spots as usual, then turn it off again; it chang
 
 ## Red eye and pet eye
 
-In **Heal**, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
+In {mac: **Spot Removal** // else: **Heal**}, press **Fix red or pet eye** and click the glowing pupil. Lighthouse darkens and grays the glow,
 leaving the skin or fur around it alone. **Spot size** sets how big an area it covers. The fix is an ordinary mask, so
 you can open **Masks** to adjust its exposure or size, or remove it.

@@ -4,19 +4,19 @@
 
 Hue, saturation and luminance for eight colors: red, orange, yellow, green, aqua, blue, purple and magenta.
 
-![The Color tool.](assets/color_mixer.jpg)
+![The Color tool.](shot:color_mixer)
 
 ## Black and white
 
 *B&W* takes the color out; press it again to bring it back. While it is on, the HSL **Luminance** sliders set how light each color comes out.
 
-![The same photo with B&W on.](assets/pair_bw.jpg)
+![The same photo with B&W on.](assets/pair_bw.webp)
 
 ## Color Grading
 
-Open *Grading*. Set a hue and amount for the whole picture, the shadows, the midtones and the highlights. *Hue shift*, *Chroma* and *Brilliance* act on everything.
+Open {mac: *Color Grading* // else: *Grading*}. Set a hue and amount for the whole picture, the shadows, the midtones and the highlights. *Hue shift*, *Chroma* and *Brilliance* act on everything.
 
-![The Grading tool.](assets/color_grading.jpg)
+![The Grading tool.](shot:color_grading)
 
 ## Split toning
 
@@ -34,5 +34,5 @@ Tungsten, Fluorescent or Flash.
 
 ## Changing one color
 
-In the **Color** tool, **Pick a color on the photo** and click, say, the sky: only that color's Hue, Saturation and
+In the {mac: **Color Mixer** // else: **Color** tool}, **Pick a color on the photo** and click, say, the sky: only that color's Hue, Saturation and
 Luminance stay in view. **All colors** brings the rest back.

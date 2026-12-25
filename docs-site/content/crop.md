@@ -7,13 +7,13 @@ Press *Crop* (`C` or `R`). A frame appears over the whole photo.
 - **Guides** (`O`): thirds, golden ratio, diagonals, grid or none.
 - The size of the result is shown in pixels.
 
-![Cropping to 16:9. The shape menu is at the left of the bar; the lines are the rule of thirds.](assets/crop.jpg)
+![Cropping to 16:9. The shape menu is at the left of the bar; the lines are the rule of thirds.](shot:crop)
 
 ## Straighten
 
 Drag **Angle**, or turn the mouse wheel over it for fine steps (with `Shift`, faster). Lines appear to level the horizon against, and the photo is trimmed so no black corners show.
 
-![While the angle changes, a grid shows what is level.](assets/straighten.jpg)
+![While the angle changes, a grid shows what is level.](shot:straighten)
 
 *Done* or `Enter` applies the crop. *Reset* puts the whole photo back.
 
