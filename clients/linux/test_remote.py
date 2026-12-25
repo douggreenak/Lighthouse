@@ -74,6 +74,13 @@ ids = sorted(i["imgid"] for i in eng.call("list_images").result(30).json)
 check(not eng.call("remote_status").result(10).json["running"], "off until asked")
 st = eng.call("remote_start", port=0, pin="4242").result(10).json
 check(st["running"] and st["pin"] == "4242" and st["port"] > 0 and st["urls"], "remote_start answers with port, PIN and addresses")
+with tempfile.TemporaryDirectory() as other:
+    second = Engine(other, sys.argv[1])
+    try:
+        st3 = second.call("remote_start", port=st["port"], pin="4242").result(10).json
+        check(st3["running"] and st3["port"] not in (0, st["port"]), "a port in use is swapped for a free one")
+    finally:
+        second.close()
 st2 = eng.call("remote_start", port=0).result(10).json
 check(st2["port"] == st["port"], "starting twice keeps the running server")
 URL = "http://127.0.0.1:%d" % st["port"]

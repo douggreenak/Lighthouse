@@ -803,11 +803,11 @@ static gpointer _server_thread(gpointer data)
   GSocketService *svc = g_threaded_socket_service_new(32);
   GError *e = NULL;
   int got = st->port;
-  gboolean ok;
-  if(st->port > 0)
-    ok = g_socket_listener_add_inet_port(G_SOCKET_LISTENER(svc), st->port, NULL, &e);
-  else
+  gboolean ok = got > 0 && g_socket_listener_add_inet_port(G_SOCKET_LISTENER(svc), got, NULL, &e);
+  // taken by another program or a second window: the QR code and the address shown carry whichever port it is
+  if(!ok)
   {
+    g_clear_error(&e);
     got = g_socket_listener_add_any_inet_port(G_SOCKET_LISTENER(svc), NULL, &e);
     ok = got > 0;
   }

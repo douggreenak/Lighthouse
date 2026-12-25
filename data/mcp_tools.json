@@ -1563,7 +1563,7 @@
       "properties": {
         "port": {
           "type": "integer",
-          "description": "TCP port; omit or 0 for a free one"
+          "description": "TCP port; omit or 0 for a free one, which is also taken when this one is in use"
         },
         "pin": {
           "type": "string",

@@ -49,6 +49,7 @@ Fixed
 - Windows: one click on a photo in the filmstrip opens it, and hints such as "Click the subject" show on the photo.
   The Photo menu no longer runs off the right edge of a maximized window, and shortcuts such as Ctrl+A and the star
   numbers work after clicking beside the photos.
+- The tablet companion starts even when its usual port is taken, by a second Lighthouse window for example.
 - A denoised copy, a merge or a duplicate went to the end of the grid; it stays beside its original.
 - An untouched raw photo looked darker in Before than it was.
 - At 100%, cropped and straightened photos were not shown at true size.

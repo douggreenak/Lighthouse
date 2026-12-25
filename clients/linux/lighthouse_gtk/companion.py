@@ -123,7 +123,10 @@ def show(window, turn_on=False):
 
         def done(f):
             try:
-                res = f.result().json
+                answer = f.result()
+                if answer.is_error:
+                    raise EngineError(answer.text)
+                res = answer.json
             except (EngineError, ValueError) as e:
                 GLib.idle_add(window.toast, "The companion could not start: %s" % e)
                 GLib.idle_add(show_status, {"running": False}, serial)

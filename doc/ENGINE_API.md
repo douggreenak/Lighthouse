@@ -687,7 +687,7 @@ Start the companion web server: a page for a tablet's browser (made to work on a
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `port` | integer | no | TCP port; omit or 0 for a free one |
+| `port` | integer | no | TCP port; omit or 0 for a free one, which is also taken when this one is in use |
 | `pin` | string | no | 4 to 12 characters the browser must give; omit for a new six digit PIN |
 
 ### `remote_stop`
