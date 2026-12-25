@@ -20,6 +20,6 @@ The subject is found on your computer. The photo is not sent anywhere. The only 
 ## Limits
 
 - The outline follows what the model sees as one object. If it picks the wrong thing, remove the adjustment and click somewhere else on the subject.
-- An outline cannot be edited point by point, and it does not move with the keyboard.
+- Where the outline takes in too much, use **Erase with brush**. Where it misses a piece, use **Combine with another mask**, *Add to the mask*, *Brush*; see [Combining masks](local.html).
 - Not available in the Intel Mac app; other builds include it.
-- The sky is found from colour and position, so a sky that is very dark, a sunset that fills the frame, or bright snow high in the frame can be missed or included. Remove the adjustment and try *Select background* with a click if that happens.
+- The sky is found from color and position, so a sky that is very dark, a sunset that fills the frame, or bright snow high in the frame can be missed or included. Remove the adjustment and try *Select background* with a click if that happens.
