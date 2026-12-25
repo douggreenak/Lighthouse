@@ -584,6 +584,14 @@ Create a new saved style from a library image's current history.
 | `description` | string | no |  |
 | `imgid` | integer | yes |  |
 
+### `keep_history`
+
+remember the edits of some images before changing them, so the change can be undone: a JSON array of {imgid, snapshot, history_end}. Pass one image's three values to reset_history to put its edits back (for as long as this engine runs). refused when the server runs with --read-only
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | images to remember |
+
 ### `reset_history`
 
 clear an image's edit history, returning it to the state it had on import. The answer carries `snapshot` and `history_end`: pass both back to put the edits back (for as long as this engine runs). refused when the server runs with --read-only

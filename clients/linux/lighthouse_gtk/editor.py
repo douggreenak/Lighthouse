@@ -209,6 +209,7 @@ class EditorPage(Gtk.Box):
         self.more_btn = Gtk.MenuButton(icon_name="view-more-symbolic", popover=more_pop, tooltip_text="More: previous settings, sync, merge")
         self.more_btn.update_property([Gtk.AccessibleProperty.LABEL], ["More actions"])
         self.zoom_btn = Gtk.ToggleButton(label="Fit", tooltip_text="Fit or 100% (Z, or double-click); scroll the wheel, or pinch, to zoom up to 1600%")
+        self.zoom_btn.get_child().set_width_chars(5)      # room for "100%": the tools must not wrap when it changes
         self.zoom_btn.connect("toggled", lambda b: self.set_zoom(b.get_active()))
         tools.pack_start(self.zoom_btn)
         self._last_png = self._before_png = None
