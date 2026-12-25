@@ -1398,6 +1398,12 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                     and keyval not in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
                 if self.editor._on_key(None, keyval, _code, state):
                     return True
+        focus = self.get_focus()
+        if keyval == Gdk.KEY_Escape and self.editor is None and self._sidebar_hidden and self._room != "narrow" \
+                and self.get_visible_dialog() is None and (focus is None or focus.get_native() is self):
+            self._sidebar_hidden = False            # hidden with Tab: beside the photos again, not in their place
+            self._fit_sidebar()
+            return True
         if keyval == Gdk.KEY_Tab and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK) \
                 and self.editor is None and self._focus_in_grid():
             self._sidebar_hidden = not self.split.get_collapsed()

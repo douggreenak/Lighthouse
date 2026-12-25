@@ -311,6 +311,10 @@ class EditorPage(Gtk.Box):
         self.side = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.side.add_named(self._build_panel(), "edit")
         self.side.add_named(self._build_mask_side(), "mask")
+        # a click gesture hears nothing of a drag, which the slider takes for itself
+        done = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        done.connect("event", self._side_event)
+        self.side.add_controller(done)
         # a panel that comes up would give the keyboard to its first button, which is "Reset all"
         self.side.connect("notify::visible-child-name", lambda *_a: (self.set_focusable(True), self.grab_focus()))
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)       # the histogram stays in view, whatever the tool
@@ -391,9 +395,6 @@ class EditorPage(Gtk.Box):
         self._tools = ([("Tone curve", "media-playlist-shuffle-symbolic", self.curve_panel),
                         ("Spot removal", "edit-clear-all-symbolic", self.spot_panel)] + self._tools)
         panel = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        done = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        done.connect("released", lambda *_a: GLib.idle_add(self._release_focus))
-        panel.add_controller(done)
         return panel
 
     def _tool_side(self, title, widget, cancel=None):
@@ -450,6 +451,12 @@ class EditorPage(Gtk.Box):
             self._only_tool(btn)
             self.side.set_visible_child_name("mask")       # closing another tool put the sliders back
         self.mask_view.queue_draw()
+
+    def _side_event(self, ctl, _event):
+        event = ctl.get_current_event()
+        if event is not None and event.get_event_type() == Gdk.EventType.BUTTON_RELEASE:
+            GLib.idle_add(self._release_focus)
+        return False
 
     def _release_focus(self):
         """A slider keeps the focus after a drag, which would take the arrow keys from picture navigation."""
@@ -2166,7 +2173,12 @@ class EditorPage(Gtk.Box):
     def _on_key(self, _ctl, keyval, _code, state):
         focus = self.get_root().get_focus()
         if isinstance(focus, Gtk.Editable):
-            return False
+            if keyval != Gdk.KEY_Escape:
+                return False
+            self.set_focusable(True)
+            return self.grab_focus()
+        if keyval == Gdk.KEY_Escape and isinstance(focus, Gtk.Scale):
+            self._release_focus()           # not left to the window, which would go to the list of folders
         if self.cropping and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Escape):
             self.crop_btn.set_active(False)
             return True

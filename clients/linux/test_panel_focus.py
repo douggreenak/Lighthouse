@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from lighthouse_gtk import app as A  # noqa: E402
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
@@ -42,6 +42,15 @@ class App(Adw.Application):
                 btn.set_active(False)
                 pump(400)
                 assert not isinstance(w.get_focus(), Gtk.Button), (btn.get_label(), w.get_focus(), w.get_focus().get_label())
+            # Escape with the keyboard on a slider closes the photo; it used to slide the list of folders over it
+            scale = next(iter(ed._scales.values()))[0]
+            scale.grab_focus()
+            assert ed._on_key(None, Gdk.KEY_Escape, 0, Gdk.ModifierType(0)), "the editor takes the key"
+            pump(500)
+            assert w.editor is None and not w.split.get_collapsed(), "back in the grid, the folders beside it"
+            w._sidebar_hidden = True
+            w._fit_sidebar()
+            assert w._on_window_key(None, Gdk.KEY_Escape, 0, Gdk.ModifierType(0)) and not w.split.get_collapsed()
             print("panel focus ok")
         except BaseException:
             import traceback
