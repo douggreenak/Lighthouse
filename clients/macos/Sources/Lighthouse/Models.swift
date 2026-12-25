@@ -24,7 +24,10 @@ final class Photo: Identifiable {
     @ObservationIgnored var thumbnailStale = false   // the picture on screen is from before the last edit
     @ObservationIgnored var thumbnailTries = 0
     var thumbnailFailed = false   // the engine could not make one, so a cell stops showing its loading wheel
-    @ObservationIgnored var wanted = false   // a visible cell is waiting for the thumbnail
+    // cells showing it: the grid and the filmstrip can both, and one goes away after the other has come
+    @ObservationIgnored var cells = 0
+    var wanted: Bool { cells > 0 }
+    @ObservationIgnored var edits = 0
     @ObservationIgnored var queued = false
     let name: String         // kept: a sort by name asks for it many times over
     var url: URL { URL(fileURLWithPath: path) }
@@ -991,6 +994,7 @@ final class LibraryModel {
         thumbsBuilt.remove(photo.id)
         startThumbBuild()                  // it waits for the editing to pause
         photo.thumbnailStale = true
+        photo.edits += 1
         photo.thumbnailFailed = false
         photo.thumbnailTries = 0
         photo.queued = false
@@ -1488,8 +1492,11 @@ final class ThumbnailLoader {
     /// Thumbnails are still being fetched.
     var isBusy: Bool { running > 0 }
 
+    /// A cell with this photo has come on screen, or gone from it.
+    func appeared(_ photo: Photo) { photo.cells += 1; want(photo) }
+    func disappeared(_ photo: Photo) { photo.cells = max(0, photo.cells - 1) }
+
     func want(_ photo: Photo) {
-        photo.wanted = true
         guard photo.thumbnail == nil || photo.thumbnailStale, !photo.queued else { return }
         photo.queued = true
         stack.append(photo)
@@ -1499,17 +1506,17 @@ final class ThumbnailLoader {
         }
     }
 
-    func unwant(_ photo: Photo) { photo.wanted = false }
-
     private func run() async {
         while let photo = stack.popLast() {
             photo.queued = false
             guard photo.wanted, photo.thumbnail == nil || photo.thumbnailStale, let engine = engine() else { continue }
+            let edits = photo.edits
             if let r = try? await engine.call("thumbnail", ["imgid": photo.id, "size": 400]),
                let data = r.imageData,
                let image = await Task.detached(operation: { EditorModel.decode(data) }).value {
                 photo.thumbnail = image
-                photo.thumbnailStale = false
+                photo.thumbnailStale = photo.edits != edits      // edited while this one was made
+                if photo.thumbnailStale, !photo.queued { photo.queued = true; stack.append(photo) }
             } else if photo.thumbnailTries < 2 {
                 // a render can fail while the engine is busy with an edit: try again before giving up
                 photo.thumbnailTries += 1

@@ -120,8 +120,8 @@ struct FilmstripCell: View {
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: isCurrent ? 3 : 0))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor.opacity(0.6), lineWidth: !isCurrent && library.selection.contains(photo.id) ? 2 : 0))
         .opacity(photo.rejected ? 0.4 : 1)
-        .onAppear { library.loader.want(photo) }
-        .onDisappear { library.loader.unwant(photo) }
+        .onAppear { library.loader.appeared(photo) }
+        .onDisappear { library.loader.disappeared(photo) }
         // a cell still blank after it appeared asks again, whatever happened to the first request
         .task(id: photo.thumbnail == nil) { if photo.thumbnail == nil { library.loader.want(photo) } }
     }

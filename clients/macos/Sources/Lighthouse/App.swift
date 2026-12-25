@@ -126,7 +126,11 @@ struct LighthouseApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") { NotificationCenter.default.post(name: .undoEdit, object: nil) }
+                // the menu takes the key before the grid sees it, so it has to serve both
+                Button("Undo") {
+                    if LibraryModel.shared.opened == nil { LibraryModel.shared.undoCull() }
+                    else { NotificationCenter.default.post(name: .undoEdit, object: nil) }
+                }
                     .keyboardShortcut("z", modifiers: .command)
                 Button("Redo") { NotificationCenter.default.post(name: .redoEdit, object: nil) }
                     .keyboardShortcut("z", modifiers: [.command, .shift])

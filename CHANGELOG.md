@@ -53,6 +53,7 @@ Fixed
 - An untouched raw photo looked darker in Before than it was.
 - At 100%, cropped and straightened photos were not shown at true size.
 - Windows: the current step in the History list was invisible in the light theme. It has a check mark now.
+- Mac: a thumbnail in the library stayed as it was before the edit, and Cmd+Z did nothing there.
 - Mac: the History list was cut off after its first step, and thumbnails showed through the edit panel.
 
 Removed

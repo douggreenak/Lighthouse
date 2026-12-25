@@ -641,8 +641,8 @@ struct PhotoCell: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0))
         .opacity(photo.rejected ? 0.5 : 1)
-        .onAppear { library.loader.want(photo) }
-        .onDisappear { library.loader.unwant(photo) }
+        .onAppear { library.loader.appeared(photo) }
+        .onDisappear { library.loader.disappeared(photo) }
     }
 }
 
