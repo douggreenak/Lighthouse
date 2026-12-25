@@ -230,8 +230,7 @@ class App(Adw.Application):
         assert not ed.masking and ed.side.get_visible_child_name() == "edit"
         ed.mask_btn.set_active(True)
 
-        # Delete takes the selected mask away, and undo brings it back
-        from gi.repository import Gdk
+        # Delete takes the selected mask away
         ed.local_panel._add("gradient")
         pump(300)
         made = ed.local_panel.selected
