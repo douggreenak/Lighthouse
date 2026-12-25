@@ -184,14 +184,11 @@ def library(s):
     s.snap("library_filter", crop=(500, 0, SIZE[0], 560))
     w.filter_btn.popdown()
     pump(500)
-    for b in walk(w):
-        if isinstance(b, Gtk.MenuButton) and b.get_icon_name() == "open-menu-symbolic":
-            b.popup()
-            pump(1200)
-            s.snap("import_menu", crop=(0, 0, 1000, 420), mark=[b])
-            b.popdown()
-            pump(500)
-            break
+    w.import_btn.popup()
+    pump(1200)
+    s.snap("import_menu", crop=(0, 0, 1000, 420), mark=[w.import_btn])
+    w.import_btn.popdown()
+    pump(500)
     photo = labeled(w, "Photo", Gtk.MenuButton)
     photo.popup()
     pump(1200)

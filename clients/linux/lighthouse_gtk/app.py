@@ -349,8 +349,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         """The sidebar steps aside while editing in a smaller window, and in a narrow one always."""
         if room is not None:
             self._room = room
-            small = room != "wide"                   # both are in the Photo menu too
-            self.qr_btn.set_visible(not small)
+            small = room != "wide"                   # what goes is in the Photo menu too
+            self.qr_btn.set_visible(room != "narrow")
             self.update_btn.set_visible(not small or self.update_btn.has_css_class("suggested-action"))
             self.count_label.set_visible(not small)
             self.search_entry.set_width_chars(8 if small else 16)
@@ -379,7 +379,16 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
     def _build_content(self):
         header = Adw.HeaderBar()
         self.content_header = header
-        import_btn = Gtk.Button(label="Import", tooltip_text="Add photos to the project (Ctrl+Shift+I)")
+        ways = Gio.Menu()
+        ways.append("Import with copy, rename and preset…", "win.ingest")
+        ways.append("Watch a folder for new photos", "win.watch-folder")
+        edits = Gio.Menu()
+        edits.append("Lightroom edits from a catalog…", "win.lr-catalog")
+        edits.append("Lightroom edits from sidecars…", "win.lr-folder")
+        ways.append_section(None, edits)
+        import_btn = Adw.SplitButton(label="Import", tooltip_text="Add photos to the project (Ctrl+Shift+I)",
+                                     dropdown_tooltip="More ways to import", menu_model=ways)
+        self.import_btn = import_btn
         import_btn.add_css_class("suggested-action")
         import_btn.connect("clicked", self._on_import)
         header.pack_start(import_btn)
@@ -393,15 +402,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         header.pack_start(export_btn)
         self.qr_btn = companion.qr_button(self)
         header.pack_start(self.qr_btn)
-        menu = Gio.Menu()
-        menu.append("Import with copy, rename and preset…", "win.ingest")
-        menu.append("Watch a folder for new photos", "win.watch-folder")
-        menu.append("Import Lightroom edits from a catalog…", "win.lr-catalog")
-        menu.append("Import Lightroom edits from sidecars…", "win.lr-folder")
-        lr_btn = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                tooltip_text="Bring in Lightroom edits")
-        lr_btn.update_property([Gtk.AccessibleProperty.LABEL], ["Bring in Lightroom edits"])
-        header.pack_start(lr_btn)
+
         def group(*items):
             menu = Gio.Menu()
             for label, action in items:
@@ -459,7 +460,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         for part in (marking, changing, showing, rest):
             photo_menu.append_section(None, part)
         header.pack_start(Gtk.MenuButton(label="Photo", menu_model=photo_menu,
-                                         tooltip_text="Copy edits from one photo onto others"))
+                                         tooltip_text="Everything to do with the selected photos"))
         for name, handler in (("close-project", lambda *_a: self.close_project()),
                               ("open-selected", lambda *_a: (self.picked_photos() or [None])[0] and self.open_editor(self.picked_photos()[0])),
                               ("export-selected", lambda *_a: self._on_export(None)),

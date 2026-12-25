@@ -12,7 +12,7 @@ Choose *Import* in the toolbar{windows: , then *Import a folder*, // else: } and
 
 ![After importing: the folders and quick filters are on the left, the photos on the right.](shot:library_grid)
 
-{linux: *Import with copy, rename and preset*, in the menu with three lines beside Export, // mac: *Import with Copy, Rename and Preset*, in the *File* menu, // windows: *Import with copy, rename and preset*, under *Import*,} can also:
+{linux: *Import with copy, rename and preset*, under the arrow beside *Import*, // mac: *Import with Copy, Rename and Preset*, under the arrow beside *Import*, // windows: *Import with copy, rename and preset*, under *Import*,} can also:
 
 - copy the photos to a destination folder,
 - rename them with a pattern,

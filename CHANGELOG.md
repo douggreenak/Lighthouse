@@ -13,7 +13,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Mac: B&W can be undone, and the sliders no longer move down when a photo's details arrive.
 - Linux: changes to the tone curve can be undone.
 - The masks tool is called Masks everywhere, and its buttons take one row for each kind.
-- Windows: every way to import is in the Import menu, and Import with options is easier to read.
+- Every way to import is under Import, on all platforms.
+- Windows: Import with options is easier to read.
+- Linux: the QR button shows at the usual window size too.
 - Mac: the export quality is a slider.
 - Tablet page: every group of sliders is in view, and thumbnails fill their tiles.
 - Linux: the app uses no processor time while nobody touches it.

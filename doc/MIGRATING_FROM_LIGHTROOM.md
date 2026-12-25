@@ -15,8 +15,9 @@ reads your catalog and sidecars and never writes to them, so you can try it with
 
 1. **Import the folders** into Lighthouse (Import in the toolbar). If the sidecars hold star ratings,
    color labels, reject flags or keywords, Lighthouse picks them up as it imports.
-2. **Bring the edits across.** In the library window choose *Import Lightroom edits from a catalog…*
-   (pick the `.lrcat`) or *from sidecars…* (pick the folder). Photos are matched by their path.
+2. **Bring the edits across.** In the library window's import menu (on Linux the arrow beside
+   *Import*, on the Mac too, or the *File* menu) choose *Lightroom edits from a catalog…* (pick the `.lrcat`) or
+   *Lightroom edits from sidecars…* (pick the folder). Photos are matched by their path.
    - Photos that already have edits in Lighthouse are skipped, so an import never overwrites your work.
    - A virtual copy in the catalog becomes a new version of the photo in Lighthouse with that copy's
      settings. A photo that already has versions is left alone, so importing twice does not pile up copies.

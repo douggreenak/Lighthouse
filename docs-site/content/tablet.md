@@ -2,11 +2,11 @@
 
 Lighthouse can serve a web page that works as a control surface for the open project. It runs on your own network and needs no app on the tablet. It works on an iPad Air 1 (Safari 12) and newer browsers.
 
-![The controls on a tablet](assets/guide_tablet.jpg)
+![The controls on a tablet.](assets/tablet.webp)
 
 ## Switch it on
 
-1. In Lighthouse, press **QR** (or Photo menu, *iPad and tablet companion*).
+1. In Lighthouse, {linux: press **QR** // else: press the QR code button} in the library's toolbar. *iPad and tablet companion* in the *Photo* menu does the same.
 2. Scan the QR code with the tablet, or type the address shown and enter the PIN.
 
 Both devices must be on the same network. If a bookmark on the tablet stops working, scan the code again: the address changes when another program, or a second Lighthouse window, is using the usual one.
@@ -23,6 +23,8 @@ Both devices must be on the same network. If a bookmark on the tablet stops work
 When the editor is open on the computer, the two stay together: sliders move on both at once, and stepping to another photo on one steps the other.
 
 The layout adapts to phones (upright or sideways), tablets and computer screens. On a phone, the stars, labels, Auto, Reset and presets are under the **Rate** tab.
+
+![The library and the controls on a phone.](assets/phone.webp)
 
 ## Safety
 

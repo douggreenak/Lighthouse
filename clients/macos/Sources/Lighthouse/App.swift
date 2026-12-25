@@ -255,17 +255,25 @@ struct LighthouseApp: App {
                 .keyboardShortcut("a", modifiers: .command)
             }
             CommandGroup(after: .importExport) {
-                Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }
-                Button("Import Lightroom Edits from Sidecars…") { Task { await LibraryModel.shared.importLightroom(catalog: false) } }
-                Button("Import with Copy, Rename and Preset…") { NotificationCenter.default.post(name: .ingestPhotos, object: nil) }
-                Button(LibraryModel.shared.watched == nil ? "Watch a Folder for New Photos…" : "Stop Watching the Folder") {
-                    LibraryModel.shared.toggleWatch()
-                }
+                ImportWays()
                 Divider()
                 Button("Export…") { NotificationCenter.default.post(name: .exportSelection, object: nil) }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
+    }
+}
+
+/// The ways to import besides picking a folder: in the File menu, and under the arrow of the toolbar's Import.
+struct ImportWays: View {
+    var body: some View {
+        Button("Import with Copy, Rename and Preset…") { NotificationCenter.default.post(name: .ingestPhotos, object: nil) }
+        Button(LibraryModel.shared.watched == nil ? "Watch a Folder for New Photos…" : "Stop Watching the Folder") {
+            LibraryModel.shared.toggleWatch()
+        }
+        Divider()
+        Button("Import Lightroom Edits from Catalog…") { Task { await LibraryModel.shared.importLightroom(catalog: true) } }
+        Button("Import Lightroom Edits from Sidecars…") { Task { await LibraryModel.shared.importLightroom(catalog: false) } }
     }
 }
 

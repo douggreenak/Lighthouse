@@ -28,7 +28,7 @@ def tool(i, x=956, y=189, step=49.6, half=24):
 # name: (the part to keep, None for all of it; frames)
 MAC = {
     "library_grid": (None, []), "library_filter": ((170, 0, 1240, 460), [(243, 52, 896, 87)]),
-    "import_menu": ((170, 0, 1100, 420), []), "photo_menu": ((170, 0, 1100, 690), []),
+    "import_menu": ((400, 0, 1240, 420), [(632, 5, 752, 47)]), "photo_menu": ((170, 0, 1100, 690), []),
     "import_options": ((330, 80, 910, 600), []), "export": ((370, 80, 870, 620), []), "info": ((370, 160, 870, 530), []),
     "merge_hdr": ((330, 40, 910, 670), []), "merge_pano": ((330, 80, 910, 640), []), "side_by_side": (None, []), "welcome": (None, []),
     "editor": (None, []), "editor_tools": ((600, 0, 1240, 310), [(930, 166, 1230, 212)]), "slider_reset": ((920, 52, 1240, 690), []),

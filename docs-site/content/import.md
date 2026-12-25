@@ -6,7 +6,7 @@ Choose *Import*{windows: , then *Import a folder*, // else: } and pick a folder,
 
 ## Import with options
 
-{linux: The menu with three lines beside *Export* has more choices. Choose *Import with copy, rename and preset*. // mac: The *File* menu has more choices. Choose *Import with Copy, Rename and Preset*. // windows: The *Import* menu has more choices. Choose *Import with copy, rename and preset*.}
+{linux: The arrow beside *Import* has more choices. Choose *Import with copy, rename and preset*. // mac: The arrow beside *Import*, and the *File* menu, have more choices. Choose *Import with Copy, Rename and Preset*. // windows: The *Import* menu has more choices. Choose *Import with copy, rename and preset*.}
 
 ![{mac: The File menu. // else: The import menu.}](shot:import_menu)
 

@@ -295,16 +295,16 @@ struct ContentView: View {
             ToolbarItemGroup {
                 if library.isBusy { ProgressView().controlSize(.small).help(library.importing ? "Importing photos" : "Working…") }
                 QRButton()
-                Button { importing = true } label: { Text("Import…") }
-                    .help("Add photos from a folder (⇧⌘I)")
+                Menu { ImportWays() } label: { Text("Import…") } primaryAction: { importing = true }
+                    .help("Add photos from a folder (⇧⌘I). The arrow has more ways to import")
                 Button { exportRequest = ExportRequest(photos: library.exportTargets) } label: {
                     Text("Export…")
                 }
                 .help("Export the selected photos, or all shown (⇧⌘E)")
                 .disabled(library.photos.isEmpty)
                 Menu {
-                    Button("Merge selected to HDR") { Task { await library.mergeSelected(mode: "hdr") } }
-                    Button("Stitch selected into a panorama") { Task { await library.mergeSelected(mode: "panorama") } }
+                    Button("Merge Selected to HDR") { Task { await library.mergeSelected(mode: "hdr") } }
+                    Button("Stitch Selected into a Panorama") { Task { await library.mergeSelected(mode: "panorama") } }
                 } label: { Text("Merge") }
                     .help("Combine the selected photos into an HDR picture or a panorama")
                     .disabled(library.selection.count < 2)
