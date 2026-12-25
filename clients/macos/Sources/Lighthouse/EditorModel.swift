@@ -413,6 +413,9 @@ final class EditorModel {
 
     func load() async {
         library.editor = self
+        if sharpShown, let seen = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            firstHistogram { Histogram.from(cgImage: seen) }
+        }
         if let r = try? await engine.call("get_merge", ["imgid": photo.id]), !r.isError { isMerged = true }
         // the camera's own stored preview: there at once even for a big raw, until the saved picture or the render arrives
         Task { [weak self] in await self?.quickLook() }
@@ -431,6 +434,7 @@ final class EditorModel {
             sharpShown = true
             image = img
             noteFirstPicture()
+            firstHistogram { Histogram.from(imageData: data) }
         }
         await reloadFromHistory(settle: true)
         if let r = try? await engine.call("get_metadata", ["imgid": photo.id]),
@@ -449,6 +453,15 @@ final class EditorModel {
         traceNote = "quick"
         image = img
         noteFirstPicture()
+        firstHistogram { Histogram.from(imageData: data) }
+    }
+
+    /// The histogram of the picture that is there first, until the one of the render: the box would stay empty for as long.
+    private func firstHistogram(_ make: @escaping @Sendable () -> Histogram?) {
+        Task { [weak self] in
+            let h = await Task.detached(operation: make).value
+            if let self, self.shown == 0, let h { self.histogram = h }
+        }
     }
 
     /// Read the sliders back from the image's history (after a preset, a paste or a reset).

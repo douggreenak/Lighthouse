@@ -18,6 +18,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Linux: the QR button shows at the usual window size too.
 - Mac: the export quality is a slider.
 - Tablet page: every group of sliders is in view, and thumbnails fill their tiles.
+- The histogram is there as soon as a photo is, not only when its full quality has loaded. On Linux it no longer
+  flashes white between photos.
 - Linux: the app uses no processor time while nobody touches it.
 - Photos fill their tiles in the library, with less empty space between them, and the ends of the tone curve can be seen
   and grabbed.

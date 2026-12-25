@@ -228,6 +228,7 @@ class EditorPage(Gtk.Box):
             try:
                 self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(kept)))
                 self._last_png = kept
+                self._update_histogram(kept)
             except GLib.Error:
                 pass
         self._interim = 2 if kept is not None else 0     # 0: the grid's small thumbnail; 1: the camera's stored preview; 2: a sharp picture
@@ -1555,6 +1556,7 @@ class EditorPage(Gtk.Box):
         except GLib.Error:
             return
         self._interim = rank
+        self._update_histogram(data)
 
     def _quick_look(self):
         """The camera's own stored preview, sharper than the grid's thumbnail and there at once even for a big raw."""
@@ -2187,12 +2189,6 @@ class EditorPage(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     def _draw_histogram(self, _area, cr, width, height):
-        hist = self._hist
-        if hist is None:
-            return
-        # a spike in the first or last bin (pure black or white) would flatten
-        # everything else, so scale to the tallest of the rest
-        peak = max(max(c[1:255]) for c in (hist.red, hist.green, hist.blue)) or hist.max_count
         # a dark ground of its own: on the light theme's white card the overlaps, which add up to white, vanished
         r = 9
         for x, y, start in ((width - r, r, -math.pi / 2), (width - r, height - r, 0), (r, height - r, math.pi / 2), (r, r, math.pi)):
@@ -2200,6 +2196,12 @@ class EditorPage(Gtk.Box):
         cr.close_path()
         cr.set_source_rgb(0.13, 0.13, 0.14)
         cr.fill()
+        hist = self._hist
+        if hist is None:                       # the ground is there before the photo is, or it would flash
+            return
+        # a spike in the first or last bin (pure black or white) would flatten
+        # everything else, so scale to the tallest of the rest
+        peak = max(max(c[1:255]) for c in (hist.red, hist.green, hist.blue)) or hist.max_count
         cr.set_operator(cairo.OPERATOR_ADD)    # overlaps add up toward white, as in other editors
         for counts, rgb in ((hist.red, (0.95, 0.2, 0.2)), (hist.green, (0.2, 0.8, 0.3)),
                             (hist.blue, (0.25, 0.4, 1.0))):

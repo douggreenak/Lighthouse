@@ -63,7 +63,7 @@ public sealed partial class EditorView : UserControl
         BuildAspectMenu();
         if (photo.Thumbnail is { } thumb) Picture.Source = thumb;     // until the preview arrives
 
-        if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); }     // back again: no waiting
+        if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); _ = UpdateHistogramAsync(last); }     // back again: no waiting
         _session.PreviewReady += OnPreview;
         _session.PartInView = PartInView;
         _session.PartReady += OnPart;
@@ -73,6 +73,7 @@ public sealed partial class EditorView : UserControl
         {
             // until a render arrives; the picture the engine kept, or the camera's own preview, is sharper than the grid's thumbnail
             if (_lastPng is not null) return;
+            _ = UpdateHistogramAsync(png);
             var bmp = await MakeBitmapAsync(png, false);
             if (_lastPng is null) Picture.Source = bmp;
         };
