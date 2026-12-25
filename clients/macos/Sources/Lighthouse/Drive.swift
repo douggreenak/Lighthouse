@@ -4,6 +4,7 @@ import AppKit
 ///   snap NAME        a picture of every window, DIR/NAME.png, NAME-1.png ...
 ///   tree NAME        role, label and frame of what is on screen, DIR/NAME.txt
 ///   press LABEL      a button, wherever it is
+///   scroll X Y N     the panel under the point, down by N points
 ///   click X Y        a mouse click in the front window (or its sheet), from its top left corner
 ///   menu TITLE       a menu bar item, by its title
 ///   close            sheets and panels
@@ -36,6 +37,9 @@ import AppKit
             case "click":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 2 { click(p[0], p[1]) }
+            case "scroll":
+                let p = arg.split(separator: " ").compactMap { Double($0) }
+                if p.count == 3 { scroll(p[0], p[1], p[2]) }
             case "menu": out += menu(arg, NSApp.mainMenu) ? "" : "no menu: \(arg)\n"
             case "close":
                 for w in NSApp.windows { if let s = w.attachedSheet { w.endSheet(s) } }
@@ -61,6 +65,19 @@ import AppKit
                 NSApp.postEvent(e, atStart: false)
             }
         }
+    }
+
+    /// The scroll view under a point, moved down by `by` points.
+    private static func scroll(_ x: Double, _ y: Double, _ by: Double) {
+        guard let w = windows().first(where: { $0.isKeyWindow }) ?? windows().first, let all = w.contentView else { return }
+        let at = NSPoint(x: x, y: w.frame.height - y)
+        var v = all.hitTest(all.superview?.convert(at, from: nil) ?? at)
+        while let here = v, !(here is NSScrollView) { v = here.superview }
+        guard let view = v as? NSScrollView, let doc = view.documentView else { return }
+        var to = view.contentView.bounds.origin
+        to.y += doc.isFlipped ? by : -by
+        view.contentView.scroll(to: view.contentView.constrainBoundsRect(NSRect(origin: to, size: view.contentView.bounds.size)).origin)
+        view.reflectScrolledClipView(view.contentView)
     }
 
     private static func snap(_ path: String) {

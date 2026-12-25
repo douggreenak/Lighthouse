@@ -6,6 +6,17 @@ import Foundation
 public struct LocalAdjustment: Identifiable, Equatable {
     public enum Kind: String { case gradient, ellipse, brush, path, raster, luminance, color
         public var isRange: Bool { self == .luminance || self == .color }
+        public var name: String {
+            switch self {
+            case .gradient: "Linear gradient"
+            case .ellipse: "Radial"
+            case .brush: "Brush"
+            case .path: "Outline"
+            case .raster: "Selection"
+            case .luminance: "Luminance range"
+            case .color: "Color range"
+            }
+        }
     }
 
     /// A range of brightness or color: a mask by itself, or a limit on a drawn one (`subtract` keeps it out instead).
@@ -46,10 +57,36 @@ public struct LocalAdjustment: Identifiable, Equatable {
     }
     /// The range a `.luminance` or `.color` mask is made of.
     public var range = RangeSpec(.luminance)
-    /// A brush whose strokes are taken away from a gradient, radial or outlined mask: none or one.
+    /// How a shape combines with the mask before it, by the engine's names ("add" is sent as none).
+    public enum Op: String, CaseIterable { case add, subtract, intersect
+        public var title: String { self == .add ? "Add to the mask" : self == .subtract ? "Take out of the mask" : "Keep only the overlap" }
+        public var sign: String { self == .add ? "Plus" : self == .subtract ? "Without" : "Only inside" }
+    }
+    /// A shape combined with the mask; only the shape of `shape` counts, not its sliders.
+    public struct Part: Equatable, Identifiable {
+        public var id: Int
+        public var op: Op
+        public var shape: LocalAdjustment
+        public var name: String { "\(op.sign) \(shape.kind.name.lowercased())" }
+    }
+    /// With erasing and a range that is as many switches as the engine follows.
+    public static let maxParts = 4
+    public var parts: [Part] = []
+
+    /// Combine another shape with the mask; nil when it has as many as it can.
+    public mutating func combine(_ op: Op, _ shape: LocalAdjustment) -> Int? {
+        guard parts.count < Self.maxParts else { return nil }
+        let id = (parts.map(\.id).max() ?? 0) + 1
+        var own = shape
+        own.k = k
+        parts.append(Part(id: id, op: op, shape: own))
+        return id
+    }
+
+    /// A brush whose strokes are taken away from the mask and all that is combined with it: none or one.
     public var eraser: [LocalAdjustment] = []
-    /// A painted mask erases with its own strokes, and a selection (a raster mask) cannot be combined with drawn shapes.
-    public var erasable: Bool { kind == .gradient || kind == .ellipse || kind == .path }
+    /// A painted mask erases with its own strokes, until other shapes are combined with it.
+    public var erasable: Bool { !kind.isRange && (kind != .brush || !parts.isEmpty) }
     /// The erasing brush, a fresh one when nothing has been erased yet.
     public var erasing: LocalAdjustment { eraser.first ?? LocalAdjustment(k: k, kind: .brush) }
 
@@ -153,49 +190,103 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public var isEmpty: Bool { kind == .brush && !strokes.indices.contains { !strokeBrush($0).subtract } }
 
     public func mask() -> [String: Any] {
-        var out = drawn()
-        if erasable, let brush = eraser.first {
-            let taken: [[String: Any]] = brush.strokes.enumerated().map { i, pts in
-                let b = brush.strokeBrush(i)
-                return ["type": "brush", "points": pts, "size": b.size, "hardness": b.hardness, "density": brush.flow, "op": "subtract"]
-            }
-            out["shapes"] = (out["shapes"] as? [[String: Any]] ?? []) + taken
-        }
+        var shapes = drawn()
+        for p in parts { shapes += p.shape.drawn(p.op) }
+        if erasable, let brush = eraser.first { shapes += brush.drawn(.subtract) }
         if let limit {
             var extra = limit.json
             extra["op"] = limit.subtract ? "subtract" : "intersect"
-            out["shapes"] = (out["shapes"] as? [[String: Any]] ?? []) + [extra]
+            shapes.append(extra)
         }
+        var out: [String: Any] = ["shapes": shapes, "opacity": opacity, "invert": invert]
+        if feather > 0 { out["feather"] = feather }
+        if strengthen, kind == .brush { out["strengthen"] = true }
         return out
     }
 
-    private func drawn() -> [String: Any] {
+    /// The shape as the engine takes it, a brush as one shape per stroke. `op` is how it combines with what is before
+    /// it; without one, each stroke of a brush adds or erases as it was painted.
+    private func drawn(_ op: Op? = nil) -> [[String: Any]] {
         var shape: [String: Any]
-        if kind.isRange {
-            shape = range.json
-        } else if kind == .raster {
-            shape = ["type": "raster", "matte": matte]
-        } else if kind == .path {
-            shape = ["type": "path", "nodes": nodes, "border": pathBorder]
-        } else if kind == .brush {
-            let shapes: [[String: Any]] = strokes.enumerated().map { i, pts in
+        switch kind {
+        case .luminance, .color: shape = range.json
+        case .raster: shape = ["type": "raster", "matte": matte]
+        case .path: shape = ["type": "path", "nodes": nodes, "border": pathBorder]
+        case .brush:
+            return strokes.enumerated().map { i, pts in
                 let b = strokeBrush(i)
                 var one: [String: Any] = ["type": "brush", "points": pts, "size": b.size, "hardness": b.hardness, "density": flow]
-                if b.subtract { one["op"] = "subtract" }
+                let mine = op ?? (b.subtract ? .subtract : .add)
+                if mine != .add { one["op"] = mine.rawValue }
                 return one
             }
-            var out: [String: Any] = ["shapes": shapes, "opacity": opacity, "invert": invert]
-            if feather > 0 { out["feather"] = feather }
-            if strengthen { out["strengthen"] = true }
-            return out
-        } else if kind == .gradient {
-            shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
-        } else {
-            shape = ["type": "ellipse", "center": [x, y], "radius": [radiusX, radiusY], "rotation": rotation, "border": softness]
+        case .gradient: shape = ["type": "gradient", "anchor": [x, y], "rotation": rotation, "compression": softness, "curvature": curvature]
+        case .ellipse: shape = ["type": "ellipse", "center": [x, y], "radius": [radiusX, radiusY], "rotation": rotation, "border": softness]
         }
-        var out: [String: Any] = ["shapes": [shape], "opacity": opacity, "invert": invert]
-        if feather > 0 { out["feather"] = feather }
-        return out
+        if let op, op != .add { shape["op"] = op.rawValue }
+        return [shape]
+    }
+
+    /// Take the shape from what the engine keeps: one shape, or a brush's strokes. `ops`: the strokes add or erase as saved.
+    private mutating func read(_ shapes: [[String: Any]], ops: Bool) {
+        guard let s = shapes.first else { return }
+        func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+        kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
+        if let own = RangeSpec(json: s) { range = own }
+        if kind == .raster { matte = s["matte"] as? String ?? "" }
+        if kind == .path {
+            nodes = (s["nodes"] as? [[NSNumber]])?.filter { $0.count == 6 }.map { $0.map(\.doubleValue) } ?? []
+            pathBorder = num(s["border"]) ?? pathBorder
+        }
+        if kind == .brush {
+            clearStrokes()
+            for sh in shapes {
+                if !points.isEmpty { breaks.append(points.count) }
+                points += (sh["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
+                cfg.append(BrushStroke(size: num(sh["size"]) ?? 0.05, hardness: num(sh["hardness"]) ?? 0.5,
+                                       subtract: ops && sh["op"] as? String == "subtract"))
+            }
+            if let last = cfg.last { brushSize = last.size; hardness = last.hardness }
+            flow = num(s["density"]) ?? flow
+        }
+        func pair(_ name: String) -> (Double, Double)? {
+            guard let p = s[name] as? [NSNumber], p.count == 2 else { return nil }
+            return (p[0].doubleValue, p[1].doubleValue)
+        }
+        if let p = pair(kind == .gradient ? "anchor" : "center") { (x, y) = p }
+        if let r = pair("radius") { (radiusX, radiusY) = r }
+        rotation = num(s["rotation"]) ?? rotation
+        softness = num(s[kind == .gradient ? "compression" : "border"]) ?? softness
+        curvature = num(s["curvature"]) ?? 0
+    }
+
+    /// The mask's shape, the parts combined with it, the eraser and the limit from a saved mask: the reverse of `mask()`.
+    private mutating func read(mask m: [String: Any]) {
+        var rest = m["shapes"] as? [[String: Any]] ?? []
+        guard !rest.isEmpty else { return }
+        func op(_ s: [String: Any]) -> Op { Op(rawValue: s["op"] as? String ?? "") ?? .add }
+        func isBrush(_ s: [String: Any]) -> Bool { s["type"] as? String == "brush" }
+        limit = nil; eraser = []; parts = []
+        // a range at the end limits the mask; it is not another part of it
+        if rest.count > 1, let last = rest.last, op(last) != .add, let found = RangeSpec(json: last) { limit = found; rest.removeLast() }
+        let own = isBrush(rest[0]) ? Array(rest.prefix(while: isBrush)) : [rest[0]]
+        read(own, ops: true)
+        rest.removeFirst(own.count)
+        var taken: [[String: Any]] = []
+        while let last = rest.last, isBrush(last), op(last) == .subtract { taken.insert(last, at: 0); rest.removeLast() }
+        if !taken.isEmpty { var brush = LocalAdjustment(k: k, kind: .brush); brush.read(taken, ops: false); eraser = [brush] }
+        while let next = rest.first {
+            let how = op(next)
+            let run = isBrush(next) ? Array(rest.prefix { isBrush($0) && op($0) == how }) : [next]
+            var shape = LocalAdjustment(k: k, kind: .gradient)
+            shape.read(run, ops: false)
+            parts.append(Part(id: parts.count + 1, op: how, shape: shape))
+            rest.removeFirst(run.count)
+        }
+        opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
+        invert = m["invert"] as? Bool ?? false
+        feather = (m["feather"] as? NSNumber)?.doubleValue ?? 0
+        strengthen = m["strengthen"] as? Bool ?? false
     }
 
     /// The stack entries that make the image match this adjustment.
@@ -250,6 +341,17 @@ public struct LocalAdjustment: Identifiable, Equatable {
         return LocalAdjustment(k: k, kind: kind)
     }
 
+    /// A copy of this one with the same mask and sliders in a free instance, or nil when all are used.
+    public func duplicate(among existing: [LocalAdjustment]) -> LocalAdjustment? {
+        guard let free = Self.new(kind, among: existing) else { return nil }
+        var made = self
+        made.k = free.k
+        made.activeOps = []
+        for i in made.parts.indices { made.parts[i].shape.k = free.k }
+        for i in made.eraser.indices { made.eraser[i].k = free.k }
+        return made
+    }
+
     /// A subject: the matte or the outline a `segment` answer carries, as a new adjustment. Nil when all are used or it is neither.
     public static func subject(_ shape: [String: Any], among existing: [LocalAdjustment]) -> LocalAdjustment? {
         if shape["type"] as? String == "raster" {
@@ -284,56 +386,7 @@ public struct LocalAdjustment: Identifiable, Equatable {
             guard let item = latest[key], let k = item["multi_priority"] as? Int, let op = item["operation"] as? String else { continue }
             var a = found[k] ?? LocalAdjustment(k: k, kind: .gradient)
             if item["enabled"] as? Bool == true {
-                if let m = item["mask"] as? [String: Any], let s = (m["shapes"] as? [[String: Any]])?.first {
-                    // a range after the first shape limits the mask; it is not another stroke
-                    let all = m["shapes"] as? [[String: Any]] ?? []
-                    a.limit = all.count > 1 ? all.last.flatMap { RangeSpec(json: $0) } : nil
-                    if let own = RangeSpec(json: s) { a.range = own }
-                    a.kind = Kind(rawValue: s["type"] as? String ?? "") ?? .gradient
-                    a.opacity = (m["opacity"] as? NSNumber)?.doubleValue ?? 100
-                    a.invert = m["invert"] as? Bool ?? false
-                    if a.kind == .raster { a.matte = s["matte"] as? String ?? "" }
-                    if a.kind == .path {
-                        a.nodes = (s["nodes"] as? [[NSNumber]])?.filter { $0.count == 6 }.map { $0.map(\.doubleValue) } ?? []
-                        a.pathBorder = (s["border"] as? NSNumber)?.doubleValue ?? a.pathBorder
-                    }
-                    a.feather = (m["feather"] as? NSNumber)?.doubleValue ?? 0
-                    a.strengthen = m["strengthen"] as? Bool ?? false
-                    if a.kind == .brush {
-                        // one brush shape per stroke in the engine; one list of points with breaks here
-                        a.points = []; a.breaks = []; a.cfg = []
-                        for sh in (m["shapes"] as? [[String: Any]] ?? []) where sh["type"] as? String == "brush" {
-                            if !a.points.isEmpty { a.breaks.append(a.points.count) }
-                            a.points += (sh["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
-                            a.cfg.append(BrushStroke(size: (sh["size"] as? NSNumber)?.doubleValue ?? 0.05, hardness: (sh["hardness"] as? NSNumber)?.doubleValue ?? 0.5,
-                                                     subtract: sh["op"] as? String == "subtract"))
-                        }
-                        if let last = a.cfg.last { a.brushSize = last.size; a.hardness = last.hardness }
-                        a.flow = (s["density"] as? NSNumber)?.doubleValue ?? a.flow
-                    }
-                    func pair(_ name: String) -> (Double, Double)? {
-                        guard let p = s[name] as? [NSNumber], p.count == 2 else { return nil }
-                        return (p[0].doubleValue, p[1].doubleValue)
-                    }
-                    if let p = pair(a.kind == .gradient ? "anchor" : "center") { (a.x, a.y) = p }
-                    if let r = pair("radius") { (a.radiusX, a.radiusY) = r }
-                    a.rotation = (s["rotation"] as? NSNumber)?.doubleValue ?? a.rotation
-                    a.softness = (s[a.kind == .gradient ? "compression" : "border"] as? NSNumber)?.doubleValue ?? a.softness
-                    a.curvature = (s["curvature"] as? NSNumber)?.doubleValue ?? 0
-                }
-                a.eraser = []
-                if a.erasable {
-                    let drawn = (item["mask"] as? [String: Any])?["shapes"] as? [[String: Any]] ?? []
-                    for sh in drawn.dropFirst() where sh["type"] as? String == "brush" && sh["op"] as? String == "subtract" {
-                        var brush = a.erasing
-                        brush.beginStroke()
-                        brush.points += (sh["points"] as? [[NSNumber]])?.filter { $0.count == 2 }.map { [$0[0].doubleValue, $0[1].doubleValue] } ?? []
-                        brush.brushSize = (sh["size"] as? NSNumber)?.doubleValue ?? brush.brushSize
-                        brush.hardness = (sh["hardness"] as? NSNumber)?.doubleValue ?? brush.hardness
-                        brush.cfg[brush.cfg.count - 1] = BrushStroke(size: brush.brushSize, hardness: brush.hardness, subtract: false)
-                        a.eraser = [brush]
-                    }
-                }
+                if let m = item["mask"] as? [String: Any] { a.read(mask: m) }
                 a.activeOps.insert(op)
                 let fields = item["fields"] as? [String: Any] ?? [:]
                 for p in sliders where p.op == op {

@@ -1243,4 +1243,34 @@ final class ErrorLogTests: XCTestCase {
         let text = try String(contentsOf: ErrorLog.file, encoding: .utf8)
         XCTAssertTrue(text.contains("first") && text.contains("boom") && text.contains("again"))
     }
+
+    func testCombinedMasksLoadAsTheyWereSaved() throws {
+        var a = LocalAdjustment(k: 1, kind: .raster)
+        a.matte = "x.png"; a.invert = true
+        a.values["exposure.exposure"] = 1
+        var radial = LocalAdjustment(k: 1, kind: .ellipse); radial.x = 0.3
+        var brush = LocalAdjustment(k: 1, kind: .brush)
+        for y in [0.2, 0.3] { brush.beginStroke(); brush.points += [[0.6, y], [0.8, y]] }
+        XCTAssertEqual(a.combine(.add, radial), 1)
+        XCTAssertEqual(a.combine(.subtract, LocalAdjustment(k: 1, kind: .gradient)), 2)
+        XCTAssertEqual(a.combine(.add, brush), 3)
+        var eraser = a.erasing
+        eraser.beginStroke(); eraser.points.append([0.1, 0.8])
+        a.eraser = [eraser]
+        a.limit = LocalAdjustment.RangeSpec(.luminance)
+        let shapes = try XCTUnwrap(a.mask()["shapes"] as? [[String: Any]])
+        XCTAssertEqual(shapes.map { $0["op"] as? String ?? "add" }, ["add", "add", "subtract", "add", "add", "subtract", "intersect"])
+        let item: [String: Any] = ["operation": "exposure", "multi_priority": 1, "enabled": true, "fields": ["exposure": 1.0], "mask": a.mask()]
+        let sent = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: [item])) as? [[String: Any]]
+        let back = try XCTUnwrap(LocalAdjustment.from(history: XCTUnwrap(sent)).first)
+        XCTAssertEqual(back.parts.map(\.name), ["Plus radial", "Without linear gradient", "Plus brush"])
+        XCTAssertEqual(back.parts[0].shape.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(back.parts[2].shape.strokes.count, 2)
+        XCTAssertEqual(back.eraser.first?.strokes.count, 1)
+        XCTAssertTrue(back.kind == .raster && back.invert && back.limit?.type == .luminance)
+        let twin = try XCTUnwrap(back.duplicate(among: [back]))
+        XCTAssertEqual(twin.k, 2)
+        XCTAssertEqual(twin.parts.map(\.shape.k), [2, 2, 2])
+        XCTAssertTrue(twin.activeOps.isEmpty)
+    }
 }

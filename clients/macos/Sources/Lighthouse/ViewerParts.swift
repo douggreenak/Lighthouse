@@ -292,7 +292,7 @@ struct MaskOverlay: View {
                                         painting = true
                                         model.maskDragging = true
                                         moved.gap = false
-                                        moved.beginStroke(subtract: model.erasingLocal != cur.k && NSEvent.modifierFlags.contains(.option))
+                                        moved.beginStroke(subtract: model.erasingLocal != cur.k && model.shownPart == nil && NSEvent.modifierFlags.contains(.option))
                                     }
                                     MaskGeometry.paint(&moved, at: v.location, in: rect)
                                     if moved != cur { model.keepShown(moved) }
@@ -311,7 +311,7 @@ struct MaskOverlay: View {
                                     guard let cur = model.shownMask else { return }
                                     let moved = MaskGeometry.drag(cur, handle: name, to: v.location, in: rect)
                                     model.maskDragging = true
-                                    model.editLocal(cur.k) { $0 = moved }
+                                    model.keepShown(moved)
                                 }
                                 .updating($held) { _, state, _ in state = true }
                                 .onEnded { _ in model.endMaskDrag() })

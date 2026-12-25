@@ -1093,6 +1093,40 @@ public class BrushRasterTests
     }
 
     [Fact]
+    public void CombinedMasksLoadAsTheyWereSaved()
+    {
+        var a = new LocalAdjustment(1, false) { Raster = true, Matte = "x.png", Invert = true };
+        a.Values["exposure.exposure"] = 1;
+        Assert.NotNull(a.Combine("add", new LocalAdjustment(1, true) { X = 0.3 }));
+        Assert.NotNull(a.Combine("subtract", new LocalAdjustment(1, false) { Softness = 0.6 }));
+        var brush = a.Combine("add", new LocalAdjustment(1, false, true))!.Shape;
+        foreach (var y in new[] { 0.2, 0.3 }) { brush.BeginStroke(); brush.Points.Add((0.6, y)); brush.Points.Add((0.8, y)); }
+        a.Eraser().BeginStroke();
+        a.Eraser().Points.Add((0.1, 0.8));
+        a.Limit = LocalAdjustment.RangeSpec.New("luminance");
+        var ops = ((JsonArray)a.Mask()["shapes"]!).Select(s => s!["op"]?.GetValue<string>()).ToArray();
+        Assert.Equal(new[] { null, null, "subtract", null, null, "subtract", "intersect" }, ops);
+        var history = new JsonArray(new JsonObject
+        {
+            ["operation"] = "exposure", ["multi_priority"] = 1, ["enabled"] = true, ["fields"] = new JsonObject { ["exposure"] = 1.0 },
+            ["mask"] = a.Mask(),
+        });
+        var back = Assert.Single(LocalAdjustment.FromHistory(history));
+        Assert.True(back.Raster && back.Invert && back.Erasable);
+        Assert.Equal(new[] { "Plus radial", "Without linear gradient", "Plus brush" }, back.Parts.Select(p => p.Name));
+        Assert.Equal(2, back.Parts[2].Shape.Strokes().Count);
+        Assert.Equal(a.Mask().ToJsonString(), back.Mask().ToJsonString());
+        var twin = back.Duplicate([back])!;
+        Assert.Equal(2, twin.K);
+        Assert.Empty(twin.ActiveOps);
+        Assert.Equal(back.Mask().ToJsonString(), twin.Mask().ToJsonString());
+        twin.Parts[0].Shape.X = 0.9;
+        Assert.Equal(0.3, back.Parts[0].Shape.X);
+        back.Combine("add", new LocalAdjustment(1, true));
+        Assert.Null(back.Combine("add", new LocalAdjustment(1, true)));
+    }
+
+    [Fact]
     public void ErasingPartOfADrawnMaskSurvivesAReload()
     {
         var a = new LocalAdjustment(1, ellipse: true);

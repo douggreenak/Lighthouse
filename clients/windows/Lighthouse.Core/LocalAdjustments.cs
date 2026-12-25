@@ -179,9 +179,11 @@ public sealed class LocalAdjustment
     }
 
     /// <summary>A copy that shares nothing with this one.</summary>
-    public LocalAdjustment Clone()
+    public LocalAdjustment Clone() => Clone(K);
+
+    private LocalAdjustment Clone(int k)
     {
-        var c = new LocalAdjustment(K, Ellipse, Brush)
+        var c = new LocalAdjustment(k, Ellipse, Brush)
         {
             Path = Path, PathBorder = PathBorder, Raster = Raster, Matte = Matte, BrushSize = BrushSize, Hardness = Hardness,
             Flow = Flow, Strengthen = Strengthen, Feather = Feather, Gap = Gap, X = X, Y = Y, Rotation = Rotation,
@@ -190,7 +192,8 @@ public sealed class LocalAdjustment
         };
         c.Range = Range;
         c.Limit = Limit;
-        c.Erase = Erase?.Clone();
+        c.Erase = Erase?.Clone(k);
+        c.Parts.AddRange(Parts.Select(p => new Part(p.Op, p.Shape.Clone(k))));
         c.Points.AddRange(Points);
         c.Nodes.AddRange(Nodes.Select(n => (double[])n.Clone()));
         c.Breaks.AddRange(Breaks);
@@ -200,61 +203,81 @@ public sealed class LocalAdjustment
         return c;
     }
 
-    /// <summary>A brush whose strokes are taken away from a gradient, radial or outlined mask.</summary>
+    /// <summary>A copy of this one with the same mask and sliders in a free instance, or null when all are used.</summary>
+    public LocalAdjustment? Duplicate(IEnumerable<LocalAdjustment> existing)
+    {
+        if (New(false, existing) is not { } free) return null;
+        var made = Clone(free.K);
+        made.ActiveOps.Clear();
+        return made;
+    }
+
+    /// <summary>A shape combined with the mask, by how: "add", "subtract" or "intersect". Only the shape of `Shape` counts, not its sliders.</summary>
+    public sealed class Part(string op, LocalAdjustment shape)
+    {
+        public string Op { get; } = op;
+        public LocalAdjustment Shape { get; } = shape;
+        public string Name => (Op == "add" ? "Plus " : Op == "subtract" ? "Without " : "Only inside ") + Shape.KindName.ToLowerInvariant();
+    }
+    public static readonly (string Op, string Title)[] CombineOps =
+        [("add", "Add to the mask"), ("subtract", "Take out of the mask"), ("intersect", "Keep only the overlap")];
+    /// <summary>With erasing and a range that is as many switches as the engine follows.</summary>
+    public const int MaxParts = 4;
+    public List<Part> Parts { get; } = [];
+
+    /// <summary>Combine another shape with the mask; null when it has as many as it can.</summary>
+    public Part? Combine(string op, LocalAdjustment shape)
+    {
+        if (Parts.Count >= MaxParts) return null;
+        Parts.Add(new Part(op, shape));
+        return Parts[^1];
+    }
+
+    public string KindName => Range is { } r ? (r.Type == "color" ? "Color range" : "Luminance range")
+        : Raster ? "Selection" : Path ? "Outline" : Brush ? "Brush" : Ellipse ? "Radial" : "Linear gradient";
+
+    /// <summary>A brush whose strokes are taken away from the mask and all that is combined with it.</summary>
     public LocalAdjustment? Erase { get; set; }
-    /// <summary>A painted mask erases with its own strokes, and a selection (a raster mask) cannot be combined with drawn shapes.</summary>
-    public bool Erasable => !Brush && !Raster && Range is null;
+    /// <summary>A painted mask erases with its own strokes, until other shapes are combined with it.</summary>
+    public bool Erasable => Range is null && (!Brush || Parts.Count > 0);
     public LocalAdjustment Eraser() => Erase ??= new LocalAdjustment(K, false, true);
 
     public double Value(string key) => Values.TryGetValue(key, out var v) ? v : DevelopTable.All.First(p => p.Key == key).Neutral;
 
     public JsonObject Mask()
     {
-        var mask = Drawn();
-        if (Erasable && Erase is not null)
-        {
-            var strokes = Erase.Strokes();
-            for (var i = 0; i < strokes.Count; i++)
-            {
-                var pts = new JsonArray();
-                foreach (var (x, y) in strokes[i]) pts.Add(new JsonArray(x, y));
-                var b = Erase.StrokeBrush(i);
-                ((JsonArray)mask["shapes"]!).Add(new JsonObject
-                    { ["type"] = "brush", ["points"] = pts, ["size"] = b.Size, ["hardness"] = b.Hardness, ["density"] = Erase.Flow, ["op"] = "subtract" });
-            }
-        }
+        var shapes = new JsonArray();
+        void Put(IEnumerable<JsonObject> found) { foreach (var o in found) shapes.Add(o); }
+        Put(Drawn());
+        foreach (var p in Parts) Put(p.Shape.Drawn(p.Op));
+        if (Erasable && Erase is not null) Put(Erase.Drawn("subtract"));
         if (Limit is not null)
         {
             var limit = Limit.Json();
             limit["op"] = Limit.Subtract ? "subtract" : "intersect";
-            ((JsonArray)mask["shapes"]!).Add(limit);
+            shapes.Add(limit);
         }
+        var mask = new JsonObject { ["shapes"] = shapes, ["opacity"] = Opacity, ["invert"] = Invert };
+        if (Feather > 0) mask["feather"] = Feather;
+        if (Brush && Strengthen) mask["strengthen"] = true;
         return mask;
     }
 
-    private JsonObject Drawn()
+    /// <summary>The shape as the engine takes it, a brush as one shape per stroke. `op` is how it combines with what is before it;
+    /// without one, each stroke of a brush adds or erases as it was painted.</summary>
+    private List<JsonObject> Drawn(string? op = null)
     {
-        if (Range is not null)
-            return new JsonObject { ["shapes"] = new JsonArray(Range.Json()), ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
-        if (Raster)
-            return new JsonObject
-            {
-                ["shapes"] = new JsonArray(new JsonObject { ["type"] = "raster", ["matte"] = Matte }),
-                ["opacity"] = Opacity, ["invert"] = Invert,
-            }.WithFeather(Feather);
-        if (Path)
+        var made = new List<JsonObject>();
+        if (Range is not null) made.Add(Range.Json());
+        else if (Raster) made.Add(new JsonObject { ["type"] = "raster", ["matte"] = Matte });
+        else if (Path)
         {
             var nodes = new JsonArray();
             foreach (var n in Nodes) nodes.Add(new JsonArray(n.Select(v => (JsonNode)v).ToArray()));
-            return new JsonObject
-            {
-                ["shapes"] = new JsonArray(new JsonObject { ["type"] = "path", ["nodes"] = nodes, ["border"] = PathBorder }),
-                ["opacity"] = Opacity, ["invert"] = Invert,
-            }.WithFeather(Feather);
+            made.Add(new JsonObject { ["type"] = "path", ["nodes"] = nodes, ["border"] = PathBorder });
         }
-        if (Brush)
+        else if (Brush)
         {
-            var shapes = new JsonArray();
             var all = Strokes();
             for (var i = 0; i < all.Count; i++)
             {
@@ -262,25 +285,96 @@ public sealed class LocalAdjustment
                 foreach (var (x, y) in all[i]) pts.Add(new JsonArray(x, y));
                 var b = StrokeBrush(i);
                 var one = new JsonObject { ["type"] = "brush", ["points"] = pts, ["size"] = b.Size, ["hardness"] = b.Hardness, ["density"] = Flow };
-                if (b.Subtract) one["op"] = "subtract";
-                shapes.Add(one);
+                if (op is null && b.Subtract) one["op"] = "subtract";
+                made.Add(one);
             }
-            var mask = new JsonObject { ["shapes"] = shapes, ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
-            if (Strengthen) mask["strengthen"] = true;
-            return mask;
         }
-        var shape = Ellipse
-            ? new JsonObject
+        else if (Ellipse)
+            made.Add(new JsonObject
             {
                 ["type"] = "ellipse", ["center"] = new JsonArray(X, Y), ["radius"] = new JsonArray(RadiusX, RadiusY),
                 ["rotation"] = Rotation, ["border"] = Softness,
-            }
-            : new JsonObject
+            });
+        else
+            made.Add(new JsonObject
             {
                 ["type"] = "gradient", ["anchor"] = new JsonArray(X, Y), ["rotation"] = Rotation,
                 ["compression"] = Softness, ["curvature"] = Curvature,
-            };
-        return new JsonObject { ["shapes"] = new JsonArray(shape), ["opacity"] = Opacity, ["invert"] = Invert }.WithFeather(Feather);
+            });
+        if (op is not null and not "add") foreach (var o in made) o["op"] = op;
+        return made;
+    }
+
+    private static string OpOf(JsonNode? s) => s?["op"]?.GetValue<string>() is "subtract" or "intersect" ? s["op"]!.GetValue<string>() : "add";
+    private static bool IsBrush(JsonNode? s) => s?["type"]?.GetValue<string>() == "brush";
+
+    /// <summary>Take the shape from what the engine keeps: one shape, or a brush's strokes. `ops`: the strokes add or erase as saved.</summary>
+    private void Read(List<JsonNode> shapes, bool ops)
+    {
+        var s = shapes[0];
+        var type = s["type"]?.GetValue<string>();
+        Range = RangeSpec.From(s);
+        (Ellipse, Brush, Path, Raster) = (type == "ellipse", type == "brush", type == "path", type == "raster");
+        if (Raster) Matte = s["matte"]?.GetValue<string>() ?? "";
+        if (Path)
+        {
+            Nodes.Clear();
+            foreach (var n in s["nodes"] as JsonArray ?? [])
+                if (n is JsonArray { Count: 6 } v) Nodes.Add(v.Select(x => x!.GetValue<double>()).ToArray());
+            PathBorder = s["border"]?.GetValue<double>() ?? PathBorder;
+        }
+        if (Brush)
+        {
+            // one brush shape per stroke in the engine; one list of points with breaks here
+            ClearStrokes();
+            foreach (var sh in shapes)
+            {
+                if (Points.Count > 0) Breaks.Add(Points.Count);
+                foreach (var pt in sh["points"] as JsonArray ?? [])
+                    if (pt is JsonArray { Count: 2 } xy) Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
+                Cfg.Add(new BrushStroke(sh["size"]?.GetValue<double>() ?? 0.05, sh["hardness"]?.GetValue<double>() ?? 0.5, ops && OpOf(sh) == "subtract"));
+            }
+            (BrushSize, Hardness) = (Cfg[^1].Size, Cfg[^1].Hardness);
+            Flow = s["density"]?.GetValue<double>() ?? Flow;
+        }
+        if (s[Ellipse ? "center" : "anchor"] is JsonArray { Count: 2 } c) { X = c[0]!.GetValue<double>(); Y = c[1]!.GetValue<double>(); }
+        if (s["radius"] is JsonArray { Count: 2 } r) { RadiusX = r[0]!.GetValue<double>(); RadiusY = r[1]!.GetValue<double>(); }
+        Rotation = s["rotation"]?.GetValue<double>() ?? Rotation;
+        if (Ellipse || type == "gradient") Softness = s[Ellipse ? "border" : "compression"]?.GetValue<double>() ?? Softness;
+        Curvature = s["curvature"]?.GetValue<double>() ?? 0;
+    }
+
+    /// <summary>The mask's shape, the parts combined with it, the eraser and the limit from a saved mask: the reverse of Mask().</summary>
+    private void ReadMask(JsonNode mask)
+    {
+        var rest = (mask["shapes"] as JsonArray ?? []).Where(s => s is JsonObject).Select(s => s!).ToList();
+        if (rest.Count == 0) return;
+        Limit = null; Erase = null; Parts.Clear();
+        // a range at the end limits the mask; it is not another part of it
+        if (rest.Count > 1 && OpOf(rest[^1]) != "add" && RangeSpec.From(rest[^1]) is { } limit) { Limit = limit; rest.RemoveAt(rest.Count - 1); }
+        var own = IsBrush(rest[0]) ? rest.TakeWhile(IsBrush).ToList() : [rest[0]];
+        Read(own, ops: true);
+        rest.RemoveRange(0, own.Count);
+        var kept = rest.Count;
+        while (kept > 0 && IsBrush(rest[kept - 1]) && OpOf(rest[kept - 1]) == "subtract") kept--;
+        if (kept < rest.Count)
+        {
+            Eraser().Read(rest.GetRange(kept, rest.Count - kept), ops: false);
+            rest.RemoveRange(kept, rest.Count - kept);
+        }
+        while (rest.Count > 0)
+        {
+            var op = OpOf(rest[0]);
+            var run = IsBrush(rest[0]) ? rest.TakeWhile(s => IsBrush(s) && OpOf(s) == op).ToList() : [rest[0]];
+            var shape = new LocalAdjustment(K, false);
+            shape.Read(run, ops: false);
+            Parts.Add(new Part(op, shape));
+            rest.RemoveRange(0, run.Count);
+        }
+        Opacity = mask["opacity"]?.GetValue<double>() ?? 100;
+        Invert = mask["invert"]?.GetValue<bool>() ?? false;
+        Feather = mask["feather"]?.GetValue<double>() ?? 0;
+        Strengthen = mask["strengthen"]?.GetValue<bool>() ?? false;
     }
 
     /// <summary>The stack entries that make the image match this adjustment.</summary>
@@ -380,62 +474,7 @@ public sealed class LocalAdjustment
         {
             if (!found.TryGetValue(k, out var a)) found[k] = a = new LocalAdjustment(k, false);
             if (!(item["enabled"]?.GetValue<bool>() ?? false)) continue;
-            if (item["mask"]?["shapes"] is JsonArray { Count: > 0 } shapes && shapes[0] is JsonObject s)
-            {
-                // a range after the first shape limits the mask; it is not another stroke
-                a.Limit = shapes.Count > 1 ? RangeSpec.From(shapes[^1]) : null;
-                a.Range = RangeSpec.From(s);
-                a.Ellipse = s["type"]?.GetValue<string>() == "ellipse";
-                a.Brush = s["type"]?.GetValue<string>() == "brush";
-                a.Feather = item["mask"]!["feather"]?.GetValue<double>() ?? 0;
-                a.Strengthen = item["mask"]!["strengthen"]?.GetValue<bool>() ?? false;
-                a.Path = s["type"]?.GetValue<string>() == "path";
-                a.Raster = s["type"]?.GetValue<string>() == "raster";
-                if (a.Raster) a.Matte = s["matte"]?.GetValue<string>() ?? "";
-                if (a.Path)
-                {
-                    a.Nodes.Clear();
-                    foreach (var n in s["nodes"] as JsonArray ?? [])
-                        if (n is JsonArray { Count: 6 } v) a.Nodes.Add(v.Select(x => x!.GetValue<double>()).ToArray());
-                    a.PathBorder = s["border"]?.GetValue<double>() ?? a.PathBorder;
-                }
-                if (a.Brush)
-                {
-                    // one brush shape per stroke in the engine; one list of points with breaks here
-                    a.ClearStrokes();
-                    foreach (var sh in item["mask"]!["shapes"] as JsonArray ?? [])
-                    {
-                        if (sh?["type"]?.GetValue<string>() != "brush") continue;
-                        if (a.Points.Count > 0) a.Breaks.Add(a.Points.Count);
-                        foreach (var pt in sh["points"] as JsonArray ?? [])
-                            if (pt is JsonArray { Count: 2 } xy) a.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
-                        a.Cfg.Add(new BrushStroke(sh["size"]?.GetValue<double>() ?? 0.05, sh["hardness"]?.GetValue<double>() ?? 0.5, sh["op"]?.GetValue<string>() == "subtract"));
-                    }
-                    if (a.Cfg.Count > 0) { a.BrushSize = a.Cfg[^1].Size; a.Hardness = a.Cfg[^1].Hardness; }
-                    a.Flow = s["density"]?.GetValue<double>() ?? a.Flow;
-                }
-                a.Opacity = item["mask"]!["opacity"]?.GetValue<double>() ?? 100;
-                a.Invert = item["mask"]!["invert"]?.GetValue<bool>() ?? false;
-                var c = s[a.Ellipse ? "center" : "anchor"] as JsonArray;
-                if (c is { Count: 2 }) { a.X = c[0]!.GetValue<double>(); a.Y = c[1]!.GetValue<double>(); }
-                if (s["radius"] is JsonArray { Count: 2 } r) { a.RadiusX = r[0]!.GetValue<double>(); a.RadiusY = r[1]!.GetValue<double>(); }
-                a.Rotation = s["rotation"]?.GetValue<double>() ?? a.Rotation;
-                a.Softness = s[a.Ellipse ? "border" : "compression"]?.GetValue<double>() ?? a.Softness;
-                a.Curvature = s["curvature"]?.GetValue<double>() ?? 0;
-            }
-            a.Erase = null;
-            if (a.Erasable)
-                foreach (var sh in (item["mask"]?["shapes"] as JsonArray ?? []).Skip(1))
-                {
-                    if (sh?["type"]?.GetValue<string>() != "brush" || sh["op"]?.GetValue<string>() != "subtract") continue;
-                    var e = a.Eraser();
-                    e.BeginStroke();
-                    foreach (var pt in sh["points"] as JsonArray ?? [])
-                        if (pt is JsonArray { Count: 2 } xy) e.Points.Add((xy[0]!.GetValue<double>(), xy[1]!.GetValue<double>()));
-                    e.BrushSize = sh["size"]?.GetValue<double>() ?? e.BrushSize;
-                    e.Hardness = sh["hardness"]?.GetValue<double>() ?? e.Hardness;
-                    e.Cfg[^1] = new BrushStroke(e.BrushSize, e.Hardness, false);
-                }
+            if (item["mask"] is JsonObject mask) a.ReadMask(mask);
             a.ActiveOps.Add(op);
             var fields = item["fields"] as JsonObject;
             foreach (var p in Sliders.Where(p => p.Op == op))
@@ -443,15 +482,5 @@ public sealed class LocalAdjustment
                     a.Values[p.Key] = (d - p.Offset) / p.Factor;
         }
         return found.Values.Where(a => a.ActiveOps.Count > 0).ToList();
-    }
-}
-
-internal static class MaskJson
-{
-    /// <summary>The mask with the edge feather set when there is one.</summary>
-    public static JsonObject WithFeather(this JsonObject mask, double feather)
-    {
-        if (feather > 0) mask["feather"] = feather;
-        return mask;
     }
 }

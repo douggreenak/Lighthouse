@@ -510,11 +510,59 @@ struct LocalCard: View {
         rangeRow("Range softness", \.feather, 0...50, scale: 100, unit: "%", get, set)
     }
 
-    /// Paint parts of a gradient, radial or outlined mask away with the brush.
+    /// The shapes combined with the mask, and the menu that adds one.
+    @ViewBuilder
+    private func combineRows(_ a: LocalAdjustment) -> some View {
+        ForEach(a.parts) { part in
+            let on = model.selectedLocal == k && model.shownPart == part.id && model.erasingLocal == nil
+            HStack {
+                Toggle(isOn: Binding(get: { on }, set: { model.show(k, part: $0 ? part.id : nil) })) {
+                    Text(part.name).frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.button).font(.callout).help("Show this shape on the photo to change it")
+                Button { model.editLocal(k) { $0.parts.removeAll { $0.id == part.id } } } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).help("Remove this shape from the mask").accessibilityLabel("Remove \(part.name)")
+            }
+            if on {
+                let kind = part.shape.kind
+                if kind == .brush {
+                    Text("Paint on the photo.").font(.callout).foregroundStyle(.secondary)
+                    partSlider("Brush size", part.id, \.brushSize, in: 1...50)
+                    partSlider("Hardness", part.id, \.hardness, in: 0...100)
+                } else if kind == .gradient || kind == .ellipse {
+                    partSlider(kind == .gradient ? "Softness" : "Feather", part.id, \.softness, in: kind == .gradient ? 1...100 : 0...100)
+                }
+            }
+        }
+        if a.parts.count < LocalAdjustment.maxParts {
+            Menu("Combine with another mask") {
+                ForEach(LocalAdjustment.Op.allCases, id: \.self) { op in
+                    Section(op.title) {
+                        Button("Linear gradient") { model.combine(k, op, LocalAdjustment(k: k, kind: .gradient)) }
+                        Button("Radial") { model.combine(k, op, LocalAdjustment(k: k, kind: .ellipse)) }
+                        // a brush mask is simply painted on
+                        if op == .add, a.kind != .brush || !a.parts.isEmpty {
+                            Button("Brush") { model.combine(k, op, LocalAdjustment(k: k, kind: .brush)) }
+                        }
+                        Button("Subject") { model.combine(k, op, find: "subject") }
+                        Button("Sky") { model.combine(k, op, find: "sky") }
+                    }
+                }
+            }
+            .fixedSize().font(.callout).help("Add a second shape to this mask, take one out of it, or keep only where both are")
+        }
+    }
+
+    private func partSlider(_ label: String, _ id: Int, _ path: WritableKeyPath<LocalAdjustment, Double>, in range: ClosedRange<Double>) -> some View {
+        slider(label, { a in (a.parts.first { $0.id == id }?.shape[keyPath: path] ?? 0) * 100 }, { a, v in
+            if let i = a.parts.firstIndex(where: { $0.id == id }) { a.parts[i].shape[keyPath: path] = v / 100 }
+        }, in: range, unit: "%")
+    }
+
+    /// Paint parts of the mask, with all that is combined with it, away with the brush.
     @ViewBuilder
     private func eraseRows(_ a: LocalAdjustment) -> some View {
         Toggle("Erase with brush", isOn: Binding(get: { model.erasingLocal == k }, set: { on in
-            model.selectedLocal = k
+            model.show(k)
             model.erasingLocal = on ? k : nil
         })).toggleStyle(.button).font(.callout).help("Paint on the photo to take parts out of this mask")
         if model.erasingLocal == k {
@@ -531,9 +579,9 @@ struct LocalCard: View {
         Picker("Limit the mask to", selection: Binding(
             get: { a.limit?.type },
             set: { kind in model.editLocal(k) { $0.limit = kind.map { LocalAdjustment.RangeSpec($0) } } })) {
-            Text("Everything in the mask").tag(LocalAdjustment.Kind?.none)
-            Text("Only a luminance range").tag(LocalAdjustment.Kind?.some(.luminance))
-            Text("Only a color range").tag(LocalAdjustment.Kind?.some(.color))
+            Text("Nothing").tag(LocalAdjustment.Kind?.none)
+            Text("A luminance range").tag(LocalAdjustment.Kind?.some(.luminance))
+            Text("A color range").tag(LocalAdjustment.Kind?.some(.color))
         }.font(.callout)
         if a.limit != nil {
             rangeRows({ $0.limit ?? LocalAdjustment.RangeSpec(.luminance) }, { $0.limit = $1 })
@@ -548,6 +596,9 @@ struct LocalCard: View {
                 HStack {
                     Text(a.kind == .luminance ? "Luminance range \(k)" : a.kind == .color ? "Color range \(k)" : a.kind == .raster ? "Selection \(k)" : a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
                     Spacer()
+                    Button { model.duplicateLocal(k) } label: { Image(systemName: "plus.square.on.square") }
+                        .buttonStyle(.borderless).help("Duplicate this mask and its sliders").accessibilityLabel("Duplicate mask \(k)")
+                        .disabled(model.locals.filter { !$0.removed }.count >= LocalAdjustment.maxCount)
                     Button { model.removeLocal(k) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless).help("Remove this adjustment")
                         .accessibilityLabel("Remove \(a.kind == .raster ? "selection" : a.kind == .path ? "subject" : a.kind == .brush ? "brush" : a.kind == .gradient ? "linear gradient" : "radial") \(k)")
@@ -589,6 +640,7 @@ struct LocalCard: View {
                     slider(a.kind == .gradient ? "Softness" : "Feather", { $0.softness * 100 }, { $0.softness = $1 / 100 },
                            in: a.kind == .gradient ? 1...100 : 0...100, unit: "%")
                 }
+                if !a.kind.isRange { combineRows(a) }
                 if a.erasable { eraseRows(a) }
                 if !a.kind.isRange { limitRows(a) }
                 slider("Edge feather", { $0.feather * 100 }, { $0.feather = $1 / 100 }, in: 0...100, unit: "%")
@@ -599,7 +651,7 @@ struct LocalCard: View {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: model.selectedLocal == k ? 2 : 0))
-            .simultaneousGesture(TapGesture().onEnded { model.selectedLocal = k })   // the card you touch is the mask drawn
+            .simultaneousGesture(TapGesture().onEnded { if model.selectedLocal != k { model.show(k) } })   // the card you touch is the mask drawn
         }
     }
 }

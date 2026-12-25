@@ -197,13 +197,44 @@ final class EditorModel {
     var shownMask: LocalAdjustment? {
         guard masking, !cropping, !zoom100, !placingSpots, let k = selectedLocal else { return nil }
         guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
-        return erasingLocal == k && a.erasable ? a.erasing : a
+        if erasingLocal == k && a.erasable { return a.erasing }
+        return a.parts.first { $0.id == shownPart }?.shape ?? a
     }
+    var shownPart: Int?                    // the shape combined with the selected mask that is drawn instead (its id)
     var masking = false                    // the Masking tool is open
-    var erasingLocal: Int?                 // the drawn mask (its k) the brush is taking parts out of
-    /// What a drag on the photo made of the shown mask: the mask itself, or its eraser.
+    var erasingLocal: Int?                 // the mask (its k) the brush is taking parts out of
+    /// What a drag on the photo made of the shown mask: the mask itself, its eraser, or a shape combined with it.
     func keepShown(_ moved: LocalAdjustment) {
-        editLocal(moved.k) { if erasingLocal == moved.k && $0.erasable { $0.eraser = [moved] } else { $0 = moved } }
+        editLocal(moved.k) {
+            if erasingLocal == moved.k && $0.erasable { $0.eraser = [moved] }
+            else if let i = $0.parts.firstIndex(where: { $0.id == shownPart }) { $0.parts[i].shape = moved }
+            else { $0 = moved }
+        }
+    }
+    /// Draw another mask on the photo, or a shape combined with it.
+    func show(_ k: Int, part: Int? = nil) {
+        guard selectedLocal != k || shownPart != part || erasingLocal != nil else { return }
+        selectedLocal = k
+        shownPart = part
+        erasingLocal = nil
+    }
+    @ObservationIgnored private var combineInto: (k: Int, op: LocalAdjustment.Op)?     // what the next selection is for
+    func combine(_ k: Int, _ op: LocalAdjustment.Op, _ shape: LocalAdjustment) {
+        var id: Int?
+        editLocal(k) { id = $0.combine(op, shape) }
+        if let id { show(k, part: id) }
+    }
+    func combine(_ k: Int, _ op: LocalAdjustment.Op, find what: String) {
+        startSubject(what)
+        combineInto = (k, op)
+    }
+    func duplicateLocal(_ k: Int) {
+        guard let made = locals.first(where: { $0.k == k })?.duplicate(among: locals) else { return }
+        checkpointExtras()
+        locals.removeAll { $0.removed && $0.k == made.k }
+        locals.append(made)
+        show(made.k)
+        changed()
     }
     var redoCount = 0
 
@@ -232,6 +263,7 @@ final class EditorModel {
         locals = back
         spotSet.spots = e.spots
         selectedLocal = e.selected
+        if !locals.contains(where: { $0.k == selectedLocal && $0.parts.contains { $0.id == shownPart } }) { shownPart = nil }
         extrasStep = nil
     }
 
@@ -622,6 +654,14 @@ final class EditorModel {
                 }
                 a.points = pts
             }
+        } else if kind == "combined" {
+            addLocal(.gradient)
+            guard let k = selectedLocal else { return }
+            editLocal(k) { $0.values["exposure.exposure"] = 1.5 }
+            var low = LocalAdjustment(k: k, kind: .ellipse)
+            low.x = 0.2; low.y = 0.75
+            combine(k, .add, low)
+            combine(k, .subtract, LocalAdjustment(k: k, kind: .ellipse))
         } else { addLocal(kind == "radial" ? .ellipse : .gradient) }
     }
 
@@ -631,7 +671,7 @@ final class EditorModel {
         checkpointExtras()
         locals.removeAll { $0.removed && $0.k == a.k }
         locals.append(a)
-        selectedLocal = a.k
+        show(a.k)
         changed()
     }
 
@@ -646,6 +686,7 @@ final class EditorModel {
         guard !busyWithSubject else { return }
         if zoom100 { status = "Zoom out to the whole photo to make a selection"; return }
         subjectMode = mode
+        combineInto = nil
         busyWithSubject = true
         Task {
             defer { busyWithSubject = false }
@@ -676,7 +717,7 @@ final class EditorModel {
             }
             self.locals.removeAll { $0.removed && $0.k == a.k }
             self.locals.append(a)
-            self.selectedLocal = a.k
+            self.show(a.k)
             self.changed()
             self.status = "Eye fixed. It is in Masks, to adjust or remove"
         }
@@ -736,12 +777,18 @@ final class EditorModel {
                 status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
             }
             if mode == "remove" { removeObject(shape); status = ""; return }
+            if let into = combineInto, locals.contains(where: { $0.k == into.k && !$0.removed }) {
+                combineInto = nil
+                status = ""
+                if let found = LocalAdjustment.subject(shape, among: []) { combine(into.k, into.op, found) }
+                return
+            }
             guard var a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
             a.invert = mode == "background"
             checkpointExtras()
             locals.removeAll { $0.removed && $0.k == a.k }
             locals.append(a)
-            selectedLocal = a.k
+            show(a.k)
             status = ""
             changed()
         }

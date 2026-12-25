@@ -492,7 +492,8 @@ class LocalPanel(Gtk.Box):
             inner.append(_row("Height", 1, 100, 1, a.shape["radius"][1] * 100, shape("radius", 1, 0.01), 0, "%"))
             inner.append(_row("Angle", 0, 180, 1, a.shape["rotation"] % 180, shape("rotation"), 0, "°"))
             inner.append(_row("Feather", 0, 100, 1, a.shape["border"] * 100, shape("border", None, 0.01), 0, "%"))
-        self._combine_rows(inner, a)
+        if a.kind not in local.RANGE_KINDS:
+            self._combine_rows(inner, a)
         if a.erasable:
             self._erase_rows(inner, a)
         if a.kind not in local.RANGE_KINDS:

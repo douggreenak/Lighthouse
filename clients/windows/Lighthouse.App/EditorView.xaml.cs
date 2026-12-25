@@ -39,6 +39,8 @@ public sealed partial class EditorView : UserControl
     private int _pixelWidth, _pixelHeight;
     private LocalAdjustment? _maskLocal;          // the adjustment whose mask is drawn on the picture
     private LocalAdjustment? _erasingFor;         // the drawn mask the brush is taking parts out of
+    private LocalAdjustment.Part? _shownPart;       // the shape combined with the selected mask that is drawn instead
+    private (LocalAdjustment Mask, string Op)? _combineInto;     // what the next selection is combined with
     private bool Erasing => _erasingFor is not null && ReferenceEquals(_erasingFor, _maskLocal);
     private string? _maskGrab;
 
@@ -251,7 +253,7 @@ public sealed partial class EditorView : UserControl
         a.Values["exposure.exposure"] = 1.5;
         ShowTool("Masking");
         _session.Locals.Add(a);
-        _maskLocal = a;
+        ShowMask(a);
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -264,7 +266,7 @@ public sealed partial class EditorView : UserControl
         for (var i = 0; i <= 20; i++) a.Points.Add((0.15 + 0.7 * i / 20, 0.2 + 0.05 * Math.Sin(i / 3.0)));
         ShowTool("Masking");
         _session.Locals.Add(a);
-        _maskLocal = a;
+        ShowMask(a);
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -719,11 +721,12 @@ public sealed partial class EditorView : UserControl
     // "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
     private string _subjectMode = "subject";
 
-    private async Task StartSubject(string mode = "subject")
+    private async Task StartSubject(string mode = "subject", (LocalAdjustment, string)? into = null)
     {
         if (_subjectBusy) return;
         if (_session.Zoomed) { StatusText.Text = "Zoom out to the whole photo to make a selection"; return; }
         _subjectMode = mode;
+        _combineInto = into;
         _subjectBusy = true;
         try
         {
@@ -768,12 +771,19 @@ public sealed partial class EditorView : UserControl
         if (mode == "remove") { await RemoveObjectAsync(JsonNode.Parse(r.Text)?["shape"]); return; }
         var found = JsonNode.Parse(r.Text);
         var shape = found?["matte"]?.GetValue<string>() is { } matte ? new JsonObject { ["type"] = "raster", ["matte"] = matte } : found?["shape"];
+        if (_combineInto is { } target && _session.Locals.Contains(target.Mask) && !target.Mask.Removed)
+        {
+            _combineInto = null;
+            StatusText.Text = "";
+            if (LocalAdjustment.Subject(shape, []) is { } part) CombineMask(target.Mask, target.Op, part);
+            return;
+        }
         if (LocalAdjustment.Subject(shape, _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
         a.Invert = mode == "background";
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
-        _maskLocal = a;
+        ShowMask(a);
         StatusText.Text = "";
         RebuildLocals();
         _session.LocalsChanged();
@@ -838,7 +848,7 @@ public sealed partial class EditorView : UserControl
         if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
-        _maskLocal = a;
+        ShowMask(a);
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -954,14 +964,27 @@ public sealed partial class EditorView : UserControl
     private UIElement LocalCard(LocalAdjustment a)
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
-        card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { _maskLocal = a; DrawMask(); }), true);   // the card you touch is the mask drawn
+        card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { if (!ReferenceEquals(_maskLocal, a)) ShowMask(a); }), true);   // the card you touch is the mask drawn
         var title = (a.Range is { } named ? (named.Type == "color" ? "Color range " : "Luminance range ") : a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        var remove = new Button { Content = "Remove", HorizontalAlignment = HorizontalAlignment.Right };
+        var remove = new Button { Content = "Remove" };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + title);
         remove.Click += (_, _) => { a.Removed = true; RebuildLocals(); _session.LocalsChanged(); };
-        head.Children.Add(remove);
+        var twin = new Button { Content = "Duplicate", IsEnabled = _session.Locals.Count(x => !x.Removed) < LocalAdjustment.MaxCount };
+        ToolTipService.SetToolTip(twin, "Duplicate this mask and its sliders");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(twin, "Duplicate " + title);
+        twin.Click += (_, _) =>
+        {
+            if (a.Duplicate(_session.Locals) is not { } made) return;
+            _session.Locals.RemoveAll(x => x.Removed && x.K == made.K);
+            _session.Locals.Add(made);
+            ShowMask(made);
+            RebuildLocals();
+            _session.LocalsChanged();
+        };
+        head.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right,
+                                           Children = { twin, remove } });
         card.Children.Add(head);
         if (a.Range is not null)
         {
@@ -1026,6 +1049,7 @@ public sealed partial class EditorView : UserControl
             card.Children.Add(LocalRow("Angle", a.Ellipse ? 0 : -180, a.Ellipse ? 180 : 180, 1, angle, v => a.Rotation = v, 0, "\u00b0"));
             card.Children.Add(LocalRow(a.Ellipse ? "Feather" : "Softness", a.Ellipse ? 0 : 1, 100, 1, a.Softness * 100, v => a.Softness = v / 100, 0, "%"));
         }
+        if (a.Range is null) CombineRows(card, a);
         if (a.Erasable) EraseRows(card, a);
         if (a.Range is null) LimitRows(card, a);
         card.Children.Add(LocalRow("Edge feather", 0, 100, 1, a.Feather * 100, v => a.Feather = v / 100, 0, "%"));
@@ -1546,7 +1570,76 @@ public sealed partial class EditorView : UserControl
 
     private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
 
-    /// <summary>Paint parts of a gradient, radial or outlined mask away with the brush.</summary>
+    /// <summary>Draw another mask on the photo, or a shape combined with it.</summary>
+    private void ShowMask(LocalAdjustment a, LocalAdjustment.Part? part = null)
+    {
+        (_maskLocal, _shownPart, _erasingFor) = (a, part, null);
+        DrawMask();
+    }
+
+    private void CombineMask(LocalAdjustment a, string op, LocalAdjustment shape)
+    {
+        if (a.Combine(op, shape) is not { } part) return;
+        ShowMask(a, part);
+        RebuildLocals();
+        _session.LocalsChanged();
+    }
+
+    /// <summary>The shapes combined with the mask, and the menu that adds one.</summary>
+    private void CombineRows(StackPanel card, LocalAdjustment a)
+    {
+        foreach (var part in a.Parts)
+        {
+            var on = ReferenceEquals(_maskLocal, a) && ReferenceEquals(_shownPart, part) && !Erasing;
+            var row = new Grid { ColumnSpacing = 6, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+            var show = new ToggleButton { Content = part.Name, IsChecked = on, HorizontalAlignment = HorizontalAlignment.Stretch,
+                                          HorizontalContentAlignment = HorizontalAlignment.Left };
+            ToolTipService.SetToolTip(show, "Show this shape on the photo to change it");
+            show.Click += (_, _) => { ShowMask(a, show.IsChecked == true ? part : null); RebuildLocals(); };
+            row.Children.Add(show);
+            var drop = new Button { Content = new SymbolIcon(Symbol.Delete) };
+            ToolTipService.SetToolTip(drop, "Remove this shape from the mask");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(drop, "Remove " + part.Name);
+            drop.Click += (_, _) => { a.Parts.Remove(part); RebuildLocals(); _session.LocalsChanged(); };
+            Grid.SetColumn(drop, 1);
+            row.Children.Add(drop);
+            card.Children.Add(row);
+            if (!on) continue;
+            var s = part.Shape;
+            if (s.Brush)
+            {
+                card.Children.Add(new TextBlock { Text = "Paint on the photo.", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+                card.Children.Add(LocalRow("Brush size", 1, 50, 1, s.BrushSize * 100, v => s.BrushSize = v / 100, 0, "%"));
+                card.Children.Add(LocalRow("Hardness", 0, 100, 1, s.Hardness * 100, v => s.Hardness = v / 100, 0, "%"));
+            }
+            else if (!s.Raster && !s.Path && s.Range is null)
+                card.Children.Add(LocalRow(s.Ellipse ? "Feather" : "Softness", s.Ellipse ? 0 : 1, 100, 1, s.Softness * 100, v => s.Softness = v / 100, 0, "%"));
+        }
+        if (a.Parts.Count >= LocalAdjustment.MaxParts) return;
+        var menu = new MenuFlyout();
+        foreach (var (op, title) in LocalAdjustment.CombineOps)
+        {
+            var sub = new MenuFlyoutSubItem { Text = title };
+            void Item(string name, Action act)
+            {
+                var item = new MenuFlyoutItem { Text = name };
+                item.Click += (_, _) => act();
+                sub.Items.Add(item);
+            }
+            Item("Linear gradient", () => CombineMask(a, op, new LocalAdjustment(a.K, false)));
+            Item("Radial", () => CombineMask(a, op, new LocalAdjustment(a.K, true)));
+            if (op == "add" && (!a.Brush || a.Parts.Count > 0))      // a brush mask is simply painted on
+                Item("Brush", () => CombineMask(a, op, new LocalAdjustment(a.K, false, true)));
+            Item("Subject", () => _ = StartSubject("subject", (a, op)));
+            Item("Sky", () => _ = StartSubject("sky", (a, op)));
+            menu.Items.Add(sub);
+        }
+        var combine = new DropDownButton { Content = "Combine with another mask", Flyout = menu };
+        ToolTipService.SetToolTip(combine, "Add a second shape to this mask, take one out of it, or keep only where both are");
+        card.Children.Add(combine);
+    }
+
+    /// <summary>Paint parts of the mask, with all that is combined with it, away with the brush.</summary>
     private void EraseRows(StackPanel card, LocalAdjustment a)
     {
         var on = ReferenceEquals(_erasingFor, a);
@@ -1554,7 +1647,7 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(toggle, "Paint on the photo to take parts out of this mask");
         toggle.Click += (_, _) =>
         {
-            _maskLocal = a;
+            ShowMask(a);
             _erasingFor = toggle.IsChecked == true ? a : null;
             RebuildLocals();
             DrawMask();
@@ -1573,7 +1666,7 @@ public sealed partial class EditorView : UserControl
 
     // -- the selected mask on the picture ---------------------------------
     private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
-        ? Erasing && a.Erasable ? a.Eraser() : a : null;
+        ? Erasing && a.Erasable ? a.Eraser() : _shownPart is { } part && a.Parts.Contains(part) ? part.Shape : a : null;
 
     private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
 
@@ -1737,7 +1830,7 @@ public sealed partial class EditorView : UserControl
         {
             // a press starts a new stroke; Alt held takes away from the mask
             a.Gap = false;
-            a.BeginStroke(!Erasing && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+            a.BeginStroke(!Erasing && ReferenceEquals(a, _maskLocal) && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
             MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged();
         }
         Scroller.CapturePointer(e.Pointer);
