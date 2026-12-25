@@ -627,8 +627,13 @@ struct PhotoCell: View {
         .overlay(alignment: .topTrailing) {
             let n = library.stackBadge(photo)
             if n > 0 {
-                Button("\u{29c9} \(n)") { library.toggleStack(photo) }
-                    .controlSize(.small).padding(5).help("Open or close this stack")
+                // its own background: the system's button is nearly clear, and dark on a dark photo
+                Button { library.toggleStack(photo) } label: {
+                    Label("\(n)", systemImage: "square.on.square").labelStyle(.titleAndIcon)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(.black.opacity(0.6), in: .capsule).contentShape(.capsule)
+                }
+                    .buttonStyle(.plain).padding(6).help("Open or close this stack")
                     .accessibilityLabel("Stack of \(n) photos")
             }
         }

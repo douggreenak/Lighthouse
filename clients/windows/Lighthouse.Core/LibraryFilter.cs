@@ -106,7 +106,7 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
                 return list.OrderBy(im => im["rejected"]?.GetValue<bool>() ?? false)
                            .ThenByDescending(im => im["sharpness"]?.GetValue<double>() ?? -1).ThenBy(Id).ToList();
             default:
-                return list.OrderBy(Id).ToList();
+                return Stacks.ImportOrder(list);
         }
     }
 }

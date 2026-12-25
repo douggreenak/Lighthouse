@@ -1229,6 +1229,8 @@ public class BrushRasterTests
         Assert.Equal(2, counts[2]);
         Assert.Equal(2, counts[4]);      // the top is not listed: the first stands for the stack
         Assert.Equal(4, Stacks.Collapse(listed, new HashSet<int> { 2 }).Shown.Count);
+        // photo 5 is a copy of photo 1, made later: beside it, not at the end
+        Assert.Equal([5, 1, 2, 3], Stacks.ImportOrder([P(1, 5), P(2, 0), P(3, 0), P(5, 5)]).Select(i => i["imgid"]!.GetValue<int>()));
     }
 
     [Fact]

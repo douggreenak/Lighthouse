@@ -180,6 +180,7 @@ final class LibraryModel {
     var anchor: Int?                     // where a shift-click range starts
     var filter = LibraryFilter()
     var stackFaces: [Int: (face: Int, count: Int)] = [:]
+    private var importPlace: [Int: Int] = [:]
     var openStacks = Set<Int>()
 
     /// How many photos the tile of `p` stands for, or heads; 0 when it shows no stack badge.
@@ -464,7 +465,9 @@ final class LibraryModel {
             return true
         }
         switch sort {
-        case .imported: list.sort { $0.id < $1.id }
+        case .imported:
+            // by every photo, as a closed stack stands where one that is not in `list` came in
+            list.sort { (importPlace[$0.id] ?? .max, $0.id) < (importPlace[$1.id] ?? .max, $1.id) }
         case .taken: list.sort { ($0.taken > 0 ? $0.taken : Int.max, $0.id) < ($1.taken > 0 ? $1.taken : Int.max, $1.id) }
         case .edited: list.sort { ($1.changed, $0.id) < ($0.changed, $1.id) }
         case .type: list.sort { (($0.name as NSString).pathExtension.lowercased(), $0.name.lowercased(), $0.id) < (($1.name as NSString).pathExtension.lowercased(), $1.name.lowercased(), $1.id) }
@@ -892,7 +895,12 @@ final class LibraryModel {
                     return p
                 }
                 selection.formIntersection(allPhotos.map(\.id))
-                stackFaces = Stacks.faces(allPhotos.map { (id: $0.id, stack: $0.stack) })
+                let stacked = allPhotos.map { (id: $0.id, stack: $0.stack) }
+                stackFaces = Stacks.faces(stacked)
+                importPlace = Dictionary(uniqueKeysWithValues: Stacks.importOrder(stacked).enumerated().map { ($1, $0) })
+                // a selected photo that is inside a closed stack now, as after a denoise, hands on to the one that shows
+                let inside = allPhotos.filter { selection.contains($0.id) && !openStacks.contains($0.stack) }
+                for p in inside { if let s = stackFaces[p.stack], s.face != p.id { selection.remove(p.id); selection.insert(s.face) } }
                 if sort == .sharp { Task { await measureSharpness() } }
             }
         } catch {

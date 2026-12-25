@@ -21,6 +21,8 @@ def main():
            {"imgid": 4, "path": "/q/A2.jpg"}]
     ids = lambda s: [i["imgid"] for i in LibraryFilter(sort=s).order(ims)]  # noqa: E731
     assert ids("import") == [1, 2, 3, 4]
+    copies = [{"imgid": 1, "path": "/p/a.jpg", "stack": 5}, {"imgid": 2, "path": "/p/b.jpg"}, {"imgid": 5, "path": "/p/a.jpg", "stack": 5}]
+    assert [i["imgid"] for i in LibraryFilter().order(copies)] == [5, 1, 2], "a copy made later is beside its original"
     assert ids("name") == [2, 4, 3, 1], "case-insensitive, by file name not folder"
     nat = [{"imgid": i, "path": "/x/" + n} for i, n in enumerate(["IMG_10.jpg", "IMG_2.jpg", "img_1.jpg", "IMG_2b.jpg"], 1)]
     assert [i["imgid"] for i in LibraryFilter(sort="name").order(nat)] == [3, 2, 4, 1], "IMG_2 comes before IMG_10"

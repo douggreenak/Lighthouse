@@ -2,6 +2,11 @@ import XCTest
 @testable import LighthouseCore
 
 final class DevelopTests: XCTestCase {
+    func testCopiesAreBesideTheirOriginals() {
+        // photo 5 is a copy of photo 1, made later
+        XCTAssertEqual(Stacks.importOrder([(id: 1, stack: 5), (id: 2, stack: 0), (id: 3, stack: 0), (id: 5, stack: 5)]), [5, 1, 2, 3])
+    }
+
     func testNeutralValuesMakeNoStack() {
         XCTAssertTrue(Develop.stack(for: Develop.neutralValues()).isEmpty)
     }

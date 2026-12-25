@@ -9,4 +9,12 @@ public enum Stacks {
         for (top, ids) in members where ids.count > 1 { out[top] = (ids.contains(top) ? top : ids[0], ids.count) }
         return out
     }
+
+    /// The ids of the photos as they came in, a stack where its first photo did: a copy made later is beside its original.
+    public static func importOrder(_ photos: [(id: Int, stack: Int)]) -> [Int] {
+        var first: [Int: Int] = [:]
+        for p in photos where p.stack > 0 { first[p.stack] = min(p.id, first[p.stack] ?? p.id) }
+        func key(_ p: (id: Int, stack: Int)) -> (Int, Int, Int) { (first[p.stack] ?? p.id, p.stack == p.id ? 0 : 1, p.id) }
+        return photos.sorted { key($0) < key($1) }.map(\.id)
+    }
 }

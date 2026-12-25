@@ -19,3 +19,12 @@ def collapse(images, opened):
     shown = [im for im in images
              if im.get("stack") not in faces or im["stack"] in opened or faces[im["stack"]] == im["imgid"]]
     return shown, counts
+
+
+def import_order(images):
+    """`images` as they came in, a stack where its first photo did: a copy made later is beside its original."""
+    first = {}
+    for im in images:
+        if im.get("stack"):
+            first[im["stack"]] = min(im["imgid"], first.get(im["stack"], im["imgid"]))
+    return sorted(images, key=lambda im: (first.get(im.get("stack"), im["imgid"]), im.get("stack") != im["imgid"], im["imgid"]))

@@ -23,4 +23,13 @@ public static class Stacks
         var shown = images.Where(i => !faces.TryGetValue(Top(i), out var face) || opened.Contains(Top(i)) || face == Id(i)).ToList();
         return (shown, counts);
     }
+
+    /// <summary>The photos as they came in, a stack where its first photo did: a copy made later is beside its original.</summary>
+    public static List<JsonNode> ImportOrder(IReadOnlyList<JsonNode> images)
+    {
+        static int Id(JsonNode n) => n["imgid"]!.GetValue<int>();
+        static int Top(JsonNode n) => n["stack"]?.GetValue<int>() ?? 0;
+        var first = images.Where(i => Top(i) > 0).GroupBy(Top).ToDictionary(g => g.Key, g => g.Min(Id));
+        return images.OrderBy(i => first.GetValueOrDefault(Top(i), Id(i))).ThenBy(i => Top(i) != Id(i)).ThenBy(Id).ToList();
+    }
 }

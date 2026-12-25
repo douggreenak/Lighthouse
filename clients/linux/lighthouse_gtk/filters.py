@@ -6,6 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 
+from . import stacks
 from .culling import FLAG_TAG
 
 COLORS = ("red", "yellow", "green", "blue", "purple")
@@ -116,7 +117,7 @@ class LibraryFilter:
         if self.sort == "sharp":
             # measured by the engine and put in each answer before this; the unmeasured and the rejected go last
             return sorted(images, key=lambda im: (bool(im.get("rejected")), -im.get("sharpness", -1.0), im["imgid"]))
-        return sorted(images, key=lambda im: im["imgid"])
+        return stacks.import_order(images)
 
 
 def apply_view(args, view):
