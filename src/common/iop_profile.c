@@ -790,6 +790,9 @@ dt_ioppr_set_pipe_input_profile_info(struct dt_develop_t *dev,
   {
     dt_image_t *wimg = dt_image_cache_get(imgid, 'w');
     wimg->colorspace = new_rgb ? DT_IMAGE_COLORSPACE_USER_RGB : DT_IMAGE_COLORSPACE_NONE;
+    // the pipe scales its input by the copy in dev: left as it was, the first
+    // render of an image differed from all later ones
+    dev->image_storage.colorspace = wimg->colorspace;
     dt_image_cache_write_release_info(wimg, DT_IMAGE_CACHE_RELAXED, NULL);
   }
 
