@@ -358,7 +358,18 @@ typedef struct dt_dev_pixelpipe_t
   // sum of all per-piece detail/raster mask caches currently allocated in this pipe
   size_t mask_cache_size;
   gint64 started_time; // monotonic timestamp (in microseconds) when the pipe started
+
+  // what haze removal measured on whole pictures, for when the pipe draws a part (see dt_dev_pixelpipe_ambient_get)
+  struct { dt_hash_t key; float value[4]; } ambient[8];
+  int ambient_next;
 } dt_dev_pixelpipe_t;
+
+// some modules measure the whole picture and are wrong when they see a part of it. A pipe with no GUI keeps what they
+// measured, by everything before the module. get: FALSE when it is not known; value may be NULL to only ask
+gboolean dt_dev_pixelpipe_ambient_get(struct dt_dev_pixelpipe_iop_t *piece, float value[4]);
+void dt_dev_pixelpipe_ambient_set(struct dt_dev_pixelpipe_iop_t *piece, const float value[4]);
+// the module is asked for less than its whole picture
+gboolean dt_dev_pixelpipe_is_part(const struct dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi_in);
 
 struct dt_develop_t;
 

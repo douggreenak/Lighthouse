@@ -461,8 +461,12 @@ void process(dt_iop_module_t *self,
 
   dt_iop_grain_data_t *data = piece->data;
 
+  // where the pattern starts depends on the width of the whole picture, not on that of the part being drawn: the grain
+  // would jump each time the view moves
+  const int width = dt_dev_pixelpipe_is_part(piece, roi_out)
+    ? (int)floorf(piece->buf_out.width * roi_out->scale) : roi_out->width;
   const unsigned int hash =
-    _hash_string(piece->pipe->image.filename) % (int)fmax(roi_out->width * 0.3, 1.0);
+    _hash_string(piece->pipe->image.filename) % (int)fmax(width * 0.3, 1.0);
 
   const gboolean fastmode = dt_pipe_is_fast(piece->pipe);
   // Apply grain to image

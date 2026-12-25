@@ -324,7 +324,7 @@ struct EditorCanvas: View {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             zoom(o.zoomSteps, at: CGPoint(x: o.zoomAtX * viewport.width, y: o.zoomAtY * viewport.height))
         }
-        .background(ZoomWheel { steps, at in zoom(steps, at: at) })
+        .background(ZoomWheel(onZoom: { steps, at in zoom(steps, at: at) }, onPan: { dx, dy in model.panZoomed(dx, dy) }))
         .background(GeometryReader { geo in Color.clear.onChange(of: geo.size, initial: true) { _, s in viewport = s } })
         .simultaneousGesture(MagnifyGesture()
             .onChanged { g in
@@ -359,12 +359,13 @@ struct EditorCanvas: View {
     private func zoomed(_ img: NSImage) -> some View {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         // by the photo's own pixels, not the picture's: a thumbnail stands in until the full size arrives
-        let edge = Double(max(model.info?.width ?? 0, model.info?.height ?? 0)), shown = Double(max(img.size.width, img.size.height))
+        let edge = model.photoEdge, shown = Double(max(img.size.width, img.size.height))
         let k = (edge > 0 && shown > 0 ? edge / shown : 1) / scale * model.zoomLevel
         let size = CGSize(width: img.size.width * k, height: img.size.height * k)
         let overlay: NSImage? = (model.showClipping && !model.showBefore) ? model.clipping : nil
         return ZoomedScroll(model: model, image: img, overlay: overlay, size: size, crisp: model.zoomLevel > 2,
                             onDoubleClick: { model.zoom100 = false })
+            .overlay { MaskOverlay(model: model, imageSize: model.displayedAspect).clipped() }
     }
 }
 

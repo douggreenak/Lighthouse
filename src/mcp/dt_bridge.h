@@ -42,6 +42,8 @@ char *dt_bridge_decode_params_json(const char *op, const char *blob_hex, char **
 char *dt_bridge_encode_params_hex(const char *op, void *fields_jsonobject, char **err);
 
 /** the photo without edits but framed (cropped, turned, lens-corrected) as it is now */
+/** the render functions below give a JPEG and not a PNG while this is on */
+void dt_bridge_render_set_jpeg(gboolean on);
 gboolean dt_bridge_render_before_png(int imgid, int width, int height, uint8_t **png_out, size_t *png_len, char **err);
 
 /** render a raw (by path or imgid) through the base pipeline plus an optional
@@ -96,6 +98,13 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
 void dt_bridge_preview_set_jpeg_quality(int q);
 /** Show the next preview as its fine detail alone, to find sensor dust. */
 void dt_bridge_preview_set_dust(gboolean on);
+// the next preview draws only this part of the picture, in fractions of it (x, y, width, height), at the scale at which
+// the whole of it would be `size` pixels long: what is in view when zoomed in. NULL draws all of it
+void dt_bridge_preview_set_region(const double *xywh);
+// where the last preview's pixels lie: x, y, width and height of the part and the width and height of the whole
+void dt_bridge_preview_get_place(int place[6]);
+// the pixels the photo of the last preview has at 100%, turned and cropped as it was drawn; 0 x 0 when not known
+void dt_bridge_preview_get_photo_size(int *w, int *h);
 
 gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray,
                                gboolean jpeg, uint8_t **png_out, size_t *png_len, char **err);

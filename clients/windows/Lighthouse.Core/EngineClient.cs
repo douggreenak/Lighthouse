@@ -28,7 +28,18 @@ public sealed class ToolResult
         IsError = raw?["isError"]?.GetValue<bool>() ?? false;
         Cancelled = raw?["cancelled"]?.GetValue<bool>() ?? false;
         _block = (raw?["content"] as JsonArray)?.FirstOrDefault();
+        Place = Numbers(raw?["place"], 6);
+        PhotoSize = Numbers(raw?["photo"], 2);
     }
+
+    private static int[]? Numbers(JsonNode? n, int count) =>
+        n is JsonArray a && a.Count == count ? a.Select(v => v!.GetValue<int>()).ToArray() : null;
+
+    /// <summary>For a preview of a part: x, y, width, height of the part and the whole's size, in the drawing's pixels.</summary>
+    public int[]? Place { get; }
+
+    /// <summary>The size the photo has at 100%, turned and cropped as it was drawn.</summary>
+    public int[]? PhotoSize { get; }
 
     public bool IsError { get; }
 

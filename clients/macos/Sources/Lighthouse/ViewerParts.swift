@@ -243,8 +243,8 @@ struct MaskOverlay: View {
     let imageSize: CGSize   // only its shape is used
     var body: some View {
         GeometryReader { geo in
-            let rect = MaskGeometry.fit(view: geo.size, image: imageSize)
-            if !model.zoom100, rect.width > 0 {
+            let rect = model.zoom100 ? model.zoomedRect : MaskGeometry.fit(view: geo.size, image: imageSize)
+            if rect.width > 0 {
                 SpotLayer(model: model, rect: rect)
             }
             if model.pickingSubject, rect.width > 0 {

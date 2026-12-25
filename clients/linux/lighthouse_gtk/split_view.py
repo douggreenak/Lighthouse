@@ -1,7 +1,7 @@
 """Before and after on one picture: the original left of a line that can be dragged, the edit right of it."""
 from gi.repository import Gdk, Graphene, Gtk
 
-from . import local_overlay as geo
+from .region_view import picture_rect
 
 
 class SplitView(Gtk.Widget):
@@ -18,13 +18,7 @@ class SplitView(Gtk.Widget):
         self.add_controller(drag)
 
     def rect(self):
-        p = self.picture.get_paintable()
-        w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
-        ok, b = self.picture.compute_bounds(self)
-        if not ok:
-            return geo.fit_rect(self.get_width(), self.get_height(), w, h)
-        x, y, fw, fh = geo.fit_rect(b.get_width(), b.get_height(), w, h)
-        return (b.get_x() + x, b.get_y() + y, fw, fh)
+        return picture_rect(self, self.picture)
 
     def _move(self, x):
         rx, _ry, rw, _rh = self.rect()

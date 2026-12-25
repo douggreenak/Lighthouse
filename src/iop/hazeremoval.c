@@ -659,9 +659,25 @@ void process(dt_iop_module_t *self,
   if(dt_pipe_is_image(piece->pipe) && !hq)
     dt_control_log(_("inconsistent output"));
 
+  // without a GUI there is no preview pipe to ask: a pipe that draws a part uses what it measured on the whole
+  const gboolean part = !self->dev->gui_attached && dt_dev_pixelpipe_is_part(piece, roi_in);
+  if(part && dt_isnan(distance_max))
+  {
+    float known[4];
+    if(dt_dev_pixelpipe_ambient_get(piece, known))
+    {
+      for(int c = 0; c < 3; c++) A0[c] = known[c];
+      distance_max = known[3];
+    }
+  }
+
   // In all other cases we calculate distance_max and A0 here.
   if(dt_isnan(distance_max))
+  {
     distance_max = _ambient_light(img_in, w1, &A0, compatibility_mode);
+    if(!part && !self->dev->gui_attached)
+      dt_dev_pixelpipe_ambient_set(piece, (float[4]){ A0[0], A0[1], A0[2], distance_max });
+  }
 
   if(storing)
   {

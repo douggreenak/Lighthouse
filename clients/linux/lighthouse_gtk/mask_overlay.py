@@ -9,6 +9,7 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 
 from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
+from .region_view import picture_rect  # noqa: E402
 
 
 BRUSH_PX_MIN, BRUSH_PX_MAX = 1.0, 400.0     # the brush radius on screen, in pixels
@@ -75,13 +76,7 @@ class MaskOverlay(Gtk.DrawingArea):
     def _rect(self):
         """Where the photo is in this overlay: the picture widget's own place (it is scrolled and larger than the
         window while zoomed), with the photo fitted inside it."""
-        p = self.picture.get_paintable()
-        w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
-        ok, bounds = self.picture.compute_bounds(self)
-        if not ok:
-            return geo.fit_rect(self.get_width(), self.get_height(), w, h)
-        fx, fy, fw, fh = geo.fit_rect(bounds.get_width(), bounds.get_height(), w, h)
-        return (bounds.get_x() + fx, bounds.get_y() + fy, fw, fh)
+        return picture_rect(self, self.picture)
 
     def _brush(self):
         """The selected adjustment when it is a brush that can be painted now, else None."""

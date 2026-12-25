@@ -2797,6 +2797,12 @@ static cairo_status_t _png_writer(void *closure, const unsigned char *data,
   return CAIRO_STATUS_SUCCESS;
 }
 
+static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t **out, size_t *out_len);
+
+// a PNG of a whole large photo takes seconds to compress
+static gboolean _render_jpeg = FALSE;
+void dt_bridge_render_set_jpeg(const gboolean on) { _render_jpeg = on; }
+
 gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int height,
                               void *stack_jsonarray, gboolean disable_tone_mappers,
                               int history_end, uint8_t **png_out, size_t *png_len,
@@ -2807,7 +2813,13 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
                                           disable_tone_mappers,
                                           history_end, err);
   gboolean ok = FALSE;
-  if(surf)
+  if(surf && _render_jpeg)
+  {
+    ok = _encode_jpeg(surf, 97, png_out, png_len);
+    if(!ok) _seterr(err, "JPEG encoding failed");
+    cairo_surface_destroy(surf);
+  }
+  else if(surf)
   {
     GByteArray *buf = g_byte_array_new();
     if(cairo_surface_write_to_png_stream(surf, _png_writer, buf) == CAIRO_STATUS_SUCCESS)
@@ -3569,6 +3581,47 @@ static GList *_stack_modules(dt_develop_t *dev, JsonArray *stack)
 }
 
 // a preview of the live pipe at `size` px on the long edge, or NULL (then the caller takes the slow way)
+static double _region[4];
+static gboolean _region_on = FALSE;
+static int _place[6];
+
+void dt_bridge_preview_set_region(const double *xywh)
+{
+  _region_on = xywh != NULL;
+  if(!xywh) return;
+  _region[0] = CLAMP(xywh[0], 0.0, 1.0);
+  _region[1] = CLAMP(xywh[1], 0.0, 1.0);
+  _region[2] = CLAMP(xywh[2], 0.0, 1.0 - _region[0]);
+  _region[3] = CLAMP(xywh[3], 0.0, 1.0 - _region[1]);
+}
+
+void dt_bridge_preview_get_place(int place[6]) { memcpy(place, _place, sizeof(_place)); }
+
+static int _photo_w = 0, _photo_h = 0;
+
+void dt_bridge_preview_get_photo_size(int *w, int *h)
+{
+  *w = _photo_w;
+  *h = _photo_h;
+}
+
+// the pixels of a w x h picture that are asked for, and note where they lie
+static void _region_place(const int w, const int h, int *x, int *y, int *rw, int *rh)
+{
+  *x = *y = 0;
+  *rw = w;
+  *rh = h;
+  if(_region_on)
+  {
+    *x = CLAMP((int)floor(_region[0] * w), 0, w - 1);
+    *y = CLAMP((int)floor(_region[1] * h), 0, h - 1);
+    *rw = CLAMP((int)ceil((_region[0] + _region[2]) * w) - *x, 1, w - *x);
+    *rh = CLAMP((int)ceil((_region[1] + _region[3]) * h) - *y, 1, h - *y);
+  }
+  const int p[6] = { *x, *y, *rw, *rh, w, h };
+  memcpy(_place, p, sizeof(_place));
+}
+
 static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **err)
 {
   dt_develop_t *dev = &_live.dev;
@@ -3616,15 +3669,25 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
   dt_dev_pixelpipe_get_dimensions(pipe, dev, pipe->iwidth, pipe->iheight,
                                   &pipe->processed_width, &pipe->processed_height);
   if(pipe->processed_width < 1 || pipe->processed_height < 1) return NULL;
+  _photo_w = pipe->processed_width;
+  _photo_h = pipe->processed_height;
 
-  const double planesize = sizeof(float) * 4 * pipe->processed_width * pipe->processed_height;
+  // the memory a stage needs is that of the part that is drawn
+  const double part = _region_on ? fmax(_region[2] * _region[3], 1e-4) : 1.0;
+  const double planesize = sizeof(float) * 4 * pipe->processed_width * pipe->processed_height * part;
   const double max_possible = fmin(100.0, fmax(1.0, (double)dt_get_available_pipe_mem(pipe) / (1.0 + 2.5 * planesize)));
   const double sx = fmin((double)size / pipe->processed_width, max_possible);
   const double sy = fmin((double)size / pipe->processed_height, max_possible);
-  const double scale = fmin(sx, sy);
-  const int w = floor(scale * pipe->processed_width);
-  const int h = floor(scale * pipe->processed_height);
-  if(w < 1 || h < 1) return NULL;
+  double scale = fmin(sx, sy);
+  // a caller knows the size of the file's frame, which is a few pixels off what the raw's borders and the lens leave:
+  // drawn at 0.998 every pixel would be resampled and soft, and 100% is where sharpness is judged
+  // enlarging is left to the caller too: a rotated photo has fewer pixels than its file, and blown up it only costs time
+  if(_region_on && scale > 0.98 && max_possible >= 1.0) scale = 1.0;
+  const int full_w = floor(scale * pipe->processed_width);
+  const int full_h = floor(scale * pipe->processed_height);
+  if(full_w < 1 || full_h < 1) return NULL;
+  int x0, y0, w, h;
+  _region_place(full_w, full_h, &x0, &y0, &w, &h);
 
   // below full size the pipe scales right after the demosaic, so the in-pipe final scaling stays off
   dt_dev_pixelpipe_iop_t *finalscale = NULL;
@@ -3637,10 +3700,23 @@ static cairo_surface_t *_live_render(const int size, JsonArray *stack, char **er
     }
   }
   if(finalscale) finalscale->enabled = FALSE;
+  // haze removal measures the whole picture: a small whole one first, when it is not known what it finds
+  if(_region_on)
+    for(GList *l = pipe->nodes; l; l = g_list_next(l))
+    {
+      dt_dev_pixelpipe_iop_t *node = l->data;
+      if(!node->enabled || !dt_iop_module_is(node->module, "hazeremoval")
+         || dt_dev_pixelpipe_ambient_get(node, NULL)) continue;
+      const double small = fmin(scale, 1600.0 / MAX(pipe->processed_width, pipe->processed_height));
+      dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_PROCESSING);
+      dt_dev_pixelpipe_process_no_gamma(pipe, dev, 0, 0, MAX(1, (int)floor(small * pipe->processed_width)),
+                                        MAX(1, (int)floor(small * pipe->processed_height)), small);
+      break;
+    }
   // no stop request left over from before this render, then let the reader thread see that one is running
   dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_PROCESSING);
   g_atomic_int_set(&_live_render_size, size);
-  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, dev, 0, 0, w, h, scale);
+  const gboolean failed = dt_dev_pixelpipe_process_no_gamma(pipe, dev, x0, y0, w, h, scale);
   g_atomic_int_set(&_live_render_size, 0);
   if(finalscale) finalscale->enabled = TRUE;
   if((failed && dt_atomic_get_int(&pipe->shutdown) == DT_DEV_PIXELPIPE_STOP_NODES)
@@ -3755,6 +3831,7 @@ void dt_bridge_preview_release(void)
   _remove_image_row(_scratch.dup);
   _xmp_unmute(&mute);
   _scratch.src = _scratch.dup = NO_IMGID;
+  dt_mipmap_cache_set_twins(NO_IMGID, NO_IMGID);
 }
 
 void dt_bridge_preview_sweep(void)
@@ -3784,7 +3861,8 @@ static void _dust_view(cairo_surface_t *surf)
   uint8_t *data = cairo_image_surface_get_data(surf);
   const int w = cairo_image_surface_get_width(surf), h = cairo_image_surface_get_height(surf);
   const int stride = cairo_image_surface_get_stride(surf);
-  const int r = MAX(MAX(w, h) / 200, 2);
+  // a part of a picture is looked at as the whole one would be
+  const int r = MAX((_region_on ? MAX(_place[4], _place[5]) : MAX(w, h)) / 200, 2);
   // sum[y][x] is the total gray above and left of (x, y); 8192^2 * 255 needs 64 bits
   uint64_t *sum = g_try_new0(uint64_t, (size_t)(w + 1) * (h + 1));
   if(!sum) return;
@@ -3941,8 +4019,10 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   _pristine_hold(imgid, &pr);
   _develop_first(imgid);
   _preview_was_cancelled = FALSE;
+  _photo_w = _photo_h = 0;
   g_atomic_int_set(&_preview_abandon, 0);
-  g_atomic_int_set(&_preview_job_size, MAX(size, 1));
+  // a part in view costs what a whole picture of its own size does
+  g_atomic_int_set(&_preview_job_size, MAX((int)(_region_on ? size * fmax(_region[2], _region[3]) : size), 1));
   const gboolean ok = _preview_png(imgid, size, stack_jsonarray, jpeg, png_out, png_len, err);
   g_atomic_int_set(&_preview_job_size, 0);
   _pristine_release(&pr);
@@ -3954,12 +4034,35 @@ gboolean dt_bridge_preview_png(int imgid, int size, void *stack_jsonarray, gbool
   return ok;
 }
 
+// the asked-for part of a picture that was drawn whole
+static cairo_surface_t *_cut_region(cairo_surface_t *surf)
+{
+  int x, y, w, h;
+  _region_place(cairo_image_surface_get_width(surf), cairo_image_surface_get_height(surf), &x, &y, &w, &h);
+  if(!_region_on) return surf;
+  cairo_surface_t *part = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+  if(cairo_surface_status(part) != CAIRO_STATUS_SUCCESS)
+  {
+    cairo_surface_destroy(part);
+    cairo_surface_destroy(surf);
+    return NULL;
+  }
+  cairo_surface_flush(surf);
+  const uint8_t *in = cairo_image_surface_get_data(surf);
+  uint8_t *out = cairo_image_surface_get_data(part);
+  const size_t is = cairo_image_surface_get_stride(surf), os = cairo_image_surface_get_stride(part);
+  for(int r = 0; r < h; r++) memcpy(out + os * r, in + is * (y + r) + (size_t)4 * x, (size_t)4 * w);
+  cairo_surface_mark_dirty(part);
+  cairo_surface_destroy(surf);
+  return part;
+}
+
 static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolean jpeg,
                              uint8_t **png_out, size_t *png_len, char **err)
 {
   if(imgid <= 0) { _seterr(err, "preview: imgid is required"); return FALSE; }
   if(size < 64) size = 64;
-  if(size > 8192) size = 8192; // a client at 100% zoom asks for the photo's own pixel size
+  if(size > 8192 && !_region_on) size = 8192; // a client at 100% zoom asks for the photo's own pixel size
 
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   _xmp_mute(&mute);
@@ -3978,6 +4081,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
     if(dt_tag_new(PREVIEW_SCRATCH_TAG, &tagid)) dt_tag_attach(tagid, dup, FALSE, FALSE);
     _scratch.src = imgid;
     _scratch.dup = dup;
+    dt_mipmap_cache_set_twins(imgid, dup);
   }
   // start from the source's current edits every time: the user may have
   // changed them (a commit) since the last preview, and the previous stack
@@ -3987,7 +4091,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   _history_key(imgid, key, sizeof(key));
   // sizes a slider is moved at, and stacks that only change values, use the pipe kept from the last preview
   const char *how = "kept";
-  const gboolean quick = size <= 3600 && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
+  const gboolean quick = (size <= 3600 || _region_on) && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
   char instances[sizeof(_live.instances)];
   _instances_of((JsonArray *)stack_jsonarray, instances, sizeof(instances));
   const gboolean same_shape = _live.ready && !strcmp(instances, _live.instances);
@@ -4025,6 +4129,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   {
     t2 = g_get_monotonic_time();
     surf = _render_to_surface(_scratch.dup, size, size, -1, err);
+    if(surf) surf = _cut_region(surf);
   }
   const gint64 t3 = g_get_monotonic_time();
   _xmp_unmute(&mute);
@@ -5127,6 +5232,7 @@ gboolean dt_bridge_source_thumbnail(const char *path, int size, uint8_t **out, s
     if(g_file_get_contents(path, &data, &len, NULL) && len > 3 && (uint8_t)data[0] == 0xff && (uint8_t)data[1] == 0xd8
        && !dt_imageio_jpeg_decompress_header(data, len, &jpg))
     {
+      dt_imageio_jpeg_set_scale_for(&jpg, CLAMP(size, 32, 1024), CLAMP(size, 32, 1024));
       rgba = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
       if(rgba && !dt_imageio_jpeg_decompress(&jpg, rgba))
         w = jpg.width, h = jpg.height;

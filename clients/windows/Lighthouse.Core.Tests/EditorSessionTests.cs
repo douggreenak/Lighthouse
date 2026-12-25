@@ -223,9 +223,28 @@ public class EditorSessionTests
         s.SetValue("exposure.exposure", 0.3);
         await s.FlushCommitAsync();
         Assert.Equal(1, e.Count("render"));
+        double[] view = [0.4, 0.4, 0.2, 0.2];
+        s.PartInView = _ => (view, 6000);
         s.SetZoom(true);
+        s.ViewMoved();
+        await Task.Delay(120);
+        var asked = e.Last("preview").Args;         // only the part in view, at the photo's own size
+        Assert.Equal(6000, asked["size"]!.GetValue<int>());
+        Assert.Equal(0.4, asked["region"]![0]!.GetValue<double>());
+        s.SetZoom(false);
         await Task.Delay(50);
-        Assert.Equal(6000, e.Last("preview").Args["size"]!.GetValue<int>());
+        Assert.Null(e.Last("preview").Args["region"]);
+    }
+
+    [Fact]
+    public void ThePartInViewIsWorkedOutFromWhereThePhotoLies()
+    {
+        var r = new MaskGeometry.Rect(-100, -50, 1000, 500);
+        Assert.Equal([0.1, 0.1, 0.2, 0.2], ZoomPart.InView(r, 200, 100, 0)!.Select(v => Math.Round(v, 9)));
+        Assert.Null(ZoomPart.InView(new MaskGeometry.Rect(500, 0, 100, 100), 200, 100));
+        Assert.True(ZoomPart.Covers([100, 50, 200, 100, 1000, 500], [0.1, 0.1, 0.2, 0.2]));
+        Assert.False(ZoomPart.Covers([100, 50, 200, 100, 1000, 500], [0.12, 0.1, 0.2, 0.2]));
+        Assert.False(ZoomPart.Covers(null, [0, 0, 1, 1]));
     }
 
     [Fact]

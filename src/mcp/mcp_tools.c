@@ -20,6 +20,7 @@
 #include "mcp/mcp_remote.h"
 #include "mcp/dt_bridge.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -213,14 +214,19 @@ static JsonNode *_tool_render(JsonObject *args)
   size_t len = 0;
   char *err = NULL;
   const gboolean before = imgid > 0 && _arg_bool(args, "unedited", FALSE);
-  if(before ? !dt_bridge_render_before_png(imgid, w, h, &png, &len, &err)
-            : !dt_bridge_render_png(path, imgid, w, h, stack, dtm, he, &png, &len, &err))
+  const gboolean jpeg = args && json_object_has_member(args, "format")
+                        && !g_strcmp0(json_object_get_string_member(args, "format"), "jpeg");
+  dt_bridge_render_set_jpeg(jpeg);
+  const gboolean drawn = before ? dt_bridge_render_before_png(imgid, w, h, &png, &len, &err)
+                                : dt_bridge_render_png(path, imgid, w, h, stack, dtm, he, &png, &len, &err);
+  dt_bridge_render_set_jpeg(FALSE);
+  if(!drawn)
   {
     JsonNode *r = _text_result(err ? err : "render failed", TRUE);
     g_free(err);
     return r;
   }
-  JsonNode *r = _image_result(png, len, "image/png");
+  JsonNode *r = _image_result(png, len, jpeg ? "image/jpeg" : "image/png");
   g_free(png);
   return r;
 }
@@ -340,8 +346,29 @@ static JsonNode *_tool_preview(JsonObject *args)
   if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
   dt_bridge_preview_set_jpeg_quality(_arg_int(args, "quality", 95));
   dt_bridge_preview_set_dust(_arg_bool(args, "show_dust", FALSE));
-  if(!dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, 8192), stack, jpeg, &png, &len,
-                            &err))
+  JsonArray *region = _arg_array(args, "region");
+  if(!region && args && json_object_has_member(args, "region") && !json_object_get_null_member(args, "region"))
+    return _text_result("preview: region must be [x, y, width, height] in fractions of the picture", TRUE);
+  double xywh[4] = { 0.0, 0.0, 1.0, 1.0 };
+  if(region)
+  {
+    gboolean good = json_array_get_length(region) == 4;
+    for(guint i = 0; good && i < 4; i++)
+    {
+      JsonNode *n = json_array_get_element(region, i);
+      const GType kind = JSON_NODE_HOLDS_VALUE(n) ? json_node_get_value_type(n) : G_TYPE_INVALID;
+      good = kind == G_TYPE_INT64 || kind == G_TYPE_DOUBLE;
+      if(good) xywh[i] = json_node_get_double(n);
+      good = good && isfinite(xywh[i]);
+    }
+    if(!good || xywh[2] <= 0.0 || xywh[3] <= 0.0)
+      return _text_result("preview: region must be [x, y, width, height] in fractions of the picture", TRUE);
+  }
+  dt_bridge_preview_set_region(region ? xywh : NULL);
+  const gboolean drawn = dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, region ? 65536 : 8192), stack, jpeg, &png,
+                                               &len, &err);
+  dt_bridge_preview_set_region(NULL);
+  if(!drawn)
   {
     if(dt_bridge_preview_cancelled())
     {
@@ -357,6 +384,23 @@ static JsonNode *_tool_preview(JsonObject *args)
   }
   JsonNode *r = _image_result(png, len, jpeg ? "image/jpeg" : "image/png");
   g_free(png);
+  if(region)
+  {
+    int place[6];
+    dt_bridge_preview_get_place(place);
+    JsonArray *at = json_array_new();
+    for(int i = 0; i < 6; i++) json_array_add_int_element(at, place[i]);
+    json_object_set_array_member(json_node_get_object(r), "place", at);
+  }
+  int photo_w = 0, photo_h = 0;
+  dt_bridge_preview_get_photo_size(&photo_w, &photo_h);
+  if(photo_w > 0 && photo_h > 0)
+  {
+    JsonArray *own = json_array_new();
+    json_array_add_int_element(own, photo_w);
+    json_array_add_int_element(own, photo_h);
+    json_object_set_array_member(json_node_get_object(r), "photo", own);
+  }
   return r;
 }
 

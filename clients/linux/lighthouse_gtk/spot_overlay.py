@@ -6,11 +6,11 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
-from . import local_overlay as geo  # noqa: E402
+from .region_view import picture_rect  # noqa: E402
 
 
 class SpotOverlay(Gtk.DrawingArea):
-    """`get_panel()` gives the SpotPanel (or None while the picture is zoomed); `moved()` follows each change."""
+    """`get_panel()` gives the SpotPanel (or None before it is made); `moved()` follows each change."""
 
     def __init__(self, picture, get_panel, moved):
         super().__init__(hexpand=True, vexpand=True, can_target=False)
@@ -24,9 +24,7 @@ class SpotOverlay(Gtk.DrawingArea):
         self._start = (0.0, 0.0)
 
     def _rect(self):
-        p = self.picture.get_paintable()
-        w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
-        return geo.fit_rect(self.get_width(), self.get_height(), w, h)
+        return picture_rect(self, self.picture)
 
     def _begin(self, gesture, x, y):
         panel = self.get_panel()

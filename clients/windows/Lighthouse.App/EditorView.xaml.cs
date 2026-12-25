@@ -65,6 +65,9 @@ public sealed partial class EditorView : UserControl
 
         if (host.SeenPicture(photo.ImgId) is { } last) { _lastPng = last; _ = ShowAsync(); }     // back again: no waiting
         _session.PreviewReady += OnPreview;
+        _session.PartInView = PartInView;
+        _session.PartReady += OnPart;
+        _session.PartGone += OnPartGone;
         _session.MetaReady += meta => { RememberSize(meta); InfoText.Text = string.Join("\n", PhotoInfo.Lines(meta)); ShotText.Text = PhotoInfo.Shot(meta); OnInfoClick(this, new RoutedEventArgs()); };
         _session.InterimReady += async png =>
         {
@@ -755,7 +758,6 @@ public sealed partial class EditorView : UserControl
     private async Task StartSubject(string mode = "subject", (LocalAdjustment, string)? into = null)
     {
         if (_subjectBusy) return;
-        if (_session.Zoomed) { StatusText.Text = "Zoom out to the whole photo to make a selection"; return; }
         _subjectMode = mode;
         _combineInto = into;
         _subjectBusy = true;
@@ -889,7 +891,7 @@ public sealed partial class EditorView : UserControl
     private TextBlock? _spotCount;
     private int _spotGrab = -1;
 
-    private bool PlacingSpots => _spotTool?.IsChecked == true && !_session.Zoomed;
+    private bool PlacingSpots => _spotTool?.IsChecked == true;
 
     private void BuildSpotPanel()
     {
@@ -1513,6 +1515,7 @@ public sealed partial class EditorView : UserControl
         _targetZoom = null;
         _recenter = on;
         ApplyFit();
+        if (on && _pixelWidth > 0) Recenter();
         DrawMask();
         UpdateZoomLabel();
     }
@@ -1585,6 +1588,57 @@ public sealed partial class EditorView : UserControl
     {
         if (!e.IsIntermediate) { _targetZoom = null; _targetH = null; _targetV = null; }
         UpdateZoomLabel();
+        if (!_session.Zoomed) return;
+        DrawMask();                 // what lies over the photo moves with it
+        _session.ViewMoved();
+    }
+
+    /// <summary>What the view shows of the zoomed photo, for the session: see EditorSession.PartInView.</summary>
+    private (double[] Part, int Edge)? PartInView(double margin)
+    {
+        if (!_session.Zoomed || _recenter || _pixelWidth <= 0) return null;
+        var r = MaskRect();
+        if (ZoomPart.InView(r, Scroller.ViewportWidth, Scroller.ViewportHeight, margin) is not { } part) return null;
+        return (part, (int)Math.Round(Math.Max(r.W, r.H) * (XamlRoot?.RasterizationScale ?? 1.0)));
+    }
+
+    private int _partSeq;
+    private int[]? _partPlace;
+
+    private async void OnPart(byte[] png, int[] place)
+    {
+        var mine = ++_partSeq;
+        try
+        {
+            var bmp = await MakeBitmapAsync(png, ClipButton.IsChecked == true);
+            if (mine != _partSeq || !_session.Zoomed) return;      // a newer one, or none, is wanted by now
+            PartPicture.Source = bmp;
+            _partPlace = place;
+            PlacePart();
+        }
+        catch (Exception) { StatusText.Text = "could not show the preview"; }
+    }
+
+    private void OnPartGone()
+    {
+        _partSeq++;
+        _partPlace = null;
+        PartPicture.Source = null;
+        PlacePart();
+    }
+
+    private void PlacePart()
+    {
+        var show = _partPlace is not null && _session.Zoomed && _pixelWidth > 0 && BeforeButton.IsChecked != true;
+        PartLayer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show || _partPlace is not { } p) return;
+        PartLayer.Width = PictureDips;
+        PartLayer.Height = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
+        double kx = PartLayer.Width / p[4], ky = PartLayer.Height / p[5];
+        Canvas.SetLeft(PartPicture, p[0] * kx);
+        Canvas.SetTop(PartPicture, p[1] * ky);
+        PartPicture.Width = p[2] * kx;
+        PartPicture.Height = p[3] * ky;
     }
 
     /// <summary>Fit the window, or show the photo's pixels one to one.</summary>
@@ -1603,6 +1657,7 @@ public sealed partial class EditorView : UserControl
             Picture.Width = double.NaN;
             Picture.Height = double.NaN;
         }
+        PlacePart();
     }
 
     private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
@@ -1702,10 +1757,17 @@ public sealed partial class EditorView : UserControl
     }
 
     // -- the selected mask on the picture ---------------------------------
-    private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !_session.Zoomed && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
+    private LocalAdjustment? ShownMask => _tool == "Masking" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
         ? Erasing && a.Erasable ? a.Eraser() : _shownPart is { } part && a.Parts.Contains(part) ? part.Shape : a : null;
 
-    private MaskGeometry.Rect MaskRect() => MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
+    /// <summary>Where the photo lies in the view: fitted into it, or scrolled and larger than it while zoomed.</summary>
+    private MaskGeometry.Rect MaskRect()
+    {
+        if (!_session.Zoomed) return MaskGeometry.Fit(Scroller.ActualWidth, Scroller.ActualHeight, _pixelWidth, _pixelHeight);
+        double z = Scroller.ZoomFactor, w = PictureDips * z, h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0) * z;
+        double At(double view, double extent, double offset) => extent <= view ? (view - extent) / 2 : -offset;
+        return new MaskGeometry.Rect(At(Scroller.ViewportWidth, w, Scroller.HorizontalOffset), At(Scroller.ViewportHeight, h, Scroller.VerticalOffset), w, h);
+    }
 
     /// <summary>Precise selections as pictures to lay over the photo, each asked of the engine once.</summary>
     private readonly Dictionary<(int Photo, string Matte, bool Invert, bool Edge), BitmapImage?> _mattes = new();
@@ -1734,12 +1796,15 @@ public sealed partial class EditorView : UserControl
         MaskCanvas.Children.Clear();
         MaskCanvas.Width = Scroller.ActualWidth;
         MaskCanvas.Height = Scroller.ActualHeight;
-        if (_straightening && !_session.CropActive && !_session.Zoomed && _pixelWidth > 0)     // the panel's Angle
+        var inside = new Windows.Foundation.Rect(0, 0, Math.Max(0, Scroller.ActualWidth), Math.Max(0, Scroller.ActualHeight));
+        MaskCanvas.Clip = new RectangleGeometry { Rect = inside };          // a zoomed photo reaches past the view
+        CompareCanvas.Clip = new RectangleGeometry { Rect = inside };
+        if (_straightening && !_session.CropActive && _pixelWidth > 0)     // the panel's Angle
         {
             var whole = MaskRect();
             DrawGuides(MaskCanvas, whole.X, whole.Y, whole.W, whole.H);
         }
-        if (!_session.Zoomed && _pixelWidth > 0) DrawSpots(MaskRect());
+        if (_pixelWidth > 0) DrawSpots(MaskRect());
         if (ShownMask is not { } a || _pixelWidth <= 0) return;
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
@@ -1823,6 +1888,7 @@ public sealed partial class EditorView : UserControl
     {
         _session.FitPixels = (int)(Math.Max(e.NewSize.Width, e.NewSize.Height) * (XamlRoot?.RasterizationScale ?? 1.0));
         DrawMask();
+        _session.ViewMoved();
     }
 
     private bool MaskBegin(PointerRoutedEventArgs e)
@@ -1971,31 +2037,37 @@ public sealed partial class EditorView : UserControl
             var bmp = await MakeBitmapAsync(png, ClipButton.IsChecked == true);
             Picture.Source = bmp;
             // the photo's own pixels, not the picture's: at 100% a smaller one stands in until the full size arrives
-            var k = _session.LongEdge > 0 && bmp.PixelWidth > 0 ? _session.LongEdge / (double)Math.Max(bmp.PixelWidth, bmp.PixelHeight) : 1.0;
+            var k = _session.PhotoEdge > 0 && bmp.PixelWidth > 0 ? _session.PhotoEdge / (double)Math.Max(bmp.PixelWidth, bmp.PixelHeight) : 1.0;
             _pixelWidth = Math.Max(1, (int)Math.Round(bmp.PixelWidth * k));
             _pixelHeight = Math.Max(1, (int)Math.Round(bmp.PixelHeight * k));
             ApplyFit();
-            if (_recenter)
-            {
-                _recenter = false;
-                var anchor = _anchor; _anchor = null;
-                var start = anchor is null ? 1.0 : _enterZoom;
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    var w = PictureDips; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
-                    var (fx, fy, cx, cy) = anchor ?? (0.5, 0.5, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2);
-                    double Origin(double view, double extent) => Math.Max(0, (view - extent * start) / 2);
-                    Scroller.ChangeView(
-                        Math.Max(0, fx * w * start + Origin(Scroller.ViewportWidth, w) - cx),
-                        Math.Max(0, fy * h * start + Origin(Scroller.ViewportHeight, h) - cy), (float)start, true);
-                    UpdateZoomLabel();
-                });
-            }
+            if (_recenter) Recenter();
         }
         catch (Exception)
         {
             StatusText.Text = "could not show the preview";
         }
+    }
+
+    /// <summary>The first view after zooming in: the point under the pointer stays there, or the middle of the photo shows.</summary>
+    private void Recenter()
+    {
+        var anchor = _anchor; _anchor = null;
+        var start = anchor is null ? 1.0 : _enterZoom;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            Scroller.UpdateLayout();        // the picture was just given its new size
+            var w = PictureDips; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0);
+            var (fx, fy, cx, cy) = anchor ?? (0.5, 0.5, Scroller.ActualWidth / 2, Scroller.ActualHeight / 2);
+            double Origin(double view, double extent) => Math.Max(0, (view - extent * start) / 2);
+            Scroller.ChangeView(
+                Math.Max(0, fx * w * start + Origin(Scroller.ViewportWidth, w) - cx),
+                Math.Max(0, fy * h * start + Origin(Scroller.ViewportHeight, h) - cy), (float)start, true);
+            _recenter = false;
+            UpdateZoomLabel();
+            DrawMask();
+            _session.ViewMoved();
+        });
     }
 
     private static async Task<BitmapSource> MakeBitmapAsync(byte[] png, bool clipping)

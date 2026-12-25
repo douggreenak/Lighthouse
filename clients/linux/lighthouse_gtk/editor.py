@@ -15,6 +15,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .split_view import SplitView  # noqa: E402
+from .region_view import RegionView, covers, part_in_view, picture_rect  # noqa: E402
 from .history_view import HistoryButton  # noqa: E402
 from .app_text import info_lines, shot_line, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
@@ -59,7 +60,7 @@ DRAG_BUDGET_MS = 90        # what one draft preview may cost while dragging
 DRAG_SIZE = 640           # while a slider moves: about 3x quicker from the engine
 SETTLE_MS = 350
 ZOOM_LIMIT = 16.0                 # the most you can zoom in: 1600%
-ZOOM_MIN, ZOOM_MAX = 2400, 8192   # long edge of the picture at 100%: the photo's own size, within these
+ZOOM_MAX = 8192           # the largest whole picture the engine draws; a part of one has no such limit
 COMMIT_DELAY_MS = 1200
 UNDO_GROUP_MS = 800       # slider moves closer together than this are one undo step
 UNDO_LIMIT = 100
@@ -151,6 +152,13 @@ class EditorPage(Gtk.Box):
         tools = _tool_row()
         self._presets = None            # fetched when the popover first opens
         self.zoomed = False
+        self._own_size = None
+        self._view_timer = 0            # a look at whether the part in view is drawn, while panning
+        self._before_sharp = False      # the original is being drawn at full size
+        self._before_big = (None, 0)    # the original drawn larger than for the window, and its long edge
+        self._region_busy = 0           # the request for the part in view that is on its way
+        self._whole_timer = 0
+        self._whole_from = None         # the edits the whole picture on screen shows
         scalekeys.handler = self.step_photo
         self.zoom = 1.0                 # the zoom now shown, 1.0 = the photo's own pixels
         self.zoom_target = 1.0          # where the smooth zoom is heading
@@ -246,7 +254,10 @@ class EditorPage(Gtk.Box):
         self.spinner.append(Adw.Spinner(width_request=18, height_request=18))
         self.spinner.append(Gtk.Label(label="Loading full quality\u2026"))
         self.spinner.update_property([Gtk.AccessibleProperty.LABEL], ["Loading the photo"])
-        self.scroller = Gtk.ScrolledWindow(child=self.picture, hexpand=True, vexpand=True,
+        self.region_view = RegionView(self.picture)
+        layers = Gtk.Overlay(child=self.picture)
+        layers.add_overlay(self.region_view)
+        self.scroller = Gtk.ScrolledWindow(child=layers, hexpand=True, vexpand=True,
                                            hscrollbar_policy=Gtk.PolicyType.NEVER,
                                            vscrollbar_policy=Gtk.PolicyType.NEVER)
         self._build_zoom_input()
@@ -274,6 +285,7 @@ class EditorPage(Gtk.Box):
         overlay.add_overlay(self.split_view)
         for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
             adj.connect("value-changed", lambda *_a: self.split_view.queue_draw())
+            adj.connect("value-changed", lambda *_a: self._view_moved())
         overlay.add_overlay(self.crop_view)
         overlay.add_controller(self.crop_view.gesture)
         self.mask_view = MaskOverlay(self.picture, self.local_panel_adjustment, self._mask_moved, self._mask_released,
@@ -286,6 +298,7 @@ class EditorPage(Gtk.Box):
         overlay.add_controller(self.mask_view.motion)
         for adj in (self.scroller.get_hadjustment(), self.scroller.get_vadjustment()):
             adj.connect("value-changed", lambda *_a: self.mask_view.queue_draw())   # the mask moves with a panned photo
+            adj.connect("value-changed", lambda *_a: self.spot_view.queue_draw())
         self.spot_view = SpotOverlay(self.picture, self._spot_panel, self._spots_changed)
         overlay.add_overlay(self.spot_view)
         overlay.add_controller(self.spot_view.gesture)
@@ -646,9 +659,6 @@ class EditorPage(Gtk.Box):
             self.scroller.get_hadjustment().set_value(self._pan_from[0] - dx)
             self.scroller.get_vadjustment().set_value(self._pan_from[1] - dy)
 
-    def full_size(self):
-        return min(max(self.long_edge, ZOOM_MIN), ZOOM_MAX)
-
     # -- smooth zoom ----------------------------------------------------
     def _photo_size(self):
         """The photo as shown, in pixels. The shape comes from the picture on screen: it is turned upright and cropped,
@@ -656,6 +666,9 @@ class EditorPage(Gtk.Box):
         flag, and sizing from the frame stretched it). The size comes from the photo's own pixels."""
         pt = self.picture.get_paintable()
         pw, ph = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
+        own = self._own_size            # what the engine says it has at 100%, turned, cropped and straightened
+        if own and pw and ph and abs(own[0] / own[1] - pw / ph) < 0.02 * pw / ph:
+            return own
         if not (pw and ph):
             return (self.img_w or 1, self.img_h or 1)
         if not (self.img_w and self.img_h):
@@ -746,6 +759,7 @@ class EditorPage(Gtk.Box):
         self._apply_zoom()
         if self.zoom == self.zoom_target:
             self._zoom_tick = 0
+            self._view_moved()
             if (getattr(self, "_to_fit", False) or self.zoom_target <= self.fit_zoom() * 1.001) and self.zoomed:
                 self.set_zoom(False)
             return GLib.SOURCE_REMOVE
@@ -797,14 +811,122 @@ class EditorPage(Gtk.Box):
             self.picture.set_size_request(-1, -1)
             self._zoom_anchor = None
             self.zoom_btn.set_label("Fit")
+            self.region_view.clear()
             if self._zoom_tick:
                 self.scroller.remove_tick_callback(self._zoom_tick)
                 self._zoom_tick = 0
         self.mask_view.queue_draw()
-        self._request_preview()
+        self.spot_view.queue_draw()
+        if not on or self._last_png is None:
+            self._request_preview()
+
+    # -- the part in view, while zoomed ----------------------------------
+    def _wants_region(self):
+        """The view shows more of the photo's detail than the picture made for the whole window has."""
+        if not self.zoomed or self._last_png is None:
+            return False
+        return max(self._photo_size()) * self.zoom_target * self.get_scale_factor() > self.fit_size() * 1.05
+
+    def _made_from(self, stack):
+        return (stack, self.clip_btn.get_active(), self.spot_panel.dust.get_active())
+
+    def _view_moved(self):
+        """Panned or zoomed: soon after, draw what came into view. Not once per pixel moved, and one at a time."""
+        if self._view_timer or not self.zoomed:
+            return
+        self._view_timer = GLib.timeout_add(50, self._view_check)
+
+    def _view_check(self):
+        self._view_timer = 0
+        if self.before_btn.get_active():
+            self._sharpen_before(self._show_preview)
+        elif self.compare_btn.get_active():
+            self._sharpen_before(self._show_split)
+        if self._zoom_tick or self._region_busy or not self._wants_region():
+            return GLib.SOURCE_REMOVE        # each of these looks again when it is done
+        if not self._region_current():
+            self._request_region()
+        return GLib.SOURCE_REMOVE
+
+    def _region_current(self):
+        """All that is in view is drawn, as sharp as this zoom shows it and with the edits as they are now."""
+        rv = self.region_view
+        part = part_in_view(picture_rect(self.scroller, self.picture), self.scroller.get_width(),
+                            self.scroller.get_height(), 0)
+        if part is None:
+            return True
+        return bool(rv.place and covers(rv.place, part) and rv.place[4] >= self._region_whole()[0] * 0.98
+                    and rv.made_from == self._made_from(self._shown_stack()))
+
+    def _region_whole(self):
+        """The size the whole photo has at this zoom, in the screen's pixels; never more than its own."""
+        w, h = self._photo_size()
+        k = min(1.0, self.zoom_target * self.get_scale_factor())
+        return max(1, round(w * k)), max(1, round(h * k))
+
+    def _request_region(self, draft=False):
+        part = part_in_view(picture_rect(self.scroller, self.picture), self.scroller.get_width(), self.scroller.get_height())
+        if part is None:
+            return
+        size = max(self._region_whole())
+        if draft and self._ms_per_px:
+            # a slider in motion: on a slow computer a softer part, so that it keeps up
+            pixels = part[2] * part[3] * size * size * 0.67
+            size = int(size * min(1.0, max(0.4, (2 * DRAG_BUDGET_MS / (self._ms_per_px * pixels)) ** 0.5)))
+        if self._whole_timer:
+            GLib.source_remove(self._whole_timer)
+            self._whole_timer = 0
+        self._seq += 1
+        seq = self._region_busy = self._seq
+        made_from = self._made_from(self._shown_stack())
+        dust = {"show_dust": True} if made_from[2] else {}
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, region=part, stack=made_from[0],
+                               format="png" if made_from[1] else "jpeg", **dust)
+        fut.add_done_callback(lambda f: GLib.idle_add(self._region_done, seq, made_from, f))
+
+    def _region_done(self, seq, made_from, fut):
+        if self._region_busy == seq:
+            self._region_busy = 0
+        try:
+            res = fut.result()
+        except EngineError as e:
+            if not self.window._engine_gone:
+                self.status.set_text(str(e))
+            return GLib.SOURCE_REMOVE
+        if res.cancelled or seq < self._shown or not self.zoomed:
+            return GLib.SOURCE_REMOVE
+        if res.is_error:
+            self.status.set_text(res.text)
+            return GLib.SOURCE_REMOVE
+        self._shown = seq
+        try:
+            self.region_view.show(self._texture(res.image_bytes, made_from[1]), res.raw["place"], made_from)
+        except GLib.Error:
+            self.status.set_text("could not show the preview")
+        self._note_size(res)
+        if seq == self._seq:
+            self.spinner.set_visible(False)
+            if self._whole_from != made_from and not self._settle_id:
+                # the histogram, and what a pan uncovers, come from the whole picture: once nothing else is wanted
+                self._whole_timer = GLib.timeout_add(200, self._whole_due)
+            self._view_moved()
+        return GLib.SOURCE_REMOVE
+
+    def _whole_due(self):
+        self._whole_timer = 0
+        self._request_whole(self.fit_size())
+        return GLib.SOURCE_REMOVE
+
+    def _note_size(self, res):
+        own = res.raw.get("photo")
+        if own and tuple(own) != self._own_size:
+            self._own_size = tuple(own)
+            if self.zoomed and not self._zoom_tick:
+                self._apply_zoom()
 
     def reload_picture(self):
         """The file behind this photo was replaced (a merge made again): read its size again and render it afresh."""
+        self._own_size = None
         self._last_png = None
         self._shown = 0
         self._before_png = None
@@ -1413,16 +1535,22 @@ class EditorPage(Gtk.Box):
     def _request_preview(self, size=None):
         if self.window is not None:
             self.window._last_activity = time.monotonic()
-        if size is None:
-            size = self.fit_size()
-        if self.zoomed:
-            size = self.full_size()   # a smaller picture would shrink the view under the reader
+        if self._wants_region():
+            if size is None and self._region_current():
+                if self._whole_from != self.region_view.made_from:
+                    self._request_whole(self.fit_size())        # the last draft was already the finished picture
+            else:
+                self._request_region(size is not None)
+        else:
+            self._request_whole(size or self.fit_size())
+
+    def _request_whole(self, size):
         self._seq += 1
         seq = self._seq
         stack = self._shown_stack()
         if self._last_png is None:
             self.spinner.set_visible(True)     # only for the first picture; a wheel over the photo while you work is a distraction
-            if not self.zoomed and not self._shown and self._interim < 2:
+            if not self._shown and self._interim < 2:
                 self._stored_look(stack, size)
         self._req_info = getattr(self, "_req_info", None) or {}
         self._req_info[seq] = (GLib.get_monotonic_time(), size, stack)
@@ -1542,6 +1670,8 @@ class EditorPage(Gtk.Box):
                 self.status.set_text(str(e))
             return GLib.SOURCE_REMOVE
         info = (self._req_info or {}).pop(seq, None)
+        if not self.photo or not self.window:
+            return GLib.SOURCE_REMOVE
         if info and not res.cancelled and not res.is_error and info[1] <= self.fit_size():
             ms = (GLib.get_monotonic_time() - info[0]) / 1000.0
             per = ms / (info[1] * info[1] * 0.67)
@@ -1554,13 +1684,19 @@ class EditorPage(Gtk.Box):
             self._shown = seq
             self._update_histogram(res.image_bytes)
             self._last_png = res.image_bytes
+            self._whole_from = self._made_from(info[2]) if info else None
+            if self.region_view.made_from != self._whole_from:
+                self.region_view.clear()        # it shows other edits than the whole picture now does
             self._show_preview()
-            if info and seq == self._seq and not self.zoomed and not self.clip_btn.get_active() and not self.spot_panel.dust.get_active() and info[1] == self.fit_size():
+            self._note_size(res)
+            if self.zoomed:
+                self._view_moved()
+            if info and seq == self._seq and not self.clip_btn.get_active() and not self.spot_panel.dust.get_active() and info[1] == self.fit_size():
                 self._keep_look(info[2], info[1], res.image_bytes)      # the next session opens this photo at once
                 self.window.keep_preview(self.photo, res.image_bytes)   # and so does going back to it now
         if seq == self._seq:
             self.spinner.set_visible(False)
-            if not res.is_error and info and info[1] == self.fit_size() and not self.zoomed:
+            if not res.is_error and info and info[1] == self.fit_size():
                 self.window.prefetch_neighbors(self.photo, info[1])     # the next and previous photo, ready before you ask
         return GLib.SOURCE_REMOVE
 
@@ -1569,26 +1705,31 @@ class EditorPage(Gtk.Box):
         if self.clip_btn.get_active():
             self._request_preview()    # the picture on screen may be a JPEG, whose clipped pixels are no longer exact
 
+    @staticmethod
+    def _texture(data, clipping):
+        """The picture to draw from an encoded one, with the clipped pixels painted when asked."""
+        if not clipping:
+            return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        loader = GdkPixbuf.PixbufLoader()
+        loader.write(data)
+        loader.close()
+        pb = loader.get_pixbuf()
+        data, row, pitch = pb.get_pixels(), pb.get_width() * pb.get_n_channels(), pb.get_rowstride()
+        if pitch != row:            # rows are padded to four bytes, which would shift the colors along
+            data = b"".join(data[y * pitch:y * pitch + row] for y in range(pb.get_height()))
+        data = clip_paint(data, pb.get_n_channels())
+        pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, pb.get_has_alpha(),
+                                             8, pb.get_width(), pb.get_height(), row)
+        return Gdk.Texture.new_for_pixbuf(pb)
+
     def _show_preview(self):
         """Show the newest preview, or the unedited photo, with clipping painted when asked."""
+        self.region_view.set_visible(not (self.before_btn.get_active() and self._before_png))
         png = self._before_png if self.before_btn.get_active() and self._before_png else self._last_png
         if png is None:
             return
         try:
-            if self.clip_btn.get_active():
-                loader = GdkPixbuf.PixbufLoader()
-                loader.write(png)
-                loader.close()
-                pb = loader.get_pixbuf()
-                data, row, pitch = pb.get_pixels(), pb.get_width() * pb.get_n_channels(), pb.get_rowstride()
-                if pitch != row:            # rows are padded to four bytes, which would shift the colors along
-                    data = b"".join(data[y * pitch:y * pitch + row] for y in range(pb.get_height()))
-                data = clip_paint(data, pb.get_n_channels())
-                pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, pb.get_has_alpha(),
-                                                     8, pb.get_width(), pb.get_height(), row)
-                self.picture.set_paintable(Gdk.Texture.new_for_pixbuf(pb))
-            else:
-                self.picture.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
+            self.picture.set_paintable(self._texture(png, self.clip_btn.get_active()))
             self.status.set_text("")
         except GLib.Error:
             self.status.set_text("could not show the preview")
@@ -1646,8 +1787,33 @@ class EditorPage(Gtk.Box):
                 self.status.set_text("could not render the unedited photo")
             elif self.before_btn.get_active() or self.compare_btn.get_active():
                 show()
+                self._sharpen_before(show)
             return GLib.SOURCE_REMOVE
 
+        fut.add_done_callback(lambda f: GLib.idle_add(ready, f))
+
+    def _sharpen_before(self, show):
+        """Zoomed in, the original is wanted as sharp as the edit it is compared with: that takes longer, so it follows."""
+        if not self._wants_region() or self._before_sharp or self._before_png is None:
+            return
+        photo, first = self.photo, self._before_png
+        size = max(self._region_whole())
+        if first is self._before_big[0] and size <= self._before_big[1] * 1.05:
+            return
+        self._before_sharp = True
+        fut = self.engine.call("render", input={"imgid": photo.imgid}, width=size, height=size, unedited=True, format="jpeg")
+
+        def ready(f):
+            self._before_sharp = False
+            try:
+                data = f.result().image_bytes
+            except EngineError:
+                data = None
+            if data and self.photo is photo and self._before_png is first:
+                self._before_png = data
+                self._before_big = (data, size)
+                show()
+            return GLib.SOURCE_REMOVE
         fut.add_done_callback(lambda f: GLib.idle_add(ready, f))
 
     def _end_compare(self):
@@ -2134,8 +2300,8 @@ class EditorPage(Gtk.Box):
         self._schedule_commit()
 
     def _spot_panel(self):
-        """The spot panel while spots can be placed on the picture (not while it is zoomed)."""
-        return None if self.zoomed or not hasattr(self, "spot_panel") else self.spot_panel
+        """The spot panel, once there is one."""
+        return getattr(self, "spot_panel", None)
 
     def _photo_pixels(self, long_edge=320):
         """The picture on screen as small RGB rows, for choosing where AI Remove copies from; None when it is not shown yet."""

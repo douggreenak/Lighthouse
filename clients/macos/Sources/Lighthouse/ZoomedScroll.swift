@@ -31,6 +31,7 @@ struct ZoomedScroll: NSViewRepresentable {
         scroll.documentView = doc
         context.coordinator.scroll = scroll
         context.coordinator.doc = doc
+        context.coordinator.watch(scroll, model)
         model.zoomProbe = { [weak coordinator = context.coordinator] p in coordinator?.fraction(at: p) }
         return scroll
     }
@@ -42,6 +43,7 @@ struct ZoomedScroll: NSViewRepresentable {
         let clip = scroll.contentView.bounds.size
         doc.photoSize = size
         doc.setImages(image, overlay, crisp: crisp)
+        doc.partHidden = model.showBefore
         doc.frame = NSRect(origin: .zero, size: CGSize(width: max(size.width, clip.width), height: max(size.height, clip.height)))
         doc.needsLayout = true
         if let a = model.zoomAnchor {
@@ -53,13 +55,47 @@ struct ZoomedScroll: NSViewRepresentable {
             scroll.contentView.scroll(to: NSPoint(x: min(max(x, 0), maxX), y: min(max(y, 0), maxY)))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
+        context.coordinator.moved()
     }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) { coordinator.stop() }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         weak var scroll: NSScrollView?
         weak var doc: ZoomDoc?
+        private weak var model: EditorModel?
+        private var watching: [NSObjectProtocol] = []
+
+        @MainActor func watch(_ scroll: NSScrollView, _ model: EditorModel) {
+            self.model = model
+            scroll.contentView.postsBoundsChangedNotifications = true
+            scroll.contentView.postsFrameChangedNotifications = true
+            for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+                watching.append(NotificationCenter.default.addObserver(forName: name, object: scroll.contentView, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.moved() }
+                })
+            }
+            model.partSink = { [weak self] image, place, crisp in self?.doc?.setPart(image, place, crisp: crisp) }
+            model.panSink = { [weak self] dx, dy in self?.doc?.pan(dx, dy) }
+        }
+
+        func stop() {
+            watching.forEach { NotificationCenter.default.removeObserver($0) }
+            watching = []
+        }
+
+        /// Tell the model where the photo lies in the viewport now. Not at once: a view may be in the middle of its update.
+        func moved() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let scroll = self.scroll, let doc = self.doc, let model = self.model else { return }
+                let o = scroll.contentView.bounds, off = doc.photoOrigin
+                model.zoomMoved(CGRect(x: off.x - o.minX, y: off.y - o.minY, width: doc.photoSize.width, height: doc.photoSize.height),
+                                viewport: o.size)
+            }
+        }
+
         /// The part of the photo under a point of the viewport (from its top-left corner), 0...1 each way.
         func fraction(at p: CGPoint) -> (Double, Double)? {
             guard let scroll, let doc, doc.photoSize.width > 0, doc.photoSize.height > 0 else { return nil }
@@ -78,6 +114,9 @@ final class ZoomDoc: NSView {
     var onDoubleClick: () -> Void = {}
     private let photo = CALayer()
     private let clipping = CALayer()
+    private let part = CALayer()            // the part in view at full sharpness, over the picture made for the window
+    private var place: [Int] = []
+    var partHidden = false { didSet { part.isHidden = partHidden || part.contents == nil } }
 
     override var isFlipped: Bool { true }
 
@@ -85,6 +124,9 @@ final class ZoomDoc: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.addSublayer(photo)
+        layer?.addSublayer(part)
+        part.minificationFilter = .trilinear
+        part.isHidden = true
         layer?.addSublayer(clipping)
         photo.magnificationFilter = .linear
         photo.minificationFilter = .trilinear
@@ -106,6 +148,34 @@ final class ZoomDoc: NSView {
         CATransaction.commit()
     }
 
+    func setPart(_ image: CGImage?, _ at: [Int], crisp: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        place = at
+        part.contents = image
+        part.magnificationFilter = crisp ? .nearest : .linear
+        part.isHidden = partHidden || image == nil || at.count != 6
+        placePart()
+        CATransaction.commit()
+    }
+
+    private func placePart() {
+        guard place.count == 6, place[4] > 0, place[5] > 0 else { return }
+        let o = photoOrigin, screen = window?.backingScaleFactor ?? 2
+        var kx = photoSize.width / CGFloat(place[4]), ky = photoSize.height / CGFloat(place[5])
+        // at 100% one pixel of the photo lies on one of the screen, or everything is a little soft
+        if abs(kx * screen - 1) < 0.004, abs(ky * screen - 1) < 0.004 { kx = 1 / screen; ky = 1 / screen }
+        part.frame = CGRect(x: o.x + CGFloat(place[0]) * kx, y: o.y + CGFloat(place[1]) * ky,
+                            width: CGFloat(place[2]) * kx, height: CGFloat(place[3]) * ky)
+    }
+
+    func pan(_ dx: CGFloat, _ dy: CGFloat) {
+        guard let clip = enclosingScrollView?.contentView else { return }
+        let maxX = max(0, frame.width - clip.bounds.width), maxY = max(0, frame.height - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: min(max(clip.bounds.minX - dx, 0), maxX), y: min(max(clip.bounds.minY - dy, 0), maxY)))
+        enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
@@ -113,6 +183,7 @@ final class ZoomDoc: NSView {
         let r = CGRect(origin: photoOrigin, size: photoSize)
         photo.frame = r
         clipping.frame = r
+        placePart()
         CATransaction.commit()
     }
 
@@ -121,13 +192,7 @@ final class ZoomDoc: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let clip = enclosingScrollView?.contentView else { return }
-        var o = clip.bounds.origin
-        o.x -= event.deltaX
-        o.y -= event.deltaY
-        let maxX = max(0, frame.width - clip.bounds.width), maxY = max(0, frame.height - clip.bounds.height)
-        clip.scroll(to: NSPoint(x: min(max(o.x, 0), maxX), y: min(max(o.y, 0), maxY)))
-        enclosingScrollView?.reflectScrolledClipView(clip)
+        pan(event.deltaX, event.deltaY)
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }

@@ -22,7 +22,7 @@ public sealed class EditorSession
 {
     public const int PreviewSize = 1600;     // the sharp picture, shown once the slider stops
     public const int DragSize = 640;         // while a slider moves: about 3x quicker from the engine
-    public const int ZoomMin = 2400, ZoomMax = 8192;
+    public const int ZoomMax = 8192;            // the largest whole picture the engine draws; a part of one has no such limit
     public const int UndoLimit = 100;
 
     private readonly IEngine _engine;
@@ -163,7 +163,9 @@ public sealed class EditorSession
     /// (a high-density screen has more than the window's size), never more than the photo has.</summary>
     public int FitSize => Math.Max(PreviewSize, Math.Min(FitPixels, Math.Min(LongEdge > 0 ? LongEdge : PreviewSize, ZoomMax)));
 
-    public int FullSize => Math.Min(Math.Max(LongEdge, ZoomMin), ZoomMax);
+    /// <summary>The photo's long edge at 100%: cropped and straightened as the engine last drew it, the file's own until then.</summary>
+    public int PhotoEdge => _ownEdge > 0 ? _ownEdge : LongEdge;
+    private int _ownEdge;
 
     /// <summary>The size of the picture kept on disk for opening and flipping: one size for every photo, so a neighbour fetched in
     /// the background is the very file the viewer asks for when it gets there.</summary>
@@ -752,7 +754,106 @@ public sealed class EditorSession
     {
         if (on == Zoomed) return;
         Zoomed = on;
+        if (on) return;             // the view says when it has come to rest: ViewMoved
+        DropPart();
         RequestPreview();
+    }
+
+    // -- the part in view, while zoomed ----------------------------------
+
+    /// <summary>Asks the view what it shows of the zoomed photo, with a margin of so much of the view's size, and the long edge
+    /// the whole photo has at this zoom in the screen's pixels.</summary>
+    public Func<double, (double[] Part, int Edge)?>? PartInView { get; set; }
+
+    /// <summary>A sharp picture of the part in view, and its place in the whole (see ToolResult.Place).</summary>
+    public event Action<byte[], int[]>? PartReady;
+
+    /// <summary>The sharp part no longer goes with the picture under it.</summary>
+    public event Action? PartGone;
+
+    private int[]? _partPlace;
+    private string? _partFrom, _wholeFrom;       // the edits each of the two pictures shows
+    private int _partsOut;
+    private bool _viewWait, _softParts;
+    private CancellationTokenSource? _whole;
+
+    /// <summary>The part in view and the long edge to draw the whole at: null when the picture made for the window
+    /// is as sharp as this zoom shows it.</summary>
+    private (double[] Part, int Edge)? WantedPart(double margin) =>
+        Zoomed && _shown > 0 && PartInView?.Invoke(margin) is { } v && Math.Min(v.Edge, PhotoEdge) is var edge && edge > FitSize * 1.05
+            ? (v.Part, edge) : null;
+
+    private string MadeFrom(JsonArray stack) => $"{Lossless}{ShowDust}{stack.ToJsonString()}";
+
+    private bool PartIsCurrent(string from) =>
+        WantedPart(0) is not { } want
+        || (_partFrom == from && ZoomPart.Covers(_partPlace, want.Part) && Math.Max(_partPlace![4], _partPlace[5]) >= want.Edge * 0.98);
+
+    private void DropPart()
+    {
+        _partPlace = null;
+        _partFrom = null;
+        PartGone?.Invoke();
+    }
+
+    /// <summary>Panned or zoomed: soon after, draw what came into view, one part at a time.</summary>
+    public async void ViewMoved()
+    {
+        if (_viewWait || !Zoomed) return;
+        _viewWait = true;
+        await Task.Delay(50);
+        _viewWait = false;
+        if (_partsOut == 0 && WantedPart(0) is not null && !PartIsCurrent(MadeFrom(FullStack()))) RequestPreview();
+    }
+
+    private async Task PartAsync(double[] part, int edge, JsonArray stack, string from, bool draft)
+    {
+        _whole?.Cancel();
+        var seq = ++_seq;
+        _partsOut++;
+        var sent = System.Diagnostics.Stopwatch.StartNew();
+        ToolResult res;
+        try
+        {
+            var args = new JsonObject
+            {
+                ["imgid"] = ImgId, ["size"] = draft && _softParts ? edge / 2 : edge, ["stack"] = stack, ["format"] = Lossless ? "png" : "jpeg",
+                ["region"] = new JsonArray(part.Select(v => (JsonNode)JsonValue.Create(Math.Round(v, 5))!).ToArray()),
+            };
+            if (ShowDust) args["show_dust"] = true;
+            res = await _engine.CallAsync("preview", args);
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }
+        finally { _partsOut--; }
+        if (res.Cancelled || seq < _shown || !Zoomed) return;
+        if (draft && _partsOut == 0 && sent.ElapsedMilliseconds > 220) _softParts = true;      // a slow computer: softer while a slider moves
+        if (res.IsError) Status?.Invoke(res.Text);
+        else if (res.ImageBytes is { } png && res.Place is { } place)
+        {
+            _shown = seq;
+            Status?.Invoke("");
+            _partPlace = place;
+            _partFrom = from;
+            NoteSize(res);
+            PartReady?.Invoke(png, place);
+        }
+        if (seq != _seq) return;
+        Idle?.Invoke();
+        if (!draft && _wholeFrom != from) _ = WholeSoonAsync();
+        ViewMoved();
+    }
+
+    /// <summary>The histogram, and what a pan uncovers, come from the whole picture: once nothing else is wanted.</summary>
+    private async Task WholeSoonAsync()
+    {
+        var cts = _whole = new CancellationTokenSource();
+        try { await Task.Delay(200, cts.Token); } catch (OperationCanceledException) { return; }
+        await PreviewAsync(FitSize);
+    }
+
+    private void NoteSize(ToolResult res)
+    {
+        if (res.PhotoSize is { } own) _ownEdge = Math.Max(own[0], own[1]);
     }
 
     // -- previews -------------------------------------------------------
@@ -769,19 +870,31 @@ public sealed class EditorSession
         RequestPreview();
     }
 
-    public void RequestPreview(int size = 0) => _ = PreviewAsync(size > 0 ? size : FitSize);
+    public void RequestPreview(int size = 0)
+    {
+        if (WantedPart(0.08) is { } want)
+        {
+            var stack = FullStack();
+            var from = MadeFrom(stack);
+            if (size > 0 || !PartIsCurrent(from)) { _ = PartAsync(want.Part, want.Edge, stack, from, size > 0); return; }
+            if (_wholeFrom == from) return;     // the last draft was already the finished part, and the whole follows it
+        }
+        _ = PreviewAsync(size > 0 ? size : FitSize);
+    }
 
     private async Task PreviewAsync(int size)
     {
-        if (Zoomed) size = FullSize;       // a smaller picture would shrink the view under the reader
+        _whole?.Cancel();
         var seq = ++_seq;
+        var stack = FullStack();
+        var from = MadeFrom(stack);
         Busy?.Invoke();
         ToolResult res;
         try
         {
             var args = new JsonObject
             {
-                ["imgid"] = ImgId, ["size"] = size, ["stack"] = FullStack(),
+                ["imgid"] = ImgId, ["size"] = size, ["stack"] = stack,
                 ["format"] = Lossless ? "png" : "jpeg",   // a JPEG is several times faster to make; clipping paint needs exact pixels
             };
             if (ShowDust) args["show_dust"] = true;
@@ -794,9 +907,13 @@ public sealed class EditorSession
         {
             _shown = seq;
             Status?.Invoke("");
+            _wholeFrom = from;
+            NoteSize(res);
+            if (_partFrom is not null && _partFrom != from) DropPart();     // it shows other edits than the picture now does
             PreviewReady?.Invoke(png);
         }
         if (seq == _seq) Idle?.Invoke();
+        ViewMoved();
     }
 
     // -- saving ---------------------------------------------------------

@@ -194,8 +194,14 @@
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
                               DoubleTapped="OnDoubleTap">
-                    <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
+                    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                        <!-- the part in view at full sharpness, over the picture made for the window -->
+                        <Canvas x:Name="PartLayer" IsHitTestVisible="False" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Image x:Name="PartPicture" Stretch="Fill" AutomationProperties.AccessibilityView="Raw" />
+                        </Canvas>
+                    </Grid>
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
                 <Canvas x:Name="CompareCanvas" Background="Transparent" Visibility="Collapsed" AutomationProperties.Name="Before and after: drag to move the line"

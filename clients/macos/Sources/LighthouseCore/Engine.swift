@@ -22,6 +22,10 @@ public struct ToolResult: Sendable {
     public var cached: Bool?
     public var text = ""
     public var imageData: Data?
+    /// For a preview of a part: x, y, width, height of the part and the whole's size, in the drawing's pixels.
+    public var place: [Int]?
+    /// The size the photo has at 100%, turned and cropped as it was drawn.
+    public var photoSize: [Int]?
 
     public func decodeJSON() throws -> Any {
         try JSONSerialization.jsonObject(with: Data(text.utf8))
@@ -273,6 +277,8 @@ public actor Engine {
         r.isError = result["isError"] as? Bool ?? false
         r.cancelled = result["cancelled"] as? Bool ?? false
         r.cached = result["cached"] as? Bool
+        r.place = (result["place"] as? [NSNumber])?.map(\.intValue)
+        r.photoSize = (result["photo"] as? [NSNumber])?.map(\.intValue)
         if let block = (result["content"] as? [[String: Any]])?.first {
             r.text = block["text"] as? String ?? ""
             if block["type"] as? String == "image", let b64 = block["data"] as? String {

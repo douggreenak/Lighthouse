@@ -273,12 +273,56 @@ gboolean dt_dev_pixelpipe_init(dt_dev_pixelpipe_t *pipe)
   return res;
 }
 
+static dt_hash_t _ambient_key(dt_dev_pixelpipe_iop_t *piece)
+{
+  const dt_hash_t before = dt_dev_hash_plus(piece->module->dev, piece->pipe, piece->module->iop_order,
+                                            DT_DEV_TRANSFORM_DIR_BACK_EXCL);
+  const dt_hash_t key = dt_hash(before, &piece->pipe->image.id, sizeof(piece->pipe->image.id));
+  return key ? key : 1;
+}
+
+gboolean dt_dev_pixelpipe_ambient_get(dt_dev_pixelpipe_iop_t *piece, float value[4])
+{
+  const dt_hash_t key = _ambient_key(piece);
+  for(int i = 0; i < 8; i++)
+    if(piece->pipe->ambient[i].key == key)
+    {
+      if(value) memcpy(value, piece->pipe->ambient[i].value, 4 * sizeof(float));
+      return TRUE;
+    }
+  return FALSE;
+}
+
+void dt_dev_pixelpipe_ambient_set(dt_dev_pixelpipe_iop_t *piece, const float value[4])
+{
+  dt_dev_pixelpipe_t *pipe = piece->pipe;
+  const dt_hash_t key = _ambient_key(piece);
+  int at = -1;
+  for(int i = 0; i < 8 && at < 0; i++) if(pipe->ambient[i].key == key) at = i;
+  if(at < 0)
+  {
+    at = pipe->ambient_next;
+    pipe->ambient_next = (at + 1) % 8;
+  }
+  pipe->ambient[at].key = key;
+  memcpy(pipe->ambient[at].value, value, 4 * sizeof(float));
+}
+
+gboolean dt_dev_pixelpipe_is_part(const dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi_in)
+{
+  // a few pixels of slack for how sizes are rounded along the pipe
+  return roi_in->width + 4 < piece->buf_in.width * roi_in->scale
+      || roi_in->height + 4 < piece->buf_in.height * roi_in->scale;
+}
+
 static gboolean _dev_pixelpipe_init_cached(dt_dev_pixelpipe_t *pipe,
                                            const size_t size,
                                            const int32_t entries,
                                            const int32_t fraction,
                                            const uint32_t delay)
 {
+  memset(pipe->ambient, 0, sizeof(pipe->ambient));
+  pipe->ambient_next = 0;
   pipe->devid = DT_DEVICE_CPU;
   pipe->loading = FALSE;
   pipe->input_changed = FALSE;

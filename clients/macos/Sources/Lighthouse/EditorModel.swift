@@ -92,15 +92,83 @@ final class EditorModel {
         let a = displayedAspect
         guard a.width > 0, a.height > 0 else { return }
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let edge = Double(max(info?.width ?? 0, info?.height ?? 0))
+        let edge = photoEdge
         let k = edge > 0 ? edge / Double(max(a.width, a.height)) : 1   // from the picture's pixels to the photo's
         fitLevel = min((area.width - 24) / (a.width * k / scale), (area.height - 24) / (a.height * k / scale))
     }
     var histogram: Histogram?
     var clipping: NSImage?
+    /// What the engine says the photo has at 100%, turned, cropped and straightened; the file's own size until then.
+    private(set) var ownSize: CGSize? { didSet { if ownSize != oldValue, let a = lastFitArea { updateFit(a) } } }
+    var photoEdge: Double {
+        if let s = ownSize { return Double(max(s.width, s.height)) }
+        return Double(max(info?.width ?? 0, info?.height ?? 0))
+    }
+
+    // MARK: the part in view, while zoomed
+
+    /// Where the photo lies in the zoomed viewport, for what is drawn over it.
+    private(set) var zoomedRect = CGRect.zero
+    @ObservationIgnored private var zoomedView = CGSize.zero
+    /// Hands the zoomed view the part in view: the picture, its place, and whether single pixels should show.
+    @ObservationIgnored var partSink: ((CGImage?, [Int], Bool) -> Void)?
+    @ObservationIgnored var panSink: ((CGFloat, CGFloat) -> Void)?
+    @ObservationIgnored private var part: (place: [Int], madeFrom: NSArray)?
+    @ObservationIgnored private var wholeFrom: NSArray?       // the edits the whole picture on screen shows
+    @ObservationIgnored private var partsInFlight = 0
+    @ObservationIgnored private var viewCheck: Task<Void, Never>?
+    @ObservationIgnored private var wholeTask: Task<Void, Never>?
+    @ObservationIgnored private var softParts = false         // this computer is too slow for full-sharpness drafts
+
+    func zoomMoved(_ rect: CGRect, viewport: CGSize) {
+        guard zoom100, rect.width > 0 else { return }
+        if rect != zoomedRect { zoomedRect = rect }
+        zoomedView = viewport
+        checkViewSoon()
+    }
+
+    /// Scroll the zoomed photo when a tool lies over it; true when it did.
+    func panZoomed(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        guard zoom100, placingSpots || pickingWhite || pickingSubject || pickRange != nil || shownMask?.kind == .brush else { return false }
+        panSink?(dx, dy)
+        return true
+    }
+
+    private var wantsPart: Bool {
+        zoom100 && image != nil && zoomedRect.width > 0 && photoEdge * zoomLevel > Double(fitSize) * 1.05
+    }
+
+    /// Panned or zoomed: soon after, draw what came into view, one at a time.
+    private func checkViewSoon() {
+        guard viewCheck == nil else { return }
+        viewCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self else { return }
+            self.viewCheck = nil
+            if self.partsInFlight == 0, self.wantsPart, !self.partIsCurrent { self.requestPreview() }
+        }
+    }
+
+    private var partSize: Int { max(1, Int((photoEdge * min(1, zoomLevel)).rounded())) }
+
+    private var madeFrom: NSArray { [shownStack as NSArray, showClipping, showDust] as NSArray }
+
+    /// All that is in view is drawn, as sharp as this zoom shows it and with the edits as they are now.
+    private var partIsCurrent: Bool {
+        guard let want = ZoomMath.partInView(zoomedRect, view: zoomedView, margin: 0) else { return true }
+        guard let part else { return false }
+        return ZoomMath.covers(part.place, want) && Double(max(part.place[4], part.place[5])) >= Double(partSize) * 0.98
+            && part.madeFrom.isEqual(madeFrom)
+    }
+
+    private func dropPart() {
+        part = nil
+        partSink?(nil, [], false)
+    }
+
     var showClipping = false { didSet { Task { await updateClipping() }; if showClipping { requestPreview() } } }
     var info: PhotoInfo? { didSet { if let a = lastFitArea { updateFit(a) } } }
-    var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 }; requestPreview() } } }
+    var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 } else { dropPart(); zoomedRect = .zero; requestPreview() } } } }
     /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
     var zoomLevel = 1.0
     /// Where the next zoom is aimed (set just before `zoomBy`, used and cleared by the scroll view).
@@ -195,7 +263,7 @@ final class EditorModel {
     var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
     var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
-        guard masking, !cropping, !zoom100, !placingSpots, let k = selectedLocal else { return nil }
+        guard masking, !cropping, !placingSpots, let k = selectedLocal else { return nil }
         guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
         if erasingLocal == k && a.erasable { return a.erasing }
         return a.parts.first { $0.id == shownPart }?.shape ?? a
@@ -684,7 +752,6 @@ final class EditorModel {
 
     func startSubject(_ mode: String = "subject") {
         guard !busyWithSubject else { return }
-        if zoom100 { status = "Zoom out to the whole photo to make a selection"; return }
         subjectMode = mode
         combineInto = nil
         busyWithSubject = true
@@ -1114,17 +1181,31 @@ final class EditorModel {
 
     // MARK: - preview
 
-    private func requestPreview(draft: Bool = false) {
+    private var shownStack: [[String: Any]] {
+        curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+    }
+
+    /// `whole`: the whole picture though the view is zoomed in, for the histogram and for what a pan uncovers.
+    private func requestPreview(draft: Bool = false, whole: Bool = false) {
+        wholeTask?.cancel()
+        let zoomedIn = wantsPart
+        if zoomedIn, !draft, !whole, partIsCurrent {
+            if wholeFrom?.isEqual(madeFrom) != true { requestPreview(whole: true) }   // the last draft was already the finished part
+            return
+        }
+        let region = zoomedIn && !whole ? ZoomMath.partInView(zoomedRect, view: zoomedView) : nil
         seq += 1
         let mine = seq
-        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
-        var size = zoom100 ? min(max(info?.width ?? 0, info?.height ?? 0, 2400), Self.maxPreview) : fitSize
+        let stack = shownStack
+        let from = madeFrom
+        var size = region != nil ? partSize : fitSize
+        if region != nil { partsInFlight += 1 }
         if draft {
-            size = min(size, draftSizeNow)
+            size = region != nil ? (softParts ? size / 2 : size) : min(size, draftSizeNow)
             // two drafts at a time, so the engine always has the next one queued while the app is still decoding and
             // showing the last (the engine drops a queued one a newer one has replaced); more only changes
             // that a newer picture is wanted
-            if draftsInFlight >= 2 { draftWanted = true; return }
+            if draftsInFlight >= 2 { draftWanted = true; if region != nil { partsInFlight -= 1 }; return }
             draftsInFlight += 1
         }
         let depth = max(draftsInFlight, 1)
@@ -1133,13 +1214,17 @@ final class EditorModel {
         if busy == draft { busy = !draft }
         Task {
             defer {
+                if region != nil { partsInFlight -= 1; if partsInFlight == 0 { checkViewSoon() } }
                 if draft {
                     draftsInFlight -= 1
                     if draftWanted { draftWanted = false; requestPreview(draft: true) }
                 }
             }
             let r: ToolResult
-            do { r = try await engine.call("preview", ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg", "quality": draft ? 90 : 98, "stack": stack, "show_dust": showDust]) }
+            var args: [String: Any] = ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg",
+                                       "quality": draft ? 90 : 98, "stack": stack, "show_dust": showDust]
+            if let region { args["region"] = region }
+            do { r = try await engine.call("preview", args) }
             catch {
                 if mine == seq { busy = false }
                 status = error.localizedDescription
@@ -1166,13 +1251,38 @@ final class EditorModel {
             }
             guard !r.cancelled, mine >= shown else { return }   // a newer one is coming or shown
             if r.isError { status = r.text; return }
+            if let s = r.photoSize, s.count == 2 { ownSize = CGSize(width: s[0], height: s[1]) }
+            if region != nil {
+                guard zoom100, let place = r.place, let data = r.imageData,
+                      let img = await Task.detached(operation: { EditorModel.decode(data) }).value,
+                      zoom100, mine >= shown else { return }
+                if draft, !softParts {
+                    let d = ContinuousClock.now - sent
+                    if d > .milliseconds(220 * depth) { softParts = true }
+                }
+                shown = mine
+                part = (place, from)
+                partSink?(img.cgImage(forProposedRect: nil, context: nil, hints: nil), place, zoomLevel > 2)
+                if !status.isEmpty { status = "" }
+                if !draft, mine == seq, wholeFrom?.isEqual(from) != true {
+                    // once nothing else is wanted
+                    wholeTask = Task { [weak self] in
+                        try? await Task.sleep(for: .milliseconds(200))
+                        if !Task.isCancelled { self?.requestPreview(whole: true) }
+                    }
+                }
+                return
+            }
             // decode off the main thread: a slider in motion asks for a new picture many times a second
             if let data = r.imageData, let img = await Task.detached(operation: { EditorModel.decode(data) }).value {
                 guard mine >= shown else { return }
                 shown = mine
                 shownCount += 1
                 traceNote = draft ? "draft size=\(size)" : "preview size=\(size)"
+                wholeFrom = from
+                if let part, !part.madeFrom.isEqual(from) { dropPart() }      // it shows other edits than the picture now does
                 image = img
+                if zoom100 { checkViewSoon() }
                 noteFirstPicture()
                 if !status.isEmpty { status = "" }
                 lastData = data
