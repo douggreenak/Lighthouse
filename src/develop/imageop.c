@@ -2650,21 +2650,30 @@ void dt_iop_commit_params(dt_iop_module_t *module,
     phash = dt_hash(phash, &module->instance, sizeof(int32_t));
     phash = dt_hash(phash, params, module->params_size);
 
+    // the shapes of the develop this module belongs to. An export or an engine
+    // without a darkroom has none in darktable.develop: only the ids were
+    // hashed there, and a changed shape under the same id went unnoticed
+    GList *const forms = module->dev ? module->dev->forms : NULL;
+    // a NO_MASKS module (retouch, spots) draws with its own shapes, blending or not
+    if(is_blending || (module->flags() & IOP_FLAGS_NO_MASKS))
+    {
+      dt_masks_form_t *grp = dt_masks_get_from_id_ext(forms, blendop_params->mask_id);
+      if(grp)
+      {
+        phash = dt_masks_group_hash_ext(phash, grp, forms);
+      }
+    }
+
     if(is_blending)
     {
       phash = dt_hash(phash, blendop_params, sizeof(dt_develop_blend_params_t));
 
-      dt_masks_form_t *grp = dt_masks_get_from_id(darktable.develop, blendop_params->mask_id);
-      if(grp)
-      {
-        phash = dt_masks_group_hash(phash, grp);
-      }
       // a NO_MASKS module's blend mask, apart from its own shapes above
       dt_masks_form_t *blend_grp =
-        dt_masks_get_from_id(darktable.develop, blendop_params->blend_mask_id);
+        dt_masks_get_from_id_ext(forms, blendop_params->blend_mask_id);
       if(blend_grp)
       {
-        phash = dt_masks_group_hash(phash, blend_grp);
+        phash = dt_masks_group_hash_ext(phash, blend_grp, forms);
       }
 
       // previewing a refinement as off changes the render but no parameter, so
