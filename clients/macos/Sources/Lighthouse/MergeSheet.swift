@@ -42,7 +42,7 @@ struct MergeSheet: View {
                                 Text(f.step >= 1 ? String(Int(values[f.key] ?? f.initial)) : String(format: "%.2f", values[f.key] ?? f.initial))
                                     .monospacedDigit().foregroundStyle(.secondary)
                             }
-                            Slider(value: Binding(get: { values[f.key] ?? f.initial }, set: { values[f.key] = $0 }), in: f.low...f.high, step: f.step)
+                            Slider(value: Binding(get: { values[f.key] ?? f.initial }, set: { values[f.key] = ($0 / f.step).rounded() * f.step }), in: f.low...f.high)
                                 .accessibilityLabel(f.label)
                             Text(f.help).font(.caption).foregroundStyle(.secondary)
                         }

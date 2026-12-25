@@ -471,7 +471,8 @@ struct LocalCard: View {
 
     private func slider(_ label: String, _ get: @escaping (LocalAdjustment) -> Double,
                         _ set: @escaping (inout LocalAdjustment, Double) -> Void,
-                        in range: ClosedRange<Double>, step: Double = 1, unit: String = "", decimals: Int = 0) -> some View {
+                        in range: ClosedRange<Double>, step: Double = 1, unit: String = "", decimals: Int = 0,
+                        neutral: Double? = nil) -> some View {
         let value = a.map(get) ?? 0
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -479,7 +480,11 @@ struct LocalCard: View {
                 Spacer()
                 Text(String(format: "%.\(decimals)f", value) + unit).foregroundStyle(.secondary).monospacedDigit()
             }.font(.callout)
-            Slider(value: Binding(get: { value }, set: { v in model.editLocal(k) { set(&$0, v) } }), in: range, step: step)
+            // the main panel's slider. The system's draws a tick mark for each step, which took a second for a new mask's card
+            CenterSlider(value: min(max(value, range.lowerBound), range.upperBound), range: range,
+                         neutral: neutral ?? (range.lowerBound < 0 ? 0 : range.lowerBound), step: step,
+                         onBegin: {}, onChange: { v in model.editLocal(k) { set(&$0, v) } }, onEnd: {},
+                         onStep: { v in model.editLocal(k) { set(&$0, v) } }, magnet: neutral != nil)
                 .accessibilityLabel(label).accessibilityValue(String(format: "%.\(decimals)f", value) + unit)
         }
     }
@@ -626,7 +631,7 @@ struct LocalCard: View {
                 if a.kind == .brush || a.kind.isRange { Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
                     slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
-                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals)
+                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals, neutral: p.neutral)
                 }
                 Text("Mask").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 if a.kind == .gradient || a.kind == .ellipse {
@@ -802,7 +807,7 @@ struct SpotSection: View {
                         Spacer()
                         Text(String(format: "%.0f", model.spotSet.radius * 100) + "%").foregroundStyle(.secondary).monospacedDigit()
                     }.font(.callout)
-                    Slider(value: Binding(get: { model.spotSet.radius * 100 }, set: { v in model.spotSet.radius = v / 100 }), in: 1...20, step: 1)
+                    Slider(value: Binding(get: { model.spotSet.radius * 100 }, set: { v in model.spotSet.radius = v.rounded() / 100 }), in: 1...20)
                         .accessibilityLabel("Spot size")
                 }
                 Text(model.spotSet.spots.isEmpty ? "No spots yet." : "\(model.spotSet.spots.count) spot\(model.spotSet.spots.count == 1 ? "" : "s")")

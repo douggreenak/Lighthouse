@@ -4,6 +4,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.80
 
+- Combine masks: add another shape to a mask, take one out of it, or keep only where they overlap. Works with gradients,
+  radials, the brush, the subject and the sky. "Erase with brush" now works on the subject and the sky too.
+- Duplicate a mask with its sliders.
 - Much faster previews for photos with masks: moving a slider no longer draws the unchanged masked parts again.
 - A photo no longer gets slower the longer it is edited. Each save repeated every mask and adjustment; one photo had
   61,000 stored mask shapes where 400 were in use. Photos edited before are put right when they are opened.
@@ -12,6 +15,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Fixed: ending the app during a save could lose the last edits of a photo.
 - Fixed: the first preview or export of a photo that had never been drawn could look slightly different from later
   ones, and count a mask twice.
+- Mac: adding a mask took over a second on older computers, and its sliders now fill from the middle like all others.
 - Auto straighten is more exact: a photo tilted by 7 degrees was turned by only 6.4.
 - Fixed on Mac and Windows: a photo opened at 100% showed small until its full size had loaded, and photos under 2400
   pixels showed larger than 100%.
