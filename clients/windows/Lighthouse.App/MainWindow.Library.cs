@@ -121,55 +121,55 @@ public sealed partial class MainWindow
         _ => _filter,
     };
 
-    private InfoBadge? _editedBadge;
-    private int _editedAsk;
+    private readonly List<NavigationViewItem> _viewItems = [];      // the quick filters of the sidebar
+    private int _countsAsk;
 
-    /// <summary>Bring the Edited count up to date after a save or a reset. Calls close together make one request.</summary>
-    private async void RefreshEditedCount()
+    /// <summary>Bring the numbers beside the quick filters up to date after a save, a rating, a flag or a label. Calls close
+    /// together make one request.</summary>
+    private async void RefreshViewCounts()
     {
-        var ask = ++_editedAsk;
+        var ask = ++_countsAsk;
         await Task.Delay(400);
-        if (ask != _editedAsk || _engine is null || _editedBadge is null) return;
-        try
-        {
-            var r = await _engine.CallAsync("list_images");
-            // a big library's answer is read off the UI thread
-            _editedBadge.Value = await Task.Run(() => (r.Json as JsonArray ?? []).Count(im => im?["edited"]?.GetValue<bool>() ?? false));
-        }
+        if (ask != _countsAsk || _engine is null || _viewItems.Count == 0) return;
+        try { ShowViewCounts(await ViewCountsAsync()); }
         catch (EngineException) { }                                   // a stopped engine: the window reports it
+    }
+
+    private async Task<ViewCounts> ViewCountsAsync()
+    {
+        var listed = await _engine!.CallAsync("list_images");
+        return await Task.Run(() => ViewCounts.Of(listed.Json as JsonArray));      // a big library's answer is read off the UI thread
+    }
+
+    private void ShowViewCounts(ViewCounts counts)
+    {
+        foreach (var item in _viewItems)
+        {
+            var view = ((string)item.Tag)[5..];
+            item.InfoBadge.Value = counts[view];
+            // labels and stars are listed once a photo has them: rows of zeros are only in the way
+            item.Visibility = counts.Listed(view) || _view == view ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private async Task AddViewItemsAsync()
     {
+        _viewItems.Clear();
         if (_engine is null) return;
-        var listed = await _engine.CallAsync("list_images");
-        var all = await Task.Run(() => listed.Json as JsonArray ?? []);
-        int rejected = 0, flagged = 0, edited = 0;
-        var labels = LibraryFilter.Colors.ToDictionary(c => c, _ => 0);
-        var stars = new int[6];
-        foreach (var im in all)
-        {
-            var rej = im?["rejected"]?.GetValue<bool>() ?? false;
-            if (rej) rejected++;
-            if (im?["flagged"]?.GetValue<bool>() ?? false) flagged++;
-            if (im?["edited"]?.GetValue<bool>() ?? false) edited++;
-            foreach (var l in im?["color_labels"] as JsonArray ?? [])
-                if (l?.GetValue<string>()?.ToLowerInvariant() is { } c && labels.ContainsKey(c)) labels[c]++;
-            if (!rej)
-                for (var n = 1; n <= (im?["rating"]?.GetValue<int>() ?? 0) && n <= 5; n++) stars[n]++;
-        }
-        NavigationViewItem Item(string text, string tag, Symbol icon, int count) =>
-            new() { Content = text, Tag = "view:" + tag, Icon = new SymbolIcon(icon), InfoBadge = new InfoBadge { Value = count } };
-        Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Quick filters" });
-        var editedItem = Item("Edited", "edited", Symbol.Edit, edited);
-        _editedBadge = editedItem.InfoBadge;
-        Nav.MenuItems.Add(editedItem);
-        Nav.MenuItems.Add(Item("Flagged", "flagged", Symbol.Flag, flagged));
-        Nav.MenuItems.Add(Item("Rejected", "rejected", Symbol.Cancel, rejected));
+        var counts = await ViewCountsAsync();
+        if (counts.Total == 0) return;
+        void Add(string text, string view, IconElement icon) => _viewItems.Add(
+            new() { Content = text, Tag = "view:" + view, Icon = icon, InfoBadge = new InfoBadge { Value = 0 } });
+        Add("Edited", "edited", new SymbolIcon(Symbol.Edit));
+        Add("Flagged", "flagged", new SymbolIcon(Symbol.Flag));
+        Add("Rejected", "rejected", new SymbolIcon(Symbol.Cancel));
         foreach (var c in LibraryFilter.Colors)
-            Nav.MenuItems.Add(Item(char.ToUpper(c[0]) + c[1..] + " label", "label:" + c, Symbol.Tag, labels[c]));
+            Add(char.ToUpper(c[0]) + c[1..] + " label", "label:" + c, new FontIcon { Glyph = "\uEA3B", Foreground = PhotoItem.LabelBrush(c) });
         for (var n = 5; n >= 1; n--)
-            Nav.MenuItems.Add(Item(new string('★', n) + (n < 5 ? " & up" : ""), "stars:" + n, Symbol.OutlineStar, stars[n]));
+            Add(new string('★', n) + (n < 5 ? " & up" : ""), "stars:" + n, new SymbolIcon(Symbol.OutlineStar));
+        ShowViewCounts(counts);
+        Nav.MenuItems.Add(new NavigationViewItemHeader { Content = "Quick filters" });
+        foreach (var item in _viewItems) Nav.MenuItems.Add(item);
     }
 
     // -- search and size -------------------------------------------------
@@ -211,10 +211,10 @@ public sealed partial class MainWindow
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var items = await e.DataView.GetStorageItemsAsync();
-        // a dropped folder is imported whole; dropped files bring in the folder they sit in
-        var folders = items.Select(i => i is StorageFolder f ? f.Path : Path.GetDirectoryName(i.Path)).Where(p => !string.IsNullOrEmpty(p))
-                           .Distinct().ToList();
-        foreach (var f in folders) await ImportAsync(f!);
+        // a dropped folder is imported whole, dropped pictures by themselves
+        foreach (var folder in items.OfType<StorageFolder>().Where(f => !string.IsNullOrEmpty(f.Path))) await ImportAsync(folder.Path);
+        var files = items.OfType<StorageFile>().Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        if (files.Count > 0) await ImportAsync(new JsonObject { ["paths"] = new JsonArray(files.Select(p => (JsonNode)p).ToArray()) });
     }
 
     // -- the photo menu --------------------------------------------------

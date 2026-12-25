@@ -1518,6 +1518,7 @@ public sealed partial class EditorView : UserControl
         if (on && _pixelWidth > 0) Recenter();
         DrawMask();
         UpdateZoomLabel();
+        if (on) _ = SharpenBeforeAsync();
     }
 
     private const double MaxZoom = 16;                  // 1600%
@@ -1660,7 +1661,20 @@ public sealed partial class EditorView : UserControl
         PlacePart();
     }
 
-    private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e) => SetZoom(!_session.Zoomed);
+    /// <summary>To 100% with the clicked point in the middle, and back.</summary>
+    private void OnDoubleTap(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (!_session.Zoomed && _pixelWidth > 0)
+        {
+            var p = e.GetPosition(Scroller);
+            var fit = FitFactor();
+            var w = PictureDips * fit; var h = _pixelHeight / (XamlRoot?.RasterizationScale ?? 1.0) * fit;
+            _anchor = (Math.Clamp((p.X - (Scroller.ActualWidth - w) / 2) / w, 0, 1), Math.Clamp((p.Y - (Scroller.ActualHeight - h) / 2) / h, 0, 1),
+                       Scroller.ActualWidth / 2, Scroller.ActualHeight / 2);
+            _enterZoom = 1;
+        }
+        SetZoom(!_session.Zoomed);
+    }
 
     /// <summary>Draw another mask on the photo, or a shape combined with it.</summary>
     private void ShowMask(LocalAdjustment a, LocalAdjustment.Part? part = null)
@@ -2112,6 +2126,37 @@ public sealed partial class EditorView : UserControl
         return r.IsError ? null : r.ImageBytes;
     }
 
+    /// <summary>Zoomed in, the original is wanted as sharp as the edit it is compared with: that takes longer, so it follows.</summary>
+    private async Task SharpenBeforeAsync()
+    {
+        var edge = (int)Math.Min(_session.PhotoEdge, 8192);
+        object? first = CompareButton.IsChecked == true ? _compareBefore : _beforePng;
+        if (!_session.Zoomed || first is null || edge <= 1680 || ReferenceEquals(first, _sharpBefore)) return;
+        ToolResult r;
+        try
+        {
+            r = await _engine.CallAsync("render", new JsonObject
+            {
+                ["input"] = new JsonObject { ["imgid"] = Photo.ImgId }, ["width"] = edge, ["height"] = edge, ["unedited"] = true, ["format"] = "jpeg",
+            });
+        }
+        catch (EngineException) { return; }
+        if (r.IsError || r.ImageBytes is not { } full) return;            // the smaller one stays
+        if (ReferenceEquals(first, _beforePng))
+        {
+            _sharpBefore = _beforePng = full;
+            if (BeforeButton.IsChecked == true) await ShowAsync();
+        }
+        else if (ReferenceEquals(first, _compareBefore))
+        {
+            var sharp = await MakeBitmapAsync(full, false);
+            if (!ReferenceEquals(first, _compareBefore)) return;          // closed meanwhile
+            _sharpBefore = _compareBefore = sharp;
+            DrawCompare();
+        }
+    }
+    private object? _sharpBefore;
+
     private async void OnCompareClick(object sender, RoutedEventArgs e)
     {
         if (CompareButton.IsChecked != true) { EndCompare(); return; }
@@ -2122,6 +2167,7 @@ public sealed partial class EditorView : UserControl
         _compareBefore = await MakeBitmapAsync(png, false);
         CompareCanvas.Visibility = Visibility.Visible;
         DrawCompare();
+        await SharpenBeforeAsync();
     }
 
     private void EndCompare()
@@ -2169,6 +2215,7 @@ public sealed partial class EditorView : UserControl
             if (_beforePng is null) { BeforeButton.IsChecked = false; BeforeButton.Content = "Before"; return; }
         }
         await ShowAsync();
+        await SharpenBeforeAsync();
     }
 
     private async void OnClipClick(object sender, RoutedEventArgs e)

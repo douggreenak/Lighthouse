@@ -67,10 +67,34 @@ CSS = """
 """ + "".join(".label-%s { background: %s; }\n" % (n, c) for n, c in LABEL_CSS.items())
 
 
+def _import_from():
+    """Where the import dialog starts: beside the last folder imported, else the user's pictures."""
+    last = prefs.get("import_from")
+    pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+    for path in (last, pictures, GLib.get_home_dir()):
+        # a folder on a share is not looked for, which could hang
+        if path and (projects.is_network_path(path, resolve=False) or os.path.isdir(path)):
+            return Gio.File.new_for_path(path)
+    return None
+
+
+def import_words(res):
+    """What an import did, in a sentence."""
+    new, have, bad = (int(res.get(k) or 0) for k in ("imported", "already", "failed"))
+    parts = []
+    if new:
+        parts.append("%d photo%s imported" % (new, "" if new == 1 else "s"))
+    if have:
+        parts.append("%d already here" % have if new or bad else "These photos are already here" if have > 1 else "This photo is already here")
+    if bad:
+        parts.append("%d could not be read" % bad)
+    return ", ".join(parts) or "No photos found there"
+
+
 SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
                             ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
-    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
+    ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+Shift+I", "Import photos"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
                  ("L", "Lights out"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
                  ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
                  ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list")]),
@@ -340,7 +364,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
 
     def _build_sidebar(self):
         header = Adw.HeaderBar()
-        header.set_title_widget(Adw.WindowTitle(title="Lighthouse", subtitle=""))
+        header.set_title_widget(Adw.WindowTitle(title=self.project.name if self.project else "Lighthouse", subtitle=""))
         home = Gtk.Button(icon_name="go-home-symbolic", tooltip_text="Back to your projects")
         home.update_property([Gtk.AccessibleProperty.LABEL], ["Back to your projects"])
         home.connect("clicked", lambda _b: self.close_project())
@@ -356,7 +380,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
     def _build_content(self):
         header = Adw.HeaderBar()
         self.content_header = header
-        import_btn = Gtk.Button(label="Import", tooltip_text="Add photos from a folder")
+        import_btn = Gtk.Button(label="Import", tooltip_text="Add photos to the project (Ctrl+Shift+I)")
         import_btn.add_css_class("suggested-action")
         import_btn.connect("clicked", self._on_import)
         header.pack_start(import_btn)
@@ -562,7 +586,10 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
 
         self.empty = Adw.StatusPage(
             icon_name="folder-pictures-symbolic", title="No photos yet",
-            description="Import a folder of photos to get started.")
+            description="Import a folder of photos, or drop them here.")
+        self.empty_btn = Gtk.Button(label="Import photos\u2026", halign=Gtk.Align.CENTER, css_classes=["suggested-action", "pill"])
+        self.empty_btn.connect("clicked", self._on_import)
+        self.empty.set_child(self.empty_btn)
         self.stack = Gtk.Stack(vhomogeneous=False)     # else the strip is as tall as the tallest page, the empty-library message
         self.stack.add_named(scroll, "grid")
         self.stack.add_named(self.empty, "empty")
@@ -1348,6 +1375,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if keyval == Gdk.KEY_F1 or (keyval in (Gdk.KEY_question, Gdk.KEY_slash) and state & Gdk.ModifierType.CONTROL_MASK):
             self.show_shortcuts()
             return True
+        if keyval in (Gdk.KEY_I, Gdk.KEY_i) and state & Gdk.ModifierType.CONTROL_MASK and state & Gdk.ModifierType.SHIFT_MASK:
+            self._on_import(None)
+            return True
         if self.editor is not None and keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down) \
                 and not state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK) \
                 and not isinstance(self.get_focus(), Gtk.Editable):
@@ -1619,18 +1649,18 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.toasts.add_toast(Adw.Toast(title=message))
 
     def _on_drop(self, _target, files, _x, _y):
-        """A dropped folder is imported whole; dropped files bring in the folder they sit in."""
-        folders = []
+        """A dropped folder is imported whole, dropped pictures by themselves."""
+        folders, pictures = [], []
         for f in files.get_files():
             path = f.get_path()
             if not path:
                 continue
-            folder = path if os.path.isdir(path) else os.path.dirname(path)
-            if folder not in folders:
-                folders.append(folder)
+            (folders if os.path.isdir(path) else pictures).append(path)
         for folder in folders:
             self.import_folder(folder)
-        return bool(folders)
+        if pictures:
+            self.import_paths(pictures)
+        return bool(folders or pictures)
 
     def _photo_at(self, x, y):
         """The photo under a point of the grid, as (its place in the list, the photo), or (None, None)."""
@@ -2136,12 +2166,20 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         self._counts_timer = GLib.timeout_add(400, go)
 
+    def _show_filter_row(self, row, counts):
+        """Labels and stars are listed once a photo has them: thirteen rows of zeros are only in the way."""
+        n = counts.get(row.view, 0)
+        if row.view.startswith("stars:"):
+            n -= counts.get("stars:%d" % (int(row.view[6:]) + 1), 0)      # "4 & up" says nothing that "5" does not when all have 5
+        row.set_visible(row.view in ("edited", "flagged", "rejected") or n > 0 or row is self.roll_list.get_selected_row())
+
     def _counts_ready(self, counts):
         row = self.roll_list.get_first_child()
         while row is not None:
             lbl = getattr(row, "count_label", None)
             if lbl is not None:
                 lbl.set_text(str(counts.get(row.view, 0)))
+                self._show_filter_row(row, counts)
             row = row.get_next_sibling()
         return GLib.SOURCE_REMOVE
 
@@ -2165,7 +2203,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 click.connect("pressed", lambda g, _n, x, y, row=row: self._roll_menu(row, x, y))
                 row.add_controller(click)
             self.roll_list.append(row)
-        if counts:
+        if counts and total:
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
                 label="Quick filters", xalign=0, css_classes=["heading", "dim-label"],
                 margin_top=12, margin_start=12, margin_bottom=4))
@@ -2179,7 +2217,12 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 row.count_label = Gtk.Label(label=str(counts.get(view, 0)), css_classes=["dim-label"])
                 row.add_suffix(row.count_label)
                 row.roll, row.tag, row.view = None, None, view
+                if view.startswith("label:"):
+                    row.add_prefix(Gtk.Box(css_classes=["label-dot", "label-" + view[6:]], valign=Gtk.Align.CENTER))
                 self.roll_list.append(row)
+                self._show_filter_row(row, counts)
+                if view == (place[2] if place else None):
+                    row.set_visible(True)
         if tags:
             head = Gtk.ListBoxRow(selectable=False, activatable=False, child=Gtk.Label(
                 label="Collections and keywords", xalign=0, css_classes=["heading", "dim-label"],
@@ -2454,7 +2497,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             self.filter_btn.remove_css_class("suggested-action")
         self.empty.set_title("No photos match" if self.filter.active else "No photos yet")
         self.empty.set_description("Change or clear the filter." if self.filter.active
-                                   else "Import a folder of photos to get started.")
+                                   else "Import a folder of photos, or drop them here.")
+        self.empty_btn.set_visible(not self.filter.active and not (self._view or self._tag))
         self.stack.set_visible_child_name("grid" if n else "empty")
         path, self.resume_path = getattr(self, "resume_path", None), None
         if path:                                    # an engine that stopped was started again: back to the photo that was open
@@ -2644,13 +2688,13 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             if files.get_active():
                 self._choose_pictures()
             else:
-                chooser = Gtk.FileDialog(title="Import photos from a folder")
+                chooser = Gtk.FileDialog(title="Import photos from a folder", accept_label="Import", initial_folder=_import_from())
                 chooser.select_folder(self, None, self._import_chosen)
         dlg.connect("response", answered)
         dlg.present(self)
 
     def _choose_pictures(self):
-        chooser = Gtk.FileDialog(title="Import individual pictures")
+        chooser = Gtk.FileDialog(title="Import individual pictures", accept_label="Import", initial_folder=_import_from())
         flt = Gtk.FileFilter(name="Pictures")
         for ext in sorted(cards.PICTURE_EXTENSIONS):
             flt.add_suffix(ext[1:])
@@ -2670,13 +2714,20 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             return
         paths = [f.get_path() for f in chosen if f.get_path()]
         if paths:
+            prefs.put("import_from", os.path.dirname(paths[0]))
             self.import_paths(paths)
+        elif chosen:
+            self.toast("Those pictures are not in a folder on this computer; copy them to one first")
 
     def _import_chosen(self, dlg, result):
         try:
             folder = dlg.select_folder_finish(result).get_path()
         except GLib.Error:
             return
+        if not folder:
+            self.toast("That is not a folder on this computer; copy the photos to one first")
+            return
+        prefs.put("import_from", os.path.dirname(folder))        # the next shoot is usually beside this one
         self.import_folder(folder)
 
     # -- Lightroom edits ------------------------------------------------
@@ -2771,8 +2822,8 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         self.busy_end()
         try:
             res = fut.result() if fut is not None else None
-            if res is not None and not res.is_error and res.json.get("failed"):
-                self.toast("%d of the pictures could not be imported" % res.json["failed"])
+            if res is not None:
+                self.toast(res.text if res.is_error else import_words(res.json))
         except Exception:   # noqa: BLE001 - the library is refreshed either way
             pass
         self.refresh()

@@ -34,4 +34,16 @@ public static class Ingest
         if ((result?["backed_up"]?.GetValue<int>() ?? 0) is > 0 and var bak) text += $", {bak} backed up";
         return text;
     }
+
+    /// <summary>What a plain import did, in a sentence.</summary>
+    public static string ImportWords(JsonNode? result)
+    {
+        int Of(string key) => result?[key]?.GetValue<int>() ?? 0;
+        int fresh = Of("imported"), have = Of("already"), bad = Of("failed");
+        var parts = new List<string>();
+        if (fresh > 0) parts.Add($"{fresh} photo{(fresh == 1 ? "" : "s")} imported");
+        if (have > 0) parts.Add(fresh > 0 || bad > 0 ? $"{have} already here" : have > 1 ? "These photos are already here" : "This photo is already here");
+        if (bad > 0) parts.Add($"{bad} could not be read");
+        return parts.Count == 0 ? "No photos found there" : string.Join(", ", parts);
+    }
 }

@@ -228,11 +228,11 @@
 
                 <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
-                    <TextBlock Text="No photos yet" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock x:Name="EmptyTitle" Text="No photos yet" Style="{StaticResource SubtitleTextBlockStyle}"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="Import a folder to get started." HorizontalAlignment="Center"
+                    <TextBlock x:Name="EmptyText" Text="Import a folder of photos, or drop them here." HorizontalAlignment="Center"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Content="Import…" HorizontalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
+                    <Button x:Name="EmptyImport" Content="Import…" HorizontalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
                 </StackPanel>
 
                 <ProgressRing x:Name="Busy" Grid.Row="2" IsActive="False" Width="48" Height="48"

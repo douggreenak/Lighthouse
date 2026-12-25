@@ -311,6 +311,8 @@ class EditorPage(Gtk.Box):
         self.side = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.side.add_named(self._build_panel(), "edit")
         self.side.add_named(self._build_mask_side(), "mask")
+        # a panel that comes up would give the keyboard to its first button, which is "Reset all"
+        self.side.connect("notify::visible-child-name", lambda *_a: (self.set_focusable(True), self.grab_focus()))
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)       # the histogram stays in view, whatever the tool
         column.append(self._build_histogram())
         self.side.set_vexpand(True)
@@ -627,8 +629,7 @@ class EditorPage(Gtk.Box):
     # -- zoom -----------------------------------------------------------
     def _build_zoom_input(self):
         click = Gtk.GestureClick()
-        click.connect("pressed", lambda _g, n, _x, _y: n == 2 and self.zoom_btn.set_active(
-            not self.zoomed))
+        click.connect("pressed", self._double_click)
         self.scroller.add_controller(click)
         drag = Gtk.GestureDrag()
         drag.connect("drag-begin", self._pan_begin)
@@ -784,7 +785,13 @@ class EditorPage(Gtk.Box):
         self.zoom_btn.set_label("%d%%" % round(self.zoom * 100))
         self.mask_view.queue_draw()
 
-    def set_zoom(self, on, animate=True):
+    def _double_click(self, _gesture, n_press, x, y):
+        """To 100% with the clicked point in the middle, and back; not while a click means something to a tool."""
+        if n_press == 2 and not (self.cropping or self.masking or self.wb_btn.get_active()
+                                 or self.tool_btns["Spot removal"].get_active()):
+            self.set_zoom(not self.zoomed, at=(x, y))
+
+    def set_zoom(self, on, animate=True, at=None):
         if on == self.zoomed:
             return
         self.zoomed = on
@@ -803,7 +810,9 @@ class EditorPage(Gtk.Box):
                 fit = self.fit_zoom()
                 self.zoom = fit
                 self.zoom_target = 1.0
-                self._anchor_at(self.scroller.get_width() / 2, self.scroller.get_height() / 2)
+                middle = self.scroller.get_width() / 2, self.scroller.get_height() / 2
+                self._anchor_at(*(at or middle))
+                self._zoom_anchor = self._zoom_anchor[:2] + middle
             self._apply_zoom()
             if animate:
                 self._start_zoom_animation()

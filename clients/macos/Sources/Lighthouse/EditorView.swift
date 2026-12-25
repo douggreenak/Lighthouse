@@ -293,7 +293,7 @@ struct EditorCanvas: View {
     /// Zoom by `steps` around `point` (the pointer, from the canvas's top-left corner): that part of the photo stays under it.
     private func zoom(_ steps: Double, at point: CGPoint) {
         if let f = model.photoFraction(at: point, viewport: viewport) {
-            model.zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1, vx: Double(point.x), vy: Double(point.y))
+            model.zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1, view: point)
         }
         model.zoomBy(steps)
     }
@@ -352,7 +352,7 @@ struct EditorCanvas: View {
         .background(GeometryReader { geo in
             Color.clear.onChange(of: geo.size, initial: true) { _, size in model.updateFit(size) }
         })
-        .onTapGesture(count: 2) { model.zoom100 = true }
+        .onTapGesture(count: 2) { at in model.zoomIn(at: at) }
     }
 
     /// 1 image pixel to 1 screen pixel, scrollable; a zoom keeps the point under the pointer in place.
@@ -363,6 +363,7 @@ struct EditorCanvas: View {
         let k = (edge > 0 && shown > 0 ? edge / shown : 1) / scale * model.zoomLevel
         let size = CGSize(width: img.size.width * k, height: img.size.height * k)
         let overlay: NSImage? = (model.showClipping && !model.showBefore) ? model.clipping : nil
+        _ = model.zoomAimed
         return ZoomedScroll(model: model, image: img, overlay: overlay, size: size, crisp: model.zoomLevel > 2,
                             onDoubleClick: { model.zoom100 = false })
             .overlay { MaskOverlay(model: model, imageSize: model.displayedAspect).clipped() }

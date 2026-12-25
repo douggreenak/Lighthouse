@@ -2,12 +2,11 @@ import AppKit
 import SwiftUI
 
 /// Where a zoom is aimed: the part of the photo (0...1 across and down) that stays under `view`, a point of the viewport
-/// measured from its top-left corner.
+/// measured from its top-left corner, or under the middle of the viewport.
 struct ZoomAnchor {
-    var fx: Double
-    var fy: Double
-    var vx: Double
-    var vy: Double
+    var fx = 0.5
+    var fy = 0.5
+    var view: CGPoint?
 }
 
 /// The photo at its real size in a scroll view. A zoom keeps the point under the pointer where it is, so the picture
@@ -41,16 +40,20 @@ struct ZoomedScroll: NSViewRepresentable {
         model.zoomProbe = { [weak coordinator = context.coordinator] p in coordinator?.fraction(at: p) }
         doc.onDoubleClick = onDoubleClick
         let clip = scroll.contentView.bounds.size
+        // the photo's own size can become known after the zoom: the middle of the view stays where it was aimed
+        if model.zoomAnchor == nil, doc.photoSize != .zero, doc.photoSize != size, let f = context.coordinator.fraction(at: nil) {
+            model.zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1)
+        }
         doc.photoSize = size
         doc.setImages(image, overlay, crisp: crisp)
         doc.partHidden = model.showBefore
         doc.frame = NSRect(origin: .zero, size: CGSize(width: max(size.width, clip.width), height: max(size.height, clip.height)))
         doc.needsLayout = true
-        if let a = model.zoomAnchor {
+        if let a = model.zoomAnchor, clip.width > 0, clip.height > 0 {      // a new view is updated once before it has a size
             model.zoomAnchor = nil
             let off = doc.photoOrigin
-            let x = off.x + a.fx * size.width - a.vx
-            let y = off.y + a.fy * size.height - a.vy
+            let x = off.x + a.fx * size.width - (a.view?.x ?? clip.width / 2)
+            let y = off.y + a.fy * size.height - (a.view?.y ?? clip.height / 2)
             let maxX = max(0, doc.frame.width - clip.width), maxY = max(0, doc.frame.height - clip.height)
             scroll.contentView.scroll(to: NSPoint(x: min(max(x, 0), maxX), y: min(max(y, 0), maxY)))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -90,16 +93,18 @@ struct ZoomedScroll: NSViewRepresentable {
         func moved() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let scroll = self.scroll, let doc = self.doc, let model = self.model else { return }
+                if model.zoomAnchor != nil, scroll.contentView.bounds.width > 0, scroll.contentView.bounds.height > 0 { model.zoomAimed += 1; return }      // it has a size now, and is still to be aimed
                 let o = scroll.contentView.bounds, off = doc.photoOrigin
                 model.zoomMoved(CGRect(x: off.x - o.minX, y: off.y - o.minY, width: doc.photoSize.width, height: doc.photoSize.height),
                                 viewport: o.size)
             }
         }
 
-        /// The part of the photo under a point of the viewport (from its top-left corner), 0...1 each way.
-        func fraction(at p: CGPoint) -> (Double, Double)? {
+        /// The part of the photo under a point of the viewport (from its top-left corner; none: its middle), 0...1 each way.
+        func fraction(at point: CGPoint?) -> (Double, Double)? {
             guard let scroll, let doc, doc.photoSize.width > 0, doc.photoSize.height > 0 else { return nil }
-            let o = scroll.contentView.bounds.origin
+            let o = scroll.contentView.bounds.origin, size = scroll.contentView.bounds.size
+            let p = point ?? CGPoint(x: size.width / 2, y: size.height / 2)
             let off = doc.photoOrigin
             let fx = (Double(o.x + p.x) - Double(off.x)) / Double(doc.photoSize.width)
             let fy = (Double(o.y + p.y) - Double(off.y)) / Double(doc.photoSize.height)

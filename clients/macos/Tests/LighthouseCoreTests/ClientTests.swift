@@ -225,6 +225,10 @@ final class IngestTests: XCTestCase {
         XCTAssertNil(b.arguments()["rename"])
         XCTAssertEqual(IngestOptions.summary(["import": ["imported": 1], "already_in_destination": 2, "backed_up": 3]),
                        "Imported 1 new photo, 2 already there, 3 backed up")
+        XCTAssertEqual(IngestOptions.importWords(imported: 16, already: 0, failed: 0), "16 photos imported")
+        XCTAssertEqual(IngestOptions.importWords(imported: 1, already: 2, failed: 3), "1 photo imported, 2 already here, 3 could not be read")
+        XCTAssertEqual(IngestOptions.importWords(imported: 0, already: 4, failed: 0), "These photos are already here")
+        XCTAssertEqual(IngestOptions.importWords(imported: 0, already: 0, failed: 0), "No photos found there")
     }
 }
 

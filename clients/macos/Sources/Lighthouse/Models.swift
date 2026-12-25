@@ -591,6 +591,8 @@ final class LibraryModel {
     var exportTargets: [Photo] { selectedPhotos.isEmpty ? photos : selectedPhotos }
 
     func count(rated atLeast: Int) -> Int { allPhotos.filter { !$0.rejected && $0.rating >= atLeast }.count }
+    /// Star rows worth listing: "4 & up" says nothing that "5" does not when every rated photo has 5.
+    func starsListed(_ n: Int) -> Bool { count(rated: n) > (n < 5 ? count(rated: n + 1) : 0) }
     func count(label: String) -> Int { allPhotos.filter { $0.labels.contains(label) }.count }
     var rejectedCount: Int { allPhotos.filter(\.rejected).count }
     var editedCount: Int { allPhotos.filter(\.edited).count }
@@ -913,17 +915,29 @@ final class LibraryModel {
         importing = true
         importFraction = 0
         var files: [String] = []
+        var imported = 0, already = 0, failed = 0
+        func bring(_ arguments: [String: Any]) async {
+            do {
+                let r = try await engine.call("import_images", arguments)
+                if r.isError { alert = r.text; return }
+                let j = try r.decodeJSON() as? [String: Any]
+                imported += j?["imported"] as? Int ?? 0
+                already += j?["already"] as? Int ?? 0
+                failed += j?["failed"] as? Int ?? 0
+            } catch { alert = error.localizedDescription }
+        }
         for url in urls {
             var isDir: ObjCBool = false
             FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
             if isDir.boolValue {
-                _ = try? await engine.call("import_images", ["folder": url.path, "recursive": true])
+                await bring(["folder": url.path, "recursive": true])
             } else {
                 files.append(url.path)
             }
         }
-        if !files.isEmpty { _ = try? await engine.call("import_images", ["paths": files]) }
+        if !files.isEmpty { await bring(["paths": files]) }
         importing = false
+        if alert == nil { message = IngestOptions.importWords(imported: imported, already: already, failed: failed) }
         await reload()
     }
 

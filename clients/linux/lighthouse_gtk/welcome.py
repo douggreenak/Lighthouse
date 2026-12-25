@@ -64,7 +64,7 @@ class WelcomeWindow(Adw.ApplicationWindow):
                                 subtitle="%s · %s" % (GLib.markup_escape_text(item["path"]),
                                                       projects.ago(item.get("opened", 0))))
             row.add_prefix(Gtk.Image(icon_name="image-x-generic-symbolic"))
-            rm = Gtk.Button(icon_name="edit-delete-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
+            rm = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
                             tooltip_text="Remove from this list (the project stays on disk)")
             rm.update_property([Gtk.AccessibleProperty.LABEL], ["Remove %s from recent projects" % item["name"]])
             rm.connect("clicked", lambda _b, p=item["path"]: (self.recents.remove(p), self.refresh()))

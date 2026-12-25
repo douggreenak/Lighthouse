@@ -365,6 +365,28 @@ public class IngestTests
         Assert.Equal("Imported 1 new photo, 2 already there, 3 backed up",
             Ingest.Summary(JsonNode.Parse("{\"import\":{\"imported\":1},\"already_in_destination\":2,\"backed_up\":3}")));
     }
+
+    [Theory]
+    [InlineData(16, 0, 0, "16 photos imported")]
+    [InlineData(1, 2, 3, "1 photo imported, 2 already here, 3 could not be read")]
+    [InlineData(0, 4, 0, "These photos are already here")]
+    [InlineData(0, 0, 0, "No photos found there")]
+    public void ImportSentence(int imported, int already, int failed, string words) =>
+        Assert.Equal(words, Ingest.ImportWords(new JsonObject { ["imported"] = imported, ["already"] = already, ["failed"] = failed }));
+
+    [Fact]
+    public void QuickFiltersListWhatExists()
+    {
+        var c = ViewCounts.Of(JsonNode.Parse("""
+            [{"rating":4,"color_labels":["Red"]},{"rating":2,"flagged":true},{"rating":5,"rejected":true,"edited":true},{}]
+            """)!.AsArray());
+        Assert.Equal(4, c.Total);
+        Assert.Equal(1, c["label:red"]);
+        Assert.Equal(2, c["stars:1"]);
+        Assert.Equal(0, c["stars:5"]);
+        Assert.Equal(["edited", "flagged", "rejected", "label:red", "stars:4", "stars:2"],
+            new[] { "edited", "flagged", "rejected", "label:red", "label:blue", "stars:5", "stars:4", "stars:3", "stars:2", "stars:1" }.Where(c.Listed));
+    }
 }
 
 public class LightroomCollectionTests

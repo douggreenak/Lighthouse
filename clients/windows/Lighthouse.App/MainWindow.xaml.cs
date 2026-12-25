@@ -483,6 +483,10 @@ public sealed partial class MainWindow : Window
             foreach (var p in _photos)          // the tiles on screen stay, so ask about their pictures here
                 if (PhotoGrid.ContainerFromItem(p) is not null) _ = p.LoadThumbnailAsync(_engine);
             CountText.Text = $"{total} photo{(total == 1 ? "" : "s")}" + (_filter.Active ? " (filtered)" : "");
+            var narrowed = _filter.Active || _view is not null || _tag is not null;
+            EmptyTitle.Text = narrowed ? "No photos match" : "No photos yet";
+            EmptyText.Text = narrowed ? "Change or clear the filter." : "Import a folder of photos, or drop them here.";
+            EmptyImport.Visibility = narrowed ? Visibility.Collapsed : Visibility.Visible;
             EmptyState.Visibility = _photos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PhotoGrid.Visibility = _photos.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             FilterButton.Label = _filter.Active ? "Filter •" : "Filter";
@@ -904,6 +908,12 @@ public sealed partial class MainWindow : Window
             PhotoGrid.SelectAll();
             return;
         }
+        if (ctrl && shift && e.Key == VirtualKey.I)
+        {
+            e.Handled = true;
+            OnImport(this, new RoutedEventArgs());
+            return;
+        }
         if (ctrl && !shift && e.Key == VirtualKey.I)
         {
             e.Handled = true;
@@ -1028,6 +1038,7 @@ public sealed partial class MainWindow : Window
             foreach (var p in photos) p.Apply(before[p.ImgId]);     // not saved: show what is really there
             ShowToast("Could not change the rating: " + e.Message, InfoBarSeverity.Error);
         }
+        RefreshViewCounts();
     }
 
     private readonly List<Dictionary<PhotoItem, PhotoState>> _cullUndo = [];
@@ -1047,6 +1058,7 @@ public sealed partial class MainWindow : Window
                 if ((await _engine.CallAsync(call.Tool, call.Arguments)).IsError) throw new EngineException("the engine refused");
         }
         catch (EngineException e) { ShowToast("Could not undo: " + e.Message, InfoBarSeverity.Error); }
+        RefreshViewCounts();
     }
 
     /// <summary>Ctrl+I: what was selected is not, and the rest is.</summary>
@@ -1283,7 +1295,7 @@ public sealed partial class MainWindow : Window
         _thumbTodo.Remove(photo.ImgId);
         _thumbTodo.AddFirst(photo.ImgId);
         _ = BuildThumbsAsync();
-        RefreshEditedCount();
+        RefreshViewCounts();
     }
 
     // -- import and export -----------------------------------------------
@@ -1300,17 +1312,8 @@ public sealed partial class MainWindow : Window
         picker.FileTypeFilter.Add("*");
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var files = await picker.PickMultipleFilesAsync();
-        if (files is null || files.Count == 0 || _engine is null) return;
-        BusyBegin();
-        CountText.Text = "Importing…";
-        try
-        {
-            var r = await _engine.CallAsync("import_images", new JsonObject { ["paths"] = new JsonArray(files.Select(f => (JsonNode)f.Path).ToArray()) });
-            if (r.IsError) await ShowErrorAsync(r.Text);
-            await RefreshAsync();
-        }
-        catch (EngineException ex) { await ShowErrorAsync(ex.Message); }
-        finally { BusyEnd(); }
+        if (files is null || files.Count == 0) return;
+        await ImportAsync(new JsonObject { ["paths"] = new JsonArray(files.Select(f => (JsonNode)f.Path).ToArray()) });
     }
 
     private async Task<string?> PickFolderAsync()
@@ -1321,25 +1324,23 @@ public sealed partial class MainWindow : Window
         return (await picker.PickSingleFolderAsync())?.Path;
     }
 
-    private async Task ImportAsync(string folder)
+    private Task ImportAsync(string folder) => ImportAsync(new JsonObject { ["folder"] = folder, ["recursive"] = true });
+
+    /// <summary>Import what the arguments of import_images name, then say in a sentence what came in.</summary>
+    private async Task ImportAsync(JsonObject what)
     {
         if (_engine is null) return;
         BusyBegin();
+        CountText.Text = "Importing…";
         try
         {
-            var r = await _engine.CallAsync("import_images",
-                new JsonObject { ["folder"] = folder, ["recursive"] = true });
-            if (r.IsError) await ShowErrorAsync(r.Text);
+            var r = await _engine.CallAsync("import_images", what);
             await RefreshAsync();
+            if (r.IsError) await ShowErrorAsync(r.Text);
+            else ShowToast(Ingest.ImportWords(r.Json), InfoBarSeverity.Informational);
         }
-        catch (EngineException e)
-        {
-            await ShowErrorAsync(e.Message);
-        }
-        finally
-        {
-            BusyEnd();
-        }
+        catch (EngineException e) { await ShowErrorAsync(e.Message); }
+        finally { BusyEnd(); }
     }
 
     private async void OnIngest(object sender, RoutedEventArgs e) => await IngestAsync(null);

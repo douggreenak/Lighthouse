@@ -78,8 +78,9 @@ public sealed class PhotoItem : INotifyPropertyChanged
     public bool Flagged { get; private set; }
     public IReadOnlyList<string> Labels { get; private set; }
 
-    public IReadOnlyList<Brush> LabelBrushes =>
-        Labels.Select(l => (Brush)new SolidColorBrush(LabelColors[l])).ToList();
+    public IReadOnlyList<Brush> LabelBrushes => Labels.Select(LabelBrush).ToList();
+
+    internal static Brush LabelBrush(string label) => new SolidColorBrush(LabelColors[label]);
 
     /// <summary>What culling needs to know about this photo.</summary>
     public PhotoState State => new(ImgId, Rating, Rejected, Labels, Flagged);

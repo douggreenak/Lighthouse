@@ -163,7 +163,7 @@ struct ContentView: View {
                 Label("Flagged", systemImage: "flag.fill").badge(library.flaggedCount).tag(SidebarItem.flagged)
                 Label("Rejected", systemImage: "flag.slash").badge(library.rejectedCount).tag(SidebarItem.rejected)
             }
-            Section("Folders") {
+            if !library.rolls.isEmpty { Section("Folders") {
                 ForEach(library.rolls) { roll in
                     Label(roll.name, systemImage: library.missingRolls.contains(roll.id) ? "exclamationmark.triangle" : "folder")
                         .badge(roll.images).tag(SidebarItem.roll(roll))
@@ -176,7 +176,7 @@ struct ContentView: View {
                             }
                         }
                 }
-            }
+            } }
             if !library.tags.isEmpty {
                 Section("Collections and keywords") {
                     ForEach(library.tags) { t in
@@ -188,18 +188,21 @@ struct ContentView: View {
                     }
                 }
             }
-            Section("Color labels") {
-                ForEach(labelColors, id: \.self) { c in
+            // labels and stars are listed once a photo has them: rows of zeros are only in the way
+            let labels = labelColors.filter { library.count(label: $0) > 0 || sidebarSelection == .label($0) }
+            if !labels.isEmpty { Section("Color labels") {
+                ForEach(labels, id: \.self) { c in
                     Label { Text(c.capitalized) } icon: { Image(systemName: "circle.fill").foregroundStyle(labelColor(c)) }
                         .badge(library.count(label: c)).tag(SidebarItem.label(c))
                 }
-            }
-            Section("Ratings") {
-                ForEach([5, 4, 3, 2, 1], id: \.self) { n in
+            } }
+            let stars = [5, 4, 3, 2, 1].filter { library.starsListed($0) || sidebarSelection == .stars($0) }
+            if !stars.isEmpty { Section("Ratings") {
+                ForEach(stars, id: \.self) { n in
                     Label(String(repeating: "★", count: n) + (n < 5 ? " & up" : ""), systemImage: "star")
                         .badge(library.count(rated: n)).tag(SidebarItem.stars(n))
                 }
-            }
+            } }
         }
         .navigationSplitViewColumnWidth(min: 190, ideal: 230)
         .onChange(of: sidebarSelection) { _, item in selectSidebar(item) }
@@ -242,11 +245,15 @@ struct ContentView: View {
                         ProgressView("Loading your photos…")
                             .frame(width: geo.size.width, height: geo.size.height)
                     } else if shown.isEmpty {
-                        ContentUnavailableView(library.allPhotos.isEmpty ? "No photos yet" : "No photos match",
-                                               systemImage: "photo",
-                                               description: Text(library.allPhotos.isEmpty
-                                                    ? "Import a folder of photos, or drop them here."
-                                                    : "Change or clear the filter."))
+                        ContentUnavailableView {
+                            Label(library.allPhotos.isEmpty ? "No photos yet" : "No photos match", systemImage: "photo")
+                        } description: {
+                            Text(library.allPhotos.isEmpty ? "Import a folder of photos, or drop them here." : "Change or clear the filter.")
+                        } actions: {
+                            if library.allPhotos.isEmpty {
+                                Button("Import Photos…") { importing = true }.buttonStyle(.borderedProminent).controlSize(.large)
+                            }
+                        }
                             .frame(width: geo.size.width, height: geo.size.height)
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: library.gridSize, maximum: library.gridSize * 1.5),

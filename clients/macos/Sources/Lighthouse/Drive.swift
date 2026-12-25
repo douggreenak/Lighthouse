@@ -77,7 +77,7 @@ import LighthouseCore
             case "menu": out += menu(arg, NSApp.mainMenu) ? "" : "no menu: \(arg)\n"
             case "theme": NSApp.appearance = NSAppearance(named: arg == "dark" ? .darkAqua : .aqua)
             case "shot": shot(dir + "/" + arg)
-            case "select", "open", "library", "rate", "set", "mset", "add", "crop", "angle", "curve", "reset": out += edit(bits[0], arg)
+            case "select", "open", "library", "rate", "set", "mset", "add", "crop", "angle", "curve", "reset", "before": out += edit(bits[0], arg)
             case "close":
                 seen?.cancelTracking()
                 for w in NSApp.windows { if let s = w.attachedSheet { w.endSheet(s) } }
@@ -172,6 +172,7 @@ import LighthouseCore
             if p.count == 2 { ed.chooseAspect(arg, p[0] / p[1]) }
         case "angle": ed.setWhileDragging("ashift.rotation", to: Double(arg) ?? 0)
         case "reset": Task { await ed.resetEverything() }
+        case "before": ed.showBefore.toggle()
         case "curve": ed.checkpoint(); ed.editCurve { $0.active = true; $0.nodes = [CGPoint(x: 0, y: 0), CGPoint(x: 0.25, y: 0.18), CGPoint(x: 0.75, y: 0.84), CGPoint(x: 1, y: 1)] }
         default: break
         }

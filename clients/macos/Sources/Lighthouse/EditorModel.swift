@@ -168,13 +168,14 @@ final class EditorModel {
 
     var showClipping = false { didSet { Task { await updateClipping() }; if showClipping { requestPreview() } } }
     var info: PhotoInfo? { didSet { if let a = lastFitArea { updateFit(a) } } }
-    var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1 } else { dropPart(); zoomedRect = .zero; requestPreview() } } } }
+    var zoom100 = false { didSet { if zoom100 != oldValue { if zoom100 { zoomLevel = 1; Task { await sharpenBefore() }; if zoomAnchor == nil { zoomAnchor = ZoomAnchor() } } else { zoomAnchor = nil; dropPart(); zoomedRect = .zero; requestPreview() } } } }
     /// While zoomed: screen pixels per photo pixel, 1 is 100%, up to `maxZoom` (1600%).
     var zoomLevel = 1.0
     /// Where the next zoom is aimed (set just before `zoomBy`, used and cleared by the scroll view).
     @ObservationIgnored var zoomAnchor: ZoomAnchor?
+    var zoomAimed = 0        // counted up to have the zoomed view drawn again, once it can be aimed
     /// Asks the zoomed scroll view which part of the photo (0...1) lies under a point of the viewport.
-    @ObservationIgnored var zoomProbe: ((CGPoint) -> (Double, Double)?)?
+    @ObservationIgnored var zoomProbe: ((CGPoint?) -> (Double, Double)?)?
 
     /// The part of the photo under `p` (from the canvas's top-left corner): from the scroll view when zoomed in, else
     /// from where the fitted picture sits in the canvas (12 points of padding).
@@ -187,6 +188,11 @@ final class EditorModel {
         let w = a.width * s, h = a.height * s
         let x0 = (viewport.width - w) / 2, y0 = (viewport.height - h) / 2
         return (min(max(Double((p.x - x0) / w), 0), 1), min(max(Double((p.y - y0) / h), 0), 1))
+    }
+    /// A double click on the fitted photo: 100% with the clicked point in the middle.
+    func zoomIn(at p: CGPoint) {
+        if let area = lastFitArea, let f = photoFraction(at: p, viewport: area) { zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1) }
+        zoom100 = true
     }
     var fitLevel = 1.0            // the zoom at which the whole photo fits the window; set by the view
     static let maxZoom = 16.0
@@ -216,6 +222,7 @@ final class EditorModel {
 
     /// Zoom by `steps` notches of 1.25x. Below the fit size it goes back to Fit.
     func zoomBy(_ steps: Double) {
+        if zoom100, zoomAnchor == nil, let f = zoomProbe?(nil) { zoomAnchor = ZoomAnchor(fx: f.0, fy: f.1) }     // no pointer: the middle stays
         let target = ZoomMath.next(from: zoom100 ? zoomLevel : fitLevel, steps: steps, fit: fitLevel, limit: Self.maxZoom)
         if target == nil { zoom100 = false; return }
         if !zoom100 {
@@ -1324,6 +1331,20 @@ final class EditorModel {
         if let r = try? await engine.call("render", ["input": ["imgid": photo.id], "width": 1600, "height": 1600,
                                                       "unedited": true]),
            let data = r.imageData { before = NSImage(data: data) }
+        await sharpenBefore()
+    }
+
+    /// Zoomed in, the original is wanted as sharp as the edit it is compared with: that takes longer, so it follows.
+    private func sharpenBefore() async {
+        let edge = min(Int(photoEdge), Self.maxPreview)
+        guard showBefore, zoom100, let first = before, max(first.size.width, first.size.height) * 1.05 < Double(edge) else { return }
+        if let r = try? await engine.call("render", ["input": ["imgid": photo.id], "width": edge, "height": edge,
+                                                     "unedited": true, "format": "jpeg"]),
+           let data = r.imageData, let rep = NSBitmapImageRep(data: data), before === first {
+            let full = NSImage(size: NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
+            full.addRepresentation(rep)
+            before = full
+        }
     }
 
     private func updateClipping() async {

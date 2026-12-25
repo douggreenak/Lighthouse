@@ -36,4 +36,16 @@ public struct IngestOptions: Equatable {
         if let n = result["backed_up"] as? Int, n > 0 { text += ", \(n) backed up" }
         return text
     }
+
+    /// What a plain import did, in a sentence.
+    public static func importWords(imported: Int, already: Int, failed: Int) -> String {
+        var parts: [String] = []
+        if imported > 0 { parts.append("\(imported) photo\(imported == 1 ? "" : "s") imported") }
+        if already > 0 {
+            parts.append(imported > 0 || failed > 0 ? "\(already) already here"
+                         : already > 1 ? "These photos are already here" : "This photo is already here")
+        }
+        if failed > 0 { parts.append("\(failed) could not be read") }
+        return parts.isEmpty ? "No photos found there" : parts.joined(separator: ", ")
+    }
 }
