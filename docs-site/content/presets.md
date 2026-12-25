@@ -18,6 +18,8 @@ Copy the settings of one photo and paste them on others: Photo menu, or `Ctrl+Sh
 - **Sync** (`Ctrl+Shift+S`) puts this photo's settings on the other selected photos.
 - **Auto sync** keeps the selected photos following while you edit.
 
+Pasting, syncing, matching exposure and resetting show a message with an **Undo** button. `Ctrl+Z` in the photo grid does the same. It works until you close Lighthouse.
+
 ## Amount
 
 After you apply a preset in the editor, an **Amount** slider appears under the photo. At 100% the preset is as saved;

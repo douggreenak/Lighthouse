@@ -1083,12 +1083,13 @@ final class LibraryModel {
         var merged = Develop.neutralValues()
         merged.merge(values) { _, new in new }
         let stack = curves + Develop.stack(for: merged)
+        let kept = await keepEdits(photos)
         for p in photos {
             _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             photoEdited(p)
         }
-        message = "Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
-            + (unmapped.isEmpty ? "" : " (\(unmapped.count) setting\(unmapped.count == 1 ? " has" : "s have") no slider here)")
+        sayUndoable("Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+            + (unmapped.isEmpty ? "" : " (\(unmapped.count) setting\(unmapped.count == 1 ? " has" : "s have") no slider here)"), kept)
     }
 
     // MARK: - library health
@@ -1159,19 +1160,72 @@ final class LibraryModel {
     // MARK: - rating and labels
 
     var showShortcuts = false
-    private var cullUndo: [[(photo: Photo, state: CullState)]] = []
+    private enum UndoStep {
+        case marks([(photo: Photo, state: CullState)])
+        case edits(KeptEdits)
+    }
+    private var undoSteps: [UndoStep] = []
+
+    /// What several photos' edits were before a change to all of them.
+    struct KeptEdits { let id = UUID(); let photos: [Photo]; let edits: [[String: Any]] }
+    /// The change the message on screen offers to take back.
+    private(set) var undoable: (message: String, kept: KeptEdits)?
 
     private func cullState(_ p: Photo) -> CullState { CullState(rating: p.rating, rejected: p.rejected, labels: p.labels, flagged: p.flagged) }
 
     /// Remember what a change is about to replace, for Ctrl+Z in the grid.
     private func rememberCull(_ photos: [Photo]) {
-        cullUndo.append(photos.map { ($0, cullState($0)) })
-        if cullUndo.count > 50 { cullUndo.removeFirst(cullUndo.count - 50) }
+        remember(.marks(photos.map { ($0, cullState($0)) }))
+    }
+
+    private func remember(_ step: UndoStep) {
+        undoSteps.append(step)
+        if undoSteps.count > 50 { undoSteps.removeFirst(undoSteps.count - 50) }
+    }
+
+    /// Ask the engine to remember the edits of photos about to be changed. For `sayUndoable`, once they are.
+    func keepEdits(_ photos: [Photo]) async -> KeptEdits? {
+        guard let engine, let r = try? await engine.call("keep_history", ["imgids": photos.map(\.id)]), !r.isError,
+              let edits = try? r.decodeJSON() as? [[String: Any]] else { return nil }
+        return KeptEdits(photos: photos, edits: edits)
+    }
+
+    /// Say what was done to several photos at once, with a button that takes it back; ⌘Z in the grid does too.
+    func sayUndoable(_ text: String, _ kept: KeptEdits?) {
+        if let kept {
+            remember(.edits(kept))
+            undoable = (text, kept)
+        }
+        message = text
+    }
+
+    /// Give the photos the edits they had before.
+    func putBack(_ kept: KeptEdits) async {
+        let before = undoSteps.count
+        undoSteps.removeAll { if case .edits(let k) = $0 { return k.id == kept.id } else { return false } }
+        guard let engine, undoSteps.count < before else { return }      // ⌘Z was quicker
+        undoable = nil
+        await activeEditor?.commit()
+        busyCount += 1
+        defer { busyCount -= 1 }
+        var failed = false
+        for e in kept.edits {
+            let r = try? await engine.call("reset_history", e)
+            if r == nil || r!.isError { failed = true }
+        }
+        await editsChanged(kept.photos)
+        message = failed ? "Could not undo: the edits from before are gone"
+            : "Undid the change to \(kept.photos.count) photo\(kept.photos.count == 1 ? "" : "s")"
     }
 
     /// ⌘Z in the grid: put back the stars, flag, reject and labels the last change replaced.
     func undoCull() {
-        guard let entries = cullUndo.popLast() else { message = "Nothing to undo"; return }
+        guard let step = undoSteps.last else { message = "Nothing to undo"; return }
+        guard case .marks(let entries) = step else {
+            if case .edits(let kept) = step { Task { await putBack(kept) } }
+            return
+        }
+        undoSteps.removeLast()
         let items = entries.map { (id: $0.photo.id, old: $0.state, now: cullState($0.photo)) }
         for e in entries { e.photo.rating = e.state.rating; e.photo.rejected = e.state.rejected; e.photo.labels = e.state.labels; e.photo.flagged = e.state.flagged }
         for c in CullUndo.calls(items) { tell(c.tool, c.args) }
@@ -1268,9 +1322,10 @@ final class LibraryModel {
         busyCount += 1
         defer { busyCount -= 1 }
         guard let engine, !photos.isEmpty else { return }
+        let kept = await keepEdits(photos)
         let r = try? await engine.call("apply_style", ["name": preset.name, "imgids": photos.map(\.id)])
         if r?.isError == true { message = "Could not apply \(preset.title): \(r?.text ?? "")" }
-        else { message = "Applied \(preset.title) to \(photos.count) photo\(photos.count == 1 ? "" : "s")" }
+        else { sayUndoable("Applied \(preset.title) to \(photos.count) photo\(photos.count == 1 ? "" : "s")", kept) }
         for p in photos { photoEdited(p) }
     }
 
@@ -1330,22 +1385,24 @@ final class LibraryModel {
             stack = stack.filter { ops.contains($0["operation"] as? String ?? "") }
             if stack.isEmpty { message = "The copied settings have nothing in \(section.title)"; return }
         }
+        let kept = await keepEdits(photos)
         for p in photos {
             _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             photoEdited(p)
         }
-        message = "Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+        sayUndoable("Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")", kept)
     }
 
     func resetEdits(of photos: [Photo]) async {
         busyCount += 1
         defer { busyCount -= 1 }
         guard let engine else { return }
+        let kept = await keepEdits(photos)
         for p in photos {
             _ = try? await engine.call("reset_history", ["imgid": p.id])
             photoEdited(p)
         }
-        message = "Reset the edits of \(photos.count) photo\(photos.count == 1 ? "" : "s")"
+        sayUndoable("Reset the edits of \(photos.count) photo\(photos.count == 1 ? "" : "s")", kept)
     }
 
     // MARK: - export

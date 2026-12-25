@@ -10,7 +10,7 @@ The app has this list too: {mac: *Keyboard Shortcuts* in the *Photo* menu, or `C
 | `X` | Reject or unreject. |
 | `P` | Flag or unflag as a pick. |
 | `6` `7` `8` `9` | Color label red, yellow, green, blue. Again takes it off. |
-| `Ctrl+Z` | Undo the last rating, flag, reject or label change. |
+| `Ctrl+Z` | Undo the last rating, flag, reject or label change, or the last paste, sync or reset. |
 
 ::: mac windows
 With Caps Lock on, marking a photo goes on to the next one.

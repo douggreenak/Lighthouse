@@ -170,12 +170,15 @@ class MoreActions:
             if not stack:
                 GLib.idle_add(self.toast, "That photo has no edits to copy")
                 return
+            kept = self.keep_edits(targets)
             done = [self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack) for p in targets]
 
             def finished(_f):
                 bad = [d for d in done if d.exception() is not None or d.result().is_error]
-                GLib.idle_add(self.toast, "Could not apply the settings" if bad else
-                              "%s onto %d photo%s" % (what, len(targets), "" if len(targets) == 1 else "s"))
+                if bad:
+                    GLib.idle_add(self.toast, "Could not apply the settings")
+                else:
+                    GLib.idle_add(self.toast_undo, "%s onto %d photo%s" % (what, len(targets), "" if len(targets) == 1 else "s"), kept)
                 GLib.idle_add(self._after_edit, targets)
 
             done[-1].add_done_callback(finished)
@@ -216,15 +219,19 @@ class MoreActions:
         if self.editor is not None:
             self.editor.save_now()
 
+        kept = self.keep_edits(targets)
+
         def done(f):
+            matched = False
             try:
                 res = f.result()
+                matched = not res.is_error and res.json["matched"] > 0
                 said = res.text if res.is_error else (
                     "Matched the exposure of %d photo%s" % (res.json["matched"], "" if res.json["matched"] == 1 else "s")
                     + (", %d without shooting details left alone" % res.json["skipped"] if res.json["skipped"] else ""))
             except (EngineError, ValueError) as e:
                 said = str(e)
-            GLib.idle_add(self.toast, said)
+            GLib.idle_add(*((self.toast_undo, said, kept) if matched else (self.toast, said)))
             GLib.idle_add(self._after_edit, targets)
 
         self.busy_for(self.engine.call("match_exposures", reference=source.imgid,

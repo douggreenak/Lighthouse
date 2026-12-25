@@ -37,7 +37,7 @@ extension LibraryModel {
     }
 
     /// Edits were changed behind the editor's back: new thumbnails, and the open photo is read again.
-    private func editsChanged(_ photos: [Photo]) async {
+    func editsChanged(_ photos: [Photo]) async {
         for p in photos { photoEdited(p) }
         if let editor = activeEditor, photos.contains(where: { $0.id == editor.photo.id }) { await editor.reloadFromHistory() }
     }
@@ -68,6 +68,7 @@ extension LibraryModel {
         await activeEditor?.commit()
         busyCount += 1
         defer { busyCount -= 1 }
+        let kept = await keepEdits(targets)
         guard let r = try? await engine.call("match_exposures", ["reference": source.id, "imgids": targets.map(\.id)]), !r.isError,
               let d = try? r.decodeJSON() as? [String: Any], let matched = d["matched"] as? Int else {
             message = "That photo does not say its shutter speed, aperture and ISO"
@@ -75,8 +76,8 @@ extension LibraryModel {
         }
         await editsChanged(targets)
         let skipped = d["skipped"] as? Int ?? 0
-        message = "Matched the exposure of \(matched) photo\(matched == 1 ? "" : "s")"
-            + (skipped > 0 ? ", \(skipped) without shooting details left alone" : "")
+        sayUndoable("Matched the exposure of \(matched) photo\(matched == 1 ? "" : "s")"
+            + (skipped > 0 ? ", \(skipped) without shooting details left alone" : ""), matched > 0 ? kept : nil)
     }
 
     private func copy(from source: Photo, to targets: [Photo], done: String) async {
@@ -89,9 +90,10 @@ extension LibraryModel {
         guard !stack.isEmpty else { message = "That photo has no edits to copy"; return }
         busyCount += 1
         defer { busyCount -= 1 }
+        let before = await keepEdits(targets)
         for p in targets { _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack]) }
         await editsChanged(targets)
-        message = "\(done) onto \(targets.count) photo\(targets.count == 1 ? "" : "s")"
+        sayUndoable("\(done) onto \(targets.count) photo\(targets.count == 1 ? "" : "s")", before)
     }
 
     /// Export with the format, size and folder used last time; asks when nothing was exported yet.

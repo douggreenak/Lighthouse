@@ -1313,6 +1313,25 @@
     }
   },
   {
+    "name": "keep_history",
+    "description": "remember the edits of some images before changing them, so the change can be undone: a JSON array of {imgid, snapshot, history_end}. Pass one image's three values to reset_history to put its edits back (for as long as this engine runs). refused when the server runs with --read-only",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": {
+          "description": "images to remember",
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "imgids"
+      ]
+    }
+  },
+  {
     "name": "reset_history",
     "description": "clear an image's edit history, returning it to the state it had on import. The answer carries `snapshot` and `history_end`: pass both back to put the edits back (for as long as this engine runs). refused when the server runs with --read-only",
     "inputSchema": {

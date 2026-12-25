@@ -324,6 +324,7 @@ before it, with nothing recording that it happened. Restart with
 | `relink_film_roll` | `film_roll`, `folder` | `{film_roll, folder, found, images}` |
 | `get_metadata` | `{imgid}` | camera and lens, EXIF (ISO, shutter, aperture, focal length, capture time), and the sensor's `raw` black level and white point |
 | `get_history` | `{imgid}` | the edit stack, decoded per module `[{num, operation, version, enabled, iop_order, multi_priority, fields}]` |
+| `keep_history` | `{imgids}` | `[{imgid, snapshot, history_end}]` — remembers the edits before a change; pass one entry to `reset_history` to put them back |
 | `reset_history` | `{imgid}` | `{ok:true}` — clears the image's edits back to its imported state |
 | `set_rating` | `{imgids[], rating?, reject?}` | `{ok:true}` |
 | `set_color_label` | `{imgids[], color, toggle?}` | `{ok:true}` |

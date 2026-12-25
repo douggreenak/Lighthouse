@@ -93,7 +93,7 @@ def import_words(res):
 
 SHORTCUTS = [
     ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"),
-                            ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last rating change")]),
+                            ("6  7  8  9", "Red, yellow, green, blue label"), ("Ctrl+Z", "Undo the last change to the marks or to several photos")]),
     ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Ctrl+Shift+I", "Import photos"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove the selected photos, or move them to the trash"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"),
                  ("L", "Lights out"), ("Ctrl+Shift+E", "Export again with the last settings"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("B", "Add to the Quick Collection"),
                  ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"),
@@ -284,6 +284,10 @@ class ThumbBuilder:
 
 
 _DEATHS = []          # when the engine stopped on its own, this run (see LibraryWindow._try_auto_restart)
+
+
+class KeptEdits(list):
+    """A step for Ctrl+Z in the grid: (photo, what reset_history takes to put its edits back) for each photo changed."""
 
 
 class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
@@ -1069,6 +1073,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         dlg.open(self, None, chosen)
 
     def clipboard_apply(self, photos, stack, what, note=""):
+        kept = self.keep_edits(photos)
         futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
                    for p in photos]
 
@@ -1080,7 +1085,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 return
             for p in photos:
                 GLib.idle_add(self.photo_edited, p)
-            GLib.idle_add(self.toast, "%s %d photo%s%s" % (what, len(photos), "" if len(photos) == 1 else "s", note))
+            GLib.idle_add(self.toast_undo, "%s %d photo%s%s" % (what, len(photos), "" if len(photos) == 1 else "s", note), kept)
 
         futures[-1].add_done_callback(done)
 
@@ -1200,6 +1205,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if not photos:
             self.toast("Select photos to paste onto")
             return
+        kept = self.keep_edits(photos)
         futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
                    for p in photos]
 
@@ -1211,7 +1217,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
                 return
             for p in photos:
                 GLib.idle_add(self.photo_edited, p)
-            GLib.idle_add(self.toast, "Pasted settings onto %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
+            GLib.idle_add(self.toast_undo, "Pasted settings onto %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"), kept)
 
         futures[-1].add_done_callback(done)
 
@@ -1239,12 +1245,13 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if not photos:
             self.toast("Select photos first")
             return
+        kept = self.keep_edits(photos)
         futures = [self.busy_for(self.engine.call("reset_history", imgid=p.imgid)) for p in photos]
 
         def done(_f):
             for p in photos:
                 GLib.idle_add(self.photo_edited, p)
-            GLib.idle_add(self.toast, "Reset the edits of %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"))
+            GLib.idle_add(self.toast_undo, "Reset the edits of %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"), kept)
 
         futures[-1].add_done_callback(done)
 
@@ -1462,6 +1469,9 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         if not self._cull_undo:
             self.toast("Nothing to undo")
             return
+        if isinstance(self._cull_undo[-1], KeptEdits):
+            self._put_back(self._cull_undo[-1])
+            return
         entries = self._cull_undo.pop()
         items = [(p.imgid, old, state_of(p)) for p, old in entries]
         for p, old in entries:
@@ -1652,7 +1662,58 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
         return future
 
     def toast(self, message):
-        self.toasts.add_toast(Adw.Toast(title=message))
+        self._show_toast(Adw.Toast(title=message))
+
+    _toast = None
+
+    def _show_toast(self, toast):
+        """The newest message at once: left to themselves they wait in line, long after what they tell of."""
+        if self._toast is not None:
+            self._toast.dismiss()
+        self._toast = toast
+        toast.set_priority(Adw.ToastPriority.HIGH)      # the offer to import a card steps aside and comes back
+        self.toasts.add_toast(toast)
+
+    def keep_edits(self, photos):
+        """Ask the engine to remember the edits of photos about to be changed. For toast_undo, once they are."""
+        return photos, self.engine.call("keep_history", imgids=[p.imgid for p in photos])
+
+    def toast_undo(self, message, kept):
+        """Say what was done to several photos at once, with a button that takes it back; Ctrl+Z in the grid does too."""
+        photos, asked = kept
+        try:
+            edits = {e["imgid"]: e for e in asked.result().json}
+        except (EngineError, ValueError, TypeError, KeyError):
+            self.toast(message)
+            return GLib.SOURCE_REMOVE
+        step = KeptEdits((p, edits[p.imgid]) for p in photos if p.imgid in edits)
+        self._cull_undo.append(step)
+        del self._cull_undo[:-50]
+        toast = Adw.Toast(title=message, button_label="Undo", timeout=10)
+        toast.connect("button-clicked", lambda *_a: self._put_back(step))
+        self._show_toast(toast)
+        return GLib.SOURCE_REMOVE
+
+    def _now(self, photos):
+        """The list may hold other objects for the same photos since a reload."""
+        shown = {p.imgid: p for p in self.store}
+        return [shown.get(p.imgid, p) for p in photos]
+
+    def _put_back(self, step):
+        """Give the photos of a KeptEdits the edits they had."""
+        if not any(u is step for u in self._cull_undo):
+            return                          # Ctrl+Z was quicker
+        self._cull_undo = [u for u in self._cull_undo if u is not step]
+        if self.editor is not None:
+            self.editor.save_now()
+        futures = [self.busy_for(self.engine.call("reset_history", **edits)) for _p, edits in step]
+
+        def done(_f):
+            bad = [f for f in futures if f.exception() is not None or f.result().is_error]
+            GLib.idle_add(self.toast, "Could not undo: the edits from before are gone" if bad else
+                          "Undid the change to %d photo%s" % (len(step), "" if len(step) == 1 else "s"))
+            GLib.idle_add(lambda: self._after_edit(self._now([p for p, _edits in step])))
+        futures[-1].add_done_callback(done)
 
     def _on_drop(self, _target, files, _x, _y):
         """A dropped folder is imported whole, dropped pictures by themselves."""
@@ -2076,7 +2137,7 @@ class LibraryWindow(more.MoreActions, Adw.ApplicationWindow):
             t = Adw.Toast(title="Exported %d photo%s to %s" % (done, "" if done == 1 else "s", folder),
                           button_label="Show folder", timeout=10)
             t.connect("button-clicked", lambda _t: Gtk.FileLauncher.new(Gio.File.new_for_path(folder)).launch(self, None, None))
-            self.toasts.add_toast(t)
+            self._show_toast(t)
         return GLib.SOURCE_REMOVE
 
     # -- stacks -----------------------------------------------------------

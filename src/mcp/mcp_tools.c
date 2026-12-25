@@ -862,6 +862,13 @@ static JsonNode *_tool_reset_history(JsonObject *args)
   return r;
 }
 
+static JsonNode *_tool_keep_history(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_keep_history_json(_arg_array(args, "imgids"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_list_history(JsonObject *args)
 {
   char *err = NULL;
@@ -1129,6 +1136,7 @@ static const mcp_handler_t _handlers[] = {
   { "save_style",       _tool_save_style },
   { "import_style",     _tool_import_style },
   { "reset_history",    _tool_reset_history },
+  { "keep_history",     _tool_keep_history },
   { "list_history",     _tool_list_history },
   { "change_history",   _tool_change_history },
   { "match_exposures",  _tool_match_exposures },

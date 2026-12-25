@@ -241,6 +241,9 @@ char *dt_bridge_change_history_json(int imgid, const char *action, int end, cons
 
 /** clear an image's edit history. `snapshot` and `history_end` get what dt_bridge_restore_history needs to take it back */
 gboolean dt_bridge_reset_history(int imgid, int *snapshot, int *history_end, char **err);
+// remember the edits of each photo as a reset would, without changing them: [{"imgid","snapshot","history_end"}] for
+// dt_bridge_restore_history
+char *dt_bridge_keep_history_json(void *imgids_jsonarray, char **err);
 
 /** put back the edits a reset took away */
 gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err);

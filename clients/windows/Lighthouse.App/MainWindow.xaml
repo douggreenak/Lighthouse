@@ -92,7 +92,7 @@
                             <MenuFlyout>
                                 <MenuFlyoutItem Text="Compare side by side (N)" Click="OnSurvey" />
                                 <MenuFlyoutItem Text="Invert selection" Click="OnInvertSelection" />
-                                <MenuFlyoutItem Text="Undo rating change" Click="OnUndoCull" />
+                                <MenuFlyoutItem Text="Undo last change" Click="OnUndoCull" />
                                 <ToggleMenuFlyoutItem x:Name="AutoAdvanceItem" Text="Auto advance after marking" Click="OnAutoAdvance" />
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutSubItem Text="Edit settings">

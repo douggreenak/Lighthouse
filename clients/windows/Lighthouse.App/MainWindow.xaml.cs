@@ -753,6 +753,7 @@ public sealed partial class MainWindow : Window
         if (photos.Count == 0) { ShowToast("Select photos to paste onto.", InfoBarSeverity.Informational); return; }
         try
         {
+            var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
             {
                 var r = await _engine.CallAsync("render", new JsonObject
@@ -763,7 +764,7 @@ public sealed partial class MainWindow : Window
                 if (r.IsError) throw new EngineException(r.Text);
                 PhotoEdited(p);
             }
-            ShowToast($"Pasted settings onto {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+            ToastUndo($"Pasted settings onto {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", kept);
         }
         catch (EngineException e) { ShowToast("Could not paste: " + e.Message, InfoBarSeverity.Error); }
     }
@@ -875,12 +876,13 @@ public sealed partial class MainWindow : Window
         if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
         try
         {
+            var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
             {
                 await _engine.CallAsync("reset_history", new JsonObject { ["imgid"] = p.ImgId });
                 PhotoEdited(p);
             }
-            ShowToast($"Reset the edits of {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+            ToastUndo($"Reset the edits of {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", kept);
         }
         catch (EngineException e) { ShowToast("Could not reset: " + e.Message, InfoBarSeverity.Error); }
     }
@@ -1041,14 +1043,61 @@ public sealed partial class MainWindow : Window
         RefreshViewCounts();
     }
 
-    private readonly List<Dictionary<PhotoItem, PhotoState>> _cullUndo = [];
+    /// <summary>The steps of Ctrl+Z in the grid: a Dictionary of PhotoItem to the PhotoState it had, or a KeptEdits.</summary>
+    private readonly List<object> _cullUndo = [];
+
+    /// <summary>What several photos' edits were before a change to all of them.</summary>
+    private sealed record KeptEdits(IReadOnlyList<PhotoItem> Photos, JsonArray Edits);
+
+    /// <summary>Ask the engine to remember the edits of photos about to be changed. For ToastUndo, once they are.</summary>
+    private async Task<KeptEdits?> KeepEditsAsync(IReadOnlyList<PhotoItem> photos)
+    {
+        var r = await _engine!.CallAsync("keep_history",
+            new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()) });
+        return !r.IsError && r.Json is JsonArray edits ? new KeptEdits(photos.ToList(), edits) : null;
+    }
+
+    /// <summary>Say what was done to several photos at once, with a button that takes it back; Ctrl+Z in the grid does too.</summary>
+    private void ToastUndo(string message, KeptEdits? kept)
+    {
+        ShowToast(message, InfoBarSeverity.Success);
+        if (kept is null) return;
+        _cullUndo.Add(kept);
+        if (_cullUndo.Count > 50) _cullUndo.RemoveAt(0);
+        var undo = new Button { Content = "Undo" };
+        undo.Click += async (_, _) => { Toast.IsOpen = false; await PutBackAsync(kept); };
+        Toast.ActionButton = undo;
+        _toastTimer!.Stop();
+        _toastTimer.Interval = TimeSpan.FromSeconds(10);
+        _toastTimer.Start();
+    }
+
+    /// <summary>Give the photos the edits they had before.</summary>
+    private async Task PutBackAsync(KeptEdits kept)
+    {
+        if (_engine is null || !_cullUndo.Remove(kept)) return;         // Ctrl+Z was quicker
+        if (_editor is not null) await _editor.SaveNowAsync();
+        BusyBegin();
+        try
+        {
+            foreach (var edits in kept.Edits)
+                if ((await _engine.CallAsync("reset_history", (JsonObject)edits!.DeepClone())) is { IsError: true } r) throw new EngineException(r.Text);
+            ShowToast($"Undid the change to {kept.Photos.Count} photo{(kept.Photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+        }
+        catch (EngineException e) { ShowToast("Could not undo: " + e.Message, InfoBarSeverity.Error); }
+        finally { BusyEnd(); }
+        // the list may hold other objects for the same photos since a reload
+        var shown = _photos.GroupBy(p => p.ImgId).ToDictionary(g => g.Key, g => g.First());
+        AfterEdit(kept.Photos.Select(p => shown.GetValueOrDefault(p.ImgId, p)).ToList());
+    }
 
     /// <summary>Ctrl+Z in the grid: put back the stars, flag, reject and labels the last change replaced.</summary>
     private async Task UndoCullAsync()
     {
         if (_engine is null) return;
         if (_cullUndo.Count == 0) { ShowToast("Nothing to undo.", InfoBarSeverity.Informational); return; }
-        var entry = _cullUndo[^1];
+        if (_cullUndo[^1] is KeptEdits kept) { await PutBackAsync(kept); return; }
+        var entry = (Dictionary<PhotoItem, PhotoState>)_cullUndo[^1];
         _cullUndo.RemoveAt(_cullUndo.Count - 1);
         var calls = Culling.UndoCalls(entry.Select(kv => (kv.Value, kv.Key.State)));
         foreach (var (p, was) in entry) p.Apply(was);
@@ -1097,7 +1146,7 @@ public sealed partial class MainWindow : Window
 
     private static readonly (string, (string, string)[])[] Shortcuts =
     [
-        ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Caps Lock", "Go to the next photo after marking"), ("Ctrl+Z", "Undo the last rating change")]),
+        ("Rating and culling", [("0 to 5", "Set the stars"), ("X", "Reject"), ("P", "Flag as a pick"), ("6  7  8  9", "Red, yellow, green, blue label"), ("Caps Lock", "Go to the next photo after marking"), ("Ctrl+Z", "Undo the last change to the marks or to several photos")]),
         ("Library", [("Ctrl+A", "Select all"), ("Ctrl+Shift+A", "Select none"), ("Tab", "Hide or show the sidebar"), ("F11", "Full screen"), ("F1 or Ctrl+?", "This list"), ("Ctrl+I", "Invert the selection"), ("Delete", "Remove, or move to the Recycle Bin"), ("B", "Add to the Quick Collection"), ("N", "Compare the selected photos side by side"), ("Ctrl+Shift+C / V", "Copy / paste settings"), ("Enter", "Open the photo"), ("Ctrl+[ / Ctrl+]", "Rotate left / right"), ("Ctrl+Shift+S", "Sync settings to the selection"), ("Ctrl+Shift+E", "Export again"), ("L", "Lights out")]),
         ("Editor", [("Esc", "Back to the library"), ("Arrow keys", "Previous / next photo"), ("Mouse wheel", "Zoom in and out"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Z", "Fit or 100%"), ("C or R", "Crop"), ("X while cropping", "Turn the crop"), ("O while cropping", "Change the guides"), ("Ctrl+Alt+V", "Previous photo's settings"), ("Home / End", "First / last photo"), ("W", "White balance eyedropper"), ("\\", "Before"), ("Y", "Compare before and after"), ("J", "Show clipping"), ("I", "Photo information"), ("Ctrl+U", "Auto tone"), ("Tab or F8", "Hide or show the edit panel")]),
     ];
@@ -1718,6 +1767,7 @@ public sealed partial class MainWindow : Window
             var stack = new JsonArray();
             foreach (var c in curves) stack.Add(c.DeepClone());
             foreach (var step in DevelopTable.StackFor(merged)) stack.Add(step!.DeepClone());
+            var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
             {
                 var r = await _engine.CallAsync("render", new JsonObject
@@ -1727,9 +1777,8 @@ public sealed partial class MainWindow : Window
                 if (r.IsError) throw new EngineException(r.Text);
                 PhotoEdited(p);
             }
-            ShowToast($"Applied {(name.Length > 0 ? name : System.IO.Path.GetFileName(path))} to {photos.Count} photo{(photos.Count == 1 ? "" : "s")}"
-                      + (unmapped.Count > 0 ? $" ({unmapped.Count} setting{(unmapped.Count == 1 ? " has" : "s have")} no slider here)." : "."),
-                      InfoBarSeverity.Success);
+            ToastUndo($"Applied {(name.Length > 0 ? name : System.IO.Path.GetFileName(path))} to {photos.Count} photo{(photos.Count == 1 ? "" : "s")}"
+                      + (unmapped.Count > 0 ? $" ({unmapped.Count} setting{(unmapped.Count == 1 ? " has" : "s have")} no slider here)." : "."), kept);
         }
         catch (Exception ex) when (ex is EngineException or IOException) { ShowToast("Could not apply the preset: " + ex.Message, InfoBarSeverity.Error); }
     }
@@ -1793,6 +1842,7 @@ public sealed partial class MainWindow : Window
             _toastTimer.Tick += (_, _) => Toast.IsOpen = false;
         }
         _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromSeconds(5);     // one with an Undo button stays longer
         _toastTimer.Start();
     }
 

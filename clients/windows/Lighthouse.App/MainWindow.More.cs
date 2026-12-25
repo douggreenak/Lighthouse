@@ -66,6 +66,7 @@ public sealed partial class MainWindow
         {
             var stack = Settings.StackFromHistory((await _engine.CallAsync("get_history", new JsonObject { ["imgid"] = source.ImgId })).Json);
             if (stack.Count == 0) { ShowToast("That photo has no edits to copy.", InfoBarSeverity.Informational); return; }
+            var kept = await KeepEditsAsync(targets);
             foreach (var p in targets)
             {
                 var r = await _engine.CallAsync("render", new JsonObject
@@ -75,7 +76,7 @@ public sealed partial class MainWindow
                 if (r.IsError) throw new EngineException(r.Text);
             }
             AfterEdit(targets);
-            ShowToast($"{done} onto {targets.Count} photo{(targets.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+            ToastUndo($"{done} onto {targets.Count} photo{(targets.Count == 1 ? "" : "s")}.", kept);
         }
         catch (EngineException e) { ShowToast("Could not apply the settings: " + e.Message, InfoBarSeverity.Error); }
         finally { BusyEnd(); }
@@ -122,6 +123,7 @@ public sealed partial class MainWindow
         BusyBegin();
         try
         {
+            var kept = await KeepEditsAsync(targets);
             var r = await _engine.CallAsync("match_exposures", new JsonObject
             {
                 ["reference"] = source.ImgId, ["imgids"] = new JsonArray(targets.Select(p => (JsonNode)p.ImgId).ToArray()),
@@ -129,8 +131,8 @@ public sealed partial class MainWindow
             if (r.IsError || r.Json is null) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
             var (matched, skipped) = (r.Json["matched"]!.GetValue<int>(), r.Json["skipped"]!.GetValue<int>());
             AfterEdit(targets);
-            ShowToast($"Matched the exposure of {matched} photo{(matched == 1 ? "" : "s")}"
-                      + (skipped > 0 ? $", {skipped} without shooting details left alone." : "."), InfoBarSeverity.Success);
+            ToastUndo($"Matched the exposure of {matched} photo{(matched == 1 ? "" : "s")}"
+                      + (skipped > 0 ? $", {skipped} without shooting details left alone." : "."), matched > 0 ? kept : null);
         }
         catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
         finally { BusyEnd(); }

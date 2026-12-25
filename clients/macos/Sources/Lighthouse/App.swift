@@ -158,7 +158,7 @@ struct LighthouseApp: App {
                     .keyboardShortcut("'", modifiers: .command)
                 Button("Add to Collection…") { Task { await lib.askCollection(for: lib.contextPhotos) } }
                 Button("Invert Selection") { lib.invertSelection() }.keyboardShortcut("i", modifiers: .command)
-                Button("Undo Rating Change") { lib.undoCull() }
+                Button("Undo Last Change") { lib.undoCull() }
                 Toggle("Auto Advance After Marking", isOn: Binding(get: { lib.autoAdvance }, set: { lib.autoAdvance = $0 }))
                 Divider()
                 Menu("Edit Settings") {
@@ -179,7 +179,7 @@ struct LighthouseApp: App {
                     Button(lib.syncGroup.isEmpty ? "Auto Sync Selected Photos" : "Turn Auto Sync Off") { lib.toggleAutoSync() }
                     Button("Apply Preset…") { NotificationCenter.default.post(name: .applyPreset, object: nil) }
                     Button("Apply a Lightroom Preset…") { Task { await lib.applyLightroomPreset(to: lib.contextPhotos) } }
-                    Button("Reset Edits…") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
+                    Button("Reset Edits") { NotificationCenter.default.post(name: .resetEdits, object: nil) }
                 }
                 Menu("Rotate and Flip") {
                     Button("Rotate Left") { Task { await lib.transform("rotate_left", lib.contextPhotos) } }

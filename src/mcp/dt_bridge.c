@@ -8146,6 +8146,37 @@ gboolean dt_bridge_reset_history(int imgid, int *snapshot, int *history_end, cha
   return TRUE;
 }
 
+char *dt_bridge_keep_history_json(void *imgids_jsonarray, char **err)
+{
+  if(_read_only)
+  {
+    _seterr(err, "server is --read-only: there is no change to undo");
+    return NULL;
+  }
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return NULL;
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    int snapshot = 0, history_end = 0;
+    dt_history_snapshot_undo_create(GPOINTER_TO_INT(i->data), &snapshot, &history_end);
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, GPOINTER_TO_INT(i->data));
+    json_builder_set_member_name(b, "snapshot");
+    json_builder_add_int_value(b, snapshot);
+    json_builder_set_member_name(b, "history_end");
+    json_builder_add_int_value(b, history_end);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  g_list_free(l);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err)
 {
   if(_read_only)

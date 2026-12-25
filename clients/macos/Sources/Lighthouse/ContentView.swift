@@ -27,7 +27,6 @@ struct ContentView: View {
     @State private var ingesting = false
     @State private var ingestSource: String?
     @State private var presetRequest: PresetRequest?
-    @State private var resetTargets: [Photo]?
     @State private var gridWidth: CGFloat = 900
     @State private var sidebarShown = NavigationSplitViewVisibility.all
     @State private var foldedForEditor = false
@@ -99,13 +98,6 @@ struct ContentView: View {
             .padding(.top, 8)
             .frame(width: 440)
         }
-        .confirmationDialog(resetTargets?.count == 1 ? "Reset the edits of this photo?" : "Reset the edits of \(resetTargets?.count ?? 0) photos?",
-                            isPresented: Binding(get: { resetTargets != nil }, set: { if !$0 { resetTargets = nil } })) {
-            Button("Reset edits", role: .destructive) {
-                if let t = resetTargets { Task { await library.resetEdits(of: t) } }
-                resetTargets = nil
-            }
-        } message: { Text("This removes every edit from their history.") }
         .alert("Something went wrong", isPresented: Binding(get: { library.alert != nil },
                                                            set: { if !$0 { library.alert = nil } })) {
             Button("OK") { library.alert = nil }
@@ -130,7 +122,7 @@ struct ContentView: View {
             if library.opened == nil { Task { await library.pasteSettings(to: library.contextPhotos) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in
-            if library.opened == nil, !library.contextPhotos.isEmpty { resetTargets = library.contextPhotos }
+            if library.opened == nil, !library.contextPhotos.isEmpty { Task { await library.resetEdits(of: library.contextPhotos) } }
         }
         .overlay(alignment: .bottom) { toast }
     }
@@ -403,7 +395,7 @@ struct ContentView: View {
         Button("Copy Settings") { Task { await library.copySettings(from: photo) } }
         Button("Paste Settings") { Task { await library.pasteSettings(to: t) } }.disabled(library.clipboard == nil)
         Button("Apply Preset…") { presetRequest = PresetRequest(photos: t) }
-        Button("Reset Edits…", role: .destructive) { resetTargets = t }
+        Button("Reset Edits", role: .destructive) { Task { await library.resetEdits(of: t) } }
         Divider()
         Button("Export…") { exportRequest = ExportRequest(photos: t) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(t.map(\.url)) }
@@ -433,13 +425,16 @@ struct ContentView: View {
                 if m.hasPrefix("Exported"), let folder = library.lastExportFolder {
                     Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.buttonStyle(.borderless)
                 }
+                if let change = library.undoable, change.message == m {
+                    Button("Undo") { Task { await library.putBack(change.kept) } }.buttonStyle(.borderless)
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .lighthouseToast()
             .padding(.bottom, 20)
             .task(id: m) {
-                try? await Task.sleep(for: .seconds(5))
-                if library.message == m { library.message = nil }
+                try? await Task.sleep(for: .seconds(library.undoable?.message == m ? 10 : 5))
+                if !Task.isCancelled, library.message == m { library.message = nil }
             }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
