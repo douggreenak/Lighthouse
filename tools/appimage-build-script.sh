@@ -83,8 +83,10 @@ fi
 # doesn't suit you (for example, you want to build an AppImage without an
 # Internet connection), you can edit this script accordingly, and call
 # linuxdeploy and its plugin from where you put them.
-wget -c --no-verbose "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
-wget -c --no-verbose "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
+# a busy server answers 503 for a moment, which wget takes for final unless told otherwise
+fetch() { wget -c --no-verbose --tries=8 --waitretry=20 --retry-connrefused --retry-on-http-error=429,500,502,503,504 "$1"; }
+fetch "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
+fetch "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
 
 chmod +x linuxdeploy-$ARCH.AppImage linuxdeploy-plugin-gtk.sh
 
