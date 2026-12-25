@@ -7,7 +7,8 @@ import LighthouseCore
 ///   press LABEL      a button, wherever it is
 ///   scroll X Y N     the panel under the point, down by N points
 ///   click X Y        a mouse click in the front window (or its sheet), from its top left corner
-///   rclick X Y       the same with the right button
+///   drag X Y X2 Y2   the left button held from the first point to the second
+///   rclick X Y       a click with the right button
 ///   esc              the Escape key, for a sheet
 ///   openmenu TITLE   a whole menu of the menu bar, over the window
 ///   merge hdr|panorama   the settings asked before merging the selected photos
@@ -56,6 +57,14 @@ import LighthouseCore
             case "click":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 2 { click(p[0], p[1]) }
+            case "drag":
+                let p = arg.split(separator: " ").compactMap { Double($0) }
+                if p.count == 4, let w = windows().first(where: { $0.isKeyWindow }) ?? windows().first {
+                    mouse(w, (0...12).map { k in
+                        let t = Double(k) / 12
+                        return NSPoint(x: p[0] + (p[2] - p[0]) * t, y: w.frame.height - (p[1] + (p[3] - p[1]) * t))
+                    })
+                }
             case "rclick":
                 let p = arg.split(separator: " ").compactMap { Double($0) }
                 if p.count == 2 { click(p[0], p[1], [.rightMouseDown, .rightMouseUp]) }
