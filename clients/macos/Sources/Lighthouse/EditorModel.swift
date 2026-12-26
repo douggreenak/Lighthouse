@@ -273,7 +273,7 @@ final class EditorModel {
     var showDust = false { didSet { requestPreview() } }     // previews show fine detail alone, so sensor dust stands out
     var healing = false             // the Heal tool is open: its circles are over the photo
     var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
-    var selectedLocal: Int?                // the one whose mask is drawn on the picture (its k)
+    var selectedLocal: Int? { didSet { sendMask() } }     // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
         guard masking, !cropping, !placingSpots, let k = selectedLocal else { return nil }
         guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
@@ -281,7 +281,7 @@ final class EditorModel {
         return a.parts.first { $0.id == shownPart }?.shape ?? a
     }
     var shownPart: Int?                    // the shape combined with the selected mask that is drawn instead (its id)
-    var masking = false                    // the Masking tool is open
+    var masking = false { didSet { sendMask() } }          // the Masking tool is open
     var erasingLocal: Int?                 // the mask (its k) the brush is taking parts out of
     /// What a drag on the photo made of the shown mask: the mask itself, its eraser, or a shape combined with it.
     func keepShown(_ moved: LocalAdjustment) {
@@ -323,7 +323,7 @@ final class EditorModel {
     struct Snapshot { var id: Int, historyEnd: Int }
     /// A move through the history, or back to a saved version: what to send again for redo.
     struct Move { var action: String, end = 0, name: String? = nil }
-    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil; var move: Move? = nil; var extras: Extras }
+    struct UndoStep { var values: [String: Double]; var preset: (name: String, nBefore: Int)?; var reset: Snapshot? = nil; var move: Move? = nil; var swap: Snapshot? = nil; var tablet = false; var extras: Extras }
     /// The parts of an edit that are not sliders: curves, masks and spots.
     struct Extras: Equatable { var curves: [ToneCurve], locals: [LocalAdjustment], spots: [Spot], selected: Int? }
     private var extras: Extras { Extras(curves: curves, locals: locals, spots: spotSet.spots, selected: selectedLocal) }
@@ -483,6 +483,10 @@ final class EditorModel {
                     ? $0["operation"] as? String : nil })
         }
         loaded = true
+        sendMask()
+        let waiting = tabletWaiting
+        tabletWaiting = []
+        for change in waiting { applyLive(change) }
         // building the kept pipeline for a photo takes the engine half a second or more, and it can only do one thing
         // at a time: a person flipping through the photos should not have each one start that and make the next wait.
         // This task ends when the viewer goes away, so a photo flipped past in this time never builds one.
@@ -534,7 +538,7 @@ final class EditorModel {
         endAmount()
         extrasStep = nil
         let now = extras
-        if undoStack.last.map({ $0.preset != nil || $0.reset != nil || $0.values != values || $0.extras != now }) ?? true {
+        if undoStack.last.map({ $0.preset != nil || $0.reset != nil || $0.swap != nil || $0.values != values || $0.extras != now }) ?? true {
             undoStack.append(UndoStep(values: values, preset: nil, extras: now))
             if undoStack.count > 200 { undoStack.removeFirst() }
         }
@@ -682,7 +686,8 @@ final class EditorModel {
     func undo() {
         endAmount()
         guard let step = undoStack.popLast() else { return }
-        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move, extras: extras))
+        if let kept = step.swap { Task { await swap(kept, step, redoing: false) }; sync(); return }
+        redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move, tablet: step.tablet, extras: extras))
         values = step.values; restore(step.extras); sync()
         if let snapshot = step.reset { Task { await restoreReset(snapshot) } }
         else if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
@@ -691,9 +696,10 @@ final class EditorModel {
     func redo() {
         endAmount()
         guard let step = redoStack.popLast() else { return }
+        if let kept = step.swap { Task { await swap(kept, step, redoing: true) }; sync(); return }
         if let move = step.move { Task { await changeHistory(move, redoing: true) }; sync(); return }
         if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
-        undoStack.append(UndoStep(values: values, preset: step.preset, extras: extras))
+        undoStack.append(UndoStep(values: values, preset: step.preset, tablet: step.tablet, extras: extras))
         values = step.values; restore(step.extras); sync()
         if let preset = step.preset { Task { await reapplyPreset(preset.name) } } else { changed() }
     }
@@ -1039,11 +1045,33 @@ final class EditorModel {
         Task { [engine, id = photo.id] in await engine.live(imgid: id, values: moved) }
     }
 
-    /// Sliders moved on a tablet, which also does the saving.
-    func applyLive(_ new: [String: Double]) {
-        let moved = new.filter { values[$0.key] != nil && values[$0.key] != $0.value }
-        if !loaded || moved.isEmpty { return }
-        checkpoint()
+    @ObservationIgnored private var tabletWaiting: [TabletChange] = []    // what came while the photo was still being read
+    @ObservationIgnored private var maskSent: [String: Double]?
+    @ObservationIgnored private var maskTitle: String?
+
+    /// Sliders moved on a tablet, which also does the saving (a mask is saved here).
+    func applyLive(_ change: TabletChange) {
+        if !loaded { tabletWaiting = Array(tabletWaiting.suffix(50)) + [change]; return }
+        if change.undo && undoStack.last?.tablet == true {
+            undo()
+        } else if let before = change.before {
+            // the first values of a change there: a step of its own, from what the sliders were before it
+            endAmount()
+            extrasStep = nil
+            var base = values
+            for (key, value) in before where base[key] != nil { base[key] = value }
+            undoStack.append(UndoStep(values: base, preset: nil, tablet: true, extras: extras))
+            if undoStack.count > 200 { undoStack.removeFirst() }
+            redoStack.removeAll()
+            sync()
+        }
+        if !change.mask.isEmpty, masking, let i = locals.firstIndex(where: { $0.k == selectedLocal && !$0.removed }) {
+            for (key, value) in change.mask where LocalAdjustment.keys.contains(key) { locals[i].set(key, to: value) }
+            changed()
+        }
+        let moved = change.values.filter { values[$0.key] != nil && values[$0.key] != $0.value }
+        if moved.isEmpty { return }
+        if undoStack.last?.tablet != true { checkpoint() }
         var next = values
         for (key, value) in moved {
             next[key] = value
@@ -1056,6 +1084,57 @@ final class EditorModel {
         settleSoon()
     }
 
+    /// The photo was reset, or given a preset, from a tablet: read it again, as an undo step of its own.
+    func tabletReread() {
+        guard loaded else { return }
+        checkpoint()
+        if !undoStack.isEmpty { undoStack[undoStack.count - 1].tablet = true }
+        Task { await reloadFromHistory() }
+    }
+
+    /// What the engine kept of the edits before that reset or preset: Undo puts them all back, not the sliders alone.
+    func tabletKept(_ kept: TabletChange.Kept) {
+        guard undoStack.last?.tablet == true else { return }
+        undoStack[undoStack.count - 1].swap = Snapshot(id: kept.snapshot, historyEnd: kept.historyEnd)
+    }
+
+    /// Exchange the photo's edits for the kept ones, keeping these so that the other direction can come back.
+    private func swap(_ kept: Snapshot, _ step: UndoStep, redoing: Bool) async {
+        await commit()
+        guard let r = try? await engine.call("keep_history", ["imgids": [photo.id]]), !r.isError,
+              let now = (try? r.decodeJSON() as? [[String: Any]])?.first,
+              let id = now["snapshot"] as? Int, let end = now["history_end"] as? Int,
+              let done = try? await engine.call("reset_history", ["imgid": photo.id, "snapshot": kept.id, "history_end": kept.historyEnd]),
+              !done.isError else {
+            status = "Could not undo that"
+            return
+        }
+        let other = UndoStep(values: values, preset: nil, swap: Snapshot(id: id, historyEnd: end), tablet: step.tablet, extras: extras)
+        if redoing { undoStack.append(other) } else { redoStack.append(other) }
+        sync()
+        library.photoEdited(photo, ownPicture: true)
+        await reloadFromHistory()
+    }
+
+    /// Tell a watching tablet which mask is being worked on, so that it can show that mask's sliders.
+    private func sendMask() {
+        guard loaded else { return }
+        let a = masking ? locals.first { $0.k == selectedLocal && !$0.removed } : nil
+        let values = a.map { a in Dictionary(uniqueKeysWithValues: LocalAdjustment.keys.filter { !LocalAdjustment.partners.contains($0) }.map { ($0, a.value($0)) }) }
+        if a?.title == maskTitle && values == maskSent { return }
+        maskTitle = a?.title
+        maskSent = values
+        Task { [engine, id = photo.id, title = a?.title] in await engine.liveMask(imgid: id, title: title, values: values ?? [:]) }
+    }
+
+    /// The editor is leaving the screen: a tablet goes back to the photo's own sliders.
+    func forgetMask() {
+        guard maskTitle != nil else { return }
+        maskTitle = nil
+        maskSent = nil
+        Task { [engine, id = photo.id] in await engine.liveMask(imgid: id, title: nil, values: [:]) }
+    }
+
     private func settleSoon() {
         refine?.cancel()
         refine = Task { [weak self] in
@@ -1066,6 +1145,7 @@ final class EditorModel {
 
     private func changed() {
         sendLive()
+        sendMask()
         lastEdit = ContinuousClock.now
         requestPreview(draft: true)
         if maskDragging {

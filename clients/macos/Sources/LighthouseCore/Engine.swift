@@ -38,6 +38,11 @@ public struct TabletChange: Sendable {
     public let values: [String: Double]
     public let open: Bool
     public let reload: Bool
+    public var before: [String: Double]? = nil      // what the sliders were before this change: one undo step
+    public var undo = false                         // the tablet is taking its last change back
+    public var mask: [String: Double] = [:]         // sliders of the mask being worked on
+    public var kept: Kept? = nil                    // the edits a reset or preset there replaced
+    public struct Kept: Sendable { public let snapshot: Int, historyEnd: Int }
 }
 
 /// Connection to the Lighthouse engine process (JSON-RPC 2.0 over stdio).
@@ -171,6 +176,16 @@ public actor Engine {
         try? input.write(contentsOf: data)
     }
 
+    /// Say which mask is being worked on (nil: none), so that a tablet can show that mask's sliders.
+    public func liveMask(imgid: Int, title: String?, values: [String: Double]) {
+        if stopped { return }
+        let mask: Any = title.map { ["title": $0, "values": values] as [String: Any] } ?? NSNull()
+        let message: [String: Any] = ["jsonrpc": "2.0", "method": "lighthouse/live", "params": ["imgid": imgid, "state": ["mask": mask]]]
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        data.append(0x0A)
+        try? input.write(contentsOf: data)
+    }
+
     /// A tablet is moving the sliders or has opened a photo. Called on a background thread.
     public nonisolated(unsafe) var onTablet: (@Sendable (TabletChange) -> Void)?
 
@@ -185,9 +200,16 @@ public actor Engine {
         if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
            note["method"] as? String == "notifications/lighthouse/live" {
             let p = note["params"] as? [String: Any] ?? [:]
-            onTablet?(TabletChange(imgid: (p["imgid"] as? NSNumber)?.intValue ?? 0,
-                                   values: (p["values"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue },
-                                   open: p["open"] as? Bool ?? false, reload: p["reload"] as? Bool ?? false))
+            let numbers = { (v: Any?) in (v as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue } }
+            var change = TabletChange(imgid: (p["imgid"] as? NSNumber)?.intValue ?? 0, values: numbers(p["values"]) ?? [:],
+                                      open: p["open"] as? Bool ?? false, reload: p["reload"] as? Bool ?? false)
+            change.before = numbers(p["before"])
+            change.undo = p["undo"] as? Bool ?? false
+            change.mask = numbers(p["mask"]) ?? [:]
+            if let k = p["kept"] as? [String: Any], let id = k["snapshot"] as? Int, let end = k["history_end"] as? Int {
+                change.kept = TabletChange.Kept(snapshot: id, historyEnd: end)
+            }
+            onTablet?(change)
             return
         }
         if let note = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],

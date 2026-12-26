@@ -164,7 +164,9 @@ final class LibraryModel {
             }
         }
         guard opened?.id == change.imgid, let editor = activeEditor, editor.photo.id == change.imgid else { return }
-        if change.reload { Task { await editor.reloadFromHistory() } } else if !change.values.isEmpty { editor.applyLive(change.values) }
+        if change.reload { editor.tabletReread() }
+        else if let kept = change.kept { editor.tabletKept(kept) }
+        else if !change.values.isEmpty || !change.mask.isEmpty { editor.applyLive(change) }
     }
     private func openForTablet(_ imgid: Int) -> Bool {
         guard let photo = allPhotos.first(where: { $0.id == imgid }) else { return false }

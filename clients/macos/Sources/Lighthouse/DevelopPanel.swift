@@ -725,7 +725,7 @@ struct LocalCard: View {
         if let a {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(a.kind == .luminance ? "Luminance range \(k)" : a.kind == .color ? "Color range \(k)" : a.kind == .raster ? "Selection \(k)" : a.kind == .path ? "Subject \(k)" : a.kind == .brush ? "Brush \(k)" : a.kind == .gradient ? "Linear gradient \(k)" : "Radial \(k)").font(.subheadline.weight(.semibold))
+                    Text(a.title).font(.subheadline.weight(.semibold))
                     Spacer()
                     Button { model.duplicateLocal(k) } label: { Image(systemName: "plus.square.on.square") }
                         .buttonStyle(.borderless).help("Duplicate this mask and its sliders").accessibilityLabel("Duplicate mask \(k)")

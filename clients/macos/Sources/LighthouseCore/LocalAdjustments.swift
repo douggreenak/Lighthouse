@@ -184,6 +184,20 @@ public struct LocalAdjustment: Identifiable, Equatable {
         values[key] = v
     }
 
+    /// What the mask's card is headed, also said to a tablet.
+    public var title: String {
+        let name = switch kind {
+        case .gradient: "Linear gradient"
+        case .ellipse: "Radial"
+        case .brush: "Brush"
+        case .path: "Subject"
+        case .raster: "Selection"
+        case .luminance: "Luminance range"
+        case .color: "Color range"
+        }
+        return "\(name) \(k)"
+    }
+
     public func value(_ key: String) -> Double { values[key] ?? Develop.param(key)?.neutral ?? 0 }
 
     /// A brush with nothing painted has no mask to send.

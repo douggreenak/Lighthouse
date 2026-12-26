@@ -114,7 +114,7 @@ struct EditorView: View {
         }
         .onChange(of: model.cropping) { _, on in if on { tool = nil } }
         .onAppear { library.opened = photo }
-        .onDisappear { Task { await model.commit() }; if library.activeEditor === model { library.activeEditor = nil } }   // an edit still waiting is not lost
+        .onDisappear { model.forgetMask(); Task { await model.commit() }; if library.activeEditor === model { library.activeEditor = nil } }   // an edit still waiting is not lost
         .onReceive(NotificationCenter.default.publisher(for: .undoEdit)) { _ in model.undo() }
         .onReceive(NotificationCenter.default.publisher(for: .redoEdit)) { _ in model.redo() }
         .onReceive(NotificationCenter.default.publisher(for: .develop)) { n in if let w = n.object as? String { develop(w) } }
