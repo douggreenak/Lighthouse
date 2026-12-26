@@ -55,4 +55,31 @@ public static class CropGuides
         var k = Math.Min(width / (width * c + height * s), height / (width * s + height * c));
         return (width * k, height * k);
     }
+
+    /// <summary>The name and width over height of the shape a crop is locked to when the tool opens: a crop with a shape
+    /// of its own is held to that, a new one keeps the photo's (`picture`, width over height).</summary>
+    public static (string Name, double Ratio) Shape(CropFrame c, double picture)
+    {
+        if ((c.Width > 0.999 && c.Height > 0.999) || c.Width <= 0 || c.Height <= 0) return ("Original", picture);
+        var shown = c.Width * picture / c.Height;
+        (string, double)[] named = [("Original", picture), ("1:1", 1), ("5:4", 5.0 / 4), ("4:3", 4.0 / 3), ("3:2", 3.0 / 2),
+                                    ("16:9", 16.0 / 9), ("2:1", 2), ("4:5", 4.0 / 5), ("3:4", 3.0 / 4), ("2:3", 2.0 / 3),
+                                    ("9:16", 9.0 / 16), ("Original", 1 / picture)];
+        foreach (var (name, ratio) in named)
+            if (Math.Abs(shown / ratio - 1) < 0.01) return (name, ratio);
+        return ("Custom", shown);
+    }
+
+    /// <summary>Where the trimmed frame lies in the picture on screen, in fractions of it. While straightening, the crop
+    /// tool shows the whole turned photo (`shown` is its width over height), so that what is being cut off can be seen;
+    /// the frame still lives inside the trimmed part, so nothing empty is ever kept.</summary>
+    public static (double X, double Y, double Width, double Height) Window(double width, double height, double degrees, double shown)
+    {
+        var c = Math.Abs(Math.Cos(degrees * Math.PI / 180));
+        var s = Math.Abs(Math.Sin(degrees * Math.PI / 180));
+        double bw = width * c + height * s, bh = width * s + height * c;
+        if (degrees == 0 || Math.Abs(shown - width / height) < Math.Abs(shown - bw / bh)) return (0, 0, 1, 1);    // not drawn turned yet
+        var (tw, th) = Trimmed(width, height, degrees);
+        return ((1 - tw / bw) / 2, (1 - th / bh) / 2, tw / bw, th / bh);
+    }
 }

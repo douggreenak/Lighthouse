@@ -143,6 +143,7 @@ public sealed partial class EditorView : UserControl
             var dim = meta?["dimensions"];
             double w = dim?["width"]?.GetValue<double>() ?? 0, h = dim?["height"]?.GetValue<double>() ?? 0;
             (_photoLong, _photoShort) = (Math.Max(w, h), Math.Min(w, h));
+            _uprightWide = null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or FormatException) { /* no size to show */ }
         ShowCropSize();
@@ -151,9 +152,8 @@ public sealed partial class EditorView : UserControl
     /// <summary>The whole picture as the crop tool shows it: turned upright, and trimmed by the angle.</summary>
     private (double Width, double Height)? FramePixels()
     {
-        if (_photoShort <= 0 || _pixelHeight <= 0) return null;
-        var wide = _pixelWidth >= _pixelHeight;
-        return CropGuides.Trimmed(wide ? _photoLong : _photoShort, wide ? _photoShort : _photoLong, _session.Values.GetValueOrDefault("ashift.rotation"));
+        if (UprightSize is not { } s) return null;
+        return CropGuides.Trimmed(s.Width, s.Height, _session.Values.GetValueOrDefault("ashift.rotation"));
     }
 
     private void ShowCropSize()
@@ -2368,6 +2368,7 @@ public sealed partial class EditorView : UserControl
             _pixelWidth = Math.Max(1, (int)Math.Round(bmp.PixelWidth * k));
             _pixelHeight = Math.Max(1, (int)Math.Round(bmp.PixelHeight * k));
             ApplyFit();
+            DrawCrop();        // while straightening, the picture changes shape under the frame
             if (_recenter) Recenter();
         }
         catch (Exception)
@@ -2540,19 +2541,22 @@ public sealed partial class EditorView : UserControl
     private void BuildAspectMenu()
     {
         var menu = new MenuFlyout();
-        var free = new MenuFlyoutItem { Text = "Free" };
-        free.Click += (_, _) => ChooseShape("Free", null);
-        menu.Items.Add(free);
         var original = new MenuFlyoutItem { Text = "Original" };
-        original.Click += (_, _) => ChooseShape("Original", _session.FrameRatio > 0 ? _session.FrameRatio : PictureRatio);
+        original.Click += (_, _) => ChooseShape("Original", PictureRatio);
         menu.Items.Add(original);
+        var sixteen = new MenuFlyoutItem { Text = "16:9" };
+        sixteen.Click += (_, _) => ChooseShape("16:9", 16.0 / 9);
+        menu.Items.Add(sixteen);
         foreach (var (name, ratio) in CropMath.Aspects)
         {
-            if (ratio is null) continue;
+            if (ratio is null || name == "16:9") continue;
             var item = new MenuFlyoutItem { Text = name };
             item.Click += (_, _) => ChooseShape(name, ratio);
             menu.Items.Add(item);
         }
+        var free = new MenuFlyoutItem { Text = "Free" };
+        free.Click += (_, _) => ChooseShape("Free", null);
+        menu.Items.Add(free);
         AspectButton.Flyout = menu;
     }
 
@@ -2561,8 +2565,36 @@ public sealed partial class EditorView : UserControl
     private (CropHandle Handle, CropFrame Start, (double X, double Y) From)? _cropHeld;
     private bool _cropSync;
 
-    private double PictureRatio => _pixelHeight > 0 ? _pixelWidth / (double)_pixelHeight : 1.5;
-    private double? CropShape => _cropAspect is { } a ? a / PictureRatio : null;
+    private bool? _uprightWide;            // whether the whole photo, turned the right way up, is wider than tall
+
+    private double ShownRatio => _pixelHeight > 0 ? _pixelWidth / (double)_pixelHeight : 1.5;
+    /// <summary>The whole photo's own width over height, turned upright: a camera held upright stores it lying down.</summary>
+    private double PictureRatio => _photoShort > 0
+        ? (_uprightWide ?? ShownRatio >= 1 ? _photoLong / _photoShort : _photoShort / _photoLong)
+        : ShownRatio;
+    private (double Width, double Height)? UprightSize =>
+        _photoShort <= 0 ? null : PictureRatio >= 1 ? (_photoLong, _photoShort) : (_photoShort, _photoLong);
+    // while the turned photo is shown whole, the frame's own shape is the photo's, not the picture's on screen
+    private double? CropShape => _cropAspect is { } a ? a / (_session.TurnedOnly != 0 ? PictureRatio : ShownRatio) : null;
+
+    /// <summary>Where the frame can go: the whole picture, or while straightening the part of it that has no empty corners.</summary>
+    private MaskGeometry.Rect CropArea()
+    {
+        var r = MaskRect();
+        if (UprightSize is not { } s || r.W <= 0 || r.H <= 0) return r;
+        var w = CropGuides.Window(s.Width, s.Height, _session.TurnedOnly, r.W / r.H);
+        return new MaskGeometry.Rect(r.X + w.X * r.W, r.Y + w.Y * r.H, w.Width * r.W, w.Height * r.H);
+    }
+
+    /// <summary>The tool opens holding a shape: the crop's own, or the photo's for a photo not yet cropped.</summary>
+    private void LockShape()
+    {
+        var f = _session.CropFrameNow;
+        if (_pixelHeight > 0 && f.Width > 0) _uprightWide = ShownRatio * f.Height / f.Width >= 1;       // still the cropped photo
+        var (name, ratio) = CropGuides.Shape(f, PictureRatio);
+        AspectButton.Content = name;
+        _cropAspect = ratio;
+    }
 
     private void OnCropClick(object sender, RoutedEventArgs e) => SetCropping(CropButton.IsChecked == true);
 
@@ -2572,6 +2604,7 @@ public sealed partial class EditorView : UserControl
         if (on && _session.Zoomed) SetZoom(false);
         if (on && _tool is not null) ShowTool(null);
         CropButton.IsChecked = on;
+        if (on && !_session.CropActive) LockShape();
         _session.SetCropActive(on);
         _mattes.Clear();                        // drawn for the crop as it was
         CropCanvas.Visibility = CropBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
@@ -2657,8 +2690,8 @@ public sealed partial class EditorView : UserControl
     private void OnCropReset(object sender, RoutedEventArgs e)
     {
         _session.BeginCropEdit();
-        _cropAspect = null;
-        AspectButton.Content = "Free";
+        _cropAspect = PictureRatio;
+        AspectButton.Content = "Original";
         _session.SetCropFrame(CropFrame.Whole);
         CropAngle.Value = 0;
         _session.CropEditEnded();
@@ -2673,7 +2706,7 @@ public sealed partial class EditorView : UserControl
     private void OnCropPressed(object sender, PointerRoutedEventArgs e)
     {
         if (!_session.CropActive || _pixelWidth <= 0 || e.GetCurrentPoint(CropCanvas).Properties.IsMiddleButtonPressed) return;
-        var r = MaskRect();
+        var r = CropArea();
         if (r.W <= 0) return;
         if (LevelButton.IsChecked == true)
         {
@@ -2708,7 +2741,7 @@ public sealed partial class EditorView : UserControl
             return;
         }
         if (_cropHeld is not { } held) return;
-        var now = CropUnit(e.GetCurrentPoint(CropCanvas).Position, MaskRect());
+        var now = CropUnit(e.GetCurrentPoint(CropCanvas).Position, CropArea());
         _session.SetCropFrame(CropFrames.Drag(held.Start, held.Handle, held.From, now, CropShape));
         DrawCrop();
         e.Handled = true;
@@ -2740,15 +2773,16 @@ public sealed partial class EditorView : UserControl
         CropCanvas.Children.Clear();
         if (!_session.CropActive || _pixelWidth <= 0) return;
         ShowCropSize();
-        var r = MaskRect();
+        var shown = MaskRect();
+        var r = CropArea();
         if (r.W <= 0) return;
         var f = _session.CropFrameNow;
         double fx = r.X + f.L * r.W, fy = r.Y + f.T * r.H, fw = f.Width * r.W, fh = f.Height * r.H;
         var white = new SolidColorBrush(Colors.White);
         var dim = new GeometryGroup { FillRule = FillRule.EvenOdd };
-        dim.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(r.X, r.Y, r.W, r.H) });
+        dim.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(shown.X, shown.Y, shown.W, shown.H) });
         dim.Children.Add(new RectangleGeometry { Rect = new Windows.Foundation.Rect(fx, fy, fw, fh) });
-        CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = dim, Fill = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), IsHitTestVisible = false });
+        CropCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = dim, Fill = new SolidColorBrush(Color.FromArgb(102, 0, 0, 0)), IsHitTestVisible = false });
         var border = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = fw, Height = fh, Stroke = white, StrokeThickness = 1.5, IsHitTestVisible = false };
         Canvas.SetLeft(border, fx); Canvas.SetTop(border, fy);
         CropCanvas.Children.Add(border);

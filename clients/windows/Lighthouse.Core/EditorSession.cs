@@ -73,13 +73,23 @@ public sealed class EditorSession
     {
         var stack = new JsonArray();
         foreach (var curve in CurveEntries()) stack.Add(curve);
-        foreach (var e in DevelopTable.StackFor(RenderValues(), ActiveOps)) stack.Add(e!.DeepClone());
+        foreach (var e in DevelopTable.StackFor(RenderValues(), ActiveOps))
+        {
+            var entry = (JsonObject)e!.DeepClone();
+            // no trimming while the crop is being set: show what goes
+            if (CropActive && TurnedOnly != 0 && entry["operation"]?.GetValue<string>() == "ashift" && entry["params"] is JsonObject p) p["cropmode"] = 0;
+            stack.Add(entry);
+        }
         foreach (var e in LocalAdjustment.Stack(Locals)) stack.Add(e);
         foreach (var e in Spots.Entries()) stack.Add(e);
         return stack;
     }
 
     // -- the crop tool --------------------------------------------------
+    /// <summary>The angle, when the photo is straightened and not otherwise bent: the turned picture can then be shown whole.</summary>
+    public double TurnedOnly => Values.GetValueOrDefault("ashift.lensshift_v") != 0 || Values.GetValueOrDefault("ashift.lensshift_h") != 0
+        ? 0 : Values.GetValueOrDefault("ashift.rotation");
+
     /// <summary>The crop tool is open: the whole frame is shown, with the crop drawn over it to be dragged.</summary>
     public bool CropActive { get; private set; }
 

@@ -5,6 +5,17 @@ namespace Lighthouse.Core.Tests;
 
 public class CropFrameTests
 {
+    [Fact]
+    public void LocksAShapeAndKeepsTheFrameOffEmptyCorners()
+    {
+        Assert.Equal("Original", CropGuides.Shape(CropFrame.Whole, 1.5).Name);
+        Assert.Equal("16:9", CropGuides.Shape(new CropFrame(0, 0.078125, 1, 0.921875), 1.5).Name);
+        Assert.Equal("Custom", CropGuides.Shape(new CropFrame(0, 0, 0.3, 1), 1.5).Name);
+        Assert.Equal(1, CropGuides.Window(3000, 2000, 10, 1.5).Width);
+        var w = CropGuides.Window(3000, 2000, 10, 3301.4 / 2490.6);
+        Assert.True(w.Width < 1 && Math.Abs(w.X * 2 + w.Width - 1) < 1e-9);
+    }
+
     private static readonly CropFrame Frame = new(0.2, 0.2, 0.8, 0.8);
 
     [Fact]
