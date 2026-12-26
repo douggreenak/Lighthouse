@@ -30,6 +30,8 @@ class CropOverlay(Gtk.DrawingArea):
         self.on_level = None                   # set while the next drag draws a line to level by
         self.level_line = None
         self.set_draw_func(self._draw)
+        # while straightening, the picture changes shape under the frame
+        picture.connect("notify::paintable", lambda *_a: self.queue_draw())
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
         self.gesture.connect("drag-update", self._update)
