@@ -241,6 +241,8 @@ struct UpdateSheet: View {
 struct MaskOverlay: View {
     @State private var drawingOut = false   // a new gradient or radial is being drawn
     @State private var painting = false     // a stroke is being painted
+    @State private var brushAt: CGPoint?    // where the mouse is over the photo, for the brush's circle
+    @State private var pointerHidden = false
     @GestureState private var held = false  // the press is still down; it resets by itself when a drag is cancelled, which `onEnded` never hears of
     @Bindable var model: EditorModel
     let imageSize: CGSize   // only its shape is used
@@ -298,6 +300,7 @@ struct MaskOverlay: View {
                                         moved.beginStroke(subtract: model.erasingLocal != cur.k && model.shownPart == nil && NSEvent.modifierFlags.contains(.option))
                                     }
                                     MaskGeometry.paint(&moved, at: v.location, in: rect)
+                                    brushAt = v.location
                                     if moved != cur { model.keepShown(moved) }
                                 }
                                 .onEnded { _ in painting = false; model.endMaskDrag() })
@@ -338,8 +341,21 @@ struct MaskOverlay: View {
                             .accessibilityLabel(a.kind == .gradient ? (name == "rotate" ? "Gradient angle handle" : "Gradient position handle")
                                                                     : (name == "center" ? "Radial center handle" : "Radial size handle"))
                     }
+                    if a.kind == .brush, let at = brushAt {
+                        brushRing(a, at: at, in: rect)
+                    }
                 }
                 .coordinateSpace(name: "mask")
+                // over the photo the brush's circle stands in for the mouse pointer; off it, the pointer is back
+                .onContinuousHover(coordinateSpace: .named("mask")) { phase in
+                    switch phase {
+                    case .active(let p): brushAt = a.kind == .brush && rect.contains(p) ? p : nil
+                    case .ended: if !painting { brushAt = nil }
+                    }
+                    hidePointer(brushAt != nil)
+                }
+                .onChange(of: painting) { _, on in if !on, let p = brushAt, !rect.contains(p) { brushAt = nil; hidePointer(false) } }
+                .onDisappear { brushAt = nil; hidePointer(false) }
             }
             if model.pickRange != nil, rect.width > 0 {
                 Rectangle().fill(Color.white.opacity(0.001)).frame(width: rect.width, height: rect.height)
@@ -348,6 +364,27 @@ struct MaskOverlay: View {
                     .accessibilityLabel("Click a spot on the photo")
             }
         }
+    }
+
+    private func hidePointer(_ hide: Bool) {
+        guard hide != pointerHidden else { return }      // AppKit counts hides, so each one needs its own unhide
+        pointerHidden = hide
+        if hide { NSCursor.hide() } else { NSCursor.unhide() }
+    }
+
+    /// The brush's size and feather around the mouse.
+    private func brushRing(_ a: LocalAdjustment, at p: CGPoint, in r: CGRect) -> some View {
+        let outer = max(a.brushSize * Double(min(r.width, r.height)), 2), inner = outer * a.hardness
+        return ZStack {
+            Circle().stroke(.black.opacity(0.55), lineWidth: 3.5).frame(width: outer * 2, height: outer * 2)
+            Circle().stroke(.white, lineWidth: 1.3).frame(width: outer * 2, height: outer * 2)
+            if inner > 1.5 && outer - inner >= 2 {
+                Circle().stroke(.white.opacity(0.7), lineWidth: 1).frame(width: inner * 2, height: inner * 2)
+            }
+            Circle().fill(.white).frame(width: 3, height: 3)
+        }
+        .position(p)
+        .allowsHitTesting(false)
     }
 
     private func draw(_ a: LocalAdjustment, _ r: CGRect, _ ctx: inout GraphicsContext) {
