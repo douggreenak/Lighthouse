@@ -93,6 +93,7 @@ public sealed partial class EditorView : UserControl
         _statusFade.Tick += (_, _) => { _statusFade.Stop(); StatusText.Text = ""; };
         Unloaded += (_, _) => _statusFade.Stop();
         // a finished preview takes back what the session said, not a hint the photo is waiting on
+        _session.MaskMoved += OnMaskMoved;
         _session.Status += t =>
         {
             if (t.Length == 0 && StatusText.Text != _sessionSaid) return;
@@ -1095,7 +1096,7 @@ public sealed partial class EditorView : UserControl
     {
         var card = new StackPanel { Spacing = 10, Padding = new Thickness(10) };
         card.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => { if (!ReferenceEquals(_maskLocal, a)) ShowMask(a); }), true);   // the card you touch is the mask drawn
-        var title = (a.Range is { } named ? (named.Type == "color" ? "Color range " : "Luminance range ") : a.Raster ? "Selection " : a.Path ? "Subject " : a.Brush ? "Brush " : a.Ellipse ? "Radial " : "Linear gradient ") + a.K;
+        var title = a.Title;
         var head = new Grid();
         head.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
         var remove = new Button { Content = new SymbolIcon(Symbol.Delete) };
@@ -1339,7 +1340,26 @@ public sealed partial class EditorView : UserControl
     public void FromTablet(System.Text.Json.Nodes.JsonObject change)
     {
         if (change["reload"] is not null) _ = _session.RereadAsync();
-        else if (change["values"] is System.Text.Json.Nodes.JsonObject values) _session.ApplyLive(values);
+        else if (change["kept"] is System.Text.Json.Nodes.JsonObject kept)
+            _session.TabletKept((int?)kept["snapshot"] ?? 0, (int?)kept["history_end"] ?? 0);
+        else _session.ApplyLive(change);
+    }
+
+    /// <summary>The viewer is leaving the screen: a tablet goes back to the photo's own sliders.</summary>
+    public void ForgetMask() => _session.MaskTarget = null;
+
+    private DispatcherTimer? _maskRows;
+
+    /// <summary>The mask's sliders here follow the tablet's, rebuilt once the finger pauses.</summary>
+    private void OnMaskMoved()
+    {
+        if (_maskRows is null)
+        {
+            _maskRows = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _maskRows.Tick += (_, _) => { _maskRows.Stop(); RebuildLocals(); };
+        }
+        _maskRows.Stop();
+        _maskRows.Start();
     }
 
     private void OnValuesReset()
@@ -2017,6 +2037,7 @@ public sealed partial class EditorView : UserControl
 
     private void DrawMask()
     {
+        _session.MaskTarget = _tool == "Masks" && _maskLocal is { Removed: false } shown && _session.Locals.Contains(shown) ? shown : null;
         DrawCompare();          // it follows the picture the same way
         DrawCrop();
         MaskCanvas.Children.Clear();

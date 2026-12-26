@@ -1261,7 +1261,7 @@ public sealed partial class MainWindow : Window
         if (tell) _engine.Live(new JsonObject { ["imgid"] = photo.ImgId, ["open"] = true });     // a tablet goes to the same photo
         RememberOpened(photo);
         var stepping = _editor is not null;       // another photo in the open editor: the filmstrip stays as it is
-        if (stepping) { _editor!.StopPrefetch(); KeepPicture(_editor); }
+        if (stepping) { _editor!.ForgetMask(); _editor.StopPrefetch(); KeepPicture(_editor); }
         _editor = new EditorView(this, _engine, photo);
         EditorHost.Content = _editor;
         EditorHost.Visibility = Visibility.Visible;
@@ -1343,6 +1343,7 @@ public sealed partial class MainWindow : Window
 
     public void CloseEditor()
     {
+        _editor?.ForgetMask();
         _editor?.StopPrefetch();
         KeepPicture(_editor);
         EditorHost.Visibility = Visibility.Collapsed;

@@ -5,7 +5,8 @@ namespace Lighthouse.Core;
 /// <summary>One undo step: the slider values before it, and for a preset the history length before it.</summary>
 public sealed record UndoStep(Dictionary<string, double> Values, (string Name, int NBefore)? Preset,
                               (int Id, int HistoryEnd)? Reset = null, Extras? Extras = null,
-                              (string Action, int End, string? Name)? Move = null);
+                              (string Action, int End, string? Name)? Move = null,
+                              bool Tablet = false, (int Id, int HistoryEnd)? Swap = null);
 
 /// <summary>The edits that are not sliders (masks, spots, the tone curves), copied, so an undo step can put them back.</summary>
 public sealed record Extras(List<LocalAdjustment> Locals, List<Spot> Spots, List<(List<(double X, double Y)> Nodes, string Kind)> Curves, string Signature);
@@ -128,6 +129,7 @@ public sealed class EditorSession
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
     public void LocalsChanged()
     {
+        SendMask();
         if (!_maskDragging) RecordExtras();
         if (_maskDragging)
         {
@@ -263,6 +265,10 @@ public sealed class EditorSession
         ValuesReset?.Invoke();
         OfferAmount();
         RequestPreview();
+        SendMask();
+        var waiting = _tabletWaiting.ToList();
+        _tabletWaiting.Clear();
+        foreach (var change in waiting) ApplyLive(change);
     }
 
     // -- editing --------------------------------------------------------
@@ -294,13 +300,48 @@ public sealed class EditorSession
         if (changed.Count > 0) _engine.Live(new JsonObject { ["imgid"] = ImgId, ["values"] = changed });
     }
 
-    /// <summary>Sliders moved on a tablet, which also does the saving.</summary>
-    public void ApplyLive(JsonObject values)
+    private readonly List<JsonObject> _tabletWaiting = [];    // what came while the photo was still being read
+
+    /// <summary>A tablet moved sliders, which it also saves; a mask it moved is saved here.</summary>
+    public void ApplyLive(JsonObject change)
     {
-        if (_loading) return;
+        if (_loading)
+        {
+            _tabletWaiting.Add((JsonObject)change.DeepClone());
+            if (_tabletWaiting.Count > 50) _tabletWaiting.RemoveAt(0);
+            return;
+        }
+        if (change["undo"] is not null && _undo.Count > 0 && _undo[^1].Tablet) _ = UndoAsync();
+        else if (change["before"] is JsonObject before)
+        {
+            // the first values of a change there: a step of its own, from what the sliders were before it
+            var was = new Dictionary<string, double>(Values);
+            foreach (var (key, node) in before)
+                if (node is not null && was.ContainsKey(key)) was[key] = node.GetValue<double>();
+            EndAmount();
+            _group?.Cancel();
+            _group = null;
+            _undo.Add(new UndoStep(was, null, Extras: TakeExtras(), Tablet: true));
+            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            _redo.Clear();
+            UndoChanged?.Invoke();
+        }
+        if (change["mask"] is JsonObject mask && MaskTarget is { Removed: false } a)
+        {
+            foreach (var (key, node) in mask)
+                if (node is not null && LocalAdjustment.Keys.Contains(key)) a.Set(key, node.GetValue<double>());
+            _extrasBase = TakeExtras();
+            _extrasUntil = 0;
+            SendMask();
+            DragPreview();
+            ScheduleSettle();
+            ScheduleCommit();
+            MaskMoved?.Invoke();
+        }
+        if (change["values"] is not JsonObject values) return;
         var moved = values.Where(kv => kv.Value is not null && Values.TryGetValue(kv.Key, out var had) && had != kv.Value.GetValue<double>()).ToList();
         if (moved.Count == 0) return;
-        Checkpoint();
+        if (_undo.Count == 0 || !_undo[^1].Tablet) Checkpoint();
         foreach (var (key, node) in moved)
         {
             Values[key] = _liveSent[key] = node!.GetValue<double>();
@@ -314,8 +355,68 @@ public sealed class EditorSession
     /// <summary>The photo was reset, or given a preset, from a tablet: read it again, as an undo step of its own.</summary>
     public async Task RereadAsync()
     {
+        if (_loading) return;
         CheckpointNow(null);
+        _undo[^1] = _undo[^1] with { Tablet = true };
         await ReloadHistoryAsync();
+    }
+
+    /// <summary>What the engine kept of the edits before that reset or preset: Undo puts them all back.</summary>
+    public void TabletKept(int snapshot, int historyEnd)
+    {
+        if (_undo.Count > 0 && _undo[^1].Tablet) _undo[^1] = _undo[^1] with { Swap = (snapshot, historyEnd) };
+    }
+
+    /// <summary>Exchange the photo's edits for the kept ones, keeping these so that the other direction can come back.</summary>
+    private async Task SwapAsync((int Id, int HistoryEnd) kept, UndoStep step, List<UndoStep> other)
+    {
+        await FlushCommitAsync();
+        _group?.Cancel();
+        _group = null;
+        var before = new Dictionary<string, double>(Values);
+        try
+        {
+            var now = await _engine.CallAsync("keep_history", new() { ["imgids"] = new JsonArray(ImgId) });
+            if (now.IsError || now.Json is not JsonArray { Count: > 0 } list || list[0] is not JsonObject d) { Status?.Invoke("Could not undo that"); return; }
+            var r = await _engine.CallAsync("reset_history",
+                new() { ["imgid"] = ImgId, ["snapshot"] = kept.Id, ["history_end"] = kept.HistoryEnd });
+            if (r.IsError) { Status?.Invoke(r.Text); return; }
+            other.Add(new UndoStep(before, null, Tablet: step.Tablet, Swap: ((int?)d["snapshot"] ?? 0, (int?)d["history_end"] ?? 0)));
+            UndoChanged?.Invoke();
+            await ReloadHistoryAsync();
+            Edited?.Invoke();
+        }
+        catch (EngineException e) { Status?.Invoke(e.Message); }
+    }
+
+    // -- the mask a tablet shows the sliders of ---------------------------
+    private LocalAdjustment? _maskTarget;
+    private string? _maskSent;
+
+    /// <summary>The mask being worked on, or null: a watching tablet shows its sliders in place of the photo's.</summary>
+    public LocalAdjustment? MaskTarget
+    {
+        get => _maskTarget;
+        set { _maskTarget = value; SendMask(); }
+    }
+
+    /// <summary>A tablet moved the mask's sliders.</summary>
+    public event Action? MaskMoved;
+
+    private void SendMask()
+    {
+        if (_loading) return;
+        JsonObject? mask = null;
+        if (_maskTarget is { Removed: false } a)
+        {
+            var values = new JsonObject();
+            foreach (var key in LocalAdjustment.Keys.Where(k => !LocalAdjustment.Partners.Contains(k))) values[key] = a.Value(key);
+            mask = new JsonObject { ["title"] = a.Title, ["values"] = values };
+        }
+        var said = mask?.ToJsonString();
+        if (said == _maskSent) return;
+        _maskSent = said;
+        _engine.Live(new JsonObject { ["imgid"] = ImgId, ["state"] = new JsonObject { ["mask"] = mask } });
     }
 
     private void MovePartner(string key, double old, double value)
@@ -650,7 +751,8 @@ public sealed class EditorSession
         EndAmount();
         if (_undo.Count == 0) return Task.CompletedTask;
         var step = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras(), step.Move));
+        if (step.Swap is { } kept) return SwapAsync(kept, step, _redo);
+        _redo.Add(new UndoStep(new(Values), step.Preset, step.Reset, step.Extras is null ? null : TakeExtras(), step.Move, step.Tablet));
         return RestoreAsync(step, again: false);
     }
 
@@ -659,9 +761,10 @@ public sealed class EditorSession
         EndAmount();
         if (_redo.Count == 0) return Task.CompletedTask;
         var step = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        if (step.Swap is { } kept) return SwapAsync(kept, step, _undo);
         if (step.Move is { } move) return MoveAsync(move, redoing: true);
         if (step.Reset is not null) return ResetAsync(redoing: true);
-        _undo.Add(new UndoStep(new(Values), step.Preset, Extras: step.Extras is null ? null : TakeExtras()));
+        _undo.Add(new UndoStep(new(Values), step.Preset, Extras: step.Extras is null ? null : TakeExtras(), Tablet: step.Tablet));
         return RestoreAsync(step, again: true);
     }
 
@@ -674,6 +777,8 @@ public sealed class EditorSession
         _loading = false;
         if (step.Extras is { } extras) PutExtras(extras);
         ValuesReset?.Invoke();
+        SendLive();                 // a tablet follows an undo at once
+        SendMask();
         UndoChanged?.Invoke();
         if (step.Reset is { } snapshot) { await RestoreResetAsync(snapshot); return; }
         if (step.Preset is { } preset)

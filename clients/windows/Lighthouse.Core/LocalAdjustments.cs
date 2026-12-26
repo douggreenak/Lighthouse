@@ -242,6 +242,10 @@ public sealed class LocalAdjustment
     public bool Erasable => Range is null && (!Brush || Parts.Count > 0);
     public LocalAdjustment Eraser() => Erase ??= new LocalAdjustment(K, false, true);
 
+    /// <summary>What the mask's card is headed, also said to a tablet.</summary>
+    public string Title => (Range is { } named ? (named.Type == "color" ? "Color range " : "Luminance range ")
+        : Raster ? "Selection " : Path ? "Subject " : Brush ? "Brush " : Ellipse ? "Radial " : "Linear gradient ") + K;
+
     public double Value(string key) => Values.TryGetValue(key, out var v) ? v : DevelopTable.All.First(p => p.Key == key).Neutral;
 
     public JsonObject Mask()
