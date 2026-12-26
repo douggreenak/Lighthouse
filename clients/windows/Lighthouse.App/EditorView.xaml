@@ -153,7 +153,7 @@
                               VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled"
                               PointerPressed="OnPanBegin" PointerMoved="OnPanMove" PointerWheelChanged="OnScrollerWheel" ViewChanged="OnScrollerViewChanged"
                               PointerReleased="OnPanEnd" PointerCanceled="OnPanEnd" PointerCaptureLost="OnPanEnd"
-                              DoubleTapped="OnDoubleTap">
+                              PointerExited="OnBrushExit" DoubleTapped="OnDoubleTap">
                     <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Image x:Name="Picture" PointerPressed="OnPicturePressed" AutomationProperties.Name="The photo" Stretch="Uniform" HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
@@ -164,6 +164,13 @@
                     </Grid>
                 </ScrollViewer>
                 <Canvas x:Name="MaskCanvas" IsHitTestVisible="False" />
+                <!-- the brush's size and feather, standing in for the mouse pointer over the photo -->
+                <Canvas x:Name="BrushRing" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Ellipse x:Name="RingShade" Stroke="#8C000000" StrokeThickness="3.5" />
+                    <Ellipse x:Name="RingOuter" Stroke="White" StrokeThickness="1.3" />
+                    <Ellipse x:Name="RingInner" Stroke="#B3FFFFFF" StrokeThickness="1" />
+                    <Ellipse x:Name="RingDot" Width="3" Height="3" Fill="White" />
+                </Canvas>
                 <Canvas x:Name="CompareCanvas" Background="Transparent" Visibility="Collapsed" AutomationProperties.Name="Before and after: drag to move the line"
                         PointerPressed="OnComparePointer" PointerMoved="OnComparePointer" />
                 <Border x:Name="InfoOverlay" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12" Padding="12,8"

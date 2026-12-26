@@ -2040,6 +2040,7 @@ public sealed partial class EditorView : UserControl
         _session.MaskTarget = _tool == "Masks" && _maskLocal is { Removed: false } shown && _session.Locals.Contains(shown) ? shown : null;
         DrawCompare();          // it follows the picture the same way
         DrawCrop();
+        UpdateBrushRing();          // the tool, the mask or the brush's size may have changed
         MaskCanvas.Children.Clear();
         MaskCanvas.Width = Scroller.ActualWidth;
         MaskCanvas.Height = Scroller.ActualHeight;
@@ -2249,8 +2250,57 @@ public sealed partial class EditorView : UserControl
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeAll);
     }
 
+    // -- the brush circle -----------------------------------------------
+    private Windows.Foundation.Point? _brushAt;     // where the mouse is over the view, for the circle
+    private bool _cursorHidden;
+
+    private void OnBrushExit(object sender, PointerRoutedEventArgs e)
+    {
+        if (_maskGrab == "paint") return;           // a stroke that runs off the view keeps its circle
+        _brushAt = null;
+        UpdateBrushRing();
+    }
+
+    /// <summary>Over the photo with a brush mask, a circle of the brush's size takes the place of the mouse pointer.</summary>
+    private void UpdateBrushRing()
+    {
+        var show = false;
+        if (_brushAt is { } at && _pixelWidth > 0 && ShownMask is { Brush: true } a && !_pickingSubject && _pickRange is null)
+        {
+            var r = MaskRect();
+            show = _maskGrab == "paint" || (at.X >= r.X && at.X <= r.X + r.W && at.Y >= r.Y && at.Y <= r.Y + r.H);
+            if (show)
+            {
+                var outer = Math.Max(a.BrushSize * Math.Min(r.W, r.H), 2);
+                var inner = outer * a.Hardness;
+                Place(RingShade, outer);
+                Place(RingOuter, outer);
+                Place(RingInner, inner);
+                RingInner.Visibility = inner > 1.5 && outer - inner >= 2 ? Visibility.Visible : Visibility.Collapsed;
+                Canvas.SetLeft(RingDot, at.X - 1.5);
+                Canvas.SetTop(RingDot, at.Y - 1.5);
+            }
+            void Place(Microsoft.UI.Xaml.Shapes.Ellipse ring, double radius)
+            {
+                ring.Width = ring.Height = radius * 2;
+                Canvas.SetLeft(ring, at.X - radius);
+                Canvas.SetTop(ring, at.Y - radius);
+            }
+        }
+        BrushRing.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show == _cursorHidden) return;
+        _cursorHidden = show;
+        if (!show) { ProtectedCursor = null; return; }
+        // WinUI has no "no pointer" shape: a cursor that has been disposed of draws nothing
+        var none = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        ProtectedCursor = none;
+        none.Dispose();
+    }
+
     private void OnPanMove(object sender, PointerRoutedEventArgs e)
     {
+        _brushAt = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch ? null : e.GetCurrentPoint(Scroller).Position;
+        UpdateBrushRing();
         if (_maskGrab is not null)
         {
             // the button came up without a release reaching us: end the stroke so the next press starts clean
