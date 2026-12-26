@@ -29,7 +29,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 |---|---|---|
 | Temp, Tint, eyedropper | Yes |  |
 | White balance presets | Yes | [#196](https://github.com/douggreenak/Lighthouse/issues/196) |
-| Exposure, contrast, highlights, shadows, whites, blacks | Yes (highlights with whites, shadows with blacks, on one slider each) |  |
+| Exposure, contrast, highlights, shadows, whites, blacks | Yes |  |
 | Texture, clarity, dehaze, vibrance, saturation | Yes |  |
 | Auto tone | Yes |  |
 | Point tone curve, red, green, blue | Yes |  |

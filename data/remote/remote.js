@@ -602,7 +602,7 @@
         var grp = sec.groups[g];
         if (grp.title) { pane.appendChild(el('div', 'group-title', grp.title)); }
         for (var j = 0; j < grp.sliders.length; j++) {
-          if (!isPartner(grp.sliders[j].key)) { pane.appendChild(makeRow(grp.sliders[j])); }
+          pane.appendChild(makeRow(grp.sliders[j]));
         }
       }
       box.appendChild(pane);
@@ -737,21 +737,13 @@
     var lo = Math.min(a, b), hi = Math.max(a, b);
     e.fill.style.left = 'calc(15px + (100% - 30px) * ' + lo + ')';
     e.fill.style.width = 'calc((100% - 30px) * ' + (hi - lo) + ')';
-    var edited = !isNeutral(e.s, v) || partnerEdited(e.s);
+    var edited = !isNeutral(e.s, v);
     setClass(e.row, 'edited', edited);
     e.back.disabled = !edited;
-  }
-  function partnerEdited(s) {
-    var pair = LH_COMBINED[s.key];
-    if (!pair) { return false; }
-    var p = table()[pair[0]], v = values[p.key];
-    return v !== undefined && !isNeutral(p, v);
   }
   function resetOne(s) {
     if (!loaded) { return; }
     beginChange();
-    var pair = LH_COMBINED[s.key];
-    if (pair) { values[pair[0]] = table()[pair[0]].neutral; }
     values[s.key] = s.neutral;
     if (!s.mask) { globalDirty = true; }
     paint(s.key); updateTabs(); endStep(); changed();
@@ -794,27 +786,10 @@
   }
   function endStep() { openStep = false; }
 
-  // a slider that only another one moves, and has no row of its own
-  function isPartner(key) {
-    var k;
-    for (k in LH_COMBINED) { if (LH_COMBINED.hasOwnProperty(k) && LH_COMBINED[k][0] === key) { return true; } }
-    return false;
-  }
-
-  // the combined sliders carry a second setting along (the same rule as `follow` in the apps)
-  function movePartner(s, old, v) {
-    var pair = LH_COMBINED[s.key];
-    if (!pair) { return; }
-    var p = table()[pair[0]];
-    var have = values[p.key] === undefined ? p.neutral : values[p.key];
-    values[p.key] = isNeutral(s, v) ? p.neutral : Math.max(p.lo, Math.min(p.hi, have + (v - old) * pair[1]));
-  }
-
   function setValue(s, v, single) {
     if (!loaded) { return; }
     if (!s.mask) { globalDirty = true; }
     if (single) { beginChange(); }
-    movePartner(s, values[s.key] === undefined ? s.neutral : values[s.key], v);
     values[s.key] = v;
     paint(s.key); updateTabs();
     if (single) { endStep(); }

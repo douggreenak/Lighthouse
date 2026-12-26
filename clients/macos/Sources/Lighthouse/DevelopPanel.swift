@@ -312,7 +312,7 @@ struct SectionView: View {
                             Button("AI Denoise…") { Task { await LibraryModel.shared.askDenoise() } }
                                 .help("Make a clean copy of a grainy photo. Best for photos taken in low light")
                         }
-                        ForEach(group.params.filter { !Develop.hidden.contains($0.key) && (mixerColor == nil || $0.label == mixerColor) }) { DevSlider(param: $0, model: model) }
+                        ForEach(group.params.filter { (mixerColor == nil || $0.label == mixerColor) }) { DevSlider(param: $0, model: model) }
                     }
                 }
             }
@@ -387,7 +387,7 @@ struct DevSlider: View {
         }
     }
 
-    private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral, reset: true) }
+    private func reset() { model.checkpoint(); model.set(param.key, to: param.neutral) }
 
     private func turn(_ degrees: Double) {
         let now = model.cell(param.key).value

@@ -68,9 +68,9 @@ SECTIONS = (
         _g("Tone",
            S("Exposure", "exposure", "exposure", -5, 5, 0.05, unit=" EV", decimals=2),
            S("Contrast", "colorbalancergb", "contrast", -100, 100, factor=0.01),
-           S("Highlights / Whites", "shadhi", "highlights", -100, 100),
-           S("Shadows / Blacks", "shadhi", "shadows", -100, 100),
+           S("Highlights", "shadhi", "highlights", -100, 100),
            S("Whites", "toneequal", "whites", -100, 100, factor=0.02),
+           S("Shadows", "shadhi", "shadows", -100, 100),
            S("Blacks", "exposure", "black", -100, 100, factor=-0.001)),
         _g("Presence",
            S("Texture", "contrastntexture", "gain_fine", -100, 100, factor=0.01),
@@ -218,16 +218,13 @@ ABS_TEMPERATURE = "channelmixerrgb.temperature"
 _OPS = tuple(dict.fromkeys(s.op for s in ALL))
 
 
-# Sliders that carry a second setting along: moving one by some amount moves its partner by that share of it, and
-# putting it back to the middle puts the partner back too. The partner has no row of its own. Its value is its own, so
-# an edit, an import or Auto that sets the two differently keeps both until the slider is moved.
-COMBINED = {"shadhi.highlights": ("toneequal.whites", 0.3), "shadhi.shadows": ("exposure.black", 0.2)}
-# the masking panel has one row for saturation and vibrance as well
-LOCAL_COMBINED = dict(COMBINED, **{"colorbalancergb.saturation_global": ("colorbalancergb.vibrance", 0.5)})
-HIDDEN = frozenset(partner for partner, _share in COMBINED.values())
+# the masking panel has one row for saturation and vibrance: moving saturation carries vibrance along by this share of
+# the movement, and putting it back to the middle puts vibrance back too. vibrance's value is its own, so an edit or an
+# import that sets the two differently keeps both until the slider is moved
+LOCAL_COMBINED = {"colorbalancergb.saturation_global": ("colorbalancergb.vibrance", 0.5)}
 
 
-def follow(key, old, new, values, table=COMBINED):
+def follow(key, old, new, values, table=LOCAL_COMBINED):
     """(partner key, its new value) when the slider `key` goes from `old` to `new`, or None when it has no partner."""
     if key not in table:
         return None
@@ -319,8 +316,8 @@ HINTS = {
     "channelmixerrgb.rel_tint": "Takes out a green or magenta cast: positive turns the picture towards magenta, negative towards green",
     "exposure.exposure": "The overall brightness, in stops: +1 makes everything twice as bright",
     "colorbalancergb.contrast": "Pushes darks darker and lights lighter around middle gray; negative flattens the picture",
-    "shadhi.highlights": "The bright parts and the white point together: negative recovers detail, positive brightens",
-    "shadhi.shadows": "The dark parts and the black point together: positive opens them up, negative deepens them",
+    "shadhi.highlights": "The bright parts: negative recovers detail, positive brightens",
+    "shadhi.shadows": "The dark parts: positive opens them up, negative deepens them",
     "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
     "exposure.black": "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
     "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",

@@ -19,7 +19,7 @@ Press *Masks*. The masks take the place of the sliders on the right, under the h
 
 ## Sliders
 
-Each mask has exposure, contrast, highlights / whites, shadows / blacks, saturation / vibrance, clarity and texture, plus **edge feather**, **mask strength** and **Invert the mask**. The adjustments come first; the
+Each mask has exposure, contrast, highlights, whites, shadows, blacks, saturation / vibrance, clarity and texture, plus **edge feather**, **mask strength** and **Invert the mask**. The adjustments come first; the
 numbers of the shape are under *Mask*, below them.
 
 ## Moving a mask

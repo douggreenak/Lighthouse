@@ -25,7 +25,7 @@ from .crop_overlay import CropOverlay  # noqa: E402
 gi.require_version("Graphene", "1.0")
 from gi.repository import Graphene  # noqa: E402
 
-from .develop import (WB_PRESETS, COMBINED, HIDDEN, SECTIONS, follow, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
+from .develop import (WB_PRESETS, SECTIONS, hint, is_edited, neutral_values, ops_in_stack,  # noqa: E402
                       stack_for, track_class, values_from_history)
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
@@ -537,9 +537,8 @@ class EditorPage(Gtk.Box):
                                 tooltip_text="Make a clean copy of a grainy photo. Best for photos taken in low light")
                 inner.append(ai)
             for s in group.sliders:
-                row = self._slider_row(s)          # a partner's is made and not shown: it is set like any other
-                if s.key not in HIDDEN:
-                    inner.append(row)
+                row = self._slider_row(s)
+                inner.append(row)
                 if sec.id == "hsl":
                     self._mixer_rows.setdefault(s.label, []).append(row)
         dot = Gtk.Label(label="\u25cf", css_classes=["accent"], visible=False,
@@ -635,25 +634,7 @@ class EditorPage(Gtk.Box):
             self._reset_slider(scale, s)
 
     def _reset_slider(self, scale, s):
-        if scale.get_value() != s.neutral or s.key not in COMBINED:
-            scale.set_value(s.neutral)
-            return
-        # already in the middle, but its partner is not (an older edit set only that): put that back
-        self._checkpoint()
-        self._move_partner(s, s.neutral, s.neutral)
-        self._on_slider(scale, s, self._scales[s.key][1])
-
-    def _move_partner(self, s, old, new):
-        found = follow(s.key, old, new, self.values)
-        if not found:
-            return
-        key, value = found
-        partner_scale, _label, partner = self._scales[key]
-        self.values[key] = value
-        was, self._loading = self._loading, True
-        partner_scale.set_value(value)
-        self._loading = was
-        self._dirty_ops.add(partner.op)
+        scale.set_value(s.neutral)
 
     # -- zoom -----------------------------------------------------------
     def _build_zoom_input(self):
@@ -1349,9 +1330,7 @@ class EditorPage(Gtk.Box):
         if s.key == "ashift.rotation":
             self.crop_view.straighten()      # lines to level the horizon against, while the photo turns
         self._checkpoint()
-        old, self.values[s.key] = self.values[s.key], v
-        if old != v:
-            self._move_partner(s, old, v)
+        self.values[s.key] = v
         self._dirty_ops.add(s.op)
         self._update_dots()
         self._send_live()

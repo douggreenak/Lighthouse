@@ -13,14 +13,16 @@
 |---|---|
 | Exposure | Overall brightness, in stops. |
 | Contrast | The difference between dark and light. |
-| Highlights / Whites | The bright parts and the white point, on one slider. |
-| Shadows / Blacks | The dark parts and the black point, on one slider. |
+| Highlights | The bright parts. Lower it to recover detail. |
+| Whites | The very brightest tones, toward or away from white. |
+| Shadows | The dark parts. Raise it to open them up. |
+| Blacks | The darkest tones and the black point. |
 
 ![Exposure, one stop down and one stop up.](assets/pair_exposure.webp)
 
-![Shadows / Blacks raised: the bark and the forest behind it open up, the rest stays.](assets/pair_shadows.webp)
+![Shadows raised: the bark and the forest behind it open up, the rest stays.](assets/pair_shadows.webp)
 
-![Highlights / Whites lowered: the sky gets its blue back.](assets/pair_highlights.webp)
+![Highlights lowered: the sky gets its blue back.](assets/pair_highlights.webp)
 
 ## Presence
 

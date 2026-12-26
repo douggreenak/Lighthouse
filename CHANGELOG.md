@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.85
+
+- Highlights, Whites, Shadows and Blacks are four separate sliders again, next to each other, in the main panel, in
+  masks and on the tablet page. Each one moves only its own setting. Photos you have already edited look the same.
+
 ## 1.0.84
 
 - Heal: **Paint to remove** replaces AI Remove. Paint over an object and it is healed away when you let go. It needs no

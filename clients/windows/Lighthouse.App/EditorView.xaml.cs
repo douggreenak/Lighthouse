@@ -442,8 +442,7 @@ public sealed partial class EditorView : UserControl
                 }
                 foreach (var p in group.Params)
                 {
-                    var control = SliderRow(p);         // a partner's is made and not shown: it is set like any other
-                    if (DevelopTable.Hidden.Contains(p.Key)) control.Visibility = Visibility.Collapsed;
+                    var control = SliderRow(p);
                     inner.Children.Add(control);
                     mixer?.Add((p.Label, (FrameworkElement)control));
                 }
@@ -1293,7 +1292,7 @@ public sealed partial class EditorView : UserControl
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, p.Label);
         ShowColors(slider, p.Key, p.Neutral);
-        reset.Click += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
+        reset.Click += (_, _) => slider.Value = p.Neutral;
         ToolTipService.SetToolTip(slider, p.Hint);
         var held = false;
         slider.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => held = true), true);
@@ -1311,7 +1310,7 @@ public sealed partial class EditorView : UserControl
             if (!_applying && p.Key == "ashift.rotation") Straighten();
             UpdateDots();
         };
-        name.DoubleTapped += (_, _) => { slider.Value = p.Neutral; _session.ResetPartner(p.Key); };
+        name.DoubleTapped += (_, _) => slider.Value = p.Neutral;
         if (p.Key == "ashift.rotation") TurnsWithWheel(slider);
         // a slider keeps the focus after a drag, which would take the arrow keys from picture navigation
         slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => Focus(FocusState.Programmatic)), true);

@@ -64,14 +64,15 @@ public sealed class LocalAdjustment
     }
     public static readonly string[] Keys =
     {
-        "channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "shadhi.shadows",
-        "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
+        "channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "toneequal.whites", "shadhi.shadows",
+        "exposure.black", "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
         "hazeremoval.strength", "soften.amount", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
-        "toneequal.whites", "exposure.black", "colorbalancergb.vibrance",
+        "colorbalancergb.vibrance",
     };
-    /// <summary>The masking panel has one row for saturation and vibrance as well as the two of the main panel.</summary>
+    /// <summary>The masking panel has one row for saturation and vibrance: moving saturation carries vibrance along by this share
+    /// of the movement, and putting it in the middle puts vibrance back too.</summary>
     public static readonly Dictionary<string, (string Partner, double Share)> CombinedRows =
-        new(DevelopTable.Combined) { ["colorbalancergb.saturation_global"] = ("colorbalancergb.vibrance", 0.5) };
+        new() { ["colorbalancergb.saturation_global"] = ("colorbalancergb.vibrance", 0.5) };
     public static HashSet<string> Partners => CombinedRows.Values.Select(c => c.Partner).ToHashSet();
 
     /// <summary>A slider of the masking panel moved: its partner goes with it.</summary>
@@ -79,13 +80,17 @@ public sealed class LocalAdjustment
     {
         var old = Value(key);
         if (old == value) return;
-        if (DevelopTable.Follow(key, old, value, Values, CombinedRows) is { } found) Values[found.Key] = found.Value;
+        if (!CombinedRows.TryGetValue(key, out var pair)) return;
+        var mine = DevelopTable.All.First(p => p.Key == key);
+        var other = DevelopTable.All.First(p => p.Key == pair.Partner);
+        var have = Values.TryGetValue(pair.Partner, out var v) ? v : other.Neutral;
+        Values[pair.Partner] = mine.IsNeutral(value) ? other.Neutral : Math.Clamp(have + (value - old) * pair.Share, other.Lo, other.Hi);
         Values[key] = value;
     }
     public static readonly Dictionary<string, string> Labels = new()
     {
-        ["exposure.exposure"] = "Exposure", ["colorbalancergb.contrast"] = "Contrast", ["shadhi.highlights"] = "Highlights / Whites",
-        ["shadhi.shadows"] = "Shadows / Blacks", ["colorbalancergb.saturation_global"] = "Saturation / Vibrance",
+        ["exposure.exposure"] = "Exposure", ["colorbalancergb.contrast"] = "Contrast", ["shadhi.highlights"] = "Highlights", ["toneequal.whites"] = "Whites",
+        ["shadhi.shadows"] = "Shadows", ["exposure.black"] = "Blacks", ["colorbalancergb.saturation_global"] = "Saturation / Vibrance",
         ["contrastntexture.gain_coarse"] = "Clarity", ["contrastntexture.gain_fine"] = "Texture",
         ["channelmixerrgb.rel_temperature"] = "Temp", ["channelmixerrgb.rel_tint"] = "Tint", ["hazeremoval.strength"] = "Dehaze", ["soften.amount"] = "Glow",
         ["sharpen.amount"] = "Sharpness", ["nlmeans.luma"] = "Noise reduction", ["nlmeans.chroma"] = "Color noise reduction",
