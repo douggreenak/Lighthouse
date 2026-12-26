@@ -11,16 +11,20 @@ struct CropOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            let rect = MaskGeometry.fit(view: geo.size, image: imageSize)
-            if rect.width > 0 {
+            let shown = MaskGeometry.fit(view: geo.size, image: imageSize)
+            if shown.width > 0 {
+                // the frame lives in the part of the picture without empty corners
+                let w = model.cropWindow(shown: Double(shown.width / shown.height))
+                let rect = CGRect(x: shown.minX + w.x * shown.width, y: shown.minY + w.y * shown.height,
+                                  width: w.width * shown.width, height: w.height * shown.height)
                 let c = model.cropRect
                 let f = CGRect(x: rect.minX + c.l * rect.width, y: rect.minY + c.t * rect.height,
                                width: c.width * rect.width, height: c.height * rect.height)
                 ZStack {
                     Canvas { ctx, _ in
-                        var shade = Path(rect)
+                        var shade = Path(shown)      // lightly enough to see what is being cut off
                         shade.addRect(f)
-                        ctx.fill(shade, with: .color(.black.opacity(0.55)), style: FillStyle(eoFill: true))
+                        ctx.fill(shade, with: .color(.black.opacity(0.4)), style: FillStyle(eoFill: true))
                         ctx.stroke(Path(f), with: .color(.white), lineWidth: 1.5)
                         if model.straightening { drawStraightenGuides(ctx, f) }
                         if let line {

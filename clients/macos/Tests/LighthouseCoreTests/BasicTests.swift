@@ -114,6 +114,16 @@ final class DevelopTests: XCTestCase {
 }
 
 final class CropMathTests: XCTestCase {
+    func testLockedShapeAndWindow() {
+        XCTAssertEqual(CropGuides.shape(of: .whole, picture: 1.5).name, "Original")
+        XCTAssertEqual(CropGuides.shape(of: CropRect(l: 0, t: 0.078125, r: 1, b: 0.921875), picture: 1.5).name, "16:9")
+        XCTAssertEqual(CropGuides.shape(of: CropRect(l: 0, t: 0, r: 0.3, b: 1), picture: 1.5).name, "Custom")
+        XCTAssertEqual(CropGuides.window(width: 3000, height: 2000, degrees: 10, shown: 1.5).width, 1)
+        let w = CropGuides.window(width: 3000, height: 2000, degrees: 10, shown: 3301.4 / 2490.6)
+        XCTAssertEqual(w.x * 2 + w.width, 1, accuracy: 1e-9)
+        XCTAssertLessThan(w.width, 1)
+    }
+
     private let frame = CropRect(l: 0.2, t: 0.2, r: 0.8, b: 0.8)
 
     func testMoveStopsAtTheEdgeAndKeepsItsSize() {

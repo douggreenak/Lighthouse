@@ -166,4 +166,27 @@ public enum CropGuides {
         let k = min(width / (width * c + height * s), height / (width * s + height * c))
         return (width * k, height * k)
     }
+
+    /// The name and width over height of the shape a crop is locked to when the tool opens: a crop with a shape of its own
+    /// is held to that, a new one keeps the photo's (`picture`, width over height).
+    public static func shape(of c: CropRect, picture: Double) -> (name: String, ratio: Double) {
+        if (c.width > 0.999 && c.height > 0.999) || c.width <= 0 || c.height <= 0 { return ("Original", picture) }
+        let shown = c.width * picture / c.height
+        let named: [(String, Double)] = [("Original", picture), ("1:1", 1), ("5:4", 5.0 / 4), ("4:3", 4.0 / 3), ("3:2", 3.0 / 2),
+                                         ("16:9", 16.0 / 9), ("2:1", 2), ("4:5", 4.0 / 5), ("3:4", 3.0 / 4), ("2:3", 2.0 / 3),
+                                         ("9:16", 9.0 / 16), ("Original", 1 / picture)]
+        for (name, ratio) in named where abs(shown / ratio - 1) < 0.01 { return (name, ratio) }
+        return ("Custom", shown)
+    }
+
+    /// Where the trimmed frame lies in the picture on screen, in fractions of it. While straightening, the crop tool shows
+    /// the whole turned photo (`shown` is its width over height), so that what is being cut off can be seen; the frame
+    /// still lives inside the trimmed part, so nothing empty is ever kept.
+    public static func window(width: Double, height: Double, degrees: Double, shown: Double) -> (x: Double, y: Double, width: Double, height: Double) {
+        let c = abs(cos(degrees * .pi / 180)), s = abs(sin(degrees * .pi / 180))
+        let bw = width * c + height * s, bh = width * s + height * c
+        if degrees == 0 || abs(shown - width / height) < abs(shown - bw / bh) { return (0, 0, 1, 1) }    // not drawn turned yet
+        let t = trimmed(width: width, height: height, degrees: degrees)
+        return ((1 - t.width / bw) / 2, (1 - t.height / bh) / 2, t.width / bw, t.height / bh)
+    }
 }

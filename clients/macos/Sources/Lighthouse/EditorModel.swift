@@ -1228,7 +1228,7 @@ final class EditorModel {
         didSet {
             guard cropping != oldValue else { return }
             if !cropping { leveling = false }
-            if cropping { zoom100 = false; comparing = false; showBefore = false }
+            if cropping { zoom100 = false; comparing = false; showBefore = false; lockShape() }
             forgetMattes()                 // drawn for the crop as it was
             requestPreview()
         }
@@ -1236,6 +1236,36 @@ final class EditorModel {
     /// The shape the crop keeps, width over height of the picture's pixels; nil is free.
     var cropAspect: Double?
     var cropAspectName = "Free"
+    /// Whether the whole photo, turned the right way up, is wider than tall; nil until the crop tool has looked.
+    var uprightWide: Bool?
+
+    /// The tool opens holding a shape: the crop's own, or the photo's for a photo not yet cropped.
+    private func lockShape() {
+        let c = cropRect
+        if displayedAspect.height > 0, c.width > 0 {       // still the cropped photo
+            uprightWide = Double(displayedAspect.width / displayedAspect.height) * c.height / c.width >= 1
+        }
+        (cropAspectName, cropAspect) = CropGuides.shape(of: c, picture: pictureRatio)
+    }
+
+    /// The angle, when the photo is straightened and not otherwise bent: the turned picture can then be shown whole.
+    var turnedOnly: Double {
+        let bent = ["ashift.lensshift_v", "ashift.lensshift_h"].contains { (values[$0] ?? 0) != 0 }
+        return bent ? 0 : values["ashift.rotation"] ?? 0
+    }
+
+    /// The whole photo's size turned upright, before any straightening.
+    private var uprightSize: (width: Double, height: Double)? {
+        guard let i = info, i.width > 0, i.height > 0 else { return nil }
+        let big = Double(max(i.width, i.height)), small = Double(min(i.width, i.height))
+        return pictureRatio >= 1 ? (big, small) : (small, big)
+    }
+
+    /// Where the crop frame's 0...1 lies in the picture shown while cropping.
+    func cropWindow(shown: Double) -> (x: Double, y: Double, width: Double, height: Double) {
+        guard let s = uprightSize else { return (0, 0, 1, 1) }
+        return CropGuides.window(width: s.width, height: s.height, degrees: turnedOnly, shown: shown)
+    }
 
     var cropRect: CropRect {
         CropRect(l: cell("crop.cx").value / 100, t: cell("crop.cy").value / 100, r: cell("crop.cw").value / 100, b: cell("crop.ch").value / 100)
@@ -1244,12 +1274,16 @@ final class EditorModel {
     /// The crop's shape as the fractions of the picture it is drawn in (the picture is not square).
     var cropShape: Double? {
         guard let a = cropAspect, displayedAspect.height > 0 else { return nil }
-        return a / (displayedAspect.width / displayedAspect.height)
+        // while the turned photo is shown whole, the frame's own shape is the photo's, not the picture's on screen
+        return a / (turnedOnly != 0 ? pictureRatio : Double(displayedAspect.width / displayedAspect.height))
     }
 
     /// The picture's own width over height, for "Original".
     var pictureRatio: Double {
-        if let w = info?.width, let h = info?.height, w > 0, h > 0 { return Double(w) / Double(h) }
+        if let w = info?.width, let h = info?.height, w > 0, h > 0 {      // a camera held upright stores it lying down
+            let big = Double(max(w, h)), small = Double(min(w, h))
+            return uprightWide ?? (w >= h) ? big / small : small / big
+        }
         return displayedAspect.height > 0 ? Double(displayedAspect.width / displayedAspect.height) : 1.5
     }
 
@@ -1278,10 +1312,8 @@ final class EditorModel {
 
     /// The whole picture as the crop tool shows it: turned upright, and trimmed by the angle.
     var framePixels: (width: Double, height: Double)? {
-        guard let i = info, i.width > 0, i.height > 0, displayedAspect.height > 0 else { return nil }
-        let big = Double(max(i.width, i.height)), small = Double(min(i.width, i.height))
-        let wide = displayedAspect.width >= displayedAspect.height
-        return CropGuides.trimmed(width: wide ? big : small, height: wide ? small : big, degrees: cell("ashift.rotation").value)
+        guard let s = uprightSize else { return nil }
+        return CropGuides.trimmed(width: s.width, height: s.height, degrees: cell("ashift.rotation").value)
     }
 
     var cropSizeText: String {
@@ -1301,16 +1333,16 @@ final class EditorModel {
 
     func resetCrop() {
         checkpoint()
-        cropAspectName = "Free"; cropAspect = nil
+        cropAspectName = "Original"; cropAspect = pictureRatio
         setCrop(.whole)
         values["ashift.rotation"] = 0
         dirtyOps.insert("ashift")
         changed()
     }
 
-    static let cropShapes: [(String, Double?)] = [("Free", nil), ("Original", -1), ("1:1", 1), ("5:4", 5.0 / 4), ("4:3", 4.0 / 3),
-                                                  ("3:2", 3.0 / 2), ("16:9", 16.0 / 9), ("2:1", 2), ("4:5", 4.0 / 5),
-                                                  ("3:4", 3.0 / 4), ("2:3", 2.0 / 3), ("9:16", 9.0 / 16)]
+    static let cropShapes: [(String, Double?)] = [("Original", -1), ("16:9", 16.0 / 9), ("1:1", 1), ("5:4", 5.0 / 4),
+                                                  ("4:3", 4.0 / 3), ("3:2", 3.0 / 2), ("2:1", 2), ("4:5", 4.0 / 5),
+                                                  ("3:4", 3.0 / 4), ("2:3", 2.0 / 3), ("9:16", 9.0 / 16), ("Free", nil)]
 
     /// The values the preview is drawn from: while the crop tool is open the crop is left out, so the whole frame shows.
     private var renderValues: [String: Double] {
@@ -1339,7 +1371,13 @@ final class EditorModel {
     // MARK: - preview
 
     private var shownStack: [[String: Any]] {
-        curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        var develop = Develop.stack(for: renderValues, activeOps: activeOps)
+        if cropping && turnedOnly != 0 {       // no trimming while the crop is being set: show what goes
+            for i in develop.indices where develop[i]["operation"] as? String == "ashift" {
+                if var params = develop[i]["params"] as? [String: Any] { params["cropmode"] = 0; develop[i]["params"] = params }
+            }
+        }
+        return curveEntries() + develop + LocalAdjustment.stack(locals) + spotSet.entries()
     }
 
     /// `whole`: the whole picture though the view is zoomed in, for the histogram and for what a pan uncovers.
