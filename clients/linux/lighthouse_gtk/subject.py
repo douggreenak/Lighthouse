@@ -107,12 +107,11 @@ class SubjectFlow:
             self._clicked(0.5, 0.0)       # the engine finds the sky itself
             return
         # the slow part looks at the whole photo: it starts now, not with the click
-        ready = {"target": "outline"} if self.mode == "remove" else {}
-        self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True, **ready)
+        self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True)
         self.editor.mask_view.pick = self._clicked
         # stays until the click: gone after a few seconds, nothing would say what the next click does
-        self.hint = Adw.Toast(title={"subject": "Click the subject", "remove": "Click what to remove"}.get(
-            self.mode, "Click the subject to keep out of the selection"), button_label="Cancel", timeout=0)
+        self.hint = Adw.Toast(title="Click the subject" if self.mode == "subject" else
+                              "Click the subject to keep out of the selection", button_label="Cancel", timeout=0)
         self.hint.connect("button-clicked", lambda *_a: self.cancel())
         self.editor.window._show_toast(self.hint)
 
@@ -128,13 +127,10 @@ class SubjectFlow:
 
     def _clicked(self, fx, fy):
         self.hint = None              # the next message takes its place
-        self.finding = Adw.Toast(title={"sky": "Finding the sky…", "remove": "Finding the object…"}.get(
-            self.mode, "Finding the subject…"), timeout=0)
+        self.finding = Adw.Toast(title="Finding the sky…" if self.mode == "sky" else "Finding the subject…", timeout=0)
         self.editor.window._show_toast(self.finding)
         win = self.editor.get_root()
         args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
-        if self.mode == "remove":
-            args["target"] = "outline"        # cloning over something works from its outline
         fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, **args)
         if hasattr(win, "busy_for"):
             win.busy_for(fut)
@@ -150,10 +146,7 @@ class SubjectFlow:
             matte = res.json.get("matte")
             shape = {"type": "raster", "matte": matte} if matte else res.json["shape"]
         except (EngineError, ValueError, KeyError) as e:
-            self.toast("Could not find the object: %s" % e if self.mode == "remove" else "Could not select the %s: %s" % (self.mode, e))
-            return
-        if self.mode == "remove":
-            self.editor.remove_object(shape)
+            self.toast("Could not select the %s: %s" % (self.mode, e))
             return
         if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background"):
             self.toast("All six local adjustments are used; remove one first")

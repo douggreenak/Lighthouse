@@ -1,9 +1,9 @@
-"""AI Remove: take out an object by healing over it from the best-matching nearby patches.
+"""Paint to remove: take out what was painted over by healing it from the best-matching nearby patches.
 
-The AI (the subject selection model) outlines the object you click. This module covers the outline with heal circles and,
-for each circle, looks around it for the patch whose surroundings look most like the circle's own, so the fill blends in.
-It is a patch-based heal, not a generative fill: it removes what can be rebuilt from the rest of the picture (a person
-on a beach, a sign on a wall, a bird in the sky) and cannot invent something that is not there.
+The painted area is covered with heal circles and, for each circle, this looks around it for the patch whose
+surroundings look most like the circle's own, so the fill blends in. It is a patch-based heal, not a generative fill:
+it removes what can be rebuilt from the rest of the picture (a person on a beach, a sign on a wall, a bird in the sky)
+and cannot invent something that is not there.
 
 Free of GTK. Coordinates are fractions of the image; `aspect` is width / height, since a spot's radius is a fraction of
 the shorter side. `pixels` is a (width, height, rows) image with rows[y] a bytes-like of R, G, B per pixel.
@@ -96,13 +96,14 @@ def _ring(cx, cy, r, aspect, n=24):
             for k in range(n)]
 
 
-def pick_source(pixels, poly, target, r, aspect):
+def pick_source(pixels, inside, edge, target, r, aspect):
     """Where a circle at `target` (radius r) should copy from: the nearby patch, clear of the object, whose
-    surroundings differ least from the target's. Returns [x, y]."""
+    surroundings differ least from the target's. `inside(x, y)` says whether a point is on the object and `edge(x, y)`
+    how far it is from the object's edge. Returns [x, y]."""
     sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
     ring = _ring(target[0], target[1], r, aspect)
     known = [(k, p) for k, p in enumerate(ring)
-             if 0 <= p[0] <= 1 and 0 <= p[1] <= 1 and not _inside(poly, *p)]
+             if 0 <= p[0] <= 1 and 0 <= p[1] <= 1 and not inside(*p)]
     best, best_score = None, 1e18
     for dist in (2.3, 3.2, 4.6, 6.5, 9.0):
         for a in range(20):
@@ -113,7 +114,7 @@ def pick_source(pixels, poly, target, r, aspect):
             if not all(0 <= p[0] <= 1 and 0 <= p[1] <= 1 for p in sring):
                 continue
             # the patch must not take any of the object, and a margin around it
-            if any(_inside(poly, *p) or _edge_dist(poly, *p) < 0.2 * r / max(sx, sy) for p in sring + [(cx, cy)]):
+            if any(inside(*p) or edge(*p) < 0.2 * r / max(sx, sy) for p in sring + [(cx, cy)]):
                 continue
             if known:
                 score = 0.0
@@ -137,17 +138,96 @@ def area(poly):
 MAX_AREA = 0.12          # an outline bigger than this is background, not an object, and healing it would only smear
 
 
+def _spots(circles, inside, edge, aspect, pixels):
+    """A heal spot for each circle (cx, cy, r), with where it copies from."""
+    out = []
+    for cx, cy, r in circles:
+        src = pick_source(pixels, inside, edge, [cx, cy], r, aspect) if pixels else None
+        if src is None:
+            sx = 2.6 * r / (aspect if aspect >= 1 else 1.0)
+            src = [min(max(cx + sx if cx + sx <= 1 else cx - sx, 0.0), 1.0), cy]
+        out.append(Spot([cx, cy], src, min(r, 0.5), "heal"))
+    return out
+
+
 def plan(shape, aspect, pixels=None):
     """The heal spots that remove the outlined object, as Spot objects (target, source, radius). Empty when the outline
     is too big to heal (more than MAX_AREA of the picture)."""
     poly = polygon(shape)
     if len(poly) < 3 or area(poly) > MAX_AREA:
         return []
+    return _spots(cover(poly, aspect), lambda x, y: _inside(poly, x, y), lambda x, y: _edge_dist(poly, x, y),
+                  aspect, pixels)
+
+
+def _way_dist(lines, x, y):
+    """How far (x, y) is from the nearest of the painted `lines`."""
+    best = 1e9
+    for line in lines:
+        for (ax, ay), (bx, by) in zip(line, line[1:] or line):
+            dx, dy = bx - ax, by - ay
+            t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+            best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
+    return best
+
+
+def _along(lines, gap):
+    """Points `gap` apart along the lines, their ends included, without crowding where the paint went over itself."""
     out = []
-    for cx, cy, r in cover(poly, aspect):
-        src = pick_source(pixels, poly, [cx, cy], r, aspect) if pixels else None
-        if src is None:
-            sx = 2.6 * r / (aspect if aspect >= 1 else 1.0)
-            src = [min(max(cx + sx if cx + sx <= 1 else cx - sx, 0.0), 1.0), cy]
-        out.append(Spot([cx, cy], src, min(r, 0.5), "heal"))
+
+    def put(x, y):
+        if all(math.hypot(x - a, y - b) >= gap * 0.6 for a, b in out):
+            out.append((x, y))
+    for line in lines:
+        put(*line[0])
+        walked = 0.0
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            length = math.hypot(bx - ax, by - ay)
+            while walked + length >= gap:
+                k = (gap - walked) / length
+                ax, ay = ax + (bx - ax) * k, ay + (by - ay) * k
+                length = math.hypot(bx - ax, by - ay)
+                walked = 0.0
+                put(ax, ay)
+            walked += length
+        put(*line[-1])
     return out
+
+
+def plan_painted(strokes, radius, aspect, pixels=None):
+    """The heal spots that remove what was painted over: `strokes` are lists of (x, y) points and `radius` is the
+    brush's, as a fraction of the shorter side. Empty when more was painted than can be healed."""
+    sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
+    lines = [[(x * sx, y * sy) for x, y in line] for line in strokes if line]     # in units of the shorter side
+    if not lines:
+        return []
+    reach = radius * GROW
+    circles = None
+    if reach <= MAX_RADIUS:
+        # circles along the way painted; a long stroke of a fine brush gets wider ones rather than gaps
+        r = max(reach, 0.006)
+        while r <= MAX_RADIUS:
+            at = _along(lines, r * 1.2)
+            if len(at) <= MAX_SPOTS:
+                circles = [(x / sx, y / sy, r) for x, y in at]
+                break
+            r *= 1.25
+    else:
+        r = MAX_RADIUS * 0.9
+        step = r * 1.35
+        xs, ys = [p[0] for line in lines for p in line], [p[1] for line in lines for p in line]
+        circles, row, y = [], 0, min(ys) - reach + r
+        while y <= max(ys) + reach and len(circles) <= MAX_SPOTS:
+            x = min(xs) - reach + r + (step / 2 if row % 2 else 0)
+            while x <= max(xs) + reach:
+                if _way_dist(lines, x, y) < reach - r * 0.4:
+                    circles.append((x / sx, y / sy, r))
+                x += step
+            y += step * 0.87
+            row += 1
+        if len(circles) > MAX_SPOTS:
+            circles = None
+    if not circles:
+        return []
+    return _spots(circles, lambda x, y: _way_dist(lines, x * sx, y * sy) < reach,
+                  lambda x, y: abs(_way_dist(lines, x * sx, y * sy) - reach) / max(sx, sy), aspect, pixels)

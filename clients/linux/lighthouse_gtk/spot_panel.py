@@ -11,7 +11,7 @@ from .local_panel import _row  # noqa: E402
 class SpotPanel(Gtk.Box):
     """`changed()` follows every edit; the editor then previews and saves `spots`. `placing` says a click on the photo adds a spot."""
 
-    def __init__(self, changed, toggled=None, ai_remove=None, fix_eye=None):
+    def __init__(self, changed, toggled=None, removing=None, fix_eye=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
         self.on_dust = lambda: None      # the picture needs drawing again, nothing was edited
@@ -19,16 +19,24 @@ class SpotPanel(Gtk.Box):
         self.spots = spots_mod.SpotSet()
         self.place = Gtk.ToggleButton(label="Place spots on the photo",
                                       tooltip_text="Click a blemish to remove it. Drag a spot to move it, or its dashed circle to choose what it copies")
-        self.place.connect("toggled", lambda _b: self.on_toggled())
+        def placing(_b):
+            if self.place.get_active() and getattr(self, "paint", None) is not None:
+                self.paint.set_active(False)
+            self.on_toggled()
+        self.place.connect("toggled", placing)
         self.append(self.place)
-        if ai_remove:
-            ai = Gtk.Button(label="AI Remove",
-                            tooltip_text="Click an object and Lighthouse outlines it and heals it away from the "
-                                         "surrounding picture (runs on this computer)")
-            ai.update_property([Gtk.AccessibleProperty.DESCRIPTION],
-                               ["Click an object on the photo to remove it"])
-            ai.connect("clicked", lambda _b: (self.place.set_active(False), ai_remove("remove")))
-            self.append(ai)
+        self.paint = Gtk.ToggleButton(label="Paint to remove",
+                                      tooltip_text="Paint over an object and it is healed away when you let go. "
+                                                   "Scroll to change the brush size")
+
+        def painting(_b):
+            if self.paint.get_active():
+                self.place.set_active(False)
+            if removing:
+                removing(self.paint.get_active())
+        self.paint.connect("toggled", painting)
+        if removing:
+            self.append(self.paint)
         if fix_eye:
             eye = Gtk.Button(label="Fix red or pet eye",
                              tooltip_text="Click the glowing pupil. Spot size sets how big an area is fixed")
@@ -48,7 +56,11 @@ class SpotPanel(Gtk.Box):
             b.connect("toggled", lambda b, algo=algo: b.get_active() and self._set(algo=algo))
             modes.append(b)
         self.append(modes)
-        self.size = _row("Spot size", 1, 20, 1, spots_mod.DEFAULT_RADIUS * 100, lambda v: self._set(radius=v / 100), 0, "%")
+        def sized(v):
+            self._set(radius=v / 100)
+            self.on_size()
+        self.on_size = lambda: None
+        self.size = _row("Spot size", 1, 20, 1, spots_mod.DEFAULT_RADIUS * 100, sized, 0, "%")
         self.append(self.size)
         self.count = Gtk.Label(xalign=0, css_classes=["dim-label"])
         self.append(self.count)

@@ -385,7 +385,8 @@ class EditorPage(Gtk.Box):
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
         self.local_panel.pick_color = self._pick_color
-        self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.subject.start, self._fix_eye)
+        self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.set_removing, self._fix_eye)
+        self.spot_panel.on_size = self._removal_size
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: (self.stop_picking(), self.mask_btn.set_active(True))
         self.connect("unmap", lambda _w: self.stop_picking())
@@ -498,6 +499,8 @@ class EditorPage(Gtk.Box):
             self.side.set_visible_child_name("edit")
         self.spot_view.queue_draw()
         if title == "Heal":
+            if not btn.get_active():
+                self.spot_panel.paint.set_active(False)
             self.spot_panel.place.set_active(btn.get_active())      # opened to place spots: ready for the first click
 
     def _only_tool(self, btn):
@@ -713,7 +716,7 @@ class EditorPage(Gtk.Box):
         # dragging pans it too. A touchpad pinch also arrives as Ctrl and a scroll on some systems
         mods = ctl.get_current_event_state()
         # painting a mask: the wheel is the brush (size; Shift feather) and Ctrl+wheel zooms, as in Lightroom
-        if self.masking and not mods & Gdk.ModifierType.CONTROL_MASK and self.mask_view.resize_brush(
+        if (self.masking or self._removing is not None) and not mods & Gdk.ModifierType.CONTROL_MASK and self.mask_view.resize_brush(
                 -dy, feather=bool(mods & Gdk.ModifierType.SHIFT_MASK)):
             return True
         if mods & Gdk.ModifierType.SHIFT_MASK:
@@ -2521,22 +2524,59 @@ class EditorPage(Gtk.Box):
         except GLib.Error:
             return None
 
-    def remove_object(self, shape):
-        """AI Remove: heal over the outlined object. One undo step; the spots stay editable in Heal."""
+    _removing = None            # while "Paint to remove" is on: the brush that is painted with, standing in for a mask
+
+    def set_removing(self, on):
+        """Paint over an object to remove it: the mask brush, on a stroke that is turned into heal spots."""
+        if on == (self._removing is not None):
+            return
+        self.mask_view.finish()
+        self._removing = None
+        if on:
+            self._end_compare()
+            a = local_adj.Adjustment(0, local_adj.default_shape("brush"))
+            a.adds_only = True                  # Alt does not erase here
+            a.shape["hardness"] = 0.8
+            del a.shape["px"]                   # its size is the spot size
+            a.shape["size"] = self.spot_panel.spots.radius
+            self._removing = a
+        self.mask_view.queue_draw()
+        self.spot_view.queue_draw()
+
+    def _removal_size(self):
+        """The spot size slider moved: the brush that paints a removal takes it."""
+        a = self._removing
+        if a is not None:
+            a.shape.pop("px", None)
+            a.shape["size"] = self.spot_panel.spots.radius
+            self.mask_view.queue_draw()
+
+    def _remove_painted(self):
+        """The stroke was let go: heal over what it covered. One undo step; the spots stay editable."""
+        a = self._removing
+        shape = a.shape
+        strokes = local_adj.strokes(shape)
+        if not strokes:
+            return
         pt = self.picture.get_paintable()
         aspect = pt.get_intrinsic_width() / max(pt.get_intrinsic_height(), 1) if pt else 1.5
-        found = ai_remove.plan(shape, aspect, self._photo_pixels())
-        room = spots_mod.MAX_SPOTS - len(self.spot_panel.spots.spots)
-        if not found or room <= 0:
-            self.window.toast("That is too big to remove; click a smaller object" if not found else "There are too many spots; remove some first")
+        found = ai_remove.plan_painted(strokes, local_adj.stroke_cfg(shape, 0)[0], aspect, self._photo_pixels())
+        shape["points"].clear()
+        shape.pop("breaks", None)
+        shape.pop("cfg", None)
+        self.mask_view.queue_draw()
+        if not found or len(found) > spots_mod.MAX_SPOTS - len(self.spot_panel.spots.spots):
+            self.window.toast("That is too much to remove at once; paint a smaller area" if not found
+                              else "There are too many spots; remove some first")
             return
-        self._checkpoint()
-        self.spot_panel.spots.spots += found[:room]
+        self._checkpoint_now()
+        self.spot_panel.spots.spots += found
         self.spot_panel.spots.selected = None
         self.spot_panel.refresh()
+        self._loading = True                    # the undo step is made above
         self._spots_changed()
-        self.window.toast("Removed it with %d heal spot%s. Open Heal to adjust them." % (
-            len(found[:room]), "" if len(found[:room]) == 1 else "s"))
+        self._loading = False
+        self._extras_base = self._extras()
 
     def _spots_changed(self):
         self._update_tool_dots()
@@ -2577,6 +2617,8 @@ class EditorPage(Gtk.Box):
         """The mask to draw on the picture while Masking is open: the selected local adjustment, zoomed or not."""
         if self.cropping:
             return None
+        if self._removing is not None:
+            return self._removing
         if not self.masking or not hasattr(self, "local_panel") or (hasattr(self, "spot_panel") and self.spot_panel.placing):
             return None
         a = self.local_panel.selected
@@ -2588,14 +2630,25 @@ class EditorPage(Gtk.Box):
             self._send_state()
 
     def _mask_moved(self):
-        self._local_changed()
+        if self._removing is None:
+            self._local_changed()
 
     def _mask_released(self):
+        if self._removing is not None:
+            self._remove_painted()
+            return
         self.local_panel.refresh()
         self._schedule_settle()         # the full-size picture and the save wait for the button to come up
         self._schedule_commit()
 
     def _brush_resized(self, a):
+        if a is self._removing:            # the wheel: the spot size slider says it too
+            radius = a.shape["px"] / self.mask_view._unit()
+            self.spot_panel.spots.radius = min(max(radius, 0.01), 0.2)
+            self.spot_panel.size.quiet = True
+            self.spot_panel.size.scale.set_value(self.spot_panel.spots.radius * 100)
+            self.spot_panel.size.quiet = False
+            return
         self.local_panel.sync_brush(a)
 
     def _local_changed(self, removed=False):

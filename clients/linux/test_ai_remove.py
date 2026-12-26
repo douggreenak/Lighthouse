@@ -43,3 +43,25 @@ print("ai remove ok")
 # an outline that is a third of the picture is background, not an object
 assert ai_remove.plan(square_shape(0.1, 0.1, 0.7, 0.7), 1.0) == []
 print("ai remove size guard ok")
+
+# painting over an object: circles follow the stroke, and nothing is copied from what was painted
+import math  # noqa: E402
+
+line = [(0.3, 0.5), (0.5, 0.5)]
+spots = ai_remove.plan_painted([line], 0.02, 1.0)
+assert 3 < len(spots) <= ai_remove.MAX_SPOTS, len(spots)
+for x in (0.3, 0.35, 0.4, 0.45, 0.5):
+    assert any(math.hypot(s.target[0] - x, s.target[1] - 0.5) <= s.radius for s in spots), x
+(s,) = ai_remove.plan_painted([[(0.6, 0.6)]], 0.03, 1.5)        # a dab is one circle
+assert abs(s.target[0] - 0.6) < 1e-6 and s.radius >= 0.03
+big = ai_remove.plan_painted([line], 0.12, 1.5)                 # a broad brush is tiled
+assert 1 < len(big) <= ai_remove.MAX_SPOTS
+assert ai_remove.plan_painted([[(0.0, y / 10), (1.0, y / 10)] for y in range(11)], 0.1, 1.0) == []   # everything: no
+W, H = 200, 200
+rows = [bytes(v for x in range(W) for v in ((x + y) % 256, 90, 90))
+        for y in range(H)]
+for s in ai_remove.plan_painted([line], 0.02, 1.0, (W, H, rows)):
+    d = ai_remove._way_dist([line], *s.source)
+    assert d > 0.02 * ai_remove.GROW, ("copies from the object", s.source, d)
+print("painted removal ok")
+
