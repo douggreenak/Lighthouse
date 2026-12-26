@@ -1,10 +1,10 @@
 namespace Lighthouse.Core;
 
-/// <summary>AI Remove: take out an object by healing over it from the best-matching nearby patches. The AI (the subject
-/// selection model) outlines the object you click; this covers the outline with heal circles and, for each circle, looks
-/// around it for the patch whose surroundings look most like the circle's own, so the fill blends in. A patch-based heal,
-/// not a generative fill. The same method as clients/linux/lighthouse_gtk/ai_remove.py. Coordinates are fractions of the
-/// image; <c>aspect</c> is width / height, since a spot's radius is a fraction of the shorter side.</summary>
+/// <summary>Paint to remove: take out what was painted over by healing it from the best-matching nearby patches. The
+/// painted area is covered with heal circles and, for each circle, this looks around it for the patch whose surroundings
+/// look most like the circle's own, so the fill blends in. A patch-based heal, not a generative fill. The same method as
+/// clients/linux/lighthouse_gtk/ai_remove.py. Coordinates are fractions of the image; <c>aspect</c> is width / height,
+/// since a spot's radius is a fraction of the shorter side.</summary>
 public static class AiRemove
 {
     public const double MaxRadius = 0.09;      // the biggest circle, as a fraction of the shorter side; a larger object is tiled
@@ -114,11 +114,11 @@ public static class AiRemove
 
     /// <summary>Where a circle at <c>target</c> (radius r) should copy from: the nearby patch, clear of the object, whose
     /// surroundings differ least from the target's.</summary>
-    public static (double X, double Y)? PickSource(Pixels px, IReadOnlyList<(double X, double Y)> poly, (double X, double Y) target, double r, double aspect)
+    public static (double X, double Y)? PickSource(Pixels px, Func<double, double, bool> inside, Func<double, double, double> edge, (double X, double Y) target, double r, double aspect)
     {
         var (sx, sy) = Scale(aspect);
         var ring = Ring(target.X, target.Y, r, aspect);
-        var known = ring.Select((p, k) => (k, p)).Where(t => In01(t.p) && !Inside(poly, t.p.X, t.p.Y)).ToList();
+        var known = ring.Select((p, k) => (k, p)).Where(t => In01(t.p) && !inside(t.p.X, t.p.Y)).ToList();
         (double, double)? best = null;
         var bestScore = 1e18;
         foreach (var dist in new[] { 2.3, 3.2, 4.6, 6.5, 9.0 })
@@ -129,7 +129,7 @@ public static class AiRemove
                 var sring = Ring(cx, cy, r, aspect);
                 if (!sring.All(In01)) continue;
                 // the patch must not take any of the object, and a margin around it
-                if (sring.Append((X: cx, Y: cy)).Any(p => Inside(poly, p.X, p.Y) || EdgeDist(poly, p.X, p.Y) < 0.2 * r / Math.Max(sx, sy))) continue;
+                if (sring.Append((X: cx, Y: cy)).Any(p => inside(p.X, p.Y) || edge(p.X, p.Y) < 0.2 * r / Math.Max(sx, sy))) continue;
                 double score;
                 if (known.Count > 0)
                 {
@@ -160,15 +160,14 @@ public static class AiRemove
         return Math.Abs(sum) / 2;
     }
 
-    /// <summary>The heal spots that remove the outlined object. Empty when the outline is too big to heal.</summary>
-    public static List<Spot> Plan(IReadOnlyList<double[]> nodes, double aspect, Pixels? pixels)
+    /// <summary>A heal spot for each circle, with where it copies from.</summary>
+    private static List<Spot> SpotsFor(IEnumerable<(double Cx, double Cy, double R)> circles, Func<double, double, bool> inside,
+                                       Func<double, double, double> edge, double aspect, Pixels? pixels)
     {
-        var poly = Polygon(nodes);
-        if (poly.Count < 3 || Area(poly) > MaxArea) return [];
         var spots = new List<Spot>();
-        foreach (var (cx, cy, r) in Cover(poly, aspect))
+        foreach (var (cx, cy, r) in circles)
         {
-            var src = pixels is null ? null : PickSource(pixels, poly, (cx, cy), r, aspect);
+            var src = pixels is null ? null : PickSource(pixels, inside, edge, (cx, cy), r, aspect);
             double sx, sy;
             if (src is { } s) (sx, sy) = s;
             else
@@ -180,5 +179,96 @@ public static class AiRemove
             spots.Add(new Spot { TX = cx, TY = cy, SX = sx, SY = sy, Radius = Math.Min(r, 0.5), Algo = "heal" });
         }
         return spots;
+    }
+
+    /// <summary>The heal spots that remove the outlined object. Empty when the outline is too big to heal.</summary>
+    public static List<Spot> Plan(IReadOnlyList<double[]> nodes, double aspect, Pixels? pixels)
+    {
+        var poly = Polygon(nodes);
+        if (poly.Count < 3 || Area(poly) > MaxArea) return [];
+        return SpotsFor(Cover(poly, aspect), (x, y) => Inside(poly, x, y), (x, y) => EdgeDist(poly, x, y), aspect, pixels);
+    }
+
+    /// <summary>How far (x, y) is from the nearest of the painted lines.</summary>
+    internal static double WayDist(IReadOnlyList<List<(double X, double Y)>> lines, double x, double y)
+    {
+        var best = 1e9;
+        foreach (var line in lines)
+            for (var i = 0; i < Math.Max(line.Count - 1, 1); i++)
+            {
+                var (ax, ay) = line[i];
+                var (bx, by) = line[Math.Min(i + 1, line.Count - 1)];
+                double dx = bx - ax, dy = by - ay;
+                var t = dx == 0 && dy == 0 ? 0 : Math.Clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+                best = Math.Min(best, Math.Sqrt(Math.Pow(x - ax - t * dx, 2) + Math.Pow(y - ay - t * dy, 2)));
+            }
+        return best;
+    }
+
+    /// <summary>Points `gap` apart along the lines, their ends included, without crowding where the paint went over itself.</summary>
+    private static List<(double X, double Y)> Along(IReadOnlyList<List<(double X, double Y)>> lines, double gap)
+    {
+        var outList = new List<(double X, double Y)>();
+        void Put(double x, double y)
+        {
+            if (outList.All(p => Math.Sqrt(Math.Pow(x - p.X, 2) + Math.Pow(y - p.Y, 2)) >= gap * 0.6)) outList.Add((x, y));
+        }
+        foreach (var line in lines)
+        {
+            Put(line[0].X, line[0].Y);
+            var walked = 0.0;
+            for (var i = 1; i < line.Count; i++)
+            {
+                var (ax, ay) = line[i - 1];
+                var (bx, by) = line[i];
+                var length = Math.Sqrt(Math.Pow(bx - ax, 2) + Math.Pow(by - ay, 2));
+                while (walked + length >= gap)
+                {
+                    var k = (gap - walked) / length;
+                    (ax, ay) = (ax + (bx - ax) * k, ay + (by - ay) * k);
+                    length = Math.Sqrt(Math.Pow(bx - ax, 2) + Math.Pow(by - ay, 2));
+                    walked = 0;
+                    Put(ax, ay);
+                }
+                walked += length;
+            }
+            Put(line[^1].X, line[^1].Y);
+        }
+        return outList;
+    }
+
+    /// <summary>The heal spots that remove what was painted over: `strokes` are lists of points and `radius` is the brush's,
+    /// as a fraction of the shorter side. Empty when more was painted than can be healed.</summary>
+    public static List<Spot> PlanPainted(IReadOnlyList<List<(double X, double Y)>> strokes, double radius, double aspect, Pixels? pixels)
+    {
+        var (sx, sy) = aspect >= 1 ? (aspect, 1.0) : (1.0, 1 / aspect);
+        var lines = strokes.Where(l => l.Count > 0).Select(l => l.Select(p => (X: p.X * sx, Y: p.Y * sy)).ToList()).ToList();   // in units of the shorter side
+        if (lines.Count == 0) return [];
+        var reach = radius * Grow;
+        List<(double, double, double)> circles = [];
+        if (reach <= MaxRadius)
+        {
+            // circles along the way painted; a long stroke of a fine brush gets wider ones rather than gaps
+            for (var r = Math.Max(reach, 0.006); r <= MaxRadius; r *= 1.25)
+            {
+                var at = Along(lines, r * 1.2);
+                if (at.Count > MaxSpots) continue;
+                circles = at.Select(p => (p.X / sx, p.Y / sy, r)).ToList();
+                break;
+            }
+        }
+        else
+        {
+            double r = MaxRadius * 0.9, step = r * 1.35;
+            var all = lines.SelectMany(l => l).ToList();
+            double x0 = all.Min(p => p.X), x1 = all.Max(p => p.X), y1 = all.Max(p => p.Y);
+            var row = 0;
+            for (var y = all.Min(p => p.Y) - reach + r; y <= y1 + reach && circles.Count <= MaxSpots; y += step * 0.87, row++)
+                for (var x = x0 - reach + r + (row % 2 == 1 ? step / 2 : 0); x <= x1 + reach; x += step)
+                    if (WayDist(lines, x, y) < reach - r * 0.4) circles.Add((x / sx, y / sy, r));
+            if (circles.Count > MaxSpots) circles = [];
+        }
+        return SpotsFor(circles, (x, y) => WayDist(lines, x * sx, y * sy) < reach,
+                        (x, y) => Math.Abs(WayDist(lines, x * sx, y * sy) - reach) / Math.Max(sx, sy), aspect, pixels);
     }
 }

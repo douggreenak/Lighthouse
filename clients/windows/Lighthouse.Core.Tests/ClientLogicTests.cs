@@ -975,6 +975,19 @@ public class CullUndoTests
 
 public class AiRemoveTests
 {
+    [Fact]
+    public void PaintedStrokesAreCovered()
+    {
+        List<List<(double X, double Y)>> line = [[(0.3, 0.5), (0.5, 0.5)]];
+        var spots = AiRemove.PlanPainted(line, 0.02, 1, null);
+        Assert.True(spots.Count > 3);
+        foreach (var x in new[] { 0.3, 0.4, 0.5 })
+            Assert.Contains(spots, s => Math.Sqrt(Math.Pow(s.TX - x, 2) + Math.Pow(s.TY - 0.5, 2)) <= s.Radius);
+        Assert.Single(AiRemove.PlanPainted([[(0.6, 0.6)]], 0.03, 1.5, null));
+        var all = Enumerable.Range(0, 11).Select(y => new List<(double X, double Y)> { (0, y / 10.0), (1, y / 10.0) }).ToList();
+        Assert.Empty(AiRemove.PlanPainted(all, 0.1, 1, null));
+    }
+
     private static List<double[]> Square(double cx, double cy, double h) =>
         new[] { (cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h), (cx - h, cy + h) }.Select(p => new[] { p.Item1, p.Item2, p.Item1, p.Item2, p.Item1, p.Item2 }).ToList();
 

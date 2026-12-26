@@ -527,6 +527,7 @@ public sealed partial class EditorView : UserControl
         Panel.Visibility = title is null ? Visibility.Visible : Visibility.Collapsed;
         ToolCancel.Visibility = title == "Masks" ? Visibility.Visible : Visibility.Collapsed;
         if (_spotTool is not null) _spotTool.IsChecked = title == "Heal";       // opened to place spots: ready for the first click
+        if (_removeTool is not null) _removeTool.IsChecked = false;
         if (title is not null)
         {
             if (_session.CropActive) SetCropping(false);
@@ -842,12 +843,11 @@ public sealed partial class EditorView : UserControl
             if (mode == "sky") { _subjectBusy = false; await PickSubject(0.5, 0); return; }     // the engine finds the sky itself
             // the slow part looks at the whole photo: it starts now, not with the click
             var ready = new JsonObject { ["imgid"] = Photo.ImgId, ["prepare"] = true };
-            if (mode == "remove") ready["target"] = "outline";
             _ = _engine.CallAsync("segment", ready);
             WbButton.IsChecked = false;
             _pickRange = null;
             _pickingSubject = true;
-            StatusText.Text = mode == "subject" ? "Click the subject" : mode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection";
+            StatusText.Text = mode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection";
         }
         finally { _subjectBusy = false; }
     }
@@ -856,14 +856,12 @@ public sealed partial class EditorView : UserControl
     {
         _pickingSubject = false;
         var mode = _subjectMode;
-        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : mode == "remove" ? "Finding the object\u2026" : "Finding the subject\u2026";
+        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : "Finding the subject\u2026";
         var args = new JsonObject { ["imgid"] = Photo.ImgId };
         if (mode == "sky") args["target"] = "sky";
         else args["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy });
-        if (mode == "remove") args["target"] = "outline";       // cloning over something works from its outline
         var r = await Working(() => _engine.CallAsync("segment", args));
         if (r.IsError) { StatusText.Text = $"Could not select the {mode}: " + r.Text; return; }
-        if (mode == "remove") { await RemoveObjectAsync(JsonNode.Parse(r.Text)?["shape"]); return; }
         var found = JsonNode.Parse(r.Text);
         var shape = found?["matte"]?.GetValue<string>() is { } matte ? new JsonObject { ["type"] = "raster", ["matte"] = matte } : found?["shape"];
         if (_combineInto is { } target && _session.Locals.Contains(target.Mask) && !target.Mask.Removed)
@@ -908,21 +906,40 @@ public sealed partial class EditorView : UserControl
         catch (Exception) { return null; }       // without the picture the source is simply beside the object
     }
 
-    /// <summary>AI Remove: heal over the outlined object. The spots stay editable in Heal.</summary>
-    private async Task RemoveObjectAsync(JsonNode? shape)
+    // -- paint to remove ------------------------------------------------
+    private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? _removeTool;
+    private LocalAdjustment? _removalBrush;         // paints the stroke that is turned into heal spots, in place of a mask
+
+    private LocalAdjustment? Removal
     {
-        if (shape?["nodes"] is not JsonArray raw) { StatusText.Text = "Could not find the object"; return; }
-        var nodes = raw.Select(n => ((JsonArray)n!).Select(v => v!.GetValue<double>()).ToArray()).ToList();
-        var found = AiRemove.Plan(nodes, _pixelHeight > 0 ? (double)_pixelWidth / _pixelHeight : 1.5, await PhotoPixelsAsync());
-        var room = SpotSet.MaxSpots - _session.Spots.Spots.Count;
-        if (found.Count == 0 || room <= 0)
+        get
         {
-            StatusText.Text = found.Count == 0 ? "That is too big to remove; click a smaller object" : "There are too many spots; remove some first";
+            if (_removeTool?.IsChecked != true || _tool != "Heal" || _session.CropActive) return null;
+            _removalBrush ??= new LocalAdjustment(0, false, brush: true) { Hardness = 0.8 };
+            _removalBrush.BrushSize = _session.Spots.Radius;          // the spot size is the brush's
+            return _removalBrush;
+        }
+    }
+
+    /// <summary>The stroke was let go: heal over what it covered. One undo step; the spots stay editable.</summary>
+    private async Task RemovePaintedAsync(LocalAdjustment brush)
+    {
+        var strokes = brush.Strokes();
+        if (strokes.Count == 0) return;
+        var radius = brush.StrokeBrush(0).Size;
+        _removalBrush = null;
+        var pixels = await PhotoPixelsAsync();
+        var found = AiRemove.PlanPainted(strokes, radius, _pixelHeight > 0 ? (double)_pixelWidth / _pixelHeight : 1.5, pixels);
+        if (found.Count == 0 || found.Count > SpotSet.MaxSpots - _session.Spots.Spots.Count)
+        {
+            StatusText.Text = found.Count == 0 ? "That is too much to remove at once; paint a smaller area" : "There are too many spots; remove some first";
+            DrawMask();
             return;
         }
-        _session.Spots.Spots.AddRange(found.Take(room));
-        var n = Math.Min(found.Count, room);
-        StatusText.Text = $"Removed it with {n} heal spot{(n == 1 ? "" : "s")}. Open Heal to adjust them.";
+        _session.Spots.Spots.AddRange(found);
+        _session.Spots.Selected = -1;
+        StatusText.Text = "";
+        ShowSpot();
         DrawMask();
         _session.LocalsChanged();
     }
@@ -965,7 +982,7 @@ public sealed partial class EditorView : UserControl
         var inner = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 0, 10) };
         _spotTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Place spots on the photo", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTipService.SetToolTip(_spotTool, "Click a blemish to remove it. Drag a spot to move it, or its dashed circle to choose what it copies");
-        _spotTool.Click += (_, _) => { EndCompare(); DrawMask(); };
+        _spotTool.Click += (_, _) => { if (_spotTool.IsChecked == true && _removeTool is not null) _removeTool.IsChecked = false; EndCompare(); DrawMask(); };
         inner.Children.Add(_spotTool);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var (algo, text) in new[] { ("heal", "Heal"), ("clone", "Clone") })
@@ -1004,10 +1021,10 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(dust, "Shows edges only, white on black, so faint sensor spots stand out");
         dust.Click += (_, _) => { _session.ShowDust = dust.IsChecked == true; _session.Redraw(); };
         inner.Children.Add(dust);
-        var aiRemove = new Button { Content = "AI Remove…", HorizontalAlignment = HorizontalAlignment.Stretch };
-        ToolTipService.SetToolTip(aiRemove, "Click an object and Lighthouse heals over it (runs on this computer)");
-        aiRemove.Click += async (_, _) => { _spotTool.IsChecked = false; await StartSubject("remove"); };
-        inner.Children.Add(aiRemove);
+        _removeTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Paint to remove", HorizontalAlignment = HorizontalAlignment.Stretch };
+        ToolTipService.SetToolTip(_removeTool, "Paint over an object and it is healed away when you let go. Spot size is the brush size");
+        _removeTool.Click += (_, _) => { if (_removeTool.IsChecked == true) { _spotTool.IsChecked = false; EndCompare(); } _removalBrush = null; DrawMask(); };
+        inner.Children.Add(_removeTool);
         var size = (StackPanel)LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Change(radius: v / 100), 0, "%");
         _spotSize = (Slider)size.Children[1];
         inner.Children.Add(size);
@@ -1033,6 +1050,8 @@ public sealed partial class EditorView : UserControl
     /// <summary>Size and kind show the selected spot's own.</summary>
     private void ShowSpot()
     {
+        if (_spotCount is not null)       // also while painting to remove, when the circles are not drawn
+            _spotCount.Text = _session.Spots.Spots.Count == 0 ? "No spots yet." : $"{_session.Spots.Spots.Count} spot{(_session.Spots.Spots.Count == 1 ? "" : "s")}";
         if (_spotRemove is not null) _spotRemove.IsEnabled = _session.Spots.Current is not null;
         if (_spotClear is not null) _spotClear.IsEnabled = _session.Spots.Spots.Count > 0;
         if (_session.Spots.Current is not { } s) return;
@@ -1067,8 +1086,6 @@ public sealed partial class EditorView : UserControl
                 }
             }
         }
-        if (_spotCount is not null)
-            _spotCount.Text = _session.Spots.Spots.Count == 0 ? "No spots yet." : $"{_session.Spots.Spots.Count} spot{(_session.Spots.Spots.Count == 1 ? "" : "s")}";
         ShowSpot();
     }
 
@@ -2003,7 +2020,7 @@ public sealed partial class EditorView : UserControl
         _session.LocalsChanged();
     }
 
-    private LocalAdjustment? ShownMask => _tool == "Masks" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
+    private LocalAdjustment? ShownMask => Removal is { } removal ? removal : _tool == "Masks" && !_session.CropActive && !PlacingSpots && _maskLocal is { Removed: false, Range: null } a && _session.Locals.Contains(a)
         ? Erasing && a.Erasable ? a.Eraser() : _shownPart is { } part && a.Parts.Contains(part) ? part.Shape : a : null;
 
     /// <summary>Where the photo lies in the view: fitted into it, or scrolled and larger than it while zoomed.</summary>
@@ -2052,7 +2069,7 @@ public sealed partial class EditorView : UserControl
             var whole = MaskRect();
             DrawGuides(MaskCanvas, whole.X, whole.Y, whole.W, whole.H);
         }
-        if (_pixelWidth > 0 && _tool == "Heal") DrawSpots(MaskRect());       // in the other tools they would cover the photo
+        if (_pixelWidth > 0 && _tool == "Heal" && Removal is null) DrawSpots(MaskRect());       // in the other tools they would cover the photo
         if (ShownMask is not { } a || _pixelWidth <= 0) return;
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
@@ -2182,13 +2199,14 @@ public sealed partial class EditorView : UserControl
         if (_maskGrab is null && MaskGeometry.Unplaced(a) && p.X >= on.X && p.X <= on.X + on.W && p.Y >= on.Y && p.Y <= on.Y + on.H)
             (_maskGrab, _drawFrom) = ("draw", (p.X, p.Y));
         if (_maskGrab is null) return false;
-        _session.MaskDragging = true;
+        var removing = ReferenceEquals(a, _removalBrush);
+        if (!removing) _session.MaskDragging = true;
         if (a.Brush)
         {
             // a press starts a new stroke; Alt held takes away from the mask
             a.Gap = false;
             a.BeginStroke(!Erasing && ReferenceEquals(a, _maskLocal) && InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
-            MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); _session.LocalsChanged();
+            MaskGeometry.Paint(a, p.X, p.Y, MaskRect()); DrawMask(); if (!removing) _session.LocalsChanged();
         }
         Scroller.CapturePointer(e.Pointer);
         e.Handled = true;
@@ -2215,7 +2233,7 @@ public sealed partial class EditorView : UserControl
         else if (_maskGrab == "draw") MaskGeometry.DrawOut(a, _drawFrom.X, _drawFrom.Y, p.X, p.Y, MaskRect());
         else MaskGeometry.Drag(a, _maskGrab, p.X, p.Y, MaskRect());
         DrawMask();
-        _session.LocalsChanged();
+        if (!ReferenceEquals(a, _removalBrush)) _session.LocalsChanged();
     }
 
     private bool MaskEnd(PointerRoutedEventArgs e)
@@ -2225,6 +2243,7 @@ public sealed partial class EditorView : UserControl
         _maskGrab = null;
         _spotGrab = null;
         Scroller.ReleasePointerCapture(e.Pointer);
+        if (Removal is { Points.Count: > 0 } painted) { _ = RemovePaintedAsync(painted); return true; }
         _session.MaskDragging = false;
         if (wasSpot) return true;
         RebuildLocals();                           // show the new numbers in the sliders
