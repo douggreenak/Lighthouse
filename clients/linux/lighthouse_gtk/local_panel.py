@@ -44,11 +44,10 @@ def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=Non
     wheel.ignore(scale)
 
     def moved(s):
-        if getattr(box, "quiet", False):
-            return
         v = s.get_value()
         shown.set_text(("%+.*f" % (decimals, v) if lo < 0 < hi else "%.*f" % (decimals, v)) + unit)
-        on_change(v)
+        if not getattr(box, "quiet", False):      # set from outside: the number follows, nothing is changed
+            on_change(v)
     scale.connect("value-changed", moved)
     shown.set_text(("%+.*f" % (decimals, value) if lo < 0 < hi else "%.*f" % (decimals, value)) + unit)
     box.append(head)

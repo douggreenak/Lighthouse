@@ -31,4 +31,12 @@ for bad in (H(0.0, 0.0), H(float("nan"), 10.0), H(float("inf"), 3.0), H(5000, 40
 assert history_points(None, 5, 6, HERE) == [(5, 6)]
 assert history_points([], 5, 6, HERE) == [(5, 6)]
 assert history_points([object(), object()], 5, 6, HERE) == [(5, 6)]
+# only one axis unfilled reads as a point above the photo: the line to the top edge
+for bad in (H(505, 0.0), H(0.0, 402)):
+    got = history_points([good[0], bad, good[1]], 622, 510, HERE)
+    assert got == [(600, 500), (610, 504), (622, 510)], (bad.axes, got)
+# a reading well off the way from the last position to the pointer is left out; one along the way is kept
+got = history_points([good[0], H(505, 120), good[1]], 622, 510, HERE, last=(590, 495))
+assert got == [(600, 500), (610, 504), (622, 510)], got
+assert history_points([H(510, 400)], 622, 510, HERE, last=(590, 495))[0] == (610, 500)
 print("brush history ok")

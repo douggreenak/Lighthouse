@@ -17,21 +17,32 @@ BRUSH_STEP_PX = 1.5                        # points of a stroke are at least thi
 
 
 HISTORY_JUMP_PX = 400     # a history sample further than this from the pointer is a bad reading, not motion within one frame
+HISTORY_BULGE_PX = 40     # and so is one this far off the way from the last position to the pointer (more on a long way)
 
 
-def history_points(hist, x, y, here):
+def off_way(px, py, a, b):
+    """How far (px, py) is from the straight way from `a` to `b`."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - a[0] - t * dx, py - a[1] - t * dy)
+
+
+def history_points(hist, x, y, here, last=None):
     """The points of an event's motion history (see `_samples`), ending at (x, y). `here` is the event's own position, in
     the history's coordinates (the window surface's): the history holds only the positions before it. An entry whose
-    position is missing, not a number, exactly zero (what an unfilled axis reads as) or far from the pointer is left out:
-    it would be clamped to the photo's edge and draw a line from the stroke into the corner."""
+    position is missing, not a number, zero on either axis (what an unfilled axis reads as) or far from the pointer or
+    from the way the pointer came (`last` is where it was) is left out: it would be clamped to the photo's edge and draw
+    a line from the stroke to the edge or into the corner."""
     out = []
     try:
         for h in hist or ():
             hx, hy = h.axes[Gdk.AxisUse.X], h.axes[Gdk.AxisUse.Y]
-            if not (math.isfinite(hx) and math.isfinite(hy)) or (hx == 0.0 and hy == 0.0):
+            if not (math.isfinite(hx) and math.isfinite(hy)) or hx == 0.0 or hy == 0.0:
                 continue
             px, py = x + hx - here[0], y + hy - here[1]
             if math.hypot(px - x, py - y) > HISTORY_JUMP_PX:
+                continue
+            if last and off_way(px, py, last, (x, y)) > max(HISTORY_BULGE_PX, 0.6 * math.hypot(x - last[0], y - last[1])):
                 continue
             out.append((px, py))
     except (AttributeError, TypeError, IndexError, KeyError):
@@ -65,6 +76,7 @@ class MaskOverlay(Gtk.DrawingArea):
         self.gesture.connect("cancel", self._cancelled)       # the window manager or another control took the press away
         # the brush's circles follow the pointer; this too sits on the container, as the overlay takes no input
         self.pointer = None
+        self._hidden = False          # the mouse pointer is hidden
         self._erase = False           # Alt is held: the next stroke takes away from the mask
         self._raw = []                # the pointer's positions in the stroke being painted
         self._gap = False             # the pointer left the photo: the next point on it starts a new stroke
@@ -95,7 +107,8 @@ class MaskOverlay(Gtk.DrawingArea):
             pass
         if self._brush() is not None:
             rect = self._rect()
-            inside = rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3]
+            # the circle stands in for the mouse over the photo, and for the whole of a stroke that runs off it
+            inside = self._grab == "paint" or (rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3])
             if not inside:
                 self.pointer = None
             self._cursor("none" if inside else None)
@@ -110,9 +123,11 @@ class MaskOverlay(Gtk.DrawingArea):
         self.queue_draw()
 
     def _cursor(self, name):
-        host = self.get_parent()
-        if host is not None:
-            host.set_cursor_from_name(name)
+        # the widget under the pointer decides: the picture too, or a zoomed photo's hand would stay over the circle
+        for widget in (self.get_parent(), self.picture):
+            if widget is not None and (name or self._hidden):
+                widget.set_cursor_from_name(name)
+        self._hidden = name is not None
 
     def resize_brush(self, steps, feather=False):
         """The wheel over a brush: `steps` notches bigger (positive) or smaller; with `feather`, softer or harder.
@@ -141,6 +156,8 @@ class MaskOverlay(Gtk.DrawingArea):
         """The brush radius in screen pixels: set by the user, the same at every zoom. A mask loaded from the library
         has only its stored size, which is turned into pixels at the zoom now."""
         if "px" not in shape:
+            if self._unit() <= 1.0:        # the photo has no place on screen yet: a size worked out now would be one pixel
+                return 30.0
             shape["px"] = min(max(shape["size"] * self._unit(), BRUSH_PX_MIN), BRUSH_PX_MAX)
         return shape["px"]
 
@@ -153,7 +170,7 @@ class MaskOverlay(Gtk.DrawingArea):
             hist = ev.get_history() if ok else None
         except (AttributeError, TypeError, ValueError):
             hist, ex, ey = None, 0.0, 0.0
-        return history_points(hist, x, y, (ex, ey))
+        return history_points(hist, x, y, (ex, ey), self._raw[-1] if self._raw else None)
 
     def _emit(self, a, points):
         """Store points along the stroke, a new stroke taking over when this one is full."""
@@ -203,6 +220,8 @@ class MaskOverlay(Gtk.DrawingArea):
             self._finish(a)
         self._raw = []
         was, self._grab = self._grab, None
+        if was not in (None, "paint"):
+            self._cursor(None)
         self.queue_draw()
         if was is not None:
             self.moved()
@@ -260,6 +279,7 @@ class MaskOverlay(Gtk.DrawingArea):
         if self._grab is None:
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
+        self._cursor("none")          # what is being dragged is what to watch
         self._start = (x, y)
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
@@ -305,6 +325,8 @@ class MaskOverlay(Gtk.DrawingArea):
                 self.queue_draw()
                 self.moved()
         if self._grab is not None:
+            if self._grab != "paint":
+                self._cursor(None)
             self._grab = None
             self.released()
 
