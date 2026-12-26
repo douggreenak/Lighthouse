@@ -22,6 +22,7 @@ class CropOverlay(Gtk.DrawingArea):
         super().__init__(hexpand=True, vexpand=True, can_target=False)
         self.picture, self.active, self.get_rect, self.set_rect = picture, active, get_rect, set_rect
         self.get_shape, self.begin, self.end = get_shape, begin, end
+        self.window = lambda shown: (0.0, 0.0, 1.0, 1.0)     # where the frame's 0..1 lies in the picture shown
         self.over_controls = over_controls     # a press on the tool's own buttons is theirs, not a drag of the frame
         self._held = None
         self.guide = prefs.get("crop_guide") if prefs.get("crop_guide") in OVERLAYS else OVERLAYS[0]
@@ -69,6 +70,14 @@ class CropOverlay(Gtk.DrawingArea):
             cr.stroke()
 
     def _image_rect(self):
+        """Where the frame can go: the whole picture, or while straightening the part of it that has no empty corners."""
+        x, y, w, h = self._shown_rect()
+        if w <= 0 or h <= 0 or not self.active():
+            return (x, y, w, h)
+        l, t, fw, fh = self.window(w / h)
+        return (x + l * w, y + t * h, fw * w, fh * h)
+
+    def _shown_rect(self):
         p = self.picture.get_paintable()
         w, h = (p.get_intrinsic_width(), p.get_intrinsic_height()) if p else (0, 0)
         ok, box = self.picture.compute_bounds(self)       # it has a margin while cropping, for the handles
@@ -138,9 +147,9 @@ class CropOverlay(Gtk.DrawingArea):
         l, t, r, b = self.get_rect()
         fx, fy = rect[0] + l * rect[2], rect[1] + t * rect[3]
         fw, fh = (r - l) * rect[2], (b - t) * rect[3]
-        # the part outside the frame is dimmed
-        cr.set_source_rgba(0, 0, 0, 0.55)
-        cr.rectangle(rect[0], rect[1], rect[2], rect[3])
+        # the part outside the frame is dimmed, lightly enough to see what is being cut off
+        cr.set_source_rgba(0, 0, 0, 0.4)
+        cr.rectangle(*self._shown_rect())
         cr.rectangle(fx, fy, fw, fh)
         cr.set_fill_rule(1)       # even-odd
         cr.fill()

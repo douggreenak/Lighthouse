@@ -30,7 +30,7 @@ from .develop import (WB_PRESETS, COMBINED, HIDDEN, SECTIONS, follow, hint, is_e
 from . import companion, local as local_adj  # noqa: E402
 from . import scalekeys  # noqa: E402
 from . import wheel  # noqa: E402
-from .cropmath import swap_frame, trimmed_size  # noqa: E402
+from .cropmath import crop_window, shape_of, swap_frame, trimmed_size  # noqa: E402
 from .more import transform_menu  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
@@ -258,9 +258,11 @@ class EditorPage(Gtk.Box):
         self.cropping = False
         self.crop_aspect = None            # width over height of the photo's pixels to keep; None is free
         self.crop_aspect_name = "Free"
+        self._upright = None               # whether the whole photo, turned the right way up, is wider than tall
         self._syncing = False
         self.crop_view = CropOverlay(self.picture, lambda: self.cropping, self._crop_get, self._crop_set, self._crop_shape,
                                      self._checkpoint, self._crop_released, self._over_crop_bar)
+        self.crop_view.window = self._crop_window
         self._overlay_box = overlay
         # on the container, so that it works with the crop, mask or spot tool lying over the photo
         middle = Gtk.GestureClick(button=Gdk.BUTTON_MIDDLE, propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -978,6 +980,7 @@ class EditorPage(Gtk.Box):
         try:
             d = fut.result().json.get("dimensions", {})
             self.img_w, self.img_h = int(d.get("width", 0)), int(d.get("height", 0))
+            self._upright = None
             self.long_edge = max(self.img_w, self.img_h)
             self.info_meta = fut.result().json
         except (EngineError, ValueError, AttributeError, TypeError):
@@ -1740,7 +1743,12 @@ class EditorPage(Gtk.Box):
 
     def _shown_stack(self):
         """The whole edit as the preview draws it."""
-        return (self._curve_stack() + stack_for(self._render_values(), self.active_ops)
+        develop = stack_for(self._render_values(), self.active_ops)
+        if self.cropping and self._turned_only():       # no trimming while the crop is being set: show what goes
+            for entry in develop:
+                if entry["operation"] == "ashift" and "params" in entry:
+                    entry["params"]["cropmode"] = 0
+        return (self._curve_stack() + develop
                 + local_adj.stack(self.local_panel.adjustments) + self.spot_panel.spots.entries())
 
     # -- white balance eyedropper ---------------------------------------
@@ -2061,7 +2069,9 @@ class EditorPage(Gtk.Box):
         shapes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
         pop = Gtk.Popover(child=shapes)
         self.crop_shape_btn = Gtk.MenuButton(label="Free", popover=pop, tooltip_text="The shape the crop keeps while you drag it")
-        for name, ratio in (("Free", None), ("Original", "original")) + tuple(ASPECTS[1:]):
+        sixteen = ("16:9", 16 / 9)
+        rest = tuple(a for a in ASPECTS[1:] if a != sixteen)
+        for name, ratio in (("Original", "original"), sixteen) + rest + (("Free", None),):
             b = Gtk.Button(label=name, css_classes=["flat"])
             b.connect("clicked", lambda _b, n=name, r=ratio: (pop.popdown(), self._choose_shape(n, r)))
             shapes.append(b)
@@ -2137,6 +2147,7 @@ class EditorPage(Gtk.Box):
             self._only_tool(self.crop_btn)
             if self.zoomed:
                 self.zoom_btn.set_active(False)
+            self._lock_shape()
             self._syncing = True
             self.crop_angle.set_value(self.values.get("ashift.rotation", 0.0))
             self._syncing = False
@@ -2145,6 +2156,29 @@ class EditorPage(Gtk.Box):
         self.crop_view.queue_draw()
         self.mask_view.queue_draw()
         self._request_preview()          # the whole frame while the crop is being set, the cropped photo after
+
+    def _lock_shape(self):
+        """The tool opens holding a shape: the crop's own, or the photo's for a photo not yet cropped."""
+        pt = self.picture.get_paintable()       # still the cropped photo
+        l, t, r, b = self._crop_get()
+        if pt and pt.get_intrinsic_height() and r > l:
+            self._upright = pt.get_intrinsic_width() / pt.get_intrinsic_height() * (b - t) / (r - l) >= 1
+        name, ratio = shape_of((l, t, r, b), self._picture_ratio())
+        self.crop_aspect_name, self.crop_aspect = name, ratio
+        self.crop_shape_btn.set_label(name)
+
+    def _turned_only(self):
+        """The angle, when the photo is straightened and not otherwise bent: the turned picture can then be shown whole."""
+        v = self.values
+        bent = v.get("ashift.lensshift_v") or v.get("ashift.lensshift_h")
+        return 0.0 if bent else v.get("ashift.rotation", 0.0)
+
+    def _crop_window(self, shown):
+        if not (self.img_w and self.img_h):
+            return (0.0, 0.0, 1.0, 1.0)
+        big, small = max(self.img_w, self.img_h), min(self.img_w, self.img_h)
+        w, h = (big, small) if self._picture_ratio() >= 1 else (small, big)
+        return crop_window(w, h, self._turned_only(), shown)
 
     def _render_values(self):
         """The values the preview is drawn from: the crop is left out while its tool is open, so the whole frame shows."""
@@ -2167,8 +2201,10 @@ class EditorPage(Gtk.Box):
     def _picture_ratio(self):
         pt = self.picture.get_paintable()
         w, h = (pt.get_intrinsic_width(), pt.get_intrinsic_height()) if pt else (0, 0)
-        if self.img_w and self.img_h:
-            return self.img_w / self.img_h
+        if self.img_w and self.img_h:      # the sensor's size: a camera held upright stores it lying down
+            upright = self.img_w >= self.img_h if self._upright is None else self._upright
+            big, small = max(self.img_w, self.img_h), min(self.img_w, self.img_h)
+            return big / small if upright else small / big
         return w / h if w and h else 1.5
 
     def _crop_shape(self):
@@ -2243,8 +2279,8 @@ class EditorPage(Gtk.Box):
 
     def _crop_reset(self):
         self._checkpoint()
-        self.crop_aspect, self.crop_aspect_name = None, "Free"
-        self.crop_shape_btn.set_label("Free")
+        self.crop_aspect, self.crop_aspect_name = self._picture_ratio(), "Original"
+        self.crop_shape_btn.set_label("Original")
         self._crop_set((0.0, 0.0, 1.0, 1.0))
         self.crop_angle.set_value(0.0)
 

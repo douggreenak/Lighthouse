@@ -22,6 +22,22 @@ def crop_for_aspect(ratio, frame):
     return left, 0.0, left + w, 100.0
 
 
+def shape_of(rect, picture):
+    """The name and width over height of the shape a crop is locked to when the tool opens.
+
+    `rect` is left, top, right, bottom as fractions and `picture` the whole photo's width over height. A crop with a shape
+    of its own is held to that; a new one keeps the photo's.
+    """
+    l, t, r, b = rect
+    if (r - l > 0.999 and b - t > 0.999) or r <= l or b <= t:
+        return "Original", picture
+    shown = (r - l) * picture / (b - t)
+    for name, ratio in (("Original", picture),) + tuple(ASPECTS[1:]) + (("Original", 1 / picture),):
+        if abs(shown / ratio - 1) < 0.01:
+            return name, ratio
+    return "Custom", shown
+
+
 def clip_paint(pixels, n_channels):
     """A copy of RGB(A) pixel bytes with clipped highlights painted red and clipped shadows blue."""
     out = bytearray(pixels[:len(pixels) - len(pixels) % n_channels])
@@ -211,3 +227,17 @@ def trimmed_size(width, height, degrees):
     c, s = abs(math.cos(math.radians(degrees))), abs(math.sin(math.radians(degrees)))
     k = min(width / (width * c + height * s), height / (width * s + height * c))
     return width * k, height * k
+
+
+def crop_window(width, height, degrees, shown):
+    """Where the trimmed frame lies in the picture on screen, as left, top, width, height in fractions of it.
+
+    While straightening, the crop tool shows the whole turned photo (`shown` is its width over height), so that what is
+    being cut off can be seen; the frame still lives inside the trimmed part, so nothing empty is ever kept.
+    """
+    c, s = abs(math.cos(math.radians(degrees))), abs(math.sin(math.radians(degrees)))
+    bw, bh = width * c + height * s, width * s + height * c
+    if not degrees or abs(shown - width / height) < abs(shown - bw / bh):
+        return (0.0, 0.0, 1.0, 1.0)       # the trimmed picture: the turned one has not been drawn yet
+    tw, th = trimmed_size(width, height, degrees)
+    return ((1 - tw / bw) / 2, (1 - th / bh) / 2, tw / bw, th / bh)

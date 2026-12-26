@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.cropmath import (level_turn, clip_paint, crop_drag, crop_fit, crop_for_aspect, crop_hit,  # noqa: E402
-                                     MIN_SIDE)
+                                     MIN_SIDE, crop_window, shape_of)
 
 
 def main():
@@ -42,6 +42,18 @@ def main():
     print("cropmath test ok")
 
 
+def test_locked_shape_and_window():
+    assert shape_of((0, 0, 1, 1), 1.5) == ("Original", 1.5)
+    assert shape_of((0.1, 0.1, 0.9, 0.9), 1.5) == ("Original", 1.5)
+    assert shape_of((0, 0.078125, 1, 0.921875), 1.5)[0] == "16:9"
+    assert shape_of((0, 0, 0.3, 1), 1.5)[0] == "Custom"
+    assert crop_window(3000, 2000, 0, 1.5) == (0, 0, 1, 1)
+    assert crop_window(3000, 2000, 10, 1.5) == (0, 0, 1, 1), "the turned picture is not drawn yet"
+    x, y, w, h = crop_window(3000, 2000, 10, 3301.4 / 2490.6)
+    assert 0 < x < 0.5 and abs(x * 2 + w - 1) < 1e-9 and abs(y * 2 + h - 1) < 1e-9
+    assert abs(w * 3301.4 / (h * 2490.6) - 1.5) < 0.01, "the trimmed part keeps the photo's shape"
+
+
 def test_level_turn():
     assert level_turn(5, 5) is None
     assert abs(level_turn(100, -17.63) + 10) < 0.01, "rising to the right"
@@ -51,4 +63,5 @@ def test_level_turn():
 
 if __name__ == "__main__":
     test_level_turn()
+    test_locked_shape_and_window()
     main()

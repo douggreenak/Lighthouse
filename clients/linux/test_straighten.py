@@ -67,6 +67,12 @@ class App(Adw.Application):
             pump(2500)
             crop_angle.set_value(3.35)
             assert ed.crop_view.straightening and abs(ed.values["ashift.rotation"] - 3.35) < 1e-9
+            assert ed.crop_aspect_name == "Original", ed.crop_aspect_name
+            pump(2500)          # the whole turned photo arrives: wider and taller than the frame can go
+            ed.crop_view.straighten()
+            shown, inner = ed.crop_view._shown_rect(), ed.crop_view._image_rect()
+            assert inner[2] < shown[2] * 0.99 and inner[3] < shown[3] * 0.99, (shown, inner)
+            assert abs(inner[2] / inner[3] - ed._picture_ratio()) < 0.02, inner
             ed.crop_view.queue_draw()
             pump(400)
             shot = os.environ.get("SHOT")
