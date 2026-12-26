@@ -271,10 +271,14 @@ final class EditorModel {
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var spotSet = SpotSet()                // spot removal: heal and clone circles
     var showDust = false { didSet { requestPreview() } }     // previews show fine detail alone, so sensor dust stands out
-    var healing = false             // the Heal tool is open: its circles are over the photo
-    var placingSpots = false { didSet { if placingSpots { comparing = false } } }    // a click or drag on the photo places spots
+    var healing = false { didSet { if !healing { setRemoving(false) } } }    // the Heal tool is open: its circles are over the photo
+    var placingSpots = false { didSet { if placingSpots { comparing = false; setRemoving(false) } } }    // a click or drag on the photo places spots
     var selectedLocal: Int? { didSet { sendMask() } }     // the one whose mask is drawn on the picture (its k)
     var shownMask: LocalAdjustment? {
+        if var brush = removalBrush, !cropping {
+            brush.brushSize = spotSet.radius          // the spot size is the brush's
+            return brush
+        }
         guard masking, !cropping, !placingSpots, let k = selectedLocal else { return nil }
         guard let a = locals.first(where: { $0.k == k && !$0.removed && !$0.kind.isRange }) else { return nil }   // a range has no outline to draw
         if erasingLocal == k && a.erasable { return a.erasing }
@@ -285,6 +289,7 @@ final class EditorModel {
     var erasingLocal: Int?                 // the mask (its k) the brush is taking parts out of
     /// What a drag on the photo made of the shown mask: the mask itself, its eraser, or a shape combined with it.
     func keepShown(_ moved: LocalAdjustment) {
+        if removing { removalBrush = moved; return }
         editLocal(moved.k) {
             if erasingLocal == moved.k && $0.erasable { $0.eraser = [moved] }
             else if let i = $0.parts.firstIndex(where: { $0.id == shownPart }) { $0.parts[i].shape = moved }
@@ -871,29 +876,26 @@ final class EditorModel {
         if subjectMode == "sky" { pickSubject(0.5, 0); return }       // the engine finds the sky itself
         // the slow part looks at the whole photo: it starts now, not with the click
         var ready: [String: Any] = ["imgid": photo.id, "prepare": true]
-        if subjectMode == "remove" { ready["target"] = "outline" }
         Task { [engine] in _ = try? await engine.call("segment", ready) }
         pickingSubject = true
-        status = subjectMode == "subject" ? "Click the subject" : subjectMode == "remove" ? "Click what to remove" : "Click the subject to keep out of the selection"
+        status = subjectMode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection"
     }
 
     /// The user clicked at (`fx`, `fy`), fractions of the image: outline what is there.
     func pickSubject(_ fx: Double, _ fy: Double) {
         pickingSubject = false
         let mode = subjectMode
-        status = mode == "sky" ? "Finding the sky\u{2026}" : mode == "remove" ? "Finding the object\u{2026}" : "Finding the subject\u{2026}"
+        status = mode == "sky" ? "Finding the sky\u{2026}" : "Finding the subject\u{2026}"
         working += 1
         Task {
             defer { working -= 1 }
             var args: [String: Any] = mode == "sky" ? ["imgid": photo.id, "target": "sky"]
                                                     : ["imgid": photo.id, "points": [["x": fx, "y": fy]]]
-            if mode == "remove" { args["target"] = "outline" }     // cloning over something works from its outline
             let r = try? await engine.call("segment", args)
             guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any],
                   let shape = (obj["matte"] as? String).map({ ["type": "raster", "matte": $0] }) ?? (obj["shape"] as? [String: Any]) else {
                 status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
             }
-            if mode == "remove" { removeObject(shape); status = ""; return }
             if let into = combineInto, locals.contains(where: { $0.k == into.k && !$0.removed }) {
                 combineInto = nil
                 status = ""
@@ -930,18 +932,39 @@ final class EditorModel {
         return AiRemove.Pixels(width: w, height: h, rgb: rgb)
     }
 
-    /// AI Remove: heal over the outlined object. The spots stay editable in Heal.
-    private func removeObject(_ shape: [String: Any]) {
-        guard let raw = shape["nodes"] as? [[NSNumber]] else { status = "Could not find the object"; return }
-        let nodes = raw.map { $0.map(\.doubleValue) }
-        let found = AiRemove.plan(nodes: nodes, aspect: max(pictureRatio, 0.01), pixels: photoPixels())
-        let room = SpotSet.maxSpots - spotSet.spots.count
-        if found.isEmpty || room <= 0 {
-            status = found.isEmpty ? "That is too big to remove; click a smaller object" : "There are too many spots; remove some first"
+    /// "Paint to remove" is on: the brush paints a stroke that is turned into heal spots, in place of a mask.
+    var removing: Bool { removalBrush != nil }
+    var removalBrush: LocalAdjustment?
+
+    func setRemoving(_ on: Bool) {
+        if on == removing { return }
+        endMaskDrag()
+        if !on { removalBrush = nil; return }
+        placingSpots = false
+        comparing = false
+        var brush = LocalAdjustment(k: -1, kind: .brush)
+        brush.hardness = 0.8
+        removalBrush = brush
+    }
+
+    /// The stroke was let go: heal over what it covered. One undo step; the spots stay editable.
+    private func removePainted() {
+        guard let brush = removalBrush else { return }
+        let strokes = brush.strokes
+        if strokes.isEmpty { return }
+        let lines = strokes.map { $0.map { (x: $0[0], y: $0[1]) } }
+        let found = AiRemove.plan(painted: lines, radius: brush.strokeBrush(0).size, aspect: max(pictureRatio, 0.01), pixels: photoPixels())
+        var clean = LocalAdjustment(k: -1, kind: .brush)
+        clean.hardness = brush.hardness
+        removalBrush = clean
+        if found.isEmpty || found.count > SpotSet.maxSpots - spotSet.spots.count {
+            status = found.isEmpty ? "That is too much to remove at once; paint a smaller area" : "There are too many spots; remove some first"
             return
         }
-        editSpots { $0.spots += found.prefix(room) }
-        status = "Removed it with \(min(found.count, room)) heal spot\(found.count == 1 ? "" : "s"). Open Heal to adjust them."
+        extrasStep = nil
+        editSpots { $0.spots += found }
+        extrasStep = nil
+        status = ""
     }
 
     /// Precise selections as pictures to lay over the photo, each asked of the engine once.
@@ -1030,6 +1053,7 @@ final class EditorModel {
     func endMaskDrag() {
         guard maskDragging else { return }
         maskDragging = false
+        if removing { removePainted(); return }
         extrasStep = nil              // each stroke is a step of its own
         changed()                       // the full-size picture and the save
     }

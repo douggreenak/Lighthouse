@@ -66,6 +66,8 @@ class SpotOverlay(Gtk.DrawingArea):
         rect = self._rect()
         if panel is None or rect[2] <= 0 or not panel.get_mapped():
             return              # only while Heal is open: in the other tools they would cover the photo
+        if panel.paint.get_active():
+            return              # painting to remove: the result is what to look at
         if len(panel.spots.spots) > 8 and not panel.placing:
             return              # the many circles of an AI Remove would hide the result; "Place spots" shows them again
         unit = min(rect[2], rect[3])

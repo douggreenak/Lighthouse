@@ -297,7 +297,7 @@ struct MaskOverlay: View {
                                         painting = true
                                         model.maskDragging = true
                                         moved.gap = false
-                                        moved.beginStroke(subtract: model.erasingLocal != cur.k && model.shownPart == nil && NSEvent.modifierFlags.contains(.option))
+                                        moved.beginStroke(subtract: !model.removing && model.erasingLocal != cur.k && model.shownPart == nil && NSEvent.modifierFlags.contains(.option))
                                     }
                                     MaskGeometry.paint(&moved, at: v.location, in: rect)
                                     brushAt = v.location
@@ -466,7 +466,7 @@ struct SpotLayer: View {
                 var c = ctx
                 c.clip(to: Path(rect))
                 let unit = Double(min(rect.width, rect.height))
-                for (i, s) in (model.healing ? model.spotSet.spots : []).enumerated() {
+                for (i, s) in (model.healing && !model.removing ? model.spotSet.spots : []).enumerated() {
                     let t = CGPoint(x: Double(rect.minX) + s.tx * Double(rect.width), y: Double(rect.minY) + s.ty * Double(rect.height))
                     let o = CGPoint(x: Double(rect.minX) + s.sx * Double(rect.width), y: Double(rect.minY) + s.sy * Double(rect.height))
                     let r = max(s.radius * unit, 3)

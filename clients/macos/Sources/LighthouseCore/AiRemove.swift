@@ -1,9 +1,9 @@
 import Foundation
 
-/// AI Remove: take out an object by healing over it from the best-matching nearby patches. The AI (the subject selection
-/// model) outlines the object you click; this covers the outline with heal circles and, for each circle, looks around it
-/// for the patch whose surroundings look most like the circle's own, so the fill blends in. A patch-based heal, not a
-/// generative fill: it removes what can be rebuilt from the rest of the picture and cannot invent what is not there.
+/// Paint to remove: take out what was painted over by healing it from the best-matching nearby patches. The painted
+/// area is covered with heal circles and, for each circle, this looks around it for the patch whose surroundings look
+/// most like the circle's own, so the fill blends in. A patch-based heal, not a generative fill: it removes what can be
+/// rebuilt from the rest of the picture and cannot invent what is not there.
 /// The same method as `clients/linux/lighthouse_gtk/ai_remove.py`. Coordinates are fractions of the image; `aspect` is
 /// width / height, since a spot's radius is a fraction of the shorter side.
 public enum AiRemove {
@@ -98,10 +98,11 @@ public enum AiRemove {
 
     /// Where a circle at `target` (radius r) should copy from: the nearby patch, clear of the object, whose surroundings
     /// differ least from the target's.
-    public static func pickSource(_ px: Pixels, _ poly: [Point], target: Point, r: Double, aspect: Double) -> Point? {
+    public static func pickSource(_ px: Pixels, inside: (Double, Double) -> Bool, edge: (Double, Double) -> Double,
+                                  target: Point, r: Double, aspect: Double) -> Point? {
         let (sx, sy) = scale(aspect)
         let rg = ring(target.x, target.y, r, aspect)
-        let known = rg.enumerated().filter { (0...1).contains($0.element.x) && (0...1).contains($0.element.y) && !inside(poly, $0.element.x, $0.element.y) }
+        let known = rg.enumerated().filter { (0...1).contains($0.element.x) && (0...1).contains($0.element.y) && !inside($0.element.x, $0.element.y) }
         var best: Point?, bestScore = 1e18
         for dist in [2.3, 3.2, 4.6, 6.5, 9.0] {
             for a in 0..<20 {
@@ -110,7 +111,7 @@ public enum AiRemove {
                 let sring = ring(cx, cy, r, aspect)
                 if !sring.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }) { continue }
                 // the patch must not take any of the object, and a margin around it
-                if (sring + [(cx, cy)]).contains(where: { inside(poly, $0.x, $0.y) || edgeDist(poly, $0.x, $0.y) < 0.2 * r / max(sx, sy) }) { continue }
+                if (sring + [(cx, cy)]).contains(where: { inside($0.x, $0.y) || edge($0.x, $0.y) < 0.2 * r / max(sx, sy) }) { continue }
                 var score: Double
                 if !known.isEmpty {
                     score = 0
@@ -131,17 +132,100 @@ public enum AiRemove {
         abs(poly.indices.reduce(0.0) { $0 + poly[$1].x * poly[($1 + 1) % poly.count].y - poly[($1 + 1) % poly.count].x * poly[$1].y }) / 2
     }
 
-    /// The heal spots that remove the outlined object. Empty when the outline is too big to heal.
-    public static func plan(nodes: [[Double]], aspect: Double, pixels: Pixels?) -> [Spot] {
-        let poly = polygon(nodes)
-        guard poly.count >= 3, area(poly) <= maxArea else { return [] }
-        return cover(poly, aspect: aspect).map { cx, cy, r in
-            var src = pixels.flatMap { pickSource($0, poly, target: (cx, cy), r: r, aspect: aspect) }
+    /// A heal spot for each circle, with where it copies from.
+    private static func spots(_ circles: [(Double, Double, Double)], inside: (Double, Double) -> Bool,
+                              edge: (Double, Double) -> Double, aspect: Double, pixels: Pixels?) -> [Spot] {
+        circles.map { cx, cy, r in
+            var src = pixels.flatMap { pickSource($0, inside: inside, edge: edge, target: (cx, cy), r: r, aspect: aspect) }
             if src == nil {
                 let dx = 2.6 * r / (aspect >= 1 ? aspect : 1)
                 src = (min(max(cx + dx <= 1 ? cx + dx : cx - dx, 0), 1), cy)
             }
             return Spot(tx: cx, ty: cy, sx: src!.x, sy: src!.y, radius: min(r, 0.5), algo: "heal")
         }
+    }
+
+    /// The heal spots that remove the outlined object. Empty when the outline is too big to heal.
+    public static func plan(nodes: [[Double]], aspect: Double, pixels: Pixels?) -> [Spot] {
+        let poly = polygon(nodes)
+        guard poly.count >= 3, area(poly) <= maxArea else { return [] }
+        return spots(cover(poly, aspect: aspect), inside: { inside(poly, $0, $1) }, edge: { edgeDist(poly, $0, $1) },
+                     aspect: aspect, pixels: pixels)
+    }
+
+    /// How far (x, y) is from the nearest of the painted lines.
+    static func wayDist(_ lines: [[Point]], _ x: Double, _ y: Double) -> Double {
+        var best = 1e9
+        for line in lines {
+            for i in 0..<max(line.count - 1, 1) {
+                let (ax, ay) = line[i], (bx, by) = line[min(i + 1, line.count - 1)]
+                let dx = bx - ax, dy = by - ay
+                let t = (dx == 0 && dy == 0) ? 0 : max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+                best = min(best, hypot(x - ax - t * dx, y - ay - t * dy))
+            }
+        }
+        return best
+    }
+
+    /// Points `gap` apart along the lines, their ends included, without crowding where the paint went over itself.
+    static func along(_ lines: [[Point]], _ gap: Double) -> [Point] {
+        var out: [Point] = []
+        func put(_ x: Double, _ y: Double) {
+            if out.allSatisfy({ hypot(x - $0.x, y - $0.y) >= gap * 0.6 }) { out.append((x, y)) }
+        }
+        for line in lines {
+            put(line[0].x, line[0].y)
+            var walked = 0.0
+            for i in 1..<max(line.count, 1) {
+                var (ax, ay) = line[i - 1]
+                let (bx, by) = line[i]
+                var length = hypot(bx - ax, by - ay)
+                while walked + length >= gap {
+                    let k = (gap - walked) / length
+                    ax += (bx - ax) * k; ay += (by - ay) * k
+                    length = hypot(bx - ax, by - ay)
+                    walked = 0
+                    put(ax, ay)
+                }
+                walked += length
+            }
+            put(line[line.count - 1].x, line[line.count - 1].y)
+        }
+        return out
+    }
+
+    /// The heal spots that remove what was painted over: `strokes` are lists of points and `radius` is the brush's, as a
+    /// fraction of the shorter side. Empty when more was painted than can be healed.
+    public static func plan(painted strokes: [[Point]], radius: Double, aspect: Double, pixels: Pixels?) -> [Spot] {
+        let (sx, sy) = scale(aspect)
+        let lines = strokes.filter { !$0.isEmpty }.map { $0.map { (x: $0.x * sx, y: $0.y * sy) } }      // in units of the shorter side
+        if lines.isEmpty { return [] }
+        let reach = radius * grow
+        var circles: [(Double, Double, Double)] = []
+        if reach <= maxRadius {
+            // circles along the way painted; a long stroke of a fine brush gets wider ones rather than gaps
+            var r = max(reach, 0.006)
+            while r <= maxRadius {
+                let at = along(lines, r * 1.2)
+                if at.count <= maxSpots { circles = at.map { ($0.x / sx, $0.y / sy, r) }; break }
+                r *= 1.25
+            }
+        } else {
+            let r = maxRadius * 0.9, step = r * 1.35
+            let xs = lines.flatMap { $0.map(\.x) }, ys = lines.flatMap { $0.map(\.y) }
+            var y = ys.min()! - reach + r, row = 0
+            while y <= ys.max()! + reach && circles.count <= maxSpots {
+                var x = xs.min()! - reach + r + (row % 2 == 1 ? step / 2 : 0)
+                while x <= xs.max()! + reach {
+                    if wayDist(lines, x, y) < reach - r * 0.4 { circles.append((x / sx, y / sy, r)) }
+                    x += step
+                }
+                y += step * 0.87
+                row += 1
+            }
+            if circles.count > maxSpots { circles = [] }
+        }
+        return spots(circles, inside: { wayDist(lines, $0 * sx, $1 * sy) < reach },
+                     edge: { abs(wayDist(lines, $0 * sx, $1 * sy) - reach) / max(sx, sy) }, aspect: aspect, pixels: pixels)
     }
 }

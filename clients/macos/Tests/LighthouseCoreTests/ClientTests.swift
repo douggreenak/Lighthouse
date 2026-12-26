@@ -1204,6 +1204,16 @@ final class CullUndoTests: XCTestCase {
 }
 
 final class AiRemoveTests: XCTestCase {
+    func testPaintedStrokesAreCoveredAndNotCopiedFrom() {
+        let line = [(x: 0.3, y: 0.5), (x: 0.5, y: 0.5)]
+        let spots = AiRemove.plan(painted: [line], radius: 0.02, aspect: 1, pixels: nil)
+        XCTAssertGreaterThan(spots.count, 3)
+        for x in [0.3, 0.4, 0.5] { XCTAssertTrue(spots.contains { hypot($0.tx - x, $0.ty - 0.5) <= $0.radius }) }
+        XCTAssertEqual(AiRemove.plan(painted: [[(x: 0.6, y: 0.6)]], radius: 0.03, aspect: 1.5, pixels: nil).count, 1)
+        let all = (0...10).map { y in [(x: 0.0, y: Double(y) / 10), (x: 1.0, y: Double(y) / 10)] }
+        XCTAssertTrue(AiRemove.plan(painted: all, radius: 0.1, aspect: 1, pixels: nil).isEmpty)
+    }
+
     /// A square outline around (cx, cy), half-width h, as straight-edged Bezier nodes.
     private func square(_ cx: Double, _ cy: Double, _ h: Double) -> [[Double]] {
         [(cx - h, cy - h), (cx + h, cy - h), (cx + h, cy + h), (cx - h, cy + h)].map { [$0.0, $0.1, $0.0, $0.1, $0.0, $0.1] }

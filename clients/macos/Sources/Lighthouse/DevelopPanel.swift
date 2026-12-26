@@ -928,8 +928,9 @@ struct SpotSection: View {
                 Button { model.startEyeFix() } label: { Text("Fix red or pet eye").frame(maxWidth: .infinity) }.font(.callout).help("Click the glowing pupil. Spot size sets how big an area is fixed")
                 Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
                     .help("Shows edges only, white on black, so faint sensor spots stand out")
-                Button { model.placingSpots = false; model.startSubject("remove") } label: { Text("AI Remove…").frame(maxWidth: .infinity) }
-                    .font(.callout).help("Click an object and Lighthouse heals over it (runs on this computer)")
+                Toggle(isOn: Binding(get: { model.removing }, set: { model.setRemoving($0) })) { Text("Paint to remove").frame(maxWidth: .infinity) }
+                    .toggleStyle(.button).font(.callout)
+                    .help("Paint over an object and it is healed away when you let go. Spot size is the brush size")
                 Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in changeSpot { $0.change(algo: v) } })) {
                     Text("Heal").tag("heal")
                     Text("Clone").tag("clone")
