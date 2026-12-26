@@ -13,10 +13,11 @@ Both devices must be on the same network. If a bookmark on the tablet stops work
 
 ## What you can do
 
-- Move every develop slider, and use `+` and `-` for small steps.
+- Move every develop slider: put a finger anywhere on it and drag sideways. A tap alone changes nothing, and swiping up or down scrolls. On larger screens `+` and `-` make small steps.
+- While you work on a mask on the computer, the tablet shows that mask's sliders.
 - Press the arrow beside a slider to reset that one, or **Reset all** for the whole photo.
 - Previous and next photo, or **Library** to pick one by folder or stars.
-- Stars, reject, color labels, Auto, presets, undo and redo.
+- Stars, reject, color labels, Auto, presets, undo and redo. Undo takes back the last change, whether it was made on the tablet or the computer.
 
 ## Working together with the computer
 

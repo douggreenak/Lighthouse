@@ -3,7 +3,8 @@
 Press *Crop* (`C` or `R`). A frame appears over the whole photo.
 
 - Drag a corner or edge to resize, drag inside to move, drag outside to draw a new one.
-- **Shape:** Free, Original, 1:1, 4:5, 3:2, 16:9 and others. `X` turns the shape between landscape and portrait.
+- **Shape:** the tool holds the photo's own shape, or the shape the crop already has. Choose 16:9, 1:1, 4:5, 3:2 and others, or **Free**. `X` turns the shape between landscape and portrait.
+- What is being cut off stays in view, lightly shaded.
 - **Guides** (`O`): thirds, golden ratio, diagonals, grid or none.
 - The size of the result is shown in pixels.
 
@@ -11,7 +12,7 @@ Press *Crop* (`C` or `R`). A frame appears over the whole photo.
 
 ## Straighten
 
-Drag **Angle**, or turn the mouse wheel over it for fine steps (with `Shift`, faster). Lines appear to level the horizon against, and the photo is trimmed so no black corners show.
+Drag **Angle**, or turn the mouse wheel over it for fine steps (with `Shift`, faster). Lines appear to level the horizon against. The whole turned photo stays in view while you crop; the frame keeps to the part with picture in it, so the result has no black corners.
 
 ![While the angle changes, a grid shows what is level.](shot:straighten)
 

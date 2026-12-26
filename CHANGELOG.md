@@ -2,6 +2,19 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.84
+
+- Heal: **Paint to remove** replaces AI Remove. Paint over an object and it is healed away when you let go. It needs no
+  model download.
+- Crop: the tool holds the photo's shape (or the crop's own) instead of starting free, with 16:9 next in the list.
+- Crop: what is being cut off stays in view, also while straightening.
+- Masks: a circle the size of the brush replaces the mouse pointer over the photo, and the pointer comes back outside it.
+- Masks, Linux: a stray pointer reading can no longer draw a line to the top edge of the photo, and the brush size
+  shown no longer sticks at one pixel.
+- Tablet page: larger sliders that drag from wherever you put your finger, without the page scrolling by accident.
+- Tablet page: working on a mask shows that mask's sliders.
+- Undo takes back changes made from the tablet.
+
 ## 1.0.83
 
 - Tablet page: it is now just the controls. The photo is gone from it and the sliders fill the screen; watch the photo

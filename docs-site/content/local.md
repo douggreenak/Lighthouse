@@ -8,7 +8,7 @@ Press *Masks*. The masks take the place of the sliders on the right, under the h
 
 - **Linear:** a gradient. Move and turn its soft edge. Good for skies.
 - **Radial:** an oval with a feather.
-- **Brush:** paint on the photo. Size, hardness, and *strengthen by overlapping*. Hold `Alt` to erase.
+- **Brush:** paint on the photo. Size, hardness, and *strengthen by overlapping*. Hold `Alt` to erase. A circle the size of the brush takes the place of the pointer over the photo.
 - **Subject, Sky or Background,** under *Find for me*: the computer outlines it; see [Select subject](subject.html).
 
 ![A linear gradient darkening the top of the photo. Drag the dots to move and turn it.](shot:mask_gradient)

@@ -8,7 +8,7 @@ Press *Heal*.
 
 ![A healed spot in the sky: the plain circle is the spot, the dashed one is where it copies from.](shot:spots)
 
-**AI Remove** heals over a larger object you outline or click: it picks where to copy from for you. The result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
+**Paint to remove** takes out something larger. Turn it on and paint over the object; when you let go it is healed away, picking where to copy from for you. *Spot size* is the size of the brush. One Undo brings it back, and the result stays editable as ordinary spots. It copies from elsewhere in the same photo; it does not invent new content.
 
 Drag a spot to move it. The one you touched last is orange: *Spot size*, Heal and Clone change it, and `Delete` or *Remove this spot* takes it away. *Remove all spots* clears them all.
 
