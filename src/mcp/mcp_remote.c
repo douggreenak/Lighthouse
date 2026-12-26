@@ -75,6 +75,7 @@ typedef struct tries_t
 static GHashTable *_tries = NULL;         // address -> tries_t
 
 static gboolean _token_ok(const char *token);
+static void _live_set_state(JsonNode *state);
 
 // ---------------------------------------------------------------------------
 // live slider values: what the app and the browser are doing right now, passed across without being saved
@@ -95,6 +96,9 @@ static guint64 _live_serial = 1;
 static guint64 _live_open_serial = 0;      // when the app last opened a photo
 static int _live_imgid = 0;                // the photo open in the app
 static GHashTable *_live_values = NULL;    // slider key -> live_value_t, of that photo
+// what the app's editor says about that photo, passed on as it is: what can be undone, and the mask being worked on
+static JsonNode *_live_state = NULL;
+static guint64 _live_state_serial = 0;
 static int _live_waiting = 0;
 static gboolean _live_quit = FALSE;
 
@@ -106,7 +110,8 @@ void mcp_remote_live_from_app(JsonObject *params)
   g_mutex_lock(&_live_lock);
   if(!_live_values) _live_values = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   _live_serial++;
-  if(imgid != _live_imgid) { _live_imgid = imgid; g_hash_table_remove_all(_live_values); }
+  if(imgid != _live_imgid) { _live_imgid = imgid; g_hash_table_remove_all(_live_values); _live_set_state(NULL); }
+  if(json_object_has_member(params, "state")) _live_set_state(json_object_get_member(params, "state"));
   if(json_object_has_member(params, "open") && json_object_get_boolean_member(params, "open"))
   {
     _live_open_serial = _live_serial;
@@ -128,6 +133,14 @@ void mcp_remote_live_from_app(JsonObject *params)
   }
   g_cond_broadcast(&_live_cond);
   g_mutex_unlock(&_live_lock);
+}
+
+// call with _live_lock held
+static void _live_set_state(JsonNode *state)
+{
+  if(_live_state) json_node_unref(_live_state);
+  _live_state = state && JSON_NODE_HOLDS_OBJECT(state) ? json_node_copy(state) : NULL;
+  _live_state_serial = _live_serial;
 }
 
 void mcp_remote_poke(void)
@@ -690,6 +703,8 @@ static void _api_live(GOutputStream *out, const request_t *r)
       if(v->serial > since) json_object_set_double_member(values, key, v->value);
     }
   }
+  if(since == 0 || _live_state_serial > since)
+    json_object_set_member(o, "state", _live_state ? json_node_copy(_live_state) : json_node_new(JSON_NODE_NULL));
   g_mutex_unlock(&_live_lock);
   json_object_set_object_member(o, "values", values);
   json_object_set_int_member(o, "db_version", (gint64)mcp_jsonrpc_db_version());
@@ -699,7 +714,7 @@ static void _api_live(GOutputStream *out, const request_t *r)
   json_node_unref(n);
 }
 
-// POST /api/live { imgid, values, open }: hand what the browser is doing to the app at once
+// POST /api/live { imgid, values, open, before, undo, kept, mask }: hand what the browser is doing to the app at once
 static void _api_live_push(GOutputStream *out, const request_t *r)
 {
   JsonObject *body = _parse_body(r);
@@ -707,7 +722,7 @@ static void _api_live_push(GOutputStream *out, const request_t *r)
   else
   {
     JsonObject *params = json_object_new();
-    const char *keep[] = { "imgid", "values", "open", NULL };
+    const char *keep[] = { "imgid", "values", "open", "before", "undo", "kept", "mask", NULL };
     for(int i = 0; keep[i]; i++)
       if(json_object_has_member(body, keep[i])) json_object_set_member(params, keep[i], json_node_copy(json_object_get_member(body, keep[i])));
     // the photo picked there is the one to come back to, say after a reload of the page. Not an "open" of the
@@ -720,6 +735,7 @@ static void _api_live_push(GOutputStream *out, const request_t *r)
       {
         _live_imgid = imgid;
         if(_live_values) g_hash_table_remove_all(_live_values);
+        _live_set_state(NULL);
       }
       g_mutex_unlock(&_live_lock);
     }

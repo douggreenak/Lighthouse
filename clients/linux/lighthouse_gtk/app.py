@@ -1980,8 +1980,10 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             return GLib.SOURCE_REMOVE
         if params.get("reload"):
             ed.reread()
-        elif params.get("values"):
-            ed.apply_live(params["values"])
+        elif params.get("kept"):
+            ed.tablet_kept(params["kept"])
+        elif params.get("values") or params.get("mask"):
+            ed.apply_live(params.get("values") or {}, params.get("before"), bool(params.get("undo")), params.get("mask"))
         return GLib.SOURCE_REMOVE
 
     def _open_for_tablet(self, imgid):

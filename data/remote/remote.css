@@ -98,13 +98,30 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
 .row .ctl { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
 .step { -webkit-flex: none; flex: none; width: 44px; height: 44px; line-height: 40px; text-align: center; font-size: 26px; color: #9aa0a6; }
 .step:active { color: #fff; }
-.track { position: relative; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; height: 44px; -ms-touch-action: pan-y; touch-action: pan-y; }
+.track { position: relative; -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; height: 44px; -ms-touch-action: none; touch-action: none; }
 .track .rail { position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: #3c4048; }
 .track .fill { position: absolute; top: 20px; height: 4px; background: #4a86c5; border-radius: 2px; }
 .track .mid { position: absolute; top: 14px; width: 2px; height: 16px; margin-left: -1px; background: #6b7078; }
 .track .knob { position: absolute; top: 7px; width: 30px; height: 30px; margin-left: -15px; border-radius: 15px; background: #e8eaed;
   -webkit-box-shadow: 0 1px 4px rgba(0,0,0,.6); box-shadow: 0 1px 4px rgba(0,0,0,.6); }
 .row.edited .knob { background: #fff; }
+
+/* fingers: a slider is a broad band, and the knob grows while it is held */
+@media (pointer: coarse), (max-width: 600px) {
+  .track { height: 60px; }
+  .track .rail, .track .fill { top: 25px; height: 10px; border-radius: 5px; }
+  .track .mid { top: 19px; height: 22px; }
+  .track .knob { top: 8px; width: 44px; height: 44px; margin-left: -22px; border-radius: 22px; }
+  .row.held .knob { background: #4a86c5; }
+  .row.held .val { color: #ffd24d; }
+  .step { height: 60px; line-height: 56px; }
+}
+
+/* a mask is being worked on at the computer: its sliders, and nothing else in the way */
+#mask-name { display: none; font-size: 18px; color: #ffd24d; }
+.masking #mask-name { display: block; }
+.masking .quick, .masking #tabs { display: none; }
+.masking #sliders .pane { display: block; }
 
 /* ---- the screens: a tablet on its side is the layout above; these change it for others ---- */
 
@@ -138,6 +155,9 @@ button.primary { background: #3a6ea5; border-color: #4a86c5; color: #fff; }
   .tile { width: calc(33.333% - 4px); height: 21.5vw; margin: 2px; }
   #side { top: 104px; padding: 8px 10px 48px; }
   .star { width: 34px; font-size: 27px; }
+  /* the whole width is the slider: the small-step buttons would take a fifth of it */
+  .step { display: none; }
+  .row { margin-bottom: 14px; }
   .lab { width: 32px; height: 32px; margin-right: 8px; }
 }
 

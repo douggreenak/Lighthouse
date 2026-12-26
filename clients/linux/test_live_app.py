@@ -78,6 +78,48 @@ class App(Adw.Application):
             heard = http("/api/live?since=%d&db=%d" % (since["serial"], since["db_version"]))
             assert heard["values"].get("exposure.exposure") == -0.75, heard
 
+            # two changes on the tablet are two steps of Undo here, and the tablet's own Undo is this Undo
+            key = "exposure.exposure"
+            for was, now in ((-0.75, 0.5), (0.5, 1.0)):
+                http("/api/live", {"imgid": first.imgid, "values": {key: now}, "before": {key: was}})
+                assert pump(2000, lambda: scale.get_value() == now)
+            ed.undo()
+            assert pump(2000, lambda: scale.get_value() == 0.5), ("Undo here takes back the tablet's last", scale.get_value())
+            since = http("/api/live?since=0&db=-1")
+            ed.redo()
+            pump(200)
+            assert http("/api/live?since=%d&db=-1" % since["serial"])["values"].get(key) == 1.0, "the tablet hears a redo"
+            depth = len(ed._undo)
+            http("/api/live", {"imgid": first.imgid, "values": {key: 0.5}, "undo": True})
+            assert pump(2000, lambda: scale.get_value() == 0.5 and len(ed._undo) == depth - 1), (scale.get_value(), len(ed._undo), depth)
+
+            # the mask being worked on is said to the tablet, whose sliders then move it
+            ed.local_panel._add("ellipse")
+            assert pump(5000, lambda: (http("/api/live?since=0&db=-1").get("state") or {}).get("mask")), "the tablet hears of the mask"
+            mask = ed.local_panel.selected
+            http("/api/live", {"imgid": first.imgid, "values": {}, "mask": {key: -1.0}, "before": {}})
+            assert pump(3000, lambda: mask.value(key) == -1.0), ("the tablet's mask slider", mask.value(key))
+            ed.undo()
+            assert pump(3000, lambda: ed.local_panel.selected is not None and ed.local_panel.selected.value(key) == 0), "and Undo takes it back"
+            ed.close_tool()
+            assert pump(5000, lambda: http("/api/live?since=0&db=-1")["state"]["mask"] is None), "masking closed"
+            pump(2500)
+
+            # a reset on the tablet: Undo here brings back every edit, and Redo takes them away again
+            before = scale.get_value()
+            assert before != 0
+            kept = http("/api/call", {"name": "keep_history", "arguments": {"imgids": [first.imgid]}})["data"][0]
+            assert not http("/api/call", {"name": "reset_history", "arguments": {"imgid": first.imgid}})["isError"]
+            http("/api/live", {"imgid": first.imgid, "kept": kept})
+            assert pump(10000, lambda: not ed._loading and scale.get_value() == 0), "the reset shows here"
+            pump(500)
+            ed.undo()
+            assert pump(10000, lambda: not ed._loading and scale.get_value() == before), ("undo of a tablet's reset", scale.get_value(), before)
+            pump(1500)
+            ed.redo()
+            assert pump(10000, lambda: not ed._loading and scale.get_value() == 0), "redo of it"
+            pump(1500)
+
             http("/api/live", {"imgid": second.imgid, "values": {}, "open": True})
             assert pump(5000, lambda: w.editor.photo.imgid == second.imgid), "the app steps with the tablet"
             # the tablet shows no picture: what is picked or changed there comes up here, from the grid too

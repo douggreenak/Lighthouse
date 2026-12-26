@@ -35,7 +35,7 @@ from .more import transform_menu  # noqa: E402
 from . import curve as curve_mod  # noqa: E402
 from .curve_panel import CurvePanel  # noqa: E402
 from .mask_overlay import MaskOverlay  # noqa: E402
-from .local_panel import LocalPanel  # noqa: E402
+from .local_panel import LocalPanel, title_of as local_title  # noqa: E402
 from . import ai_remove  # noqa: E402
 from .centered_scale import CenteredScale  # noqa: E402
 from .status_line import StatusLine  # noqa: E402
@@ -448,6 +448,7 @@ class EditorPage(Gtk.Box):
             self._only_tool(btn)
             self.side.set_visible_child_name("mask")       # closing another tool put the sliders back
         self.mask_view.queue_draw()
+        self._send_state()
 
     def _side_event(self, ctl, _event):
         event = ctl.get_current_event()
@@ -1182,6 +1183,10 @@ class EditorPage(Gtk.Box):
             before, self._amount_from = self._amount_from, None
             self._offer_amount(before)
         self._request_preview()
+        self._send_state()
+        waiting, self._tablet_waiting = self._tablet_waiting, ()
+        for args in waiting:
+            self.apply_live(*args)
         return GLib.SOURCE_REMOVE
 
     # -- the tablet -------------------------------------------------------
@@ -1192,14 +1197,43 @@ class EditorPage(Gtk.Box):
             self._live_sent.update(changed)
             self.engine.live(imgid=self.photo.imgid, values=changed)
 
-    def apply_live(self, values):
-        """A slider moved on a tablet: show it here at once. The tablet does the saving."""
+    _tablet_steps = ()            # the undo steps that came from a tablet, newest last
+    _tablet_waiting = ()          # what a tablet did while the photo was still being read
+    _reread_step = None
+    _state_sent = None
+
+    def apply_live(self, values, before=None, undo=False, mask=None):
+        """A slider moved on a tablet: show it here at once. The tablet does the saving (a mask is saved here).
+
+        `before` comes with the first values of a change and says what the sliders were: it is one undo step here.
+        `undo` says the values are the tablet taking its last change back, which is this editor's undo too."""
         if self._loading:
+            self._tablet_waiting = list(self._tablet_waiting)[-50:] + [(values, before, undo, mask)]
             return
+        if undo and self._top_is_tablets():
+            self.undo()
+        elif before is not None:
+            self._close_group_now()
+            base = dict(self.values)
+            base.update((k, v) for k, v in before.items() if k in base)
+            self._checkpoint()
+            self._undo[-1] = (base, None, self._undo[-1][2])
+            self._tablet_steps = list(self._tablet_steps)[-50:] + [self._undo[-1]]
+        a = self.local_panel.selected if self.masking else None
+        if mask and a is not None:
+            for key, value in mask.items():
+                if key in local_adj.KEYS:
+                    a.set(key, value)
+            self._loading = True          # the step is made above; this must not make another
+            self._local_changed()
+            self._loading = False
+            self._extras_base = self._extras()
+            self._refresh_masks_soon()
         moved = [(k, v) for k, v in values.items() if k in self.values and self.values[k] != v]
         if not moved:
             return
-        self._checkpoint()
+        if not self._top_is_tablets():
+            self._checkpoint()
         self._loading = True
         for key, value in moved:
             self.values[key] = self._live_sent[key] = value
@@ -1213,9 +1247,49 @@ class EditorPage(Gtk.Box):
         self._drag_preview()
         self._schedule_settle()
 
+    def _top_is_tablets(self):
+        return bool(self._undo) and any(s is self._undo[-1] for s in self._tablet_steps)
+
+    def _close_group_now(self):
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._close_group()
+
+    _mask_rows_id = 0
+
+    def _refresh_masks_soon(self):
+        """The mask's sliders here follow the tablet's, rebuilt once the finger pauses."""
+        def later():
+            self._mask_rows_id = 0
+            self.local_panel.refresh()
+            return GLib.SOURCE_REMOVE
+        if self._mask_rows_id:
+            GLib.source_remove(self._mask_rows_id)
+        self._mask_rows_id = GLib.timeout_add(150, later)
+
+    def tablet_kept(self, kept):
+        """A reset or preset from a tablet, with what the engine kept of the edits before it: Undo puts them all back."""
+        if self._undo and self._undo[-1] is self._reread_step:
+            values, _tag, extras = self._undo[-1]
+            box = {"to": {"snapshot": kept["snapshot"], "history_end": kept["history_end"]}}
+            self._undo[-1] = (values, ("kept", box), extras)
+            self._tablet_steps = list(self._tablet_steps)[-50:] + [self._undo[-1]]
+
+    def _send_state(self):
+        """Tell a watching tablet which mask is being worked on, so that it can show that mask's sliders."""
+        a = self.local_panel.selected if self.masking else None
+        mask = None if a is None or a.removed else {
+            "title": local_title(a),
+            "values": {s.key: a.value(s.key) for s in local_adj.SLIDERS if s.key not in local_adj.PARTNERS}}
+        if mask != self._state_sent:
+            self._state_sent = mask
+            self.engine.live(imgid=self.photo.imgid, state={"mask": mask})
+
     def reread(self):
         """The photo was reset, or given a preset, from a tablet."""
         self._checkpoint_now()
+        self._reread_step = self._undo[-1]
+        self._tablet_steps = list(self._tablet_steps)[-50:] + [self._undo[-1]]
         self._loading = True
         self.engine.call("get_history", imgid=self.photo.imgid).add_done_callback(
             lambda g: GLib.idle_add(self._history_loaded, g))
@@ -1437,16 +1511,25 @@ class EditorPage(Gtk.Box):
         self.undo_btn.set_sensitive(bool(self._undo))
         self.redo_btn.set_sensitive(bool(self._redo))
 
+    def _carry_tablet(self, step, to):
+        """A tablet's step is still the tablet's after an undo or redo here has moved it to the other list."""
+        if any(s is step for s in self._tablet_steps):
+            self._tablet_steps = list(self._tablet_steps)[-50:] + [to]
+
     def undo(self):
         if self._undo:
-            values, tag, extras = self._undo.pop()
+            step = self._undo.pop()
+            values, tag, extras = step
             self._redo.append((dict(self.values), tag, self._extras()))
+            self._carry_tablet(step, self._redo[-1])
             self._restore(values, tag and ("revert", tag), extras)
 
     def redo(self):
         if self._redo:
-            values, tag, extras = self._redo.pop()
+            step = self._redo.pop()
+            values, tag, extras = step
             self._undo.append((dict(self.values), tag, self._extras()))
+            self._carry_tablet(step, self._undo[-1])
             self._restore(values, tag and ("again", tag), extras)
 
     def _restore(self, values, preset=None, extras=None):
@@ -1466,6 +1549,8 @@ class EditorPage(Gtk.Box):
         self._extras_base = self._extras()
         self._update_dots()
         self._sync_undo()
+        self._send_live()              # a tablet follows an undo at once
+        self._send_state()
         if preset:
             self._redo_preset(*preset)
             return
@@ -1475,6 +1560,21 @@ class EditorPage(Gtk.Box):
     def _redo_preset(self, how, tag):
         """Undo a preset by cutting the history back, or redo it by applying it again."""
         name, n_before = tag
+        if name == "kept":          # a tablet's reset or preset: swap the edits for the ones kept, both ways alike
+            self._flush_commit()
+            self._loading = True
+
+            def kept(f, box=n_before, imgid=self.photo.imgid):
+                try:
+                    now = f.result().json[0]
+                except Exception:       # noqa: BLE001 - a stopped engine: the window reports it
+                    GLib.idle_add(self._after_revert)
+                    return
+                to, box["to"] = box["to"], {"snapshot": now["snapshot"], "history_end": now["history_end"]}
+                self.engine.call("reset_history", imgid=imgid, **to).add_done_callback(
+                    lambda _f: GLib.idle_add(self._after_revert))
+            self.engine.call("keep_history", imgids=[self.photo.imgid]).add_done_callback(kept)
+            return
         if name == "history":       # `n_before` is the move and what undoes it
             self._flush_commit()
             self._loading = True
@@ -2484,6 +2584,8 @@ class EditorPage(Gtk.Box):
 
     def _mask_selected(self):
         self.mask_view.queue_draw()
+        if hasattr(self, "masking"):
+            self._send_state()
 
     def _mask_moved(self):
         self._local_changed()
@@ -2502,6 +2604,7 @@ class EditorPage(Gtk.Box):
         if not self._loading:
             self._checkpoint()
         self.mask_view.queue_draw()
+        self._send_state()
         self._drag_preview()            # a mouse reports far more often than pictures can be made
         if self.mask_view.dragging():
             # a full render or a save in the middle of a stroke would hold up the pictures that follow it
@@ -2548,6 +2651,9 @@ class EditorPage(Gtk.Box):
         for h in self._photo_handlers:
             self.photo.disconnect(h)
         self._photo_handlers = []
+        if self._state_sent is not None:
+            self._state_sent = None
+            self.engine.live(imgid=self.photo.imgid, state={"mask": None})
         # leaving the page must not lose an edit still waiting for its delay, or a stroke not yet let go
         self.mask_view.finish()
         if self._commit_id:

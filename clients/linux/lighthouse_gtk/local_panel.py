@@ -17,6 +17,12 @@ PART_NAMES = {"gradient": "Linear gradient", "ellipse": "Radial", "brush": "Brus
 PART_SIGNS = {"add": "Plus", "subtract": "Without", "intersect": "Only inside"}
 
 
+def title_of(a):
+    """What the mask's card is headed, also said to a tablet."""
+    return {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d",
+            "raster": "Selection %d", "luminance": "Luminance range %d", "color": "Color range %d"}[a.kind] % a.k
+
+
 def _row(label, lo, hi, step, value, on_change, decimals=0, unit="", neutral=None, key=None):
     """A labelled slider; `on_change(value)` is called when the user moves it."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -433,8 +439,7 @@ class LocalPanel(Gtk.Box):
         pick.connect("pressed", lambda *_a: self.select(a))
         card.add_controller(pick)
         head = Gtk.Box(spacing=8)
-        title = {"gradient": "Linear gradient %d", "ellipse": "Radial %d", "brush": "Brush %d", "path": "Subject %d", "raster": "Selection %d",
-                 "luminance": "Luminance range %d", "color": "Color range %d"}[a.kind] % a.k
+        title = title_of(a)
         head.append(Gtk.Label(label=title, xalign=0, hexpand=True, css_classes=["heading"]))
         twin = Gtk.Button(icon_name="edit-copy-symbolic", css_classes=["flat"], tooltip_text="Duplicate this mask and its sliders",
                           sensitive=sum(not x.removed for x in self.adjustments) < local.MAX_ADJUSTMENTS)

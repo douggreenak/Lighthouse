@@ -296,8 +296,9 @@
       if (status !== 200) { if (status !== 401) { liveTimer = window.setTimeout(listen, RETRY_MS); } return; }
       var j = JSON.parse(text);
       liveSince = j.serial;
+      // the next question is asked whatever becomes of this answer, or the page would go deaf
+      liveTimer = window.setTimeout(listen, j.busy ? RETRY_MS : 0);
       heard(j);
-      if (j.busy) { liveTimer = window.setTimeout(listen, RETRY_MS); } else { listen(); }
     });
     liveXhr = x;
   }
@@ -305,17 +306,25 @@
     if (dbVersion >= 0 && j.db_version !== dbVersion) { stale = true; }
     dbVersion = j.db_version;
     var viewing = !!cur && !has($('viewer'), 'hidden');
+    if (j.state !== undefined) { computerState = { imgid: j.imgid, mask: j.state && j.state.mask ? j.state.mask : null }; }
     if (viewing && j.open && j.imgid !== idOf(cur)) {
       for (var i = 0; i < shown.length; i++) { if (idOf(shown[i]) === j.imgid) { openPhoto(i, true); break; } }
     } else if (viewing && j.imgid === idOf(cur) && loaded) {
-      var t = table(), k, moved = false;
+      var t = table(), k, moved = false, before = copyValues(values);
       for (k in j.values) {
         if (!j.values.hasOwnProperty(k) || !t[k] || k === dragKey) { continue; }
         sent[k] = j.values[k];
-        if (values[k] !== j.values[k]) { values[k] = j.values[k]; paint(k); moved = true; }
+        if (Math.abs(values[k] - j.values[k]) > t[k].step / 2) { moved = true; }
+        if (values[k] !== j.values[k]) { values[k] = j.values[k]; paint(k); }
       }
-      if (moved) { liveAt = new Date().getTime(); updateTabs(); }
+      if (moved) {
+        // a change made on the computer is a step of Undo here too: one per movement, not one per message
+        var now = new Date().getTime();
+        if (!openStep && now - liveAt > 1200) { remember({ values: globalValues(before) }); }
+        liveAt = now; updateTabs();
+      }
     }
+    if (viewing && loaded) { showMask(); }
     catchUp();
   }
   // read the library again, but not while a slider is moving here or there
@@ -333,13 +342,20 @@
     if (!cur) { return; }
     pushOpen = pushOpen || !!open;
     if (pushing || !token) { return; }          // what moves meanwhile goes together in the next one
-    var changed = {}, k, any = false;
+    var changed = {}, mask = {}, k, any = false, anyMask = false, t = table();
     if (loaded) {
-      for (k in values) { if (values.hasOwnProperty(k) && sent[k] !== values[k]) { changed[k] = values[k]; sent[k] = values[k]; any = true; } }
+      for (k in values) {
+        if (!values.hasOwnProperty(k) || sent[k] === values[k]) { continue; }
+        if (t[k].mask) { mask[t[k].mask] = values[k]; anyMask = true; } else { changed[k] = values[k]; any = true; }
+        sent[k] = values[k];
+      }
     }
-    if (!any && !pushOpen) { return; }
-    var id = idOf(cur), body = { imgid: id, values: changed };
+    if (!any && !anyMask && !pushOpen) { return; }
+    var id = idOf(cur), body = { imgid: id, values: changed }, note = stepNote;
+    if (anyMask) { body.mask = mask; }
     if (pushOpen) { body.open = true; pushOpen = false; }
+    // the first values of a change say what they were before, so the computer's Undo has a step for it
+    if ((any || anyMask) && note) { if (note.undo) { body.undo = true; } else { body.before = note.before; } stepNote = null; }
     pushing = true;
     request('POST', '/api/live', body, 'text', function (status) {
       pushing = false;
@@ -347,6 +363,8 @@
       if (!cur || idOf(cur) !== id) { sendLive(false); return; }
       // not delivered (a kept connection can close just as it is used): send the same again, once at once
       for (var key in changed) { if (changed.hasOwnProperty(key)) { delete sent[key]; } }
+      for (var mkey in mask) { if (mask.hasOwnProperty(mkey)) { delete sent['m:' + mkey]; } }
+      if (note && !stepNote) { stepNote = note; }
       if (body.open) { pushOpen = true; }
       pushFailed++;
       if (pushFailed === 1) { sendLive(false); } else { window.setTimeout(function () { sendLive(false); }, RETRY_MS); }
@@ -386,9 +404,11 @@
     call('get_history', { imgid: id }, function (err, data) {
       if (err || !cur || idOf(cur) !== id || saving() || openStep || editing) { return; }
       var history = data.history || data, fresh = valuesFromHistory(history), t = table(), k, differs = false;
-      for (k in t) { if (t.hasOwnProperty(k) && Math.abs(fresh[k] - values[k]) > t[k].step / 2) { differs = true; } }
+      for (k in t) { if (t.hasOwnProperty(k) && !t[k].mask && Math.abs(fresh[k] - values[k]) > t[k].step / 2) { differs = true; } }
       if (!differs) { return; }
-      values = fresh; sent = copyValues(fresh); readActive(history); undoStack = []; redoStack = []; syncUndo();
+      remember({ values: globalValues(values) });
+      for (k in t) { if (t.hasOwnProperty(k) && !t[k].mask) { values[k] = fresh[k]; sent[k] = fresh[k]; } }
+      readActive(history);
       updateSliders(); thumbVersion[id] = (thumbVersion[id] || 0) + 1;
     });
   }
@@ -419,8 +439,15 @@
         for (var i = 0; i < sl.length; i++) { sliderTable[sl[i].key] = sl[i]; }
       }
     }
+    // the sliders of the mask being worked on at the computer, under keys of their own
+    for (var m = 0; m < LH_MASK.length; m++) {
+      var d = LH_MASK[m], s = { mask: d.key, key: 'm:' + d.key };
+      for (var f in d) { if (d.hasOwnProperty(f) && f !== 'key') { s[f] = d[f]; } }
+      sliderTable[s.key] = s;
+    }
     return sliderTable;
   }
+  function globalValues(v) { var o = {}, k, t = table(); for (k in v) { if (v.hasOwnProperty(k) && !t[k].mask) { o[k] = v[k]; } } return o; }
 
   function neutralValues() { var t = table(), v = {}, k; for (k in t) { if (t.hasOwnProperty(k)) { v[k] = t[k].neutral; } } return v; }
   function isNeutral(s, v) { return Math.abs(v - s.neutral) <= (s.hi - s.lo) * 1e-6; }
@@ -434,7 +461,7 @@
     }
     var t = table();
     for (k in t) {
-      if (!t.hasOwnProperty(k)) { continue; }
+      if (!t.hasOwnProperty(k) || t[k].mask) { continue; }
       var s = t[k], item = state[s.op];
       if (!item || !item.enabled) { continue; }
       var fields = item.fields || {}, fixed = LH_FIXED[s.op], bad = false, f;
@@ -449,7 +476,7 @@
   // the stack that makes the picture match the values; a module back at neutral is switched off if it was on
   function stackFor(v) {
     var t = table(), ops = [], byOp = {}, k, i;
-    for (k in t) { if (t.hasOwnProperty(k)) { if (!byOp[t[k].op]) { byOp[t[k].op] = []; ops.push(t[k].op); } byOp[t[k].op].push(t[k]); } }
+    for (k in t) { if (t.hasOwnProperty(k) && !t[k].mask) { if (!byOp[t[k].op]) { byOp[t[k].op] = []; ops.push(t[k].op); } byOp[t[k].op].push(t[k]); } }
     var stack = [];
     for (i = 0; i < ops.length; i++) {
       var op = ops[i], mine = byOp[op], any = false, j;
@@ -478,9 +505,10 @@
     show('library', false); show('viewer', true);
     $('v-name').textContent = nameOf(cur);
     syncArrows();
-    undoStack = []; redoStack = []; syncUndo();
+    syncUndo();
     loaded = false;
-    values = neutralValues(); activeOps = {}; sent = {}; pushOpen = false;
+    values = neutralValues(); activeOps = {}; sent = {}; pushOpen = false; stepNote = null; openStep = false; globalDirty = false;
+    maskShown = null;
     if (!fromComputer) { sendLive(true); }       // the app's editor, when open, goes to the same photo
     buildSliders();
     showRating();
@@ -496,8 +524,32 @@
       sent = copyValues(values);
       loaded = true;
       updateSliders();
+      showMask();
       setBusy(false);
+      if (afterOpen) { var then = afterOpen; afterOpen = null; then(); }
     });
+  }
+
+  // ---- the mask being worked on at the computer takes the place of the photo's sliders while it is
+  var computerState = null, maskShown = null;
+  function showMask() {
+    var m = computerState && cur && computerState.imgid === idOf(cur) ? computerState.mask : null;
+    var title = m ? m.title : null, k, t = table();
+    if (title !== maskShown) {
+      maskShown = title;
+      setClass($('viewer'), 'masking', !!m);
+      $('mask-name').textContent = m ? 'Mask: ' + m.title : '';
+      buildSliders();
+    }
+    if (!m || dragKey) { updateSliders(); return; }
+    if (new Date().getTime() - editedAt < 1500) { return; }        // what was just set here has not come back yet
+    for (k in t) {
+      if (t.hasOwnProperty(k) && t[k].mask) {
+        var v = m.values[t[k].mask];
+        values[k] = v === undefined ? t[k].neutral : v; sent[k] = values[k];
+      }
+    }
+    updateSliders();
   }
 
   function step(delta) {
@@ -532,6 +584,14 @@
       t.addEventListener('click', function () { section = id; showSection(); }, false);
       tabs.appendChild(t);
     };
+    if (maskShown !== null) {
+      var only = el('div', 'pane');
+      var t = table();
+      for (i = 0; i < LH_MASK.length; i++) { only.appendChild(makeRow(t['m:' + LH_MASK[i].key])); }
+      box.appendChild(only);
+      setClass($('side'), 'rating', false);
+      return;
+    }
     for (i = 0; i < LH_SECTIONS.length; i++) { addTab(LH_SECTIONS[i].id, LH_SECTIONS[i].title, 'tab'); }
     // only a phone shows this one: the stars and buttons get a tab of their own there, so the sliders keep their room
     addTab('rate', 'Rate', 'tab phone-tab');
@@ -604,39 +664,37 @@
     var fromX = function (clientX) {
       var r = track.getBoundingClientRect();
       var f = (clientX - r.left - 15) / Math.max(1, r.width - 30);
-      f = Math.max(0, Math.min(1, f));
-      var v = s.lo + f * (s.hi - s.lo);
+      return snap(s.lo + Math.max(0, Math.min(1, f)) * (s.hi - s.lo));
+    };
+    var snap = function (v) {
       v = Math.round(v / s.step) * s.step;
       if (s.key !== "ashift.rotation" && Math.abs(v - s.neutral) < (s.hi - s.lo) * 0.012) { v = s.neutral; }      // a small magnet at "no edit"
       return Math.max(s.lo, Math.min(s.hi, v));
     };
-    var sx = 0, sy = 0, waiting = false;
-    var grab = function (clientX) {
-      waiting = false; dragging = true; editing = true; dragKey = s.key;
-      beginChange();
-      setValue(s, fromX(clientX), false);
-    };
+    // a finger on a slider only ever moves that slider, never the page. It drags from the value the slider has,
+    // wherever on the track it lands, so there is no knob to aim for and a stray tap changes nothing
+    var sx = 0, from = 0;
     var release = function () { if (dragging) { dragging = false; editing = false; dragKey = null; endStep(); } };
     onTouch(track, 'touchstart', function (ev) {
-      sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; waiting = true;
+      ev.preventDefault();
+      sx = ev.touches[0].clientX;
+      from = values[s.key] === undefined ? s.neutral : values[s.key];
     });
     onTouch(track, 'touchmove', function (ev) {
-      var x = ev.touches[0].clientX, dx = Math.abs(x - sx), dy = Math.abs(ev.touches[0].clientY - sy);
-      if (waiting) {
-        if (dy > dx) { waiting = false; return; }      // a scroll: left to the browser
-        if (!dx) { return; }
-        ev.preventDefault(); grab(x);
-      } else if (dragging) {
-        ev.preventDefault(); setValue(s, fromX(x), false);
-      }
-    });
-    onTouch(track, 'touchend', function (ev) {
-      if (!waiting && !dragging) { return; }      // the end of a scroll
       ev.preventDefault();
-      if (waiting) { grab(sx); }          // a tap puts the slider there
-      release();
+      var dx = ev.touches[0].clientX - sx;
+      if (!dragging) {
+        if (!loaded || Math.abs(dx) < 4) { return; }
+        dragging = true; editing = true; dragKey = s.key;
+        beginChange();
+        setClass(row, 'held', true);
+      }
+      var width = Math.max(1, track.getBoundingClientRect().width - 30);
+      setValue(s, snap(from + dx / width * (s.hi - s.lo)), false);
     });
-    onTouch(track, 'touchcancel', function () { waiting = false; release(); });
+    var lift = function (ev) { if (ev.cancelable) { ev.preventDefault(); } setClass(row, 'held', false); release(); };
+    onTouch(track, 'touchend', lift);
+    onTouch(track, 'touchcancel', lift);
     // a mouse, for a computer browser
     track.addEventListener('mousedown', function (ev) {
       dragging = true; editing = true; dragKey = s.key; beginChange();
@@ -648,6 +706,8 @@
     }, false);
     return row;
   }
+
+  function scrolls(n) { return n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1; }
 
   // a button that repeats while it is held
   function attachRepeat(node, fn) {
@@ -693,6 +753,7 @@
     var pair = LH_COMBINED[s.key];
     if (pair) { values[pair[0]] = table()[pair[0]].neutral; }
     values[s.key] = s.neutral;
+    if (!s.mask) { globalDirty = true; }
     paint(s.key); updateTabs(); endStep(); changed();
   }
 
@@ -702,6 +763,7 @@
   }
   function updateTabs() {
     var tabs = $('tabs').childNodes;
+    if (!tabs.length) { return; }           // a mask's sliders have none
     for (var i = 0; i < LH_SECTIONS.length; i++) {
       var edited = false;
       for (var g = 0; g < LH_SECTIONS[i].groups.length && !edited; g++) {
@@ -713,11 +775,20 @@
   }
 
   // one undo step per drag (or tap, or button): the values as they were just before
-  var openStep = false;
+  var openStep = false, stepNote = null, editedAt = 0, globalDirty = false, afterOpen = null;
+  // a step of Undo: {id, values} the sliders, {id, kept} all of the photo's edits as the engine remembers them,
+  // {id, mark} its stars, reject and labels. The list is one for all photos: Undo takes back the last thing done here
+  function remember(step, redoing) {
+    step.id = step.id || idOf(cur);
+    undoStack.push(step); if (undoStack.length > 60) { undoStack.shift(); }
+    if (!redoing) { redoStack = []; }
+    syncUndo();
+  }
   function beginChange() {
     if (!loaded) { return; }
     if (!openStep) {
-      undoStack.push(copyValues(values)); if (undoStack.length > 60) { undoStack.shift(); } redoStack = []; openStep = true; syncUndo();
+      remember({ values: copyValues(values) }); openStep = true;
+      stepNote = { before: globalValues(values) };
       pushOpen = true;          // the photo is watched on the computer: a change brings it up there, if it was closed
     }
   }
@@ -741,6 +812,7 @@
 
   function setValue(s, v, single) {
     if (!loaded) { return; }
+    if (!s.mask) { globalDirty = true; }
     if (single) { beginChange(); }
     movePartner(s, values[s.key] === undefined ? s.neutral : values[s.key], v);
     values[s.key] = v;
@@ -751,6 +823,7 @@
 
   function changed() {
     $('v-msg').textContent = '';
+    editedAt = new Date().getTime();
     sendLive(false);          // the computer draws the photo as the values arrive
     if (commitTimer) { window.clearTimeout(commitTimer); }
     commitTimer = window.setTimeout(commit, COMMIT_MS);
@@ -761,6 +834,8 @@
   function commit() {
     commitTimer = 0;
     if (!cur || !loaded) { return; }
+    if (!globalDirty) { return; }          // a mask is saved by the computer, which holds its shape
+    globalDirty = false;
     var stack = stackFor(values), i;
     if (!stack.length) { return; }
     var id = idOf(cur);
@@ -776,18 +851,35 @@
 
   // ---- undo and redo
   function syncUndo() { $('v-undo').disabled = !undoStack.length; $('v-redo').disabled = !redoStack.length; }
-  function applySnapshot(snap) { values = snap; updateSliders(); changed(); }
-  // a step is the sliders' values, or `kept`: all of the photo's edits as the engine remembers them, for what changes more than sliders
+  function applySnapshot(snap) {
+    var k, t = table();
+    for (k in snap) { if (snap.hasOwnProperty(k) && (!t[k].mask || maskShown !== null)) { values[k] = snap[k]; } }
+    globalDirty = true; updateSliders(); changed();
+  }
   function undo() { takeBack(undoStack, redoStack); }
   function redo() { takeBack(redoStack, undoStack); }
   function takeBack(from, to) {
-    if (!from.length || !loaded) { return; }
-    var s = from.pop();
-    if (!s.kept) { to.push(copyValues(values)); applySnapshot(s); syncUndo(); return; }
-    replaceEdits('reset_history', s.kept, to);
+    if (!from.length || (cur && !loaded)) { return; }
+    var s = from[from.length - 1];
+    if (s.id !== idOf(cur)) {
+      // the last change was to another photo: go back to it first, so that what is taken back can be seen
+      for (var i = 0; i < shown.length; i++) {
+        if (idOf(shown[i]) === s.id) { afterOpen = function () { takeBack(from, to); }; openPhoto(i); return; }
+      }
+      from.pop(); syncUndo(); return;          // the filter no longer shows it
+    }
+    from.pop();
+    if (s.mark) { to.push({ id: s.id, mark: markOf(cur) }); setMark(s.mark); syncUndo(); return; }
+    if (s.kept) { replaceEdits('reset_history', s.kept, to, to === undoStack); return; }
+    var now = { id: s.id, values: copyValues(values) };
+    to.push(now);
+    // the computer takes its own last step back for an undo, and makes a new one for a redo
+    stepNote = from === undoStack ? { undo: true } : { before: globalValues(values) };
+    pushOpen = true;
+    applySnapshot(s.values); syncUndo();
   }
   // run a tool that replaces the photo's edits, having kept the ones it has now on `steps`
-  function replaceEdits(tool, args, steps) {
+  function replaceEdits(tool, args, steps, redoing) {
     var id = idOf(cur);
     function failed(err) { if (cur && idOf(cur) === id) { loaded = true; $('v-msg').textContent = err; setBusy(false); syncUndo(); } }
     flushCommit();
@@ -799,14 +891,16 @@
       write(tool, args, function (e2) {
         if (e2) { failed(e2); return; }
         thumbVersion[id] = (thumbVersion[id] || 0) + 1;
+        // the computer's Undo gets back everything that was there, not only the sliders
+        if (steps === undoStack && !redoing) { request('POST', '/api/live', { imgid: id, kept: kept[0] }, 'text', function () {}); }
         call('get_history', { imgid: id }, function (e3, data) {
           if (!cur || idOf(cur) !== id) { return; }
           if (e3) { failed(e3); return; }
           var history = data.history || data;
-          steps.push({ kept: kept[0] });
+          steps.push({ id: id, kept: kept[0] });
           values = valuesFromHistory(history); sent = copyValues(values); readActive(history);
           loaded = true;
-          updateSliders(); syncUndo(); setBusy(false);
+          showMask(); updateSliders(); syncUndo(); setBusy(false);
         });
       });
     });
@@ -816,6 +910,7 @@
   function resetAll() {
     if (!cur || !loaded) { return; }
     redoStack = [];
+    openStep = false;
     replaceEdits('reset_history', { imgid: idOf(cur) }, undoStack);
   }
 
@@ -829,6 +924,7 @@
       if (err || !data || !data.values) { $('v-msg').textContent = err || 'Auto could not read this photo'; return; }
       if (data.good) { $('v-msg').textContent = 'This photo already looks good, so Auto left it alone'; return; }
       beginChange(); endStep();
+      globalDirty = true;
       var k, t = table();
       for (k in data.values) { if (data.values.hasOwnProperty(k) && t[k]) { values[k] = data.values[k]; } }
       updateSliders(); changed();
@@ -900,8 +996,26 @@
     }
   }
 
+  function markOf(p) { return { rating: p.rating || 0, rejected: !!p.rejected, labels: (p.color_labels || p.labels || p.colors || []).slice(0) }; }
+  // put the stars, reject and labels back as they were
+  function setMark(m) {
+    var id = idOf(cur), had = markOf(cur), i;
+    var said = function (err) { if (err) { $('v-msg').textContent = err; } };
+    cur.rating = m.rating; cur.rejected = m.rejected; cur.color_labels = m.labels.slice(0);
+    showRating();
+    if (had.rating !== m.rating || had.rejected !== m.rejected) {
+      call('set_rating', m.rejected ? { imgids: [id], reject: true } : { imgids: [id], rating: m.rating }, said);
+    }
+    for (i = 0; i < COLORS.length; i++) {
+      if ((had.labels.indexOf(COLORS[i]) >= 0) !== (m.labels.indexOf(COLORS[i]) >= 0)) {
+        call('set_color_label', { imgids: [id], color: COLORS[i], toggle: true }, said);
+      }
+    }
+  }
+
   function rate(n) {
     if (!cur) { return; }
+    remember({ mark: markOf(cur) });
     var id = idOf(cur), next = (cur.rating === n && !cur.rejected) ? 0 : n;
     cur.rating = next; cur.rejected = false;
     showRating();
@@ -909,6 +1023,7 @@
   }
   function toggleReject() {
     if (!cur) { return; }
+    remember({ mark: markOf(cur) });
     var id = idOf(cur), on = !cur.rejected;
     cur.rejected = on;
     showRating();
@@ -917,6 +1032,7 @@
   }
   function toggleLabel(c) {
     if (!cur) { return; }
+    remember({ mark: markOf(cur) });
     var have = (cur.color_labels || cur.labels || cur.colors || []).slice(0), at = have.indexOf(c);
     if (at >= 0) { have.splice(at, 1); } else { have.push(c); }
     cur.color_labels = have; showRating();
@@ -964,7 +1080,8 @@
     // a drag on the page must not scroll or zoom it, except where something is meant to scroll
     onTouch(document, 'touchmove', function (ev) {
       var n = ev.target;
-      while (n && n !== document.body) { if (n.id === 'grid' || n.id === 'side' || n.id === 'tabs') { return; } n = n.parentNode; }
+      // only what has more than fits may be scrolled: otherwise iOS drags the whole page about under the finger
+      while (n && n !== document.body) { if ((n.id === 'grid' || n.id === 'side' || n.id === 'tabs') && scrolls(n)) { return; } n = n.parentNode; }
       ev.preventDefault();
     });
     syncUndo();

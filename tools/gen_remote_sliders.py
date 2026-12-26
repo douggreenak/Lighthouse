@@ -38,6 +38,14 @@ def build():
     text += "var LH_FIXED = " + json.dumps(mod.FIXED, separators=(",", ":")) + ";\n"
     text += "var LH_COMBINED = " + json.dumps(mod.COMBINED, separators=(",", ":")) + ";\n"
     text += "var LH_EXTRA = " + json.dumps(mod.EXTRA, separators=(",", ":")) + ";\n"
+    spec = importlib.util.spec_from_file_location(
+        "lighthouse_gtk.local", os.path.join(ROOT, "clients/linux/lighthouse_gtk/local.py"))
+    sys.path.insert(0, os.path.join(ROOT, "clients/linux"))
+    local = importlib.import_module(spec.name)
+    mask = [{"key": s.key, "label": local.LABELS[s.key], "lo": s.lo, "hi": s.hi, "step": s.step, "neutral": s.neutral,
+             "unit": s.unit, "dec": s.decimals, "signed": bool(s.signed), **({"track": mod.TRACKS[s.key]} if s.key in mod.TRACKS else {})}
+            for s in local.SLIDERS if s.key not in local.PARTNERS]
+    text += "var LH_MASK = " + json.dumps(mask, ensure_ascii=True, separators=(",", ":")) + ";\n"
     return text
 
 
