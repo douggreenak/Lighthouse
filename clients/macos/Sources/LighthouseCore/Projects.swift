@@ -59,7 +59,14 @@ public struct Project: Equatable, Sendable {
         let file = url.standardizedFileURL
         let name = file.lastPathComponent
         let data: Data
-        do { data = try Data(contentsOf: file) } catch { throw Failure(message: "Could not open \(name): \(error.localizedDescription)") }
+        do { data = try ProjectSync.read(file) } catch {
+            // its share is away: what was last open here can still be worked on
+            if ProjectSync.hasLocalCopy(file) {
+                return Project(path: file, name: file.deletingPathExtension().lastPathComponent, configDir: ProjectSync.workDir(for: file),
+                               remote: file.deletingLastPathComponent().appendingPathComponent(libraryName(file)))
+            }
+            throw Failure(message: "Could not open \(name): \(error.localizedDescription)")
+        }
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let version = obj["lighthouse_project"] as? Int
         else { throw Failure(message: "\(name) is not a Lighthouse project") }
         if version > format { throw Failure(message: "\(name) was made by a newer Lighthouse") }
@@ -111,7 +118,7 @@ public struct RecentProjects: Sendable {
     public func remove(_ path: String) { write(read().filter { $0.path != path }) }
 
     /// Recent projects whose file still exists, newest first.
-    public func items() -> [RecentProject] { read().filter { FileManager.default.fileExists(atPath: $0.path) } }
+    public func items() -> [RecentProject] { read().filter { ProjectSync.hasLocalCopy(URL(fileURLWithPath: $0.path)) || FileManager.default.fileExists(atPath: $0.path) } }
 
     /// "just now", "5 minutes ago", "yesterday"...
     public static func ago(_ then: Int, now: Int = Int(Date().timeIntervalSince1970)) -> String {

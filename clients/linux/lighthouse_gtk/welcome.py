@@ -143,7 +143,8 @@ class WelcomeWindow(Adw.ApplicationWindow):
     def _loaded(self, path, project, err):
         if err is not None:
             self.toast.add_toast(Adw.Toast(title=str(err)))
-            if not projects.is_network_path(path, resolve=False) and not os.path.exists(path):
+            if not projects.is_network_path(path, resolve=False) and not projects.has_local_copy(path) \
+                    and not os.path.exists(path):
                 self.recents.remove(path)
                 self.refresh()
             return False

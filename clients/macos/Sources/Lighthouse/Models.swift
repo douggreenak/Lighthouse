@@ -402,7 +402,7 @@ final class LibraryModel {
     func openFile(_ url: URL) async {
         do { await open(try Project.load(url)) } catch {
             projectProblem = error.localizedDescription
-            if !FileManager.default.fileExists(atPath: url.path) { recents.remove(url.path) }
+            if !ProjectSync.hasLocalCopy(url), !FileManager.default.fileExists(atPath: url.path) { recents.remove(url.path) }
         }
     }
 
@@ -415,7 +415,7 @@ final class LibraryModel {
         Task.detached {
             engine.closeAndWait()
             let ok = ProjectSync.push(project)
-            await MainActor.run { LibraryModel.shared.message = ok ? "Project saved to the network share" : "The network share is away; the project will be saved there the next time it is opened" }
+            await MainActor.run { LibraryModel.shared.message = ok ? "Project saved to the network share" : "Not saved to the network share: it is away or was changed there. The copy on this computer is kept for next time" }
         }
     }
 

@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         catch (ProjectException ex)
         {
             ShowToast(ex.Message, InfoBarSeverity.Error);
-            if (!File.Exists(path)) { _recents.Remove(path); BuildRecentList(); }
+            if (!ProjectSync.HasLocalCopy(path) && !File.Exists(path)) { _recents.Remove(path); BuildRecentList(); }
         }
     }
 
@@ -177,7 +177,7 @@ public sealed partial class MainWindow
         if (_project is not { Remote: not null } p) return;
         ShowToast("Saving the project to the network share…", InfoBarSeverity.Informational);
         var ok = await Task.Run(() => ProjectSync.Push(p));
-        ShowToast(ok ? "Project saved to the network share." : "The network share is away; the project will be saved there the next time it is opened.",
+        ShowToast(ok ? "Project saved to the network share." : "Not saved to the network share: it is away or was changed there. The copy on this computer is kept and sorted out when the project is opened again.",
                   ok ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
     }
 

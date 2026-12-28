@@ -27,6 +27,24 @@ public enum ProjectSync {
         return root.appendingPathComponent("network-libraries", isDirectory: true).appendingPathComponent("\(stem)-\(hash).library", isDirectory: true)
     }
 
+    /// The file's contents, giving up on a share that has stopped answering.
+    static func read(_ url: URL) throws -> Data {
+        final class Box: @unchecked Sendable { var result: Result<Data, Error>? }
+        let box = Box(), done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.result = Result { try Data(contentsOf: url) }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + 8) == .success, let result = box.result
+        else { throw Project.Failure(message: "the share is not answering") }
+        return try result.get()
+    }
+
+    /// True when this computer keeps a copy of the library of the project at `file`, one on a share.
+    public static func hasLocalCopy(_ file: URL) -> Bool {
+        FileManager.default.fileExists(atPath: workDir(for: file).appendingPathComponent("library.db").path)
+    }
+
     /// The files that make up a library's state: not caches, backups, locks or the engine's own scratch.
     static func isStateFile(_ name: String) -> Bool {
         !(name.hasPrefix(".") && name != stampName) && !name.lowercased().contains("lock") && !name.hasSuffix(".tmp-lh")
@@ -89,6 +107,9 @@ public enum ProjectSync {
     public static func prepare(_ project: Project, progress: ((String) -> Void)? = nil) throws -> String? {
         guard let remote = project.remote else { return nil }
         let fm = FileManager.default
+        if let file = project.path, (try? read(file)) == nil, hasLocalCopy(file) {
+            return "The project's share or drive cannot be reached, so the copy on this computer is open. It is written back when the project is closed with the share connected."
+        }
         do {
             try fm.createDirectory(at: project.configDir, withIntermediateDirectories: true)
             let remoteSig = signature(remote), localSig = signature(project.configDir)
@@ -122,6 +143,11 @@ public enum ProjectSync {
     @discardableResult
     public static func push(_ project: Project) -> Bool {
         guard let remote = project.remote else { return false }
+        // not there: an unmounted share leaves an empty folder, and writing into that would only look like saving
+        if let file = project.path, (try? read(file)) == nil { return false }
+        // changed there since the two last met: left alone, and prepare sorts it out the next time
+        let theirs = signature(remote)
+        if !theirs.isEmpty, let met = readStamp(project.configDir), theirs != met.remote { return false }
         do {
             try copyFiles(from: project.configDir, to: remote)
             try writeStamp(project)

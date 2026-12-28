@@ -56,17 +56,19 @@ assert not [n for n in os.listdir(net.remote) if n.endswith(".tmp-lh")]
 # the share unchanged: this computer's copy is kept as it is
 write(net.configdir, "library.db", "catalog v2 (edited here)", 50)
 assert P.prepare(net) is None and read(net.configdir, "library.db") == "catalog v2 (edited here)"
+assert P.push(net)
 
 # a new computer: it pulls the share's catalog
 os.environ["LIGHTHOUSE_DATA_DIR"] = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
 other = P.load(net.path)
-assert P.prepare(other) is None and read(other.configdir, "library.db") == "catalog v1"
+assert P.prepare(other) is None and read(other.configdir, "library.db") == "catalog v2 (edited here)"
 write(other.configdir, "library.db", "catalog v3 (other computer)", 20)
 assert P.push(other)
 
 # the first computer, edited nothing since it last synced: it takes the share's change
 os.environ["LIGHTHOUSE_DATA_DIR"] = os.path.dirname(os.path.dirname(net.configdir))
-assert P.push(net)               # (it synced v2 to the share first in real life; here, again to set the record)
+assert not P.push(net), "closing does not write over what was changed on the share"
+assert read(net.remote, "library.db") == "catalog v3 (other computer)"
 os.environ["LIGHTHOUSE_DATA_DIR"] = os.path.dirname(os.path.dirname(other.configdir))
 write(other.configdir, "library.db", "catalog v4 (other computer again)", 10)
 P.push(other)
@@ -89,4 +91,18 @@ assert kept and read(os.path.join(os.path.dirname(net.configdir), kept[0]), "lib
 # a share that is away: pushing says no and keeps the local copy
 net.remote = "/proc/not-writable/x.library"
 assert P.push(net) is False and read(net.configdir, "library.db") == "catalog theirs"
+
+# the share is disconnected: the project still opens, from the copy on this computer, and says so
+os.rename(share, share + ".unplugged")
+os.makedirs(share)                       # an unmounted share leaves its mount folder, empty
+away = P.load(net.path)
+assert away.configdir == net.configdir and away.name == "Wedding"
+note = P.prepare(away)
+assert note and "cannot be reached" in note, note
+os.makedirs(away.remote)
+assert P.push(away) is False and not os.listdir(away.remote), "nothing is written into the empty mount folder"
+recents = P.Recents(os.path.join(os.environ["LIGHTHOUSE_DATA_DIR"], "r.json"))
+recents.add(away)
+os.environ.pop("LIGHTHOUSE_FORCE_NETWORK")
+assert [i["path"] for i in recents.items()] == [net.path], "a disconnected project stays on the recent list"
 print("network projects ok")

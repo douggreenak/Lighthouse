@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 
 EXTENSION = ".lighthouse"
@@ -112,13 +113,44 @@ def create(path, name=None):
     return Project(path, name, remote)
 
 
+# how long a project file may take to answer before its share counts as away
+READ_WAIT = 8
+
+
+def _read_text(path):
+    """The file's text, giving up on a share that has stopped answering (an OSError then, as for one that is gone)."""
+    got = []
+
+    def read():
+        try:
+            with open(path, encoding="utf-8") as f:
+                got.append(f.read())
+        except (OSError, ValueError) as e:
+            got.append(e)
+    t = threading.Thread(target=read, daemon=True)
+    t.start()
+    t.join(READ_WAIT)
+    if not got:
+        raise OSError(110, "the share is not answering")
+    if isinstance(got[0], Exception):
+        raise got[0]
+    return got[0]
+
+
+def has_local_copy(path):
+    """True when this computer keeps a copy of the library of the project at `path`, one on a share."""
+    return os.path.isfile(os.path.join(work_dir(path), "library.db"))
+
+
 def load(path):
     """Read a project file; raises ProjectError when it is missing or is not one."""
     path = os.path.abspath(path)
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(_read_text(path))
     except OSError as e:
+        if has_local_copy(path):       # its share is away: what was last open here can still be worked on
+            stem = os.path.splitext(os.path.basename(path))[0]
+            return Project(path, stem, work_dir(path), os.path.join(os.path.dirname(path), _library_dir(path)))
         raise ProjectError("Could not open %s: %s" % (os.path.basename(path), e.strerror)) from e
     except ValueError as e:
         raise ProjectError("%s is not a Lighthouse project" % os.path.basename(path)) from e
@@ -207,6 +239,12 @@ def prepare(project, progress=None):
     if not project.remote:
         return None
     try:
+        _read_text(project.path)
+    except (OSError, ValueError):
+        if has_local_copy(project.path):
+            return ("The project's share or drive cannot be reached, so the copy on this computer is open. "
+                    "It is written back when the project is closed with the share connected.")
+    try:
         os.makedirs(project.configdir, exist_ok=True)
         remote_sig = _signature(project.remote)
         stamp = _read_stamp(project.configdir)
@@ -238,9 +276,16 @@ def push(project):
     if not project.remote:
         return False
     try:
+        # not there: an unmounted share leaves an empty folder, and writing into that would only look like saving
+        _read_text(project.path)
+        # changed there since the two last met: left alone, and prepare() sorts it out the next time
+        stamp = _read_stamp(project.configdir)
+        theirs = _signature(project.remote)
+        if theirs and stamp and theirs != stamp.get("remote"):
+            return False
         _copy_files(project.configdir, project.remote)
         _write_stamp(project)
-    except OSError:
+    except (OSError, ValueError):
         return False        # the share is away: the copy here stays, and the next time the project is opened pushes it
     return True
 
@@ -282,7 +327,8 @@ class Recents:
         """Recent projects whose file still exists, newest first, as dicts with path, name and opened."""
         # a project on a share is not looked up: a stat on a share that is away can hold the window for half a minute,
         # and opening it says so plainly if it is gone
-        return [i for i in self._read() if is_network_path(i["path"], resolve=False) or os.path.isfile(i["path"])]
+        return [i for i in self._read() if is_network_path(i["path"], resolve=False) or has_local_copy(i["path"])
+                or os.path.isfile(i["path"])]
 
 
 def ago(then, now=None):

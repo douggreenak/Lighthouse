@@ -53,7 +53,13 @@ public sealed record Project(string? Path, string Name, string ConfigDir, string
         path = System.IO.Path.GetFullPath(path);
         var file = System.IO.Path.GetFileName(path);
         JsonNode? node;
-        try { node = JsonNode.Parse(File.ReadAllText(path)); }
+        try { node = JsonNode.Parse(ProjectSync.ReadText(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException && ProjectSync.HasLocalCopy(path))
+        {
+            // its share is away: what was last open here can still be worked on
+            return new Project(path, System.IO.Path.GetFileNameWithoutExtension(path), ProjectSync.WorkDir(path),
+                               System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, LibraryName(path)));
+        }
         catch (IOException e) { throw new ProjectException($"Could not open {file}: {e.Message}"); }
         catch (UnauthorizedAccessException e) { throw new ProjectException($"Could not open {file}: {e.Message}"); }
         catch (JsonException) { throw new ProjectException($"{file} is not a Lighthouse project"); }
@@ -116,7 +122,7 @@ public sealed class RecentProjects(string store)
     public void Remove(string path) => Write(Read().Where(i => i.Path != path).ToList());
 
     /// <summary>Recent projects whose file still exists, newest first.</summary>
-    public List<RecentProject> Items() => Read().Where(i => File.Exists(i.Path)).ToList();
+    public List<RecentProject> Items() => Read().Where(i => ProjectSync.HasLocalCopy(i.Path) || File.Exists(i.Path)).ToList();
 
     /// <summary>"just now", "5 minutes ago", "yesterday"...</summary>
     public static string Ago(long then, long? now = null)

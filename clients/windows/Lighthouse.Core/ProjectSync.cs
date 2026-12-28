@@ -38,6 +38,27 @@ public static class ProjectSync
         return Path.Combine(baseDir, "network-libraries", $"{stem}-{hash}.library");
     }
 
+    /// <summary>The file's text, giving up on a share that has stopped answering (an IOException then).</summary>
+    public static string ReadText(string path)
+    {
+        var read = Task.Run(() => File.ReadAllText(path));
+        try
+        {
+            if (!read.Wait(TimeSpan.FromSeconds(8))) throw new IOException("the share is not answering");
+        }
+        catch (AggregateException e) when (e.InnerException is IOException or UnauthorizedAccessException) { throw e.InnerException; }
+        return read.Result;
+    }
+
+    /// <summary>True when this computer keeps a copy of the library of the project at `path`, one on a share.</summary>
+    public static bool HasLocalCopy(string path) => File.Exists(Path.Combine(WorkDir(path), "library.db"));
+
+    private static bool Readable(string path)
+    {
+        try { ReadText(path); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>The files that make up a library's state: not caches, backups, locks or the engine's own scratch.</summary>
     private static bool IsStateFile(string name) =>
         !(name.StartsWith('.') && name != StampName) && !name.Contains("lock", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".tmp-lh");
@@ -109,6 +130,8 @@ public static class ProjectSync
     public static string? Prepare(Project p, Action<string>? progress = null)
     {
         if (p.Remote is null) return null;
+        if (p.Path is { } file && !Readable(file) && HasLocalCopy(file))
+            return "The project's share or drive cannot be reached, so the copy on this computer is open. It is written back when the project is closed with the share connected.";
         try
         {
             Directory.CreateDirectory(p.ConfigDir);
@@ -152,6 +175,12 @@ public static class ProjectSync
         if (p.Remote is null) return false;
         try
         {
+            // not there: an unmounted share leaves an empty folder, and writing into that would only look like saving
+            if (p.Path is { } file && !Readable(file)) return false;
+            // changed there since the two last met: left alone, and Prepare sorts it out the next time
+            var stamp = ReadStamp(p.ConfigDir);
+            var theirs = Signature(p.Remote);
+            if (theirs.Count > 0 && stamp is { } met && !theirs.SequenceEqual(met.Remote)) return false;
             CopyFiles(p.ConfigDir, p.Remote);
             WriteStamp(p);
             return true;
