@@ -57,6 +57,16 @@ gboolean dt_bridge_render_png(const char *path, int imgid_in, int width, int hei
 /** a small PNG of a library image, cached on disk under the user cache dir.
     the cache key is imgid, size and the image's current history hash, so an
     edit makes the next call re-render; `cached` reports whether it was a hit */
+/** FALSE, with the reason in `err`, when the photo's original cannot be read now (see mcp_reach.h) */
+gboolean dt_bridge_original_readable(int imgid, char **err);
+/** have darktable leave alone the files of photos whose share or drive is away; once, after dt_init */
+void dt_bridge_watch_originals(void);
+
+/** keep a commit_edit of a photo that cannot be read now; `stack` is its JSON array */
+gboolean dt_bridge_commit_later(int imgid, const char *stack, char **err);
+/** apply the kept edits of the photos that can be read again */
+void dt_bridge_apply_pending(void);
+
 /** make the thumbnail if it is not made yet; `cached` says it already was */
 gboolean dt_bridge_thumbnail_build(int imgid, int size, gboolean *cached, char **err);
 gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
@@ -196,6 +206,8 @@ void dt_bridge_denoise_shutdown(void);
 
 /** the library's film rolls (folders) with their image counts */
 char *dt_bridge_list_film_rolls_json(void);
+/** per film roll {film_roll, folder, images, state: "ok" | "missing" | "offline"}; never hangs on a dead share */
+char *dt_bridge_folder_status_json(void);
 char *dt_bridge_check_library_json(gboolean deep);
 char *dt_bridge_list_library_backups_json(void);
 char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char **err);

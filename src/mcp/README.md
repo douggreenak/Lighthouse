@@ -320,8 +320,9 @@ before it, with nothing recording that it happened. Restart with
 | `import_images` | `{paths[]?, folder?, recursive?}` | `{images:[{path, status, imgid?, error?}], imported, already, failed}` |
 | `list_images` | `{limit?, film_roll?, folder?, rating?, color?, rejected?}` | `[{imgid, path, rating, color_labels?, rejected?}]` |
 | `list_film_rolls` | – | `[{film_roll, name, folder, images}]` |
-| `check_library` | – | `{images, missing: [{imgid, film_roll, path}], database}` |
-| `relink_film_roll` | `film_roll`, `folder` | `{film_roll, folder, found, images}` |
+| `folder_status` | – | `[{film_roll, folder, images, state}]`, `state` is `ok`, `missing` or `offline`; answers at once for a share that hangs |
+| `check_library` | – | `{images, missing: [{imgid, film_roll, path, offline?}], database}` |
+| `relink_film_roll` | `film_roll`, `folder` | `{film_roll, folder, found, images, also}`, `also` lists other film rolls that moved the same way |
 | `get_metadata` | `{imgid}` | camera and lens, EXIF (ISO, shutter, aperture, focal length, capture time), and the sensor's `raw` black level and white point |
 | `get_history` | `{imgid}` | the edit stack, decoded per module `[{num, operation, version, enabled, iop_order, multi_priority, fields}]` |
 | `keep_history` | `{imgids}` | `[{imgid, snapshot, history_end}]` — remembers the edits before a change; pass one entry to `reset_history` to put them back |

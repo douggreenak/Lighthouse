@@ -234,7 +234,21 @@ static JsonNode *_tool_render(JsonObject *args)
 static JsonNode *_tool_commit_edit(JsonObject *args)
 {
   char *err = NULL;
-  if(!dt_bridge_commit_edit(_arg_int(args, "imgid", 0), _arg_array(args, "stack"), &err))
+  const int imgid = _arg_int(args, "imgid", 0);
+  JsonArray *stack = _arg_array(args, "stack");
+  if(stack && !dt_bridge_original_readable(imgid, NULL))
+  {
+    JsonNode *node = json_node_new(JSON_NODE_ARRAY);
+    json_node_set_array(node, stack);
+    char *text = json_to_string(node, FALSE);
+    json_node_unref(node);
+    const gboolean kept = dt_bridge_commit_later(imgid, text, &err);
+    g_free(text);
+    JsonNode *r = _text_result(kept ? "{\"ok\":true,\"deferred\":true}" : err, !kept);
+    g_free(err);
+    return r;
+  }
+  if(!dt_bridge_commit_edit(imgid, stack, &err))
   {
     JsonNode *r = _text_result(err ? err : "commit_edit failed", TRUE);
     g_free(err);
@@ -742,6 +756,11 @@ static JsonNode *_tool_list_film_rolls(JsonObject *args)
   return _json_text_or_err(dt_bridge_list_film_rolls_json(), NULL);
 }
 
+static JsonNode *_tool_folder_status(JsonObject *args)
+{
+  return _json_text_or_err(dt_bridge_folder_status_json(), NULL);
+}
+
 static JsonNode *_tool_duplicate_image(JsonObject *args)
 {
   char *err = NULL;
@@ -1155,6 +1174,7 @@ static const mcp_handler_t _handlers[] = {
   { "match_exposures",  _tool_match_exposures },
   { "edit_copy",        _tool_edit_copy },
   { "list_film_rolls",  _tool_list_film_rolls },
+  { "folder_status",    _tool_folder_status },
   { "check_library",    _tool_check_library },
   { "list_library_backups", _tool_list_library_backups },
   { "backup_library",   _tool_backup_library },
@@ -1351,6 +1371,54 @@ static gboolean _writes_library(const char *name, JsonObject *args)
   return any;
 }
 
+// these read or write the photos' own files. when a share or drive is away they are refused at once with the
+// reason, where trying would hang or fail with something about pipelines
+static const char *const _need_originals[] = {
+  "preview", "render", "matte_preview", "image_stats", "pick_white_balance", "auto_settings", "export_images",
+  "denoise_photo", "segment", "merge_images", "remerge", "detect_level", "score_sharpness", "match_exposures",
+  "edit_copy", "copy_with_edits", "rename_images", "move_images", "duplicate_image", "set_capture_time",
+  "write_sidecars", "reset_history", "apply_style", "change_history", "transform_images", NULL };
+
+// the reason the first unreadable photo a call names cannot be read, or NULL
+static JsonNode *_originals_away(const char *name, JsonObject *args)
+{
+  const gboolean needs = g_strv_contains(_need_originals, name);
+  // edits kept while a share was away go in before anything that would show or build on the photo without them
+  if(needs || !g_strcmp0(name, "folder_status") || !g_strcmp0(name, "commit_edit") || !g_strcmp0(name, "get_history"))
+    dt_bridge_apply_pending();
+  if(!args || !needs) return NULL;
+  GArray *ids = g_array_new(FALSE, FALSE, sizeof(int));
+  const char *path = NULL;
+  int imgid = 0;
+  _parse_image_input(args, &path, &imgid);
+  if(imgid <= 0) imgid = _arg_int(args, "imgid", 0);
+  if(imgid > 0) g_array_append_val(ids, imgid);
+  JsonNode *list = json_object_get_member(args, "imgids");
+  if(list && JSON_NODE_HOLDS_ARRAY(list))
+  {
+    JsonArray *a = json_node_get_array(list);
+    for(guint i = 0; i < json_array_get_length(a); i++)
+    {
+      const int id = (int)json_array_get_int_element(a, i);
+      g_array_append_val(ids, id);
+    }
+  }
+  int away = 0;
+  char *why = NULL;
+  for(guint i = 0; i < ids->len; i++)
+    if(!dt_bridge_original_readable(g_array_index(ids, int, i), why ? NULL : &why)) away++;
+  JsonNode *answer = NULL;
+  if(away)
+  {
+    gchar *text = ids->len > 1 ? g_strdup_printf("%s (%d of %u photos)", why, away, ids->len) : g_strdup(why);
+    answer = _text_result(text, TRUE);
+    g_free(text);
+  }
+  g_free(why);
+  g_array_unref(ids);
+  return answer;
+}
+
 JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean *found)
 {
   for(size_t i = 0; i < _n_handlers; i++)
@@ -1358,12 +1426,14 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
     if(!g_strcmp0(name, _handlers[i].name))
     {
       if(found) *found = TRUE;
+      JsonNode *away = _originals_away(name, arguments);
+      if(away) return away;
       // previews keep a hidden duplicate row between calls; anything else
       // must see the library as it really is
       // (these never list the library, so they leave the preview's pipeline alone: a thumbnail, a history read or the
       // save that follows a slider move would otherwise cost the next move a rebuild)
       if(g_strcmp0(name, "preview") && g_strcmp0(name, "pick_white_balance") && g_strcmp0(name, "thumbnail") && g_strcmp0(name, "view") && g_strcmp0(name, "commit_edit") && g_strcmp0(name, "auto_settings") && g_strcmp0(name, "get_history")
-         && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
+         && g_strcmp0(name, "get_metadata") && g_strcmp0(name, "folder_status") && g_strcmp0(name, "render") && g_strcmp0(name, "export_images"))
         dt_bridge_preview_release();
       JsonNode *answer = _handlers[i].fn(arguments);
       if(_writes_library(name, arguments)) g_atomic_int_inc(&_writes);

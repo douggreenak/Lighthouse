@@ -25,6 +25,7 @@
 #include <setjmp.h>
 #include "mcp/dt_bridge.h"
 #include "mcp/dt_bridge_matte.h"
+#include "mcp/mcp_reach.h"
 #include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
@@ -2904,6 +2905,101 @@ static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t *
   return TRUE;
 }
 
+// the original of a photo as the library names it, or NULL when there is no such photo; the caller frees it.
+// only the database is asked
+static char *_original_path(const int imgid)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  char *path = NULL;
+  if(db && sqlite3_prepare_v2(db, "SELECT f.folder, i.filename FROM main.images i JOIN main.film_rolls f"
+                                  " ON f.id = i.film_id WHERE i.id = ?1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW)
+      path = g_build_filename((const char *)sqlite3_column_text(st, 0), (const char *)sqlite3_column_text(st, 1), NULL);
+    sqlite3_finalize(st);
+  }
+  return path;
+}
+
+gboolean dt_bridge_original_readable(const int imgid, char **err)
+{
+  char *path = _original_path(imgid);
+  if(!path) return TRUE;  // no such photo: the tool says so in its own words
+  const mcp_reach_t state = mcp_reach_path(path);
+  if(state != MCP_REACH_OK && err)
+  {
+    char *why = mcp_reach_message(state, path);
+    _seterr(err, "%s", why);
+    g_free(why);
+  }
+  g_free(path);
+  return state == MCP_REACH_OK;
+}
+
+static gboolean _image_away(const dt_imgid_t imgid)
+{
+  return !dt_bridge_original_readable(imgid, NULL);
+}
+
+void dt_bridge_watch_originals(void)
+{
+  dt_image_original_away = _image_away;
+}
+
+// g_file_test() for a folder, without hanging on a share that does not answer
+static gboolean _folder_there(const char *folder)
+{
+  return mcp_reach_path(folder) == MCP_REACH_OK && g_file_test(folder, G_FILE_TEST_IS_DIR);
+}
+
+// a thumbnail made earlier, of whatever size is nearest, for a photo whose original cannot be read now
+static gboolean _thumbnail_kept(const int imgid, const int size, uint8_t **png, size_t *len)
+{
+  char cachedir[PATH_MAX] = { 0 };
+  dt_loc_get_user_cache_dir(cachedir, sizeof(cachedir));
+  char *folder = g_build_filename(cachedir, "thumbnails", NULL);
+  char *prefix = g_strdup_printf("%d-", imgid);
+  char *best = NULL;
+  int best_off = G_MAXINT;
+  gint64 best_time = 0;
+  GDir *dir = g_dir_open(folder, 0, NULL);
+  const char *name;
+  while(dir && (name = g_dir_read_name(dir)))
+  {
+    if(!g_str_has_prefix(name, prefix) || !g_str_has_suffix(name, "-c.png")) continue;
+    const int off = abs(atoi(name + strlen(prefix)) - size);
+    char *file = g_build_filename(folder, name, NULL);
+    GStatBuf st;
+    const gint64 when = g_stat(file, &st) ? 0 : (gint64)st.st_mtime;
+    if(off < best_off || (off == best_off && when > best_time))
+    {
+      g_free(best);
+      best = file;
+      best_off = off;
+      best_time = when;
+    }
+    else
+      g_free(file);
+  }
+  if(dir) g_dir_close(dir);
+  gchar *data = NULL;
+  gsize n = 0;
+  const gboolean ok = best && g_file_get_contents(best, &data, &n, NULL) && n > 0;
+  if(ok)
+  {
+    *png = (uint8_t *)data;
+    *len = n;
+  }
+  else
+    g_free(data);
+  g_free(best);
+  g_free(prefix);
+  g_free(folder);
+  return ok;
+}
+
 // cache file for an image at a size; the name carries a checksum of the
 // decoded history, so editing the image makes the old file unreachable. the
 // stored history hash is not used: a stack render does not refresh it
@@ -3130,6 +3226,22 @@ gboolean dt_bridge_thumbnail_png(int imgid, int size, uint8_t **png_out,
   if(size < 16) size = 16;
   if(size > 1024) size = 1024;
 
+  // the original cannot be read: the thumbnail made while it could is still the photo, and nothing is rendered
+  // (a failed render would be remembered and shown after the share is back)
+  char *why = NULL;
+  if(!dt_bridge_original_readable(imgid, &why))
+  {
+    if(_thumbnail_kept(imgid, size, png_out, png_len))
+    {
+      g_free(why);
+      *cached = TRUE;
+      return TRUE;
+    }
+    if(err) *err = why;
+    else g_free(why);
+    return FALSE;
+  }
+
   char *file = _thumbnail_cache_file(imgid, size);
   gchar *data = NULL;
   gsize len = 0;
@@ -3177,6 +3289,7 @@ gboolean dt_bridge_thumbnail_build(int imgid, int size, gboolean *cached, char *
 {
   if(imgid <= 0) { _seterr(err, "thumbnail: imgid is required"); return FALSE; }
   size = CLAMP(size, 16, 1024);
+  if(!dt_bridge_original_readable(imgid, err)) return FALSE;
   char *file = _thumbnail_cache_file(imgid, size);
   GStatBuf st;
   *cached = g_stat(file, &st) == 0 && st.st_size > 0;
@@ -3198,6 +3311,7 @@ gboolean dt_bridge_view_jpeg(int imgid, int size, uint8_t **out, size_t *len, gb
   if(imgid <= 0) { _seterr(err, "view: imgid is required"); return FALSE; }
   if(size < 64) size = 64;
   if(size > 3600) size = 3600;
+  if(!dt_bridge_original_readable(imgid, err)) return FALSE;
 
   char *base = _thumbnail_cache_file(imgid, size);
   char *file = g_strdup_printf("%.*sq.v.jpg", (int)(strlen(base) - 3), base);   // ".png" becomes ".v.jpg"
@@ -4706,7 +4820,7 @@ char *dt_bridge_import_images_json(void *paths_jsonarray, const char *folder,
   }
   if(folder && *folder)
   {
-    if(!g_file_test(folder, G_FILE_TEST_IS_DIR))
+    if(!_folder_there(folder))
     {
       _seterr(err, "import_images: '%s' is not a directory", folder);
       g_ptr_array_free(files, TRUE);
@@ -5160,7 +5274,7 @@ static gboolean _already_in_library(const char *path)
 
 char *dt_bridge_source_files_json(const char *folder, const gboolean recursive, char **err)
 {
-  if(!folder || !*folder || !g_file_test(folder, G_FILE_TEST_IS_DIR))
+  if(!folder || !*folder || !_folder_there(folder))
   {
     _seterr(err, "source_files: 'folder' must be a folder that can be read");
     return NULL;
@@ -5197,7 +5311,14 @@ char *dt_bridge_watch_folder_json(const char *folder, char **err)
     _seterr(err, "server is --read-only: cannot import");
     return NULL;
   }
-  if(!folder || !*folder || !g_path_is_absolute(folder) || !g_file_test(folder, G_FILE_TEST_IS_DIR))
+  if(folder && *folder && g_path_is_absolute(folder) && mcp_reach_path(folder) == MCP_REACH_OFFLINE)
+  {
+    char *why = mcp_reach_message(MCP_REACH_OFFLINE, folder);
+    _seterr(err, "%s", why);
+    g_free(why);
+    return NULL;
+  }
+  if(!folder || !*folder || !g_path_is_absolute(folder) || !_folder_there(folder))
   {
     _seterr(err, "watch_folder: 'folder' must be the full path of a folder that can be read");
     return NULL;
@@ -5458,7 +5579,7 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     }
   if(folder && *folder)
   {
-    if(!g_file_test(folder, G_FILE_TEST_IS_DIR))
+    if(!_folder_there(folder))
     { _seterr(err, "ingest_images: '%s' is not a directory", folder); g_ptr_array_free(files, TRUE); return NULL; }
     _collect_folder(folder, recursive, files);
   }
@@ -5825,9 +5946,16 @@ char *dt_bridge_check_library_json(gboolean deep)
       const char *folder = (const char *)sqlite3_column_text(st, 2);
       const char *name = (const char *)sqlite3_column_text(st, 3);
       gchar *path = g_build_filename(folder ? folder : "", name ? name : "", NULL);
-      if(!g_file_test(path, G_FILE_TEST_EXISTS))
+      const mcp_reach_t state = mcp_reach_path(path);
+      if(state != MCP_REACH_OK)
       {
         json_builder_begin_object(b);
+        // its share or drive is away, which is not the same as a file that is gone
+        if(state == MCP_REACH_OFFLINE)
+        {
+          json_builder_set_member_name(b, "offline");
+          json_builder_add_boolean_value(b, TRUE);
+        }
         json_builder_set_member_name(b, "imgid");
         json_builder_add_int_value(b, sqlite3_column_int(st, 0));
         json_builder_set_member_name(b, "film_roll");
@@ -5882,8 +6010,74 @@ void dt_bridge_lh_tables(void)
     "CREATE TABLE IF NOT EXISTS main.lighthouse_stacks (imgid INTEGER PRIMARY KEY, top INTEGER NOT NULL);"
     "CREATE TABLE IF NOT EXISTS main.lighthouse_merge_sources ("
     "  result_id INTEGER NOT NULL, pos INTEGER NOT NULL, source_id INTEGER NOT NULL,"
-    "  PRIMARY KEY (result_id, pos));",
+    "  PRIMARY KEY (result_id, pos));"
+    "CREATE TABLE IF NOT EXISTS main.lighthouse_pending_edits ("
+    "  seq INTEGER PRIMARY KEY AUTOINCREMENT, imgid INTEGER NOT NULL, stack TEXT NOT NULL);",
     NULL, NULL, NULL);
+}
+
+static void _stack_sql(sqlite3 *db, const char *sql, const int a, const int b);
+
+// an edit of a photo whose original cannot be read is kept in the library and applied when it can be, so that the
+// last slider moved as a share dropped is not lost
+gboolean dt_bridge_commit_later(const int imgid, const char *stack, char **err)
+{
+  dt_bridge_lh_tables();
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  gboolean ok = FALSE;
+  if(!_read_only && db && imgid > 0 && stack
+     && sqlite3_prepare_v2(db, "INSERT INTO main.lighthouse_pending_edits (imgid, stack) VALUES (?1, ?2)", -1, &st, NULL)
+          == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    sqlite3_bind_text(st, 2, stack, -1, SQLITE_TRANSIENT);
+    ok = sqlite3_step(st) == SQLITE_DONE;
+    sqlite3_finalize(st);
+  }
+  if(!ok) _seterr(err, "commit_edit: the edit could not be kept for later");
+  return ok;
+}
+
+// apply, in the order they were made, the kept edits of photos that can be read again
+void dt_bridge_apply_pending(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_stmt *st = NULL;
+  // fails quietly, and costs nothing, in a library that never had one
+  if(_read_only || !db
+     || sqlite3_prepare_v2(db, "SELECT seq, imgid, stack FROM main.lighthouse_pending_edits ORDER BY seq", -1, &st, NULL)
+          != SQLITE_OK)
+    return;
+  GArray *seqs = g_array_new(FALSE, FALSE, sizeof(int));
+  GArray *ids = g_array_new(FALSE, FALSE, sizeof(int));
+  GPtrArray *stacks = g_ptr_array_new_with_free_func(g_free);
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    const int seq = sqlite3_column_int(st, 0), imgid = sqlite3_column_int(st, 1);
+    g_array_append_val(seqs, seq);
+    g_array_append_val(ids, imgid);
+    g_ptr_array_add(stacks, g_strdup((const char *)sqlite3_column_text(st, 2)));
+  }
+  sqlite3_finalize(st);
+  for(guint i = 0; i < seqs->len; i++)
+  {
+    const int imgid = g_array_index(ids, int, i);
+    if(!dt_bridge_original_readable(imgid, NULL)) continue;
+    JsonParser *parser = json_parser_new();
+    char *err = NULL;
+    if(json_parser_load_from_data(parser, g_ptr_array_index(stacks, i), -1, NULL)
+       && JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser))
+       && !dt_bridge_commit_edit(imgid, json_node_get_array(json_parser_get_root(parser)), &err))
+      fprintf(stderr, "lighthouse-engine: a kept edit of photo %d was not applied: %s\n", imgid, err ? err : "?");
+    g_free(err);
+    g_object_unref(parser);
+    // tried once: an edit that cannot be applied is not tried forever
+    _stack_sql(db, "DELETE FROM main.lighthouse_pending_edits WHERE seq = ?1", g_array_index(seqs, int, i), 0);
+  }
+  g_ptr_array_unref(stacks);
+  g_array_unref(ids);
+  g_array_unref(seqs);
 }
 
 // run a statement that takes one or two image ids
@@ -6053,6 +6247,144 @@ char *dt_bridge_rename_film_roll_json(int film_roll, const char *name, char **er
   return g_strdup("{\"ok\":true}");
 }
 
+// how many of the roll's files are in `dir`; `files` is how many it has
+static int _roll_files_in(const int film_roll, const char *dir, int *files)
+{
+  sqlite3_stmt *st = NULL;
+  int found = 0;
+  *files = 0;
+  sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT filename FROM main.images WHERE film_id = ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    (*files)++;
+    gchar *p = g_build_filename(dir, (const char *)sqlite3_column_text(st, 0), NULL);
+    if(g_file_test(p, G_FILE_TEST_EXISTS)) found++;
+    g_free(p);
+  }
+  sqlite3_finalize(st);
+  return found;
+}
+
+static gboolean _set_roll_folder(const int film_roll, const char *dir)
+{
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(dt_database_get(darktable.db), "UPDATE main.film_rolls SET folder = ?1 WHERE id = ?2", -1, &st, NULL);
+  sqlite3_bind_text(st, 1, dir, -1, SQLITE_TRANSIENT);
+  sqlite3_bind_int(st, 2, film_roll);
+  const gboolean ok = sqlite3_step(st) == SQLITE_DONE;
+  sqlite3_finalize(st);
+  return ok;
+}
+
+// whether any of a roll's first few photos can be read: one deleted file does not make a folder missing
+static mcp_reach_t _roll_state(const int film_roll, const char *folder)
+{
+  sqlite3_stmt *st = NULL;
+  mcp_reach_t state = MCP_REACH_OK;
+  sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT filename FROM main.images WHERE film_id = ?1 LIMIT 3", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    gchar *p = g_build_filename(folder, (const char *)sqlite3_column_text(st, 0), NULL);
+    state = mcp_reach_path(p);
+    g_free(p);
+    if(state != MCP_REACH_MISSING) break;
+  }
+  sqlite3_finalize(st);
+  return state;
+}
+
+// the length of `path` without its last name; the separators of any system count, as a project travels
+static size_t _without_last(const char *path, size_t n)
+{
+  while(n && path[n - 1] != '/' && path[n - 1] != '\\') n--;
+  return n ? n - 1 : 0;
+}
+
+// after one folder was found again, move the others that were beside or below it the same way: a share remapped to
+// another drive or mount point is then found in one step. only folders that cannot be read now and whose photos are
+// at the new place are touched. adds their film roll ids to `rb`
+static void _relink_alike(JsonBuilder *rb, const int done, const char *was, const char *now)
+{
+  // strip the names both end with: what is left is what changed
+  size_t a = strlen(was), b = strlen(now);
+  while(a && b)
+  {
+    const size_t a2 = _without_last(was, a), b2 = _without_last(now, b);
+    if(!a2 || !b2 || a - a2 != b - b2 || strncmp(was + a2 + 1, now + b2 + 1, a - a2 - 1)) break;
+    a = a2;
+    b = b2;
+  }
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT id, folder FROM main.film_rolls WHERE id != ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, done);
+  GArray *ids = g_array_new(FALSE, FALSE, sizeof(int));
+  GPtrArray *dirs = g_ptr_array_new_with_free_func(g_free);
+  while(sqlite3_step(st) == SQLITE_ROW)
+  {
+    const int id = sqlite3_column_int(st, 0);
+    const char *old = (const char *)sqlite3_column_text(st, 1);
+    if(!old || strncmp(old, was, a) || (old[a] && old[a] != '/' && old[a] != '\\')) continue;
+    gchar *rest = g_strdup(old + a);
+    g_strdelimit(rest, "/\\", G_DIR_SEPARATOR);
+    gchar *head = g_strndup(now, b);
+    g_array_append_val(ids, id);
+    g_ptr_array_add(dirs, g_strconcat(head, rest, NULL));
+    g_ptr_array_add(dirs, g_strdup(old));
+    g_free(head);
+    g_free(rest);
+  }
+  sqlite3_finalize(st);
+  json_builder_set_member_name(rb, "also");
+  json_builder_begin_array(rb);
+  for(guint i = 0; i < ids->len; i++)
+  {
+    const int id = g_array_index(ids, int, i);
+    const char *to = g_ptr_array_index(dirs, 2 * i), *from = g_ptr_array_index(dirs, 2 * i + 1);
+    int files = 0;
+    if(_roll_state(id, from) != MCP_REACH_OK && _folder_there(to) && _roll_files_in(id, to, &files) > 0
+       && _set_roll_folder(id, to))
+      json_builder_add_int_value(rb, id);
+  }
+  json_builder_end_array(rb);
+  g_ptr_array_unref(dirs);
+  g_array_unref(ids);
+}
+
+char *dt_bridge_folder_status_json(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  sqlite3_stmt *st = NULL;
+  if(db && sqlite3_prepare_v2(db, "SELECT f.id, f.folder, COUNT(i.id) FROM main.film_rolls f JOIN main.images i"
+                                  " ON i.film_id = f.id GROUP BY f.id ORDER BY f.folder", -1, &st, NULL) == SQLITE_OK)
+  {
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const int id = sqlite3_column_int(st, 0);
+      const char *folder = (const char *)sqlite3_column_text(st, 1);
+      const mcp_reach_t state = _roll_state(id, folder ? folder : "");
+      json_builder_begin_object(b);
+      json_builder_set_member_name(b, "film_roll");
+      json_builder_add_int_value(b, id);
+      json_builder_set_member_name(b, "folder");
+      json_builder_add_string_value(b, folder ? folder : "");
+      json_builder_set_member_name(b, "images");
+      json_builder_add_int_value(b, sqlite3_column_int(st, 2));
+      json_builder_set_member_name(b, "state");
+      json_builder_add_string_value(b, state == MCP_REACH_OK ? "ok" : state == MCP_REACH_MISSING ? "missing" : "offline");
+      json_builder_end_object(b);
+    }
+    sqlite3_finalize(st);
+  }
+  json_builder_end_array(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **err)
 {
   sqlite3 *db = dt_database_get(darktable.db);
@@ -6063,38 +6395,33 @@ char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **
   }
   gchar *dir = g_strdup(folder);
   for(size_t n = strlen(dir); n > 1 && dir[n - 1] == G_DIR_SEPARATOR; n--) dir[n - 1] = '\0';
-  if(!g_file_test(dir, G_FILE_TEST_IS_DIR))
+  if(!_folder_there(dir))
   {
     _seterr(err, "relink_film_roll: '%s' is not a folder", dir);
     g_free(dir);
     return NULL;
   }
-  int found = 0, files = 0;
-  sqlite3_stmt *st = NULL;
-  sqlite3_prepare_v2(db, "SELECT filename FROM main.images WHERE film_id = ?1", -1, &st, NULL);
-  sqlite3_bind_int(st, 1, film_roll);
-  while(sqlite3_step(st) == SQLITE_ROW)
-  {
-    files++;
-    gchar *p = g_build_filename(dir, (const char *)sqlite3_column_text(st, 0), NULL);
-    if(g_file_test(p, G_FILE_TEST_EXISTS)) found++;
-    g_free(p);
-  }
-  sqlite3_finalize(st);
+  int files = 0;
+  const int found = _roll_files_in(film_roll, dir, &files);
   if(files == 0 || found == 0)
   {
     _seterr(err, "relink_film_roll: none of the roll's %d photo(s) are in '%s'", files, dir);
     g_free(dir);
     return NULL;
   }
-  sqlite3_prepare_v2(db, "UPDATE main.film_rolls SET folder = ?1 WHERE id = ?2", -1, &st, NULL);
-  sqlite3_bind_text(st, 1, dir, -1, SQLITE_TRANSIENT);
-  sqlite3_bind_int(st, 2, film_roll);
-  const gboolean ok = sqlite3_step(st) == SQLITE_DONE;
-  sqlite3_finalize(st);
+  sqlite3_stmt *st = NULL;
+  gchar *was = NULL;
+  if(sqlite3_prepare_v2(db, "SELECT folder FROM main.film_rolls WHERE id = ?1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, film_roll);
+    if(sqlite3_step(st) == SQLITE_ROW) was = g_strdup((const char *)sqlite3_column_text(st, 0));
+    sqlite3_finalize(st);
+  }
+  const gboolean ok = was && _set_roll_folder(film_roll, dir);
   if(!ok)
   {
     _seterr(err, "relink_film_roll: no film roll %d", film_roll);
+    g_free(was);
     g_free(dir);
     return NULL;
   }
@@ -6108,6 +6435,8 @@ char *dt_bridge_relink_film_roll_json(int film_roll, const char *folder, char **
   json_builder_add_int_value(rb, found);
   json_builder_set_member_name(rb, "images");
   json_builder_add_int_value(rb, files);
+  _relink_alike(rb, film_roll, was, dir);
+  g_free(was);
   json_builder_end_object(rb);
   char *out = _builder_to_string(rb);
   g_object_unref(rb);

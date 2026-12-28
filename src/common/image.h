@@ -725,6 +725,9 @@ gboolean dt_image_safe_remove(const dt_imgid_t imgid);
 void dt_image_local_copy_synch(void);
 // xmp functions:
 gboolean dt_image_write_sidecar_file(const dt_imgid_t imgid);
+// set by the Lighthouse engine: TRUE when the original is on a share or drive that is away, so that nothing
+// touches it and the caller is not held up until the system gives up on it
+extern gboolean (*dt_image_original_away)(const dt_imgid_t imgid);
 void dt_image_synch_xmp(const int32_t selected);
 void dt_image_synch_xmps(const GList *img);
 void dt_image_synch_all_xmp(const gchar *pathname);

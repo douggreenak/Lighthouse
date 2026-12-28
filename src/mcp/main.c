@@ -189,6 +189,7 @@ int main(int argc, char **argv)
   if(!_has_conf(core, n_core, "write_sidecar_files="))
     dt_conf_set_string("write_sidecar_files", "never");
 
+  dt_bridge_watch_originals();
   dt_bridge_project_fixup();
 #ifdef LH_HAVE_BACKTRACE
   _install_crash_report();     // after dt_init, which sets handlers of its own

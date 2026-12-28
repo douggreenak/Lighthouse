@@ -3578,9 +3578,11 @@ static gboolean _any_altered_data(const dt_imgid_t imgid)
     || (dt_tag_count_attached(imgid, TRUE) > 0);
 }
 
+gboolean (*dt_image_original_away)(const dt_imgid_t imgid) = NULL;
+
 gboolean dt_image_write_sidecar_file(const dt_imgid_t imgid)
 {
-  if(!dt_is_valid_imgid(imgid))
+  if(!dt_is_valid_imgid(imgid) || (dt_image_original_away && dt_image_original_away(imgid)))
     return TRUE;
 
   const dt_imageio_write_xmp_t xmp_mode = dt_image_get_xmp_mode();
