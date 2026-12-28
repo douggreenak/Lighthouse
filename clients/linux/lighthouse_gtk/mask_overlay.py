@@ -5,7 +5,7 @@ import cairo
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
 from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
@@ -55,6 +55,9 @@ def outside(rect, x, y):
     return math.hypot(max(rect[0] - x, 0.0, x - rect[0] - rect[2]), max(rect[1] - y, 0.0, y - rect[1] - rect[3]))
 
 
+PEEK_MS = 700       # how long after a slider last moved the red comes back
+
+
 class MaskOverlay(Gtk.DrawingArea):
     """`get_adjustment()` gives what to draw (or None); `moved()` follows each drag step, `released()` the end."""
 
@@ -62,12 +65,14 @@ class MaskOverlay(Gtk.DrawingArea):
         super().__init__(hexpand=True, vexpand=True, can_target=False)
         self.picture, self.get_adjustment, self.moved, self.released = picture, get_adjustment, moved, released
         self.resized = resized
+        self.peeking = False      # the red is away while a slider is moved, to show what the slider does
+        self._peek_id = 0
         self._grab = None
         self._op = "add"
         self._start = (0.0, 0.0)
         self.pick = None          # while choosing a subject: called with the clicked point (fractions of the image)
         self.set_draw_func(self._draw)
-        self.matte = lambda a, edge: None     # the editor's: a selection as a picture to lay over the photo
+        self.matte = lambda a: None     # the editor's: a selection as a picture to lay over the photo
         # on the container above, so a press that misses every handle falls through to the picture
         self.gesture = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         self.gesture.connect("drag-begin", self._begin)
@@ -89,6 +94,20 @@ class MaskOverlay(Gtk.DrawingArea):
         """Where the photo is in this overlay: the picture widget's own place (it is scrolled and larger than the
         window while zoomed), with the photo fitted inside it."""
         return picture_rect(self, self.picture)
+
+    def peek(self, held=lambda: False):
+        """Take the red off the photo until no slider has moved for a moment and `held()` is no longer true."""
+        def back():
+            if held():
+                return True
+            self._peek_id, self.peeking = 0, False
+            self.queue_draw()
+            return False
+        if self._peek_id:
+            GLib.source_remove(self._peek_id)
+        self._peek_id = GLib.timeout_add(PEEK_MS, back)
+        self.peeking = True
+        self.queue_draw()
 
     def _brush(self):
         """The selected adjustment when it is a brush that can be painted now, else None."""
@@ -425,7 +444,7 @@ class MaskOverlay(Gtk.DrawingArea):
         cr.set_line_join(1)
         x0, y0, x1, y1 = cr.clip_extents()
         view = (x0, y0, x1 - x0, y1 - y0)
-        if view[2] > 0 and view[3] > 0 and shape.get("points"):
+        if view[2] > 0 and view[3] > 0 and shape.get("points") and not self.peeking:
             surface, scale = self._painted(a, shape, rect, view)
             cr.save()
             cr.translate(view[0], view[1])
@@ -479,15 +498,13 @@ class MaskOverlay(Gtk.DrawingArea):
         if shape["type"] in ("luminance", "color"):
             return          # a range has no outline: the picture shows what it selects
         if shape["type"] == "raster":
-            # washed red while nothing is changed through it yet, afterwards just the line around it
-            edge = any(abs(v - local.neutral(k)) > 1e-9 for k, v in a.values.items())
-            surface = self.matte(a, edge)
+            surface = None if self.peeking else self.matte(a)
             if surface is not None:
                 cr.save()
                 cr.translate(rect[0], rect[1])
                 cr.scale(rect[2] / surface.get_width(), rect[3] / surface.get_height())
                 cr.set_source_surface(surface, 0, 0)
-                cr.paint_with_alpha(0.9 if edge else 0.45)
+                cr.paint_with_alpha(0.45)
                 cr.restore()
             return
         if shape["type"] == "path":

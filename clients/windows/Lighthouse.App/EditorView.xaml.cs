@@ -1088,8 +1088,26 @@ public sealed partial class EditorView : UserControl
         ShowSpot();
     }
 
+    private bool _peeking, _maskSliderHeld;      // the red is away while a slider is moved, to show what the slider does
+    private DispatcherTimer? _peek;
+
+    /// <summary>Take the red off the photo until no slider has moved for a moment and none is held.</summary>
+    private void PeekMask()
+    {
+        if (_peek is null)
+        {
+            _peek = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            _peek.Tick += (_, _) => { if (_maskSliderHeld) return; _peek.Stop(); _peeking = false; DrawMask(); };
+        }
+        _peek.Stop();
+        _peek.Start();
+        if (_peeking) return;
+        _peeking = true;
+        DrawMask();
+    }
+
     private UIElement LocalRow(string label, double lo, double hi, double step, double value, Action<double> set,
-                               int decimals = 0, string unit = "", string? key = null)
+                               int decimals = 0, string unit = "", string? key = null, bool hidesRed = false)
     {
         var shown = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right,
                                     Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
@@ -1101,7 +1119,14 @@ public sealed partial class EditorView : UserControl
         var slider = new Slider { Minimum = lo, Maximum = hi, StepFrequency = step, Value = value, IsThumbToolTipEnabled = false };
         ShowColors(slider, key, Math.Max(lo, 0));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); if (_spotSync) return; set(e.NewValue); _session.LocalsChanged(); DrawMask(); };
+        slider.ValueChanged += (_, e) => { shown.Text = Text(e.NewValue); if (_spotSync) return; set(e.NewValue); _session.LocalsChanged(); if (hidesRed) PeekMask(); DrawMask(); };
+        if (hidesRed)
+        {
+            slider.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _maskSliderHeld = true), true);
+            slider.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => _maskSliderHeld = false), true);
+            slider.AddHandler(PointerCaptureLostEvent, new PointerEventHandler((_, _) => _maskSliderHeld = false), true);
+            slider.Unloaded += (_, _) => _maskSliderHeld = false;
+        }
         var row = new StackPanel { Spacing = 2 };
         row.Children.Add(head);
         row.Children.Add(slider);
@@ -1142,7 +1167,7 @@ public sealed partial class EditorView : UserControl
         {
             card.Children.Add(new TextBlock
             {
-                Text = "What was selected, down to the pixel. Red on the photo until you move a slider, then only a line around it. Invert adjusts everything else.",
+                Text = "What was selected, down to the pixel. Red on the photo, except while you move a slider. Invert adjusts everything else.",
                 TextWrapping = TextWrapping.Wrap, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             });
         }
@@ -1182,7 +1207,7 @@ public sealed partial class EditorView : UserControl
         if (a.Brush || a.Range is not null) Heading("Adjust");
         foreach (var p in LocalAdjustment.Sliders.Where(p => !LocalAdjustment.Partners.Contains(p.Key)))
             card.Children.Add(LocalRow(LocalAdjustment.Labels[p.Key], p.Lo, p.Hi, p.Step, a.Value(p.Key),
-                                       v => a.Set(p.Key, v), p.Decimals, p.Unit, p.Key));
+                                       v => a.Set(p.Key, v), p.Decimals, p.Unit, p.Key, hidesRed: true));
         Heading("Mask");
         if (!a.Brush && !a.Path && !a.Raster && a.Range is null)
         {
@@ -1204,7 +1229,7 @@ public sealed partial class EditorView : UserControl
         if (a.Erasable) EraseRows(card, a);
         if (a.Range is null) LimitRows(card, a);
         card.Children.Add(LocalRow("Edge feather", 0, 100, 1, a.Feather * 100, v => a.Feather = v / 100, 0, "%"));
-        card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%"));
+        card.Children.Add(LocalRow("Mask strength", 0, 100, 1, a.Opacity, v => a.Opacity = v, 0, "%", hidesRed: true));
         var invert = new CheckBox { Content = "Invert the mask", IsChecked = a.Invert };
         invert.Click += (_, _) => { a.Invert = invert.IsChecked == true; _session.LocalsChanged(); };
         card.Children.Add(invert);
@@ -1369,6 +1394,7 @@ public sealed partial class EditorView : UserControl
     /// <summary>The mask's sliders here follow the tablet's, rebuilt once the finger pauses.</summary>
     private void OnMaskMoved()
     {
+        PeekMask();          // moved on the tablet: the photo here is what is being watched
         if (_maskRows is null)
         {
             _maskRows = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
@@ -2032,14 +2058,14 @@ public sealed partial class EditorView : UserControl
     }
 
     /// <summary>Precise selections as pictures to lay over the photo, each asked of the engine once.</summary>
-    private readonly Dictionary<(int Photo, string Matte, bool Invert, bool Edge), BitmapImage?> _mattes = new();
+    private readonly Dictionary<(int Photo, string Matte, bool Invert), BitmapImage?> _mattes = new();
 
-    private async Task LoadMatteAsync((int Photo, string Matte, bool Invert, bool Edge) key)
+    private async Task LoadMatteAsync((int Photo, string Matte, bool Invert) key)
     {
         _mattes[key] = null;
         var res = await _engine.CallAsync("matte_preview", new JsonObject
         {
-            ["imgid"] = key.Photo, ["matte"] = key.Matte, ["invert"] = key.Invert, ["edge"] = key.Edge, ["size"] = 1600,
+            ["imgid"] = key.Photo, ["matte"] = key.Matte, ["invert"] = key.Invert, ["edge"] = false, ["size"] = 1600,
         });
         if (res.IsError || res.ImageBytes is not { } png) return;
         var picture = new BitmapImage();
@@ -2073,14 +2099,13 @@ public sealed partial class EditorView : UserControl
         var r = MaskRect();
         var hs = MaskGeometry.Handles(a, r);
         var white = new SolidColorBrush(Colors.White);
+        if (_peeking && (a.Raster || a.Brush)) return;
         if (a.Raster)
         {
-            // red over what is selected while nothing is changed through it yet, afterwards only the line around it
-            var edge = a.Values.Any(kv => !DevelopTable.All.First(p => p.Key == kv.Key).IsNeutral(kv.Value));
-            var key = (Photo.ImgId, a.Matte, a.Invert, edge);
+            var key = (Photo.ImgId, a.Matte, a.Invert);
             if (!_mattes.TryGetValue(key, out var picture)) { _ = LoadMatteAsync(key); return; }
             if (picture is null) return;            // still on its way
-            var wash = new Microsoft.UI.Xaml.Controls.Image { Source = picture, Width = r.W, Height = r.H, Stretch = Stretch.Fill, Opacity = edge ? 0.9 : 0.45, IsHitTestVisible = false };
+            var wash = new Microsoft.UI.Xaml.Controls.Image { Source = picture, Width = r.W, Height = r.H, Stretch = Stretch.Fill, Opacity = 0.45, IsHitTestVisible = false };
             Canvas.SetLeft(wash, r.X);
             Canvas.SetTop(wash, r.Y);
             MaskCanvas.Children.Add(wash);

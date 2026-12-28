@@ -598,8 +598,12 @@ struct LocalCard: View {
     private func slider(_ label: String, _ get: @escaping (LocalAdjustment) -> Double,
                         _ set: @escaping (inout LocalAdjustment, Double) -> Void,
                         in range: ClosedRange<Double>, step: Double = 1, unit: String = "", decimals: Int = 0,
-                        neutral: Double? = nil, track: [UInt32]? = nil) -> some View {
+                        neutral: Double? = nil, track: [UInt32]? = nil, hidesRed: Bool = false) -> some View {
         let value = a.map(get) ?? 0
+        let change = { (v: Double) in
+            if hidesRed { model.peekMask() }
+            model.editLocal(k) { set(&$0, v) }
+        }
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(label)
@@ -609,8 +613,9 @@ struct LocalCard: View {
             // the main panel's slider. The system's draws a tick mark for each step, which took a second for a new mask's card
             CenterSlider(value: min(max(value, range.lowerBound), range.upperBound), range: range,
                          neutral: neutral ?? (range.lowerBound < 0 ? 0 : range.lowerBound), step: step,
-                         onBegin: {}, onChange: { v in model.editLocal(k) { set(&$0, v) } }, onEnd: {},
-                         onStep: { v in model.editLocal(k) { set(&$0, v) } }, magnet: neutral != nil, track: track)
+                         onBegin: { if hidesRed { model.maskSliderHeld = true } }, onChange: change,
+                         onEnd: { if hidesRed { model.maskSliderHeld = false } },
+                         onStep: change, magnet: neutral != nil, track: track)
                 .accessibilityLabel(label).accessibilityValue(String(format: "%.\(decimals)f", value) + unit)
         }
     }
@@ -737,7 +742,7 @@ struct LocalCard: View {
                 if a.kind.isRange {
                     rangeRows({ $0.range }, { $0.range = $1 })
                 } else if a.kind == .raster {
-                    Text("What was selected, down to the pixel. Red on the photo until you move a slider, then only a line around it. Invert adjusts everything else.")
+                    Text("What was selected, down to the pixel. Red on the photo, except while you move a slider. Invert adjusts everything else.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else if a.kind == .path {
                     Text("The outline of the subject you clicked. Mask strength softens it; Invert adjusts everything else.")
@@ -758,7 +763,7 @@ struct LocalCard: View {
                 if a.kind == .brush || a.kind.isRange { Text("Adjust").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
                 ForEach(LocalAdjustment.sliders.filter { !LocalAdjustment.partners.contains($0.key) }) { p in
                     slider(LocalAdjustment.labels[p.key] ?? p.label, { $0.value(p.key) }, { $0.set(p.key, to: $1) },
-                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals, neutral: p.neutral, track: Develop.tracks[p.key])
+                           in: p.lo...p.hi, step: p.step, unit: p.unit, decimals: p.decimals, neutral: p.neutral, track: Develop.tracks[p.key], hidesRed: true)
                 }
                 Text("Mask").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 if a.kind == .gradient || a.kind == .ellipse {
@@ -776,7 +781,7 @@ struct LocalCard: View {
                 if a.erasable { eraseRows(a) }
                 if !a.kind.isRange { limitRows(a) }
                 slider("Edge feather", { $0.feather * 100 }, { $0.feather = $1 / 100 }, in: 0...100, unit: "%")
-                slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%")
+                slider("Mask strength", { $0.opacity }, { $0.opacity = $1 }, in: 0...100, unit: "%", hidesRed: true)
                 Toggle("Invert the mask", isOn: Binding(get: { a.invert }, set: { v in model.editLocal(k) { $0.invert = v } }))
                     .font(.callout)
             }

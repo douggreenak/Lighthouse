@@ -2,7 +2,7 @@
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import local  # noqa: E402
 from . import local_overlay as geo  # noqa: E402
@@ -63,6 +63,8 @@ class LocalPanel(Gtk.Box):
         """`selected()` is called when another adjustment becomes the one drawn on the picture."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=8, margin_bottom=10)
         self.changed = changed
+        self.on_adjusting = lambda: None     # a slider that changes what the mask does is being moved
+        self.held = False                    # the mouse or a finger is down on one
         self.on_selected = selected or (lambda: None)
         self.on_added = lambda: None     # called when the user adds a mask, so the editor can open masking
         self._brush_rows = {}            # id(adjustment) -> {"size": row, "hardness": row}
@@ -285,8 +287,23 @@ class LocalPanel(Gtk.Box):
             self._rebuild_styles()
             self.on_selected()
 
+    def _watch_hold(self, row):
+        """Note while the slider of `row` is held: the mask stays out of sight then, also when the slider rests."""
+        def event(_c, e):
+            kind = e.get_event_type()
+            if kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.TOUCH_BEGIN):
+                self.held = True
+            elif kind in (Gdk.EventType.BUTTON_RELEASE, Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL):
+                self.held = False
+            return False
+        watch = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        watch.connect("event", event)
+        row.scale.add_controller(watch)
+        return row
+
     def refresh(self):
         """The mask was moved on the picture: show its new numbers in the sliders."""
+        self.held = False        # the sliders are made anew: a release would not reach the new ones
         self._rebuild()
 
     def add_subject(self, shape, invert=False):
@@ -488,8 +505,8 @@ class LocalPanel(Gtk.Box):
         elif a.kind in local.RANGE_KINDS:
             self._range_rows(inner, a.shape)
         elif a.kind == "raster":
-            inner.append(Gtk.Label(label="What was selected, down to the pixel. Red on the photo until you move a slider, "
-                                         "then only a line around it. Invert adjusts everything else.",
+            inner.append(Gtk.Label(label="What was selected, down to the pixel. Red on the photo, except while "
+                                         "you move a slider. Invert adjusts everything else.",
                                    xalign=0, wrap=True, css_classes=["dim-label"]))
         elif a.kind == "path":
             inner.append(Gtk.Label(label="The outline of the subject you clicked. Mask strength softens it; Invert "
@@ -503,9 +520,10 @@ class LocalPanel(Gtk.Box):
                 continue
             def set_value(v, key=s.key):
                 a.set(key, v)
+                self.on_adjusting()
                 self.changed()
-            inner.append(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value, s.decimals,
-                              s.unit, neutral=s.neutral, key=s.key))
+            inner.append(self._watch_hold(_row(local.LABELS[s.key], s.lo, s.hi, s.step, a.value(s.key), set_value,
+                                               s.decimals, s.unit, neutral=s.neutral, key=s.key)))
         inner.append(Gtk.Label(label="Mask", xalign=0, css_classes=["heading", "dim-label"]))
         if a.kind == "gradient":
             inner.append(_row("Position across", 0, 100, 1, a.shape["anchor"][0] * 100, shape("anchor", 0, 0.01), 0, "%"))
@@ -528,7 +546,8 @@ class LocalPanel(Gtk.Box):
             self._limit_rows(inner, a)
         inner.append(_row("Edge feather", 0, 100, 1, a.feather * 100, lambda v: (setattr(a, "feather", v / 100), self.changed()),
                           0, "%"))
-        inner.append(_row("Mask strength", 0, 100, 1, a.opacity, lambda v: (setattr(a, "opacity", v), self.changed()), 0, "%"))
+        inner.append(self._watch_hold(_row("Mask strength", 0, 100, 1, a.opacity,
+                                           lambda v: (setattr(a, "opacity", v), self.on_adjusting(), self.changed()), 0, "%")))
         flip = Gtk.CheckButton(label="Invert the mask", active=a.invert)
         flip.connect("toggled", lambda b: (setattr(a, "invert", b.get_active()), self.changed()))
         inner.append(flip)

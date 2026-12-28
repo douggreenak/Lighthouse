@@ -273,15 +273,17 @@ struct MaskOverlay: View {
                     .accessibilityLabel("Click something gray or white")
             }
             if let a = model.shownMask, rect.width > 0 {
+                let hidden = model.peekingMask
                 ZStack {
-                    Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.allowsHitTesting(false)
+                    // a brush's canvas is nothing but the red. faded, not left undrawn: a canvas does not reliably redraw for a flag
+                    Canvas { ctx, _ in var c = ctx; draw(a, rect, &c) }.opacity(hidden && a.kind == .brush ? 0 : 1).allowsHitTesting(false)
                     if a.kind == .raster {
                         let key = model.matteKey(a)
                         Color.clear.frame(width: 1, height: 1).task(id: key) { await model.loadMatte(key) }
-                        if let img = model.mattes[key] {
+                        if let img = model.mattes[key], !hidden {
                             Image(nsImage: img).resizable().frame(width: rect.width, height: rect.height)
                                 .position(x: rect.midX, y: rect.midY)
-                                .opacity(key.hasSuffix("|1") ? 0.9 : 0.45).allowsHitTesting(false)
+                                .opacity(0.45).allowsHitTesting(false)
                         }
                     }
                     if a.kind == .brush {

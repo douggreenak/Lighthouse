@@ -284,6 +284,21 @@ final class EditorModel {
         if erasingLocal == k && a.erasable { return a.erasing }
         return a.parts.first { $0.id == shownPart }?.shape ?? a
     }
+    var peekingMask = false                // the red is away while a slider is moved, to show what the slider does
+    @ObservationIgnored var maskSliderHeld = false
+    @ObservationIgnored private var peek: Task<Void, Never>?
+    /// Take the red off the photo until no slider has moved for a moment and none is held.
+    func peekMask() {
+        peekingMask = true
+        peek?.cancel()
+        peek = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: .milliseconds(700))
+                if Task.isCancelled { return }
+            } while self?.maskSliderHeld == true
+            self?.peekingMask = false
+        }
+    }
     var shownPart: Int?                    // the shape combined with the selected mask that is drawn instead (its id)
     var masking = false { didSet { sendMask() } }          // the Masking tool is open
     var erasingLocal: Int?                 // the mask (its k) the brush is taking parts out of
@@ -966,17 +981,16 @@ final class EditorModel {
     var mattes: [String: NSImage] = [:]
     @ObservationIgnored private var mattesAsked: Set<String> = []
 
-    /// Red over what is selected while nothing is changed through it yet, afterwards only the line around it.
+    /// What the engine is asked for to lay an AI selection over the photo.
     func matteKey(_ a: LocalAdjustment) -> String {
-        let edge = a.values.contains { key, v in Develop.param(key).map { !$0.isNeutral(v) } ?? false }
-        return "\(a.matte)|\(a.invert ? 1 : 0)|\(edge ? 1 : 0)"
+        "\(a.matte)|\(a.invert ? 1 : 0)"
     }
 
     func loadMatte(_ key: String) async {
         let part = key.split(separator: "|").map(String.init)
-        guard part.count == 3, mattes[key] == nil, mattesAsked.insert(key).inserted else { return }
+        guard part.count == 2, mattes[key] == nil, mattesAsked.insert(key).inserted else { return }
         let r = try? await engine.call("matte_preview", ["imgid": photo.id, "matte": part[0], "invert": part[1] == "1",
-                                                        "edge": part[2] == "1", "size": 1600])
+                                                        "edge": false, "size": 1600])
         if let r, !r.isError, let data = r.imageData, let img = NSImage(data: data) { mattes[key] = img }
         else { mattesAsked.remove(key) }
     }
@@ -1086,6 +1100,7 @@ final class EditorModel {
         }
         if !change.mask.isEmpty, masking, let i = locals.firstIndex(where: { $0.k == selectedLocal && !$0.removed }) {
             for (key, value) in change.mask where LocalAdjustment.keys.contains(key) { locals[i].set(key, to: value) }
+            peekMask()
             changed()
         }
         let moved = change.values.filter { values[$0.key] != nil && values[$0.key] != $0.value }

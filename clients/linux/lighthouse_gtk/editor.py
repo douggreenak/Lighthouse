@@ -387,6 +387,7 @@ class EditorPage(Gtk.Box):
         self.subject = SubjectFlow(self)
         self.local_panel = LocalPanel(self._local_changed, self._mask_selected, self.subject.start)
         self.local_panel.pick_color = self._pick_color
+        self.local_panel.on_adjusting = lambda: self.mask_view.peek(lambda: self.local_panel.held)
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.set_removing, self._fix_eye)
         self.spot_panel.on_size = self._removal_size
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
@@ -1211,6 +1212,7 @@ class EditorPage(Gtk.Box):
             for key, value in mask.items():
                 if key in local_adj.KEYS:
                     a.set(key, value)
+            self.mask_view.peek()
             self._loading = True          # the step is made above; this must not make another
             self._local_changed()
             self._loading = False
@@ -2608,13 +2610,13 @@ class EditorPage(Gtk.Box):
         self.mask_view.queue_draw()
         self.spot_view.queue_draw()
 
-    def _matte_picture(self, a, edge):
+    def _matte_picture(self, a):
         """A precise selection as a surface to lay over the photo, asked of the engine once; None until it is here."""
-        key = (self.photo.imgid, a.shape["matte"], a.invert, edge)
+        key = (self.photo.imgid, a.shape["matte"], a.invert)
         if key in self._mattes:
             return self._mattes[key]
         self._mattes[key] = None
-        fut = self.engine.call("matte_preview", imgid=key[0], matte=key[1], invert=key[2], edge=edge, size=1600)
+        fut = self.engine.call("matte_preview", imgid=key[0], matte=key[1], invert=key[2], edge=False, size=1600)
 
         def arrived(f):
             try:
