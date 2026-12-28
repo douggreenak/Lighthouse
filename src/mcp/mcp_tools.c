@@ -204,6 +204,31 @@ static JsonNode *_tool_encode_params(JsonObject *args)
   return r;
 }
 
+// the photo's original cannot be read: the edit waits in the library until it can (dt_bridge_apply_pending)
+static JsonNode *_keep_edit(const int imgid, JsonArray *stack)
+{
+  JsonNode *node = json_node_new(JSON_NODE_ARRAY);
+  json_node_set_array(node, stack);
+  char *text = json_to_string(node, FALSE);
+  json_node_unref(node);
+  char *err = NULL;
+  const gboolean kept = dt_bridge_commit_later(imgid, text, &err);
+  g_free(text);
+  JsonNode *r = _text_result(kept ? "{\"ok\":true,\"deferred\":true}" : err, !kept);
+  g_free(err);
+  return r;
+}
+
+// a render of a library photo with a stack is how the apps save an edit: that is kept for later, not refused
+static gboolean _saves_edit(const char *name, JsonObject *args)
+{
+  const char *path = NULL;
+  int imgid = 0;
+  _parse_image_input(args, &path, &imgid);
+  return !g_strcmp0(name, "render") && imgid > 0 && _arg_array(args, "stack") && !json_object_has_member(args, "history_end")
+         && !_arg_bool(args, "unedited", FALSE);
+}
+
 static JsonNode *_tool_render(JsonObject *args)
 {
   const char *path; int imgid, w, h, he; gboolean dtm; JsonArray *stack;
@@ -213,6 +238,8 @@ static JsonNode *_tool_render(JsonObject *args)
   uint8_t *png = NULL;
   size_t len = 0;
   char *err = NULL;
+  if(_saves_edit("render", args) && !dt_bridge_original_readable(imgid, NULL))
+    return _keep_edit(imgid, _arg_array(args, "stack"));
   const gboolean before = imgid > 0 && _arg_bool(args, "unedited", FALSE);
   const gboolean jpeg = args && json_object_has_member(args, "format")
                         && !g_strcmp0(json_object_get_string_member(args, "format"), "jpeg");
@@ -236,18 +263,7 @@ static JsonNode *_tool_commit_edit(JsonObject *args)
   char *err = NULL;
   const int imgid = _arg_int(args, "imgid", 0);
   JsonArray *stack = _arg_array(args, "stack");
-  if(stack && !dt_bridge_original_readable(imgid, NULL))
-  {
-    JsonNode *node = json_node_new(JSON_NODE_ARRAY);
-    json_node_set_array(node, stack);
-    char *text = json_to_string(node, FALSE);
-    json_node_unref(node);
-    const gboolean kept = dt_bridge_commit_later(imgid, text, &err);
-    g_free(text);
-    JsonNode *r = _text_result(kept ? "{\"ok\":true,\"deferred\":true}" : err, !kept);
-    g_free(err);
-    return r;
-  }
+  if(stack && !dt_bridge_original_readable(imgid, NULL)) return _keep_edit(imgid, stack);
   if(!dt_bridge_commit_edit(imgid, stack, &err))
   {
     JsonNode *r = _text_result(err ? err : "commit_edit failed", TRUE);
@@ -1386,7 +1402,7 @@ static JsonNode *_originals_away(const char *name, JsonObject *args)
   // edits kept while a share was away go in before anything that would show or build on the photo without them
   if(needs || !g_strcmp0(name, "folder_status") || !g_strcmp0(name, "commit_edit") || !g_strcmp0(name, "get_history"))
     dt_bridge_apply_pending();
-  if(!args || !needs) return NULL;
+  if(!args || !needs || _saves_edit(name, args)) return NULL;
   GArray *ids = g_array_new(FALSE, FALSE, sizeof(int));
   const char *path = NULL;
   int imgid = 0;

@@ -3200,7 +3200,7 @@ static gboolean _thumbnail_from_mipmap(int imgid, int size, gboolean even_if_dev
 // once even for a big raw on a network share. darktable's mipmap cache keeps it, on disk too
 gboolean dt_bridge_quick_look_png(int imgid, int size, uint8_t **png_out, size_t *png_len, char **err)
 {
-  if(!_require_image(imgid, "thumbnail", err)) return FALSE;
+  if(!_require_image(imgid, "thumbnail", err) || !dt_bridge_original_readable(imgid, err)) return FALSE;
   if(!_thumbnail_from_mipmap(imgid, CLAMP(size, 64, 2048), TRUE, png_out, png_len))
   {
     _seterr(err, "no stored preview for this photo");
@@ -5375,6 +5375,14 @@ gboolean dt_bridge_source_thumbnail(const char *path, int size, uint8_t **out, s
   uint8_t *rgba = NULL;
   int32_t w = 0, h = 0;
   dt_colorspaces_color_profile_type_t space;
+  const mcp_reach_t state = mcp_reach_path(path);
+  if(state != MCP_REACH_OK)
+  {
+    char *why = mcp_reach_message(state, path);
+    _seterr(err, "%s", why);
+    g_free(why);
+    return FALSE;
+  }
   if(dt_imageio_large_thumbnail(path, &rgba, &w, &h, &space))
   {
     // a JPEG without one is its own small picture
@@ -6357,6 +6365,10 @@ char *dt_bridge_folder_status_json(void)
   sqlite3 *db = dt_database_get(darktable.db);
   JsonBuilder *b = json_builder_new();
   json_builder_begin_array(b);
+  static GHashTable *fine = NULL;  // "roll folder" -> when it last answered
+  if(!fine) fine = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  GHashTable *asked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  GHashTable *troubled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   sqlite3_stmt *st = NULL;
   if(db && sqlite3_prepare_v2(db, "SELECT f.id, f.folder, COUNT(i.id) FROM main.film_rolls f JOIN main.images i"
                                   " ON i.film_id = f.id GROUP BY f.id ORDER BY f.folder", -1, &st, NULL) == SQLITE_OK)
@@ -6365,7 +6377,30 @@ char *dt_bridge_folder_status_json(void)
     {
       const int id = sqlite3_column_int(st, 0);
       const char *folder = (const char *)sqlite3_column_text(st, 1);
-      const mcp_reach_t state = _roll_state(id, folder ? folder : "");
+      // every share is asked on every call; the other folders of one that is fine only once a minute, so that a
+      // library of hundreds of folders on a share can be polled
+      char *share = mcp_reach_share(folder ? folder : "");
+      const gboolean first = !g_hash_table_contains(asked, share);
+      char *key = g_strdup_printf("%d %s", id, folder ? folder : "");
+      const gint64 *seen = g_hash_table_lookup(fine, key);
+      mcp_reach_t state = MCP_REACH_OK;
+      if(first || g_hash_table_contains(troubled, share) || !seen || g_get_monotonic_time() - *seen > 60 * G_TIME_SPAN_SECOND)
+      {
+        state = _roll_state(id, folder ? folder : "");
+        if(state == MCP_REACH_OK)
+        {
+          gint64 *now = g_new(gint64, 1);
+          *now = g_get_monotonic_time();
+          g_hash_table_replace(fine, g_strdup(key), now);
+        }
+        else
+        {
+          g_hash_table_remove(fine, key);
+          g_hash_table_add(troubled, g_strdup(share));
+        }
+      }
+      g_hash_table_add(asked, share);
+      g_free(key);
       json_builder_begin_object(b);
       json_builder_set_member_name(b, "film_roll");
       json_builder_add_int_value(b, id);
@@ -6379,6 +6414,8 @@ char *dt_bridge_folder_status_json(void)
     }
     sqlite3_finalize(st);
   }
+  g_hash_table_unref(asked);
+  g_hash_table_unref(troubled);
   json_builder_end_array(b);
   char *out = _builder_to_string(b);
   g_object_unref(b);

@@ -320,7 +320,14 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         split.set_content(self._build_content())
         self.nav = Adw.NavigationView()
         self.nav.add(Adw.NavigationPage(title="Lighthouse", child=split))
-        self.toasts = Adw.ToastOverlay(child=self.nav)
+        # shown over every page while a folder of photos cannot be reached or found
+        self.folder_banner = Adw.Banner(button_label="Locate…")
+        self.folder_banner.connect("button-clicked", lambda _b: self.show_relink())
+        under = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        under.append(self.folder_banner)
+        self.nav.set_vexpand(True)
+        under.append(self.nav)
+        self.toasts = Adw.ToastOverlay(child=under)
         self.crash_layer = Gtk.Overlay(child=self.toasts)       # the full-window error for a stopped engine goes here
         self.set_content(self.crash_layer)
         self.connect("close-request", self._on_close)
@@ -2417,27 +2424,72 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                 break
             i += 1
         self.roll_list.select_row(row or self.roll_list.get_row_at_index(0))
-        relink.check_and_ask(self, self.rolls)
+        if self._watch is None:
+            self._watch = relink.FolderWatch(self)
+        self._mark_folders()
+        self._watch.ask()
         return GLib.SOURCE_REMOVE
 
     # -- folders that cannot be found, and the names of the sidebar's folders -----------------------------------------
     _relink_asked = False
 
-    def _missing_found(self, gone):
-        """The rolls whose folder is not on this computer: marked in the sidebar, and the user is asked once about them."""
-        self._missing = {r["film_roll"] for r in gone}
-        row = self.roll_list.get_first_child()
-        while row is not None:
-            rd = getattr(row, "rolldata", None)
-            if rd is not None and rd["film_roll"] in self._missing and not getattr(row, "warned", False):
-                icon = Gtk.Image(icon_name="dialog-warning-symbolic", tooltip_text="The photos in this folder cannot be found")
-                row.add_prefix(icon)
-                row.warned = True
-            row = row.get_next_sibling()
+    _watch = None
+    _folder_states = None       # film roll -> "ok", "missing" or "offline", as the engine last said
+
+    def _folders_seen(self, rows):
+        """The engine's answer about the folders: mark the sidebar, keep the banner true, and reload what was waiting
+        for one that is back."""
+        first = self._folder_states is None
+        before = self._folder_states or {}
+        states = {r["film_roll"]: r["state"] for r in rows}
+        self._folder_states = states
+        self._missing = {i for i, s in states.items() if s != "ok"}
+        self._mark_folders()
+        text = relink.summary(rows)
+        self.folder_banner.set_title(GLib.markup_escape_text(text))
+        self.folder_banner.set_revealed(bool(text))
+        if any(before.get(i, "ok") != "ok" and s == "ok" for i, s in states.items()):
+            self._folders_back()
+        # asked once: about everything that is not there when the project opens (it may be from another computer), and
+        # later only about folders moved or deleted, since a share that drops only needs connecting again
+        ask = ("missing", "offline") if first else ("missing",)
+        gone = [r for r in self.rolls if states.get(r["film_roll"]) in ask]
         if gone and not self._relink_asked:
             self._relink_asked = True
             self.show_relink(gone)
-        return GLib.SOURCE_REMOVE
+
+    def _mark_folders(self):
+        row = self.roll_list.get_first_child()
+        while row is not None:
+            rd = getattr(row, "rolldata", None)
+            if rd is not None:
+                state = (self._folder_states or {}).get(rd["film_roll"], "ok")
+                icon = getattr(row, "warning", None)
+                if state != "ok" and icon is None:
+                    row.warning = icon = Gtk.Image(icon_name="dialog-warning-symbolic")
+                    row.add_prefix(icon)
+                if icon is not None:
+                    icon.set_visible(state != "ok")
+                    icon.set_tooltip_text("Disconnected: check the network share or drive" if state == "offline"
+                                          else "The photos in this folder cannot be found")
+            row = row.get_next_sibling()
+
+    def _folders_back(self):
+        self.toast("The photos are available again")
+        for i in range(self.store.get_n_items()):
+            photo = self.store.get_item(i)
+            if photo.failed or photo.texture is None:
+                photo.failed = False
+                photo.queued = False
+                if photo.wanted:
+                    self.loader.want(photo)
+        if self.editor is not None:
+            self.editor.reload_picture()
+
+    def folders_relinked(self):
+        self.refresh()
+        if self._watch is not None:
+            self._watch.ask()
 
     def show_relink(self, gone=None):
         gone = gone if gone is not None else [r for r in self.rolls if r["film_roll"] in getattr(self, "_missing", set())]
@@ -3189,6 +3241,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             prefs.put("window", {"w": self.get_width(), "h": self.get_height(), "max": self.is_maximized()})
         if self.editor is not None:
             self.editor.close()
+        if self._watch is not None:
+            self._watch.stop()
         self.loader.stop()
         self.builder.stop()
         if getattr(self, "_pre_cache", None) is not None:

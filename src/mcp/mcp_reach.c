@@ -41,7 +41,7 @@ static GCond _done;
 static GHashTable *_running = NULL;
 
 // the share or drive `path` is on, found from the text and the mount table alone: asking the disk could hang
-static char *_share_of(const char *path)
+char *mcp_reach_share(const char *path)
 {
 #ifdef _WIN32
   if((path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/'))
@@ -155,7 +155,7 @@ mcp_reach_t mcp_reach_path(const char *path)
   if(!path || !*path) return MCP_REACH_MISSING;
   const char *env = g_getenv("LIGHTHOUSE_REACH_MS");
   const int wait_ms = env && atoi(env) > 0 ? atoi(env) : REACH_WAIT_MS;
-  char *share = _share_of(path);
+  char *share = mcp_reach_share(path);
 
   g_mutex_lock(&_lock);
   if(!_running) _running = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);

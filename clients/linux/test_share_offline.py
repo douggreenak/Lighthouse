@@ -68,6 +68,9 @@ def away(engine):
     check("rating still works", not call(engine, "set_rating", imgids=[a], rating=3).is_error)
     res = call(engine, "commit_edit", imgid=a, stack=[{"operation": "exposure", "params": {"exposure": 0.75}}])
     check("an edit is kept", not res.is_error and res.json.get("deferred"), res.text)
+    res = call(engine, "render", input={"imgid": ids[1]}, width=64, height=64,
+               stack=[{"operation": "exposure", "params": {"exposure": -0.5}}])
+    check("an edit saved the editor's way is kept too", not res.is_error and res.json.get("deferred"), res.text)
     missing = call(engine, "check_library").json["missing"]
     check("check_library marks them offline", len(missing) == 4 and all(m.get("offline") for m in missing), missing)
 
@@ -75,6 +78,7 @@ def away(engine):
     os.rename(old + ".unplugged", old)
     check("folders ok again", [r["state"] for r in call(engine, "folder_status").json] == ["ok"] * 3)
     check("the kept edit was applied", abs((exposure(engine, a) or 0) - 0.75) < 1e-4, exposure(engine, a))
+    check("and so was the editor's", abs((exposure(engine, ids[1]) or 0) + 0.5) < 1e-4, exposure(engine, ids[1]))
     check("preview works again", not call(engine, "preview", imgid=a, size=400).is_error)
 
     # the share is now somewhere else: finding one folder finds the ones that moved with it

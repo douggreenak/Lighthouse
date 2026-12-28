@@ -31,5 +31,8 @@ typedef enum mcp_reach_t
 
 mcp_reach_t mcp_reach_path(const char *path);
 
+// the share or drive `path` is on, from its text and the mount table; the caller frees it
+char *mcp_reach_share(const char *path);
+
 // the sentence a client shows for a state that is not MCP_REACH_OK; the caller frees it
 char *mcp_reach_message(mcp_reach_t state, const char *path);
