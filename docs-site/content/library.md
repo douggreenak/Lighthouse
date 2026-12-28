@@ -54,7 +54,8 @@ Press {mac: `Delete` (`Cmd+Delete` from the menu) // else: `Delete`} or choose *
 
 ## Missing photos and XMP
 
-- *Photos not found* asks where each missing folder went, or one folder that holds them all.
+- *Photos not found* asks where each missing folder went, or one folder that holds them all. Folders that moved together
+  are found together. See [Network shares and drives](projects.html).
 - *Write XMP files* saves ratings, labels, keywords and edits beside the selected photos.
 
 See also [Culling photos](culling.html) and [Backups and projects](projects.html).

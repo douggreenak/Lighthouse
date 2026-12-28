@@ -2,6 +2,13 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.87
+
+- Losing a network share or drive no longer freezes or breaks anything. A bar says which folders are disconnected,
+  thumbnails stay, ratings and flags keep working, and an edit made as it dropped is applied when it is back. The
+  pictures reload by themselves.
+- Moved photos are easier to point at: locate one folder and the others that moved with it are found too.
+
 ## 1.0.86
 
 - Masks: the red over a painted mask or a selection goes away while you move the mask's sliders, so you see what they

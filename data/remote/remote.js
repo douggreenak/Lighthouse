@@ -815,8 +815,12 @@
     if (!stack.length) { return; }
     var id = idOf(cur);
     for (i = 0; i < stack.length; i++) { if (stack[i].enabled === false) { delete activeOps[stack[i].operation]; } else { activeOps[stack[i].operation] = true; } }
-    write('commit_edit', { imgid: id, stack: stack }, function (err) {
+    write('commit_edit', { imgid: id, stack: stack }, function (err, data) {
       if (err) { $('v-msg').textContent = err; return; }
+      // the photo's share or drive is away: the computer holds the change, and nothing can be drawn until it is back
+      if (data && data.deferred && cur && idOf(cur) === id) {
+        $('v-msg').textContent = 'This photo\'s drive or network share is disconnected. The change is saved and applied when it is back.';
+      }
       thumbVersion[id] = (thumbVersion[id] || 0) + 1;
       // everything once more: an editor that was only just opened for this change may have read the photo before it
       if (cur && idOf(cur) === id && !editing) { sent = {}; sendLive(false); }
