@@ -1378,6 +1378,9 @@ public sealed partial class EditorView : UserControl
     }
 
     /// <summary>What a tablet did to this photo.</summary>
+    /// <summary>The photo's folder is back: read its history and draw it again.</summary>
+    public void Reread() => _ = _session.RereadAsync();
+
     public void FromTablet(System.Text.Json.Nodes.JsonObject change)
     {
         if (change["reload"] is not null) _ = _session.RereadAsync();

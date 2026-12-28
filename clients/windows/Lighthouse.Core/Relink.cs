@@ -23,18 +23,41 @@ public sealed record RollInfo(int Id, string Name, string Folder, int Images, bo
 
     public string Title => Name.Length > 0 ? Name : LastPart(Folder);
 
-    /// <summary>The rolls with photos whose folder cannot be found. Looks at the disk: run it off the UI thread, a folder on a
-    /// share that is away can take a while to answer.</summary>
-    public static List<RollInfo> Missing(IEnumerable<RollInfo> rolls, Func<string, bool>? isFolder = null)
-    {
-        isFolder ??= Directory.Exists;
-        return rolls.Where(r => r.Images > 0 && !r.InProject && !isFolder(r.Folder)).ToList();
-    }
-
     /// <summary>Where a missing folder may be inside `parent`: a folder of its own name there, or `parent` itself.</summary>
     public static List<string> Candidates(RollInfo roll, string parent)
     {
         var name = LastPart(roll.Folder);
         return name.Length == 0 ? [parent] : [Path.Combine(parent, name), parent];
+    }
+}
+
+/// <summary>How one folder of photos is, as the engine's folder_status says: "ok", "missing" (moved or deleted) or
+/// "offline" (its share or drive is away).</summary>
+public sealed record FolderStatus(int Id, string Folder, string State)
+{
+    public static List<FolderStatus>? Parse(string text)
+    {
+        try
+        {
+            return (JsonNode.Parse(text) as JsonArray)?.OfType<JsonObject>()
+                .Select(o => new FolderStatus(o["film_roll"]?.GetValue<int>() ?? 0, o["folder"]?.GetValue<string>() ?? "",
+                    o["state"]?.GetValue<string>() ?? "ok")).ToList();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { return null; }
+    }
+
+    /// <summary>The banner's sentence, or "" when every folder is there.</summary>
+    public static string Summary(IReadOnlyList<FolderStatus> rows)
+    {
+        static string Name(FolderStatus r) => RollInfo.LastPart(r.Folder) is { Length: > 0 } n ? n : r.Folder;
+        var away = rows.Where(r => r.State == "offline").Select(Name).ToList();
+        var gone = rows.Where(r => r.State == "missing").ToList();
+        if (away.Count > 0)
+        {
+            var names = string.Join(", ", away.Take(3)) + (away.Count > 3 ? $" and {away.Count - 3} more" : "");
+            return $"Network share or drive disconnected ({names}). Ratings and flags still work, and edits are saved and applied when it is back.";
+        }
+        if (gone.Count == 1) return $"The photos in {Name(gone[0])} were moved or deleted.";
+        return gone.Count == 0 ? "" : $"{gone.Count} folders of photos were moved or deleted.";
     }
 }

@@ -663,6 +663,18 @@ struct LibrarySheets: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var library = libraryEnv
         content
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !library.folderBanner.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Text(library.folderBanner).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Locate…") { Task { await library.showRelink() } }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.bar)
+            }
+        }
         .sheet(isPresented: Binding(get: { library.survey != nil }, set: { if !$0 { library.survey = nil } })) {
             SurveyView(photos: library.survey ?? [], onClose: { library.survey = nil }).environment(library)
         }

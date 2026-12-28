@@ -7,6 +7,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -15,7 +16,14 @@
                        Style="{StaticResource CaptionTextBlockStyle}" />
         </Grid>
 
-        <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" OpenPaneLength="260"
+        <!-- said while a folder of photos cannot be reached or found -->
+        <InfoBar x:Name="FolderBar" Grid.Row="1" Severity="Warning" IsOpen="False" IsClosable="False">
+            <InfoBar.ActionButton>
+                <Button Content="Locate…" Click="OnPhotosNotFound" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <NavigationView x:Name="Nav" Grid.Row="2" PaneDisplayMode="Left" OpenPaneLength="260"
                         IsSettingsVisible="False" IsBackButtonVisible="Collapsed"
                         SelectionChanged="OnRollSelected" SizeChanged="OnNavSize">
             <NavigationView.Resources>
@@ -273,7 +281,7 @@
         </NavigationView>
 
         <!-- the welcome screen: recent projects, new, open; it covers the library until a project is chosen -->
-        <ScrollViewer x:Name="Welcome" Grid.Row="1" Visibility="Collapsed"
+        <ScrollViewer x:Name="Welcome" Grid.Row="2" Visibility="Collapsed"
                       Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
             <StackPanel x:Name="WelcomePanel" MaxWidth="560" Margin="24,32,24,40" Spacing="24" HorizontalAlignment="Center">
                 <StackPanel Spacing="8" HorizontalAlignment="Center">

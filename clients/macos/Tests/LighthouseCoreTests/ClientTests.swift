@@ -1015,13 +1015,12 @@ final class RelinkTests: XCTestCase {
         XCTAssertEqual(RollInfo.lastPart(""), "")
     }
 
-    func testMissingLooksAtFoldersOnly() {
-        let rolls = [RollInfo(id: 1, name: "a", folder: "/here", images: 3, inProject: false),
-                     RollInfo(id: 2, name: "b", folder: "/gone", images: 2, inProject: false),
-                     RollInfo(id: 3, name: "c", folder: "/gone2", images: 0, inProject: false),
-                     RollInfo(id: 4, name: "Merged", folder: "/gone3", images: 1, inProject: true)]
-        let m = RollInfo.missing(rolls, isFolder: { $0 == "/here" })
-        XCTAssertEqual(m.map(\.id), [2])      // an empty roll and the project's own folder are not "missing"
+    func testFolderStatusSentence() {
+        let rows = FolderStatus.parse("[{\"film_roll\":1,\"folder\":\"/v/Alaska\",\"state\":\"offline\"},{\"film_roll\":2,\"folder\":\"D:\\\\Utah\",\"state\":\"missing\"}]") ?? []
+        XCTAssertEqual(rows.map(\.state), ["offline", "missing"])
+        XCTAssertTrue(FolderStatus.summary(rows).hasPrefix("Network share or drive disconnected (Alaska)"))
+        XCTAssertEqual(FolderStatus.summary([rows[1]]), "The photos in Utah were moved or deleted.")
+        XCTAssertEqual(FolderStatus.summary([FolderStatus(id: 1, folder: "/a", state: "ok")]), "")
     }
 
     func testCandidatesTryTheFolderOfTheSameNameFirst() {

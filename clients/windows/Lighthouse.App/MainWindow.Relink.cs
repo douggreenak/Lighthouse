@@ -48,21 +48,76 @@ public sealed partial class MainWindow
         await RefreshAsync();
     }
 
-    /// <summary>After the sidebar is filled: find the rolls that are not there (off the UI thread) and, if any, say so.</summary>
+    private Dictionary<int, string>? _folderStates;     // per film roll, as the engine last said
+    private DispatcherTimer? _folderWatch;
+    private bool _askingFolders;
+
+    /// <summary>After the sidebar is filled: ask how the folders are, now and every few seconds, so that a share that
+    /// drops or returns is noticed.</summary>
     private async Task CheckMissingRollsAsync()
     {
-        if (_engine is null) return;
-        var r = await _engine.CallAsync("list_film_rolls");
-        if (r.IsError) return;
-        var all = RollInfo.Parse(r.Text);
-        var gone = await Task.Run(() => RollInfo.Missing(all));
-        _missingRolls = gone.Select(g => g.Id).ToHashSet();
-        if (gone.Count == 0) return;
+        if (_folderWatch is null)
+        {
+            _folderWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            _folderWatch.Tick += async (_, _) => await CheckMissingRollsAsync();
+            _folderWatch.Start();
+        }
+        if (_engine is not { } engine || _askingFolders) return;
+        _askingFolders = true;
+        try
+        {
+            var r = await engine.CallAsync("folder_status");
+            if (!r.IsError && engine == _engine && FolderStatus.Parse(r.Text) is { } rows) await FoldersSeenAsync(engine, rows);
+        }
+        catch (EngineException) { }      // the engine stopped; the next tick asks its successor
+        finally { _askingFolders = false; }
+    }
+
+    private void ForgetFolders()
+    {
+        _folderStates = null;
+        _missingRolls = [];
+        _relinkAsked = false;
+        FolderBar.IsOpen = false;
+    }
+
+    private async Task FoldersSeenAsync(EngineClient engine, List<FolderStatus> rows)
+    {
+        var first = _folderStates is null;
+        var before = _folderStates ?? [];
+        var states = rows.ToDictionary(r => r.Id, r => r.State);
+        _folderStates = states;
+        _missingRolls = states.Where(s => s.Value != "ok").Select(s => s.Key).ToHashSet();
+        var text = FolderStatus.Summary(rows);
+        if (FolderBar.Message != text) FolderBar.Message = text;
+        FolderBar.IsOpen = text.Length > 0;
+        var changed = states.Count != before.Count || states.Any(s => before.GetValueOrDefault(s.Key, "ok") != s.Value);
+        if (states.Any(s => s.Value == "ok" && before.GetValueOrDefault(s.Key, "ok") != "ok"))
+        {
+            ShowToast("The photos are available again", InfoBarSeverity.Success);
+            foreach (var p in _photos)
+            {
+                p.Retry();
+                if (PhotoGrid.ContainerFromItem(p) is not null) _ = p.LoadThumbnailAsync(engine);
+            }
+            _editor?.Reread();
+        }
+        // asked once: about everything that is not there when the project opens (it may be from another computer), and
+        // later only about folders moved or deleted, since a share that drops only needs connecting again
+        var ask = states.Where(s => s.Value == "missing" || (first && s.Value == "offline")).Select(s => s.Key).ToHashSet();
+        if (!changed) return;
+        var l = await engine.CallAsync("list_film_rolls");
+        if (l.IsError) return;
+        var all = RollInfo.Parse(l.Text);
         foreach (var item in Nav.MenuItems.OfType<NavigationViewItem>())
-            if (item.Tag is int id && _missingRolls.Contains(id) && all.FirstOrDefault(x => x.Id == id) is { } info) AttachRollMenu(item, info);
-        if (_relinkAsked) return;
+            if (item.Tag is int id && all.FirstOrDefault(x => x.Id == id) is { } info)
+            {
+                if (!_missingRolls.Contains(id)) item.Icon = new SymbolIcon(Symbol.Folder);
+                AttachRollMenu(item, info);
+            }
+        if (ask.Count == 0 || _relinkAsked) return;
         _relinkAsked = true;
-        await ShowRelinkAsync(gone);
+        await ShowRelinkAsync(all.Where(r => ask.Contains(r.Id)).ToList());
     }
 
     private async void OnPhotosNotFound(object sender, RoutedEventArgs e) => await ShowRelinkAsync(null);
@@ -78,8 +133,7 @@ public sealed partial class MainWindow
         if (rolls is null)
         {
             var r = await engine.CallAsync("list_film_rolls");
-            var all = RollInfo.Parse(r.Text);
-            rolls = await Task.Run(() => RollInfo.Missing(all));
+            rolls = RollInfo.Parse(r.Text).Where(x => _missingRolls.Contains(x.Id)).ToList();
             if (rolls.Count == 0) { ShowToast("No photos are missing.", InfoBarSeverity.Success); return; }
         }
         var rows = new Dictionary<int, (TextBlock Sub, Button Locate)>();
@@ -99,6 +153,15 @@ public sealed partial class MainWindow
                 rows[roll.Id].Locate.Visibility = Visibility.Collapsed;
                 done.Add(roll.Id);
                 _missingRolls.Remove(roll.Id);
+                // folders that moved the same way were found with it
+                foreach (var other in (res.Json?["also"] as JsonArray ?? []).Select(a => a?.GetValue<int>() ?? 0))
+                    if (rows.TryGetValue(other, out var row))
+                    {
+                        row.Sub.Text = "found with it";
+                        row.Locate.Visibility = Visibility.Collapsed;
+                        done.Add(other);
+                        _missingRolls.Remove(other);
+                    }
                 Finished();
             }
             catch (EngineException ex) { if (!quiet) ShowToast(ex.Message, InfoBarSeverity.Error); }
@@ -135,7 +198,7 @@ public sealed partial class MainWindow
         body.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Opacity = 0.8,
-            Text = "This project was made on another computer, or the photos have been moved. The edits are safe in the project; Lighthouse only needs to know where the photos are now.",
+            Text = "The edits are safe in the project. If these photos are on a network share or a drive, connect it and they come back by themselves. If they have moved (another computer, another drive letter, a new folder), say where they are now; folders that moved together are found together.",
         });
         body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 300 });
         body.Children.Add(all1);

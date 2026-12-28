@@ -189,6 +189,7 @@ public sealed partial class MainWindow
         if (!_projectOpen) return;
         if (_editor is not null) { await _editor.FlushAsync(); CloseEditor(); }
         if (_engine is { } engine) { _engine = null; await engine.DisposeAsync(); }
+        ForgetFolders();
         await PushToShareAsync();
         _photos.Clear();
         _seenThumbs.Clear(); _seenPictures.Clear();      // another project numbers its photos from 1 too

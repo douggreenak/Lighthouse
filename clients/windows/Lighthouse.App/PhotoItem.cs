@@ -113,6 +113,14 @@ public sealed class PhotoItem : INotifyPropertyChanged
     /// <summary>The picture changed: forget the thumbnail so the next scroll into view loads a new one.</summary>
     public void Invalidate() { _requested = false; _failed = false; PropertyChanged?.Invoke(this, new(nameof(Loading))); }
 
+    /// <summary>Let a thumbnail that could not be made be asked for again, once its folder is back.</summary>
+    public void Retry()
+    {
+        if (!_failed) return;
+        _failed = _requested = false;
+        PropertyChanged?.Invoke(this, new(nameof(Loading)));
+    }
+
     private void Fail() { _failed = true; PropertyChanged?.Invoke(this, new(nameof(Loading))); }
 
     public string Name => System.IO.Path.GetFileName(Path);

@@ -17,7 +17,7 @@ struct RelinkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Photos not found").font(.title2.weight(.semibold))
-            Text("This project was made on another computer, or the photos have been moved. The edits are safe in the project; Lighthouse only needs to know where the photos are now.")
+            Text("The edits are safe in the project. If these photos are on a network share or a drive, connect it and they come back by themselves. If they have moved (another computer, another name, a new folder), say where they are now; folders that moved together are found together.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List(rolls) { r in
                 HStack {
@@ -58,6 +58,7 @@ struct RelinkSheet: View {
         if res.isError { if !quiet { library.message = res.text }; return }
         let info = (try? res.decodeJSON()) as? [String: Any]
         found[r.id] = "\(info?["found"] as? Int ?? 0) of \(info?["images"] as? Int ?? r.images) photos found in \(folder)"
+        for other in info?["also"] as? [Int] ?? [] { found[other] = "found with it" }
         await library.reload()
     }
 
@@ -69,7 +70,7 @@ struct RelinkSheet: View {
     /// Each missing folder is looked for by its own name inside the folder picked (or the folder itself, for one).
     private func locateAll() async {
         guard let parent = pick("Which folder holds the folders of these photos?") else { return }
-        for r in remaining {
+        for r in remaining where found[r.id] == nil {
             for c in RollInfo.candidates(r, parent: parent) {
                 var d: ObjCBool = false
                 if FileManager.default.fileExists(atPath: c, isDirectory: &d), d.boolValue { await relink(r, to: c, quiet: true); break }
@@ -79,20 +80,55 @@ struct RelinkSheet: View {
 }
 
 extension LibraryModel {
-    /// After the sidebar is filled: find the rolls that are not there (off the main thread) and, if any, say so.
-    func checkMissingRolls() async {
-        guard let engine, !relinkAsked, let r = try? await engine.call("list_film_rolls"), !r.isError else { return }
-        let all = RollInfo.parse(r.text)
-        let gone = await Task.detached { RollInfo.missing(all) }.value
-        missingRolls = Set(gone.map(\.id))
-        if !gone.isEmpty { relinkAsked = true; relinkRolls = gone }
+    /// Ask about the folders every few seconds, so a share that drops or returns is noticed.
+    func watchFolders() {
+        folderWatch?.cancel()
+        folderStates = nil
+        folderBanner = ""
+        folderWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.checkMissingRolls()
+                try? await Task.sleep(for: .seconds(6))
+            }
+        }
     }
 
-    func showRelink(_ only: [RollInfo]? = nil) async {
+    func checkMissingRolls() async {
+        guard let engine, let r = try? await engine.call("folder_status"), !r.isError,
+              let rows = FolderStatus.parse(r.text), !Task.isCancelled else { return }
+        let states = Dictionary(rows.map { ($0.id, $0.state) }, uniquingKeysWith: { a, _ in a })
+        let first = folderStates == nil
+        let before = folderStates ?? [:]
+        if folderStates != states { folderStates = states }
+        let away = Set(states.filter { $0.value != "ok" }.keys)
+        if missingRolls != away { missingRolls = away }
+        let text = FolderStatus.summary(rows)
+        if folderBanner != text { folderBanner = text }
+        if states.contains(where: { $0.value == "ok" && (before[$0.key] ?? "ok") != "ok" }) { foldersBack() }
+        // asked once: about everything that is not there when the project opens (it may be from another computer), and
+        // later only about folders moved or deleted, since a share that drops only needs connecting again
+        let ask = Set(states.filter { $0.value == "missing" || (first && $0.value == "offline") }.keys)
+        if !ask.isEmpty, !relinkAsked {
+            relinkAsked = true
+            await showRelink(ids: ask)
+        }
+    }
+
+    private func foldersBack() {
+        message = "The photos are available again"
+        for p in allPhotos where p.thumbnailFailed || p.thumbnail == nil {
+            p.thumbnailFailed = false
+            p.thumbnailTries = 0
+            if p.wanted { loader.want(p) }
+        }
+        editor?.reloadPicture()
+    }
+
+    func showRelink(_ only: [RollInfo]? = nil, ids: Set<Int>? = nil) async {
+        if let only { relinkRolls = only; return }
+        let wanted = ids ?? missingRolls
         guard let engine, let r = try? await engine.call("list_film_rolls"), !r.isError else { return }
-        let all = RollInfo.parse(r.text)
-        var gone = only ?? []
-        if only == nil { gone = await Task.detached { RollInfo.missing(all) }.value }
+        let gone = RollInfo.parse(r.text).filter { wanted.contains($0.id) }
         if gone.isEmpty { message = "No photos are missing" } else { relinkRolls = gone }
     }
 

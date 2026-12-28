@@ -804,14 +804,13 @@ public class RelinkTests
     }
 
     [Fact]
-    public void MissingLooksAtFoldersOnly()
+    public void FolderStatusSaysWhatIsWrong()
     {
-        var rolls = new[]
-        {
-            new RollInfo(1, "a", "/here", 3, false), new RollInfo(2, "b", "/gone", 2, false),
-            new RollInfo(3, "c", "/gone2", 0, false), new RollInfo(4, "Merged", "/gone3", 1, true),
-        };
-        Assert.Equal([2], RollInfo.Missing(rolls, p => p == "/here").Select(r => r.Id));    // an empty roll and the project's own folder are not missing
+        var rows = FolderStatus.Parse("""[{"film_roll":1,"folder":"/v/Alaska","state":"offline"},{"film_roll":2,"folder":"D:\\Utah","state":"missing"}]""")!;
+        Assert.Equal(["offline", "missing"], rows.Select(r => r.State));
+        Assert.StartsWith("Network share or drive disconnected (Alaska)", FolderStatus.Summary(rows));
+        Assert.Equal("The photos in Utah were moved or deleted.", FolderStatus.Summary([rows[1]]));
+        Assert.Equal("", FolderStatus.Summary([new FolderStatus(1, "/a", "ok")]));
     }
 
     [Fact]

@@ -196,6 +196,9 @@ final class LibraryModel {
     var importFraction = 0.0             // how far the running import has got (0 to 1)
     var relinkAsked = false              // said once per project
     var missingRolls: Set<Int> = []      // folders that cannot be found
+    var folderStates: [Int: String]?     // per film roll, as the engine last said
+    var folderBanner = ""                // said over the window while a folder is away or gone
+    @ObservationIgnored var folderWatch: Task<Void, Never>?
     var isMerging = false
     @ObservationIgnored weak var editor: EditorModel?   // the open viewer's model, for the driving options
     var selection = Set<Int>()
@@ -422,6 +425,7 @@ final class LibraryModel {
         opened = nil
         pushToShare()
         engine = nil
+        folderWatch?.cancel(); folderStates = nil; folderBanner = ""; missingRolls = []; relinkAsked = false; relinkRolls = nil
         allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
         seenThumbnails.removeAllObjects(); seenPictures.removeAllObjects()      // another project numbers its photos from 1 too
         buildTask?.cancel(); thumbTask?.cancel()
@@ -742,7 +746,7 @@ final class LibraryModel {
             _ = try? await engine?.call("backup_library", ["if_older_than_hours": 24, "keep": 10])   // a daily copy of the library database
             await loadPresets()
             await startCompanionIfOn()
-            Task { await checkMissingRolls() }
+            watchFolders()
             if let dir = options.importDir { await importFolder(URL(fileURLWithPath: dir)) }
             await drive()
         } catch {

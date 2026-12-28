@@ -23,18 +23,37 @@ public struct RollInfo: Equatable, Sendable, Identifiable {
         folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
     }
 
-    /// The rolls with photos whose folder cannot be found. Looks at the disk: run it off the main thread, a folder on a
-    /// share that is away can take a while to answer.
-    public static func missing(_ rolls: [RollInfo], isFolder: (String) -> Bool = { p in
-        var d: ObjCBool = false
-        return FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue
-    }) -> [RollInfo] {
-        rolls.filter { $0.images > 0 && !$0.inProject && !isFolder($0.folder) }
-    }
-
     /// Where a missing folder may be inside `parent`: a folder of its own name there, or `parent` itself.
     public static func candidates(_ roll: RollInfo, parent: String) -> [String] {
         let name = lastPart(roll.folder)
         return name.isEmpty ? [parent] : [(parent as NSString).appendingPathComponent(name), parent]
+    }
+}
+
+/// How one folder of photos is, as the engine's `folder_status` says.
+public struct FolderStatus: Equatable, Sendable {
+    public var id: Int
+    public var folder: String
+    public var state: String    // "ok", "missing" (moved or deleted) or "offline" (its share or drive is away)
+
+    public init(id: Int, folder: String, state: String) { self.id = id; self.folder = folder; self.state = state }
+
+    public static func parse(_ text: String) -> [FolderStatus]? {
+        guard let arr = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] else { return nil }
+        return arr.map { FolderStatus(id: $0["film_roll"] as? Int ?? 0, folder: $0["folder"] as? String ?? "",
+                                      state: $0["state"] as? String ?? "ok") }
+    }
+
+    /// The banner's sentence, or "" when every folder is there.
+    public static func summary(_ rows: [FolderStatus]) -> String {
+        func name(_ r: FolderStatus) -> String { let n = RollInfo.lastPart(r.folder); return n.isEmpty ? r.folder : n }
+        let away = rows.filter { $0.state == "offline" }.map(name)
+        let gone = rows.filter { $0.state == "missing" }
+        if !away.isEmpty {
+            let names = away.prefix(3).joined(separator: ", ") + (away.count > 3 ? " and \(away.count - 3) more" : "")
+            return "Network share or drive disconnected (\(names)). Ratings and flags still work, and edits are saved and applied when it is back."
+        }
+        if gone.count == 1 { return "The photos in \(name(gone[0])) were moved or deleted." }
+        return gone.isEmpty ? "" : "\(gone.count) folders of photos were moved or deleted."
     }
 }
