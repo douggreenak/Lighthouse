@@ -248,9 +248,15 @@ the library's film rolls: `name` as the engine displays it, the full `folder` pa
 
 No arguments.
 
+### `folder_status`
+
+For each film roll that has photos: film_roll, folder, images and state, 'ok', 'missing' (the folder is not where it was) or 'offline' (its network share or drive cannot be reached). Answers within a few seconds even when a share has stopped answering, so it can be polled.
+
+No arguments.
+
 ### `check_library`
 
-Check the library's health: lists the photos whose files are missing from disk (imgid, film_roll, expected path) and the result of the database's own quick check ('ok' when sound). Run it after moving or deleting folders, then use relink_film_roll for a folder that moved.
+Check the library's health: lists the photos whose files cannot be found (imgid, film_roll, expected path, and offline=true when the share or drive they are on is away) and the result of the database's own quick check ('ok' when sound). Run it after moving or deleting folders, then use relink_film_roll for a folder that moved.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -264,7 +270,7 @@ No arguments.
 
 ### `relink_film_roll`
 
-Point a film roll at the folder its photos moved to. Refuses unless the new folder holds at least one of the roll's files. Returns how many of the roll's photos were found there.
+Point a film roll at the folder its photos moved to. Refuses unless the new folder holds at least one of the roll's files. Returns how many of the roll's photos were found there, and in `also` the other film rolls that had moved the same way and were relinked with it.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

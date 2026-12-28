@@ -836,7 +836,26 @@ public class ProjectSyncTests
     private static Project Make(string root)
     {
         var share = Directory.CreateDirectory(Path.Combine(root, "share", "P.library")).FullName;
+        File.WriteAllText(Path.Combine(root, "share", "P.lighthouse"), "{}");     // the write back looks for it
         return new Project(Path.Combine(root, "share", "P.lighthouse"), "P", Path.Combine(root, "work", "P.library"), share);
+    }
+
+    [Fact]
+    public void NothingIsWrittenIntoAnUnpluggedShare()
+    {
+        var root = Temp();
+        try
+        {
+            var p = Make(root);
+            Write("v1", Path.Combine(p.Remote!, "library.db"), 100);
+            ProjectSync.Prepare(p);
+            Write("v2", Path.Combine(p.ConfigDir, "library.db"));
+            Directory.Delete(Path.Combine(root, "share"), true);        // an unmounted share leaves its
+            Directory.CreateDirectory(p.Remote!);                       // mount folder behind, empty
+            Assert.False(ProjectSync.Push(p));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(p.Remote!));
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     private static void Write(string text, string file, int ageSeconds = 0)

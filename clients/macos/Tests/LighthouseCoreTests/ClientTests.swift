@@ -1045,6 +1045,7 @@ final class ProjectSyncTests: XCTestCase {
     private func project(_ root: URL) -> Project {
         let share = root.appendingPathComponent("share/P.library"), work = root.appendingPathComponent("work/P.library")
         try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
+        write("{}", root.appendingPathComponent("share/P.lighthouse"))     // the write back looks for it
         return Project(path: root.appendingPathComponent("share/P.lighthouse"), name: "P", configDir: work, remote: share)
     }
 
@@ -1054,6 +1055,18 @@ final class ProjectSyncTests: XCTestCase {
     }
 
     private func read(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+
+    func testNothingIsWrittenIntoAnUnpluggedShare() throws {
+        let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
+        let p = project(root)
+        write("v1", p.remote!.appendingPathComponent("library.db"), age: -100)
+        _ = try ProjectSync.prepare(p)
+        write("v2", p.configDir.appendingPathComponent("library.db"))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("share"))     // an unmounted share leaves
+        try FileManager.default.createDirectory(at: p.remote!, withIntermediateDirectories: true)   // an empty folder
+        XCTAssertFalse(ProjectSync.push(p))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: p.remote!.path), [])
+    }
 
     func testFirstOpenCopiesTheCatalogAndPushWritesItBack() throws {
         let root = temp(); defer { try? FileManager.default.removeItem(at: root) }
