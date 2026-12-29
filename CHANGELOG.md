@@ -8,6 +8,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
   thumbnails stay, ratings and flags keep working, and an edit made as it dropped is applied when it is back. The
   pictures reload by themselves.
 - Moved photos are easier to point at: locate one folder and the others that moved with it are found too.
+- A project kept on a share opens from this computer's copy while the share is away, and closing it never writes over
+  what another computer changed there in the meantime.
 
 ## 1.0.86
 

@@ -20,6 +20,10 @@ If the share or drive with your photos disconnects, Lighthouse says so in a bar 
 If the photos are now somewhere else (another drive letter, another computer, a renamed folder), click **Locate…** and
 pick the new place of one folder. Folders that moved along with it are found at the same time.
 
+A project that is itself on the share still opens while the share is away, using the copy of its library on this
+computer. Close it with the share connected to write your changes back. If another computer changed it in the meantime,
+the share's version is taken when you next open it, and yours is kept beside this computer's copy.
+
 ## Check the library
 
 *Check library for missing photos* lists files that have gone, and lets you point at the folder's new place.
