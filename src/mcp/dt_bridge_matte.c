@@ -26,17 +26,25 @@ typedef struct _matte_model_t
   const char *id, *name, *url, *sha256;
   int size;
   float mean[3], std[3];
+  const char *task;
 } _matte_model_t;
 
 static const _matte_model_t _models[] = {
   { "lighthouse-sky", "sky (U2-Net, MIT, xiongzhu666)",
     "https://huggingface.co/JianyuanWang/skyseg/resolve/main/skyseg.onnx",
     "ab9c34c64c3d821220a2886a4a06da4642ffa14d5b30e8d5339056a089aa1d39",
-    320, { 0.485f, 0.456f, 0.406f }, { 0.229f, 0.224f, 0.225f } },
+    320, { 0.485f, 0.456f, 0.406f }, { 0.229f, 0.224f, 0.225f }, "matte" },
   { "lighthouse-subject", "subject (IS-Net general use, Apache-2.0, Qin et al.)",
     "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
     "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
-    1024, { 0.5f, 0.5f, 0.5f }, { 1.0f, 1.0f, 1.0f } },
+    1024, { 0.5f, 0.5f, 0.5f }, { 1.0f, 1.0f, 1.0f }, "matte" },
+  // for People (dt_bridge_faces.c): where the faces are, and whose they look like
+  { "lighthouse-face-detect", "face detection (YuNet, MIT, Wu et al.)",
+    "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
+    "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", 640, { 0 }, { 0 }, "face" },
+  { "lighthouse-face-match", "face matching (SFace, Apache-2.0, Zhong et al.)",
+    "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec.onnx",
+    "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", 112, { 0 }, { 0 }, "face" },
 };
 
 static const _matte_model_t *_model(const char *id)
@@ -116,7 +124,7 @@ gboolean dt_matte_download(const char *id, dt_matte_progress_t progress, char **
   {
     char *file = g_build_filename(dir, "model.onnx", NULL);
     char *conf = g_build_filename(dir, "config.json", NULL);
-    char *json = g_strdup_printf("{\"id\":\"%s\",\"name\":\"%s\",\"task\":\"matte\"}", m->id, m->name);
+    char *json = g_strdup_printf("{\"id\":\"%s\",\"name\":\"%s\",\"task\":\"%s\"}", m->id, m->name, m->task);
     ok = g_rename(part, file) == 0 && g_file_set_contents(conf, json, -1, NULL);
     g_free(json);
     g_free(conf);

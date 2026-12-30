@@ -31,6 +31,16 @@ Open, rate and label, rotate, rename, change capture time, copy and paste settin
 
 ![The Photo menu{mac: , in the menu bar, // else: } has the same actions for the selected photos.](shot:photo_menu)
 
+## People
+
+**Photo > View > People…** (on Mac and Windows, **People…** in the Photo menu) finds the faces in your photos and
+groups them by who they look like. The first use downloads two small models; everything happens on your computer.
+
+Type a name under a group and press Enter. The name is added to those photos as the keyword *people|name*, so the
+person appears in the sidebar's keywords, and **Show** lists their photos. Clear the name to take it away. Two groups
+given the same name become one person. Groups can be wrong for children, strong profiles and sunglasses; name only
+the ones that are right.
+
 ## Collections
 
 - *Add to collection* (Photo menu or right-click) puts the selected photos in a collection you name.

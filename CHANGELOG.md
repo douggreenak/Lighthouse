@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.89
 
+- People: Lighthouse finds the faces in your photos, groups them by person, and a name you give becomes a keyword you
+  can filter by. It all runs on your computer.
 - Super Resolution: a copy of a photo twice as wide and twice as high, made by a local model (Photo menu).
 - Blur: a new mask slider throws what is under it out of focus, and **Blur background** under Presets does it for the
   background in one click.

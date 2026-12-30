@@ -684,6 +684,14 @@ static JsonNode *_tool_detect_level(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_faces(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_faces_json(_arg_string(args, "action"), _arg_array(args, "imgids"), _arg_array(args, "faces"),
+                                    _arg_string(args, "name"), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_find_dust(JsonObject *args)
 {
   const int imgid = _arg_int(args, "imgid", 0);
@@ -1283,6 +1291,7 @@ static const mcp_handler_t _handlers[] = {
   { "detect_level",     _tool_detect_level },
   { "auto_perspective", _tool_auto_perspective },
   { "find_dust",        _tool_find_dust },
+  { "faces",            _tool_faces },
   { "list_proof_profiles", _tool_list_proof_profiles },
   { "move_images",      _tool_move_images },
   { "watch_folder",     _tool_watch_folder },
@@ -1458,7 +1467,7 @@ static gboolean _writes_library(const char *name, JsonObject *args)
 // reason, where trying would hang or fail with something about pipelines
 static const char *const _need_originals[] = {
   "preview", "render", "matte_preview", "image_stats", "pick_white_balance", "auto_settings", "export_images",
-  "denoise_photo", "enlarge_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "score_sharpness", "match_exposures",
+  "denoise_photo", "enlarge_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "faces", "score_sharpness", "match_exposures",
   "edit_copy", "copy_with_edits", "rename_images", "move_images", "duplicate_image", "set_capture_time",
   "write_sidecars", "reset_history", "apply_style", "change_history", "transform_images", NULL };
 

@@ -4365,6 +4365,23 @@ char *dt_bridge_find_dust_json(int imgid, void *stack_jsonarray, char **err)
   return out;
 }
 
+// the picture as edited, 4 floats a pixel (display values), its long edge at most `size`; NULL with `err` set
+float *dt_bridge_render_rgba(int imgid, int size, int *width, int *height, char **err)
+{
+  uint8_t *png = NULL;
+  size_t len = 0;
+  _preview_keep = TRUE;
+  const gboolean ok = dt_bridge_preview_png(imgid, size, NULL, TRUE, &png, &len, err);
+  _preview_keep = FALSE;
+  g_free(png);
+  float *out = ok ? _kept : NULL;
+  *width = _kept_width;
+  *height = _kept_height;
+  if(!ok) dt_free_align(_kept);
+  _kept = NULL;
+  return out;
+}
+
 // the first load of a photo gives it its automatic modules, and what it loads with is not yet what every later load has.
 // A preview made of a copy of such a photo was brighter or darker than the export, and a mask counted twice in the next
 static void _develop_first(const dt_imgid_t imgid)

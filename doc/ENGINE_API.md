@@ -318,6 +318,17 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
 
+### `faces`
+
+People: find the faces in photos and group them by who they look like, on this computer. action `status` answers {ready: whether the two models are here}; `download` fetches them (37 MB); `scan` looks for faces in `imgids` (each photo is looked at once; send a few at a time) and answers {found}; `groups` answers [{name, faces: [{face, imgid, thumb (PNG, base64)}]}], most photographed first; `name` gives the listed `faces` a name, which is also added to their photos as the keyword people|name (an empty name takes it away).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `action` | string | no |  |
+| `imgids` | array of integer | no |  |
+| `faces` | array of integer | no |  |
+| `name` | string | no |  |
+
 ### `find_dust`
 
 Look for sensor dust: small dark specks on smooth parts of the picture as the stack draws it. Returns [{target, source, radius}], ready to use as heal spots in a retouch stack entry (give them algo "heal"). Textured areas are left alone.

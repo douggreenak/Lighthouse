@@ -18,7 +18,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Rename files, change capture time | Yes |  |
 | Virtual copies and stacks | Yes (right-click, Stacks) |  |
 | Compare and Survey views | Yes: "Compare side by side", up to eight photos with linked zoom |  |
-| Face detection, People view | No | [#200](https://github.com/douggreenak/Lighthouse/issues/200) |
+| Face detection, People view | Yes: faces are grouped on your computer and a name becomes a keyword |  |
 | Video files | No | [#151](https://github.com/douggreenak/Lighthouse/issues/151) |
 | Catalog check and backup | Yes |  |
 | Export as catalog, import another catalog | Yes: copy originals with their edits, import them anywhere | [#202](https://github.com/douggreenak/Lighthouse/issues/202) |
