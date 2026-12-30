@@ -100,13 +100,13 @@ public static class AiRemove
         return outList;
     }
 
-    private static List<(double X, double Y)> Ring(double cx, double cy, double r, double aspect, int n = 24)
+    private static List<(double X, double Y)> Ring(double cx, double cy, double r, double aspect, int n = 24, double out_ = 1.3)
     {
         var (sx, sy) = Scale(aspect);
         return Enumerable.Range(0, n).Select(k =>
         {
             var a = 2 * Math.PI * k / n;
-            return (cx + 1.3 * r * Math.Cos(a) / sx, cy + 1.3 * r * Math.Sin(a) / sy);
+            return (cx + out_ * r * Math.Cos(a) / sx, cy + out_ * r * Math.Sin(a) / sy);
         }).ToList();
     }
 
@@ -160,14 +160,88 @@ public static class AiRemove
         return Math.Abs(sum) / 2;
     }
 
-    /// <summary>A heal spot for each circle, with where it copies from.</summary>
-    private static List<Spot> SpotsFor(IEnumerable<(double Cx, double Cy, double R)> circles, Func<double, double, bool> inside,
+    private static double Differ(Pixels px, (double X, double Y) a, (double X, double Y) b)
+    {
+        var p = px.At(a.X, a.Y);
+        var q = px.At(b.X, b.Y);
+        return Math.Abs(p.R - q.R) + Math.Abs(p.G - q.G) + Math.Abs(p.B - q.B);
+    }
+
+    /// <summary>One shift that moves all the circles onto clean picture, so that a large object is covered by one piece of its
+    /// surroundings, texture and all, and not by a patchwork.</summary>
+    private static (double DX, double DY, double Mismatch)? CommonShift(Pixels px, Func<double, double, bool> inside,
+                                                                      List<(double Cx, double Cy, double R)> circles, double aspect)
+    {
+        var (sx, sy) = Scale(aspect);
+        // where the object meets what is left of the picture: what the shifted piece has to agree with
+        var border = circles.SelectMany(c => Ring(c.Cx, c.Cy, c.R, aspect, 12)).Where(p => In01(p) && !inside(p.X, p.Y)).ToList();
+        if (border.Count < 6) return null;
+        var wide = circles.Max(c => (c.Cx + c.R / sx) * sx) - circles.Min(c => (c.Cx - c.R / sx) * sx);
+        var high = circles.Max(c => (c.Cy + c.R / sy) * sy) - circles.Min(c => (c.Cy - c.R / sy) * sy);
+        var patches = circles.SelectMany(c => Ring(c.Cx, c.Cy, c.R, aspect, 8, 1.0).Append((c.Cx, c.Cy))).ToList();
+        (double, double, double)? best = null;
+        var bestScore = 1e18;
+        foreach (var k in new[] { 0.7, 0.8, 0.9, 1.0, 1.15, 1.35, 1.7, 2.2 })      // of the circles' width: what is in reach of clean
+            for (var a = 0; a < 32; a++)
+            {
+                var ang = 2 * Math.PI * a / 32;
+                var far = k * (Math.Abs(Math.Cos(ang)) * wide + Math.Abs(Math.Sin(ang)) * high);
+                double dx = far * Math.Cos(ang) / sx, dy = far * Math.Sin(ang) / sy;
+                if (!patches.All(p => In01((p.X + dx, p.Y + dy)) && !inside(p.X + dx, p.Y + dy))) continue;
+                var seen = border.Where(p => In01((p.X + dx, p.Y + dy)) && !inside(p.X + dx, p.Y + dy))
+                    .Select(p => Differ(px, p, (p.X + dx, p.Y + dy))).ToList();
+                if (seen.Count * 4 < border.Count * 3) continue;
+                var mismatch = seen.Average();
+                var score = mismatch + 12.0 * k;          // nearer matches the light better
+                if (score < bestScore) { best = (dx, dy, mismatch); bestScore = score; }
+            }
+        return best;
+    }
+
+    /// <summary>Sources that agree with each other: one shift for all when that fits the surroundings about as well as each
+    /// circle does on its own, and otherwise each circle's own, with those deep in the object following a neighbor.</summary>
+    private static List<(double X, double Y)?> Together(Pixels px, Func<double, double, bool> inside,
+        List<(double Cx, double Cy, double R)> circles, List<(double X, double Y)?> alone, double aspect)
+    {
+        var each = new List<double>();
+        var judged = new List<int>();
+        for (var i = 0; i < circles.Count; i++)
+        {
+            if (alone[i] is not { } src) continue;
+            var (cx, cy, r) = circles[i];
+            var seen = Ring(cx, cy, r, aspect).Zip(Ring(src.X, src.Y, r, aspect))
+                .Where(t => In01(t.First) && !inside(t.First.X, t.First.Y)).Select(t => Differ(px, t.First, t.Second)).ToList();
+            if (seen.Count == 0) continue;
+            each.Add(seen.Average());
+            judged.Add(i);
+        }
+        if (CommonShift(px, inside, circles, aspect) is { } shift && (each.Count == 0 || shift.Mismatch <= 1.5 * each.Average() + 8))
+            return circles.Select(c => ((double X, double Y)?)(c.Cx + shift.DX, c.Cy + shift.DY)).ToList();
+        var outList = alone.ToList();
+        for (var i = 0; i < circles.Count; i++)
+        {
+            if (judged.Contains(i) || judged.Count == 0) continue;
+            var (cx, cy, r) = circles[i];
+            var j = judged.MinBy(n => Math.Pow((circles[n].Cx - cx) * aspect, 2) + Math.Pow(circles[n].Cy - cy, 2));
+            var from = alone[j]!.Value;
+            var at = (X: cx + from.X - circles[j].Cx, Y: cy + from.Y - circles[j].Cy);
+            if (Ring(at.X, at.Y, r, aspect, 8, 1.0).Append(at).All(p => In01(p) && !inside(p.X, p.Y))) outList[i] = at;
+        }
+        return outList;
+    }
+
+    private static List<Spot> SpotsFor(IEnumerable<(double Cx, double Cy, double R)> all, Func<double, double, bool> inside,
                                        Func<double, double, double> edge, double aspect, Pixels? pixels)
     {
+        var circles = all.ToList();
+        var sources = circles.Select(c => pixels is null ? null : PickSource(pixels, inside, edge, (c.Cx, c.Cy), c.R, aspect)).ToList();
+        // circles that overlap are copied, not healed: healing fits each to its rim, and a rim that lies on the object,
+        // which is not gone yet, pulls the object's own color into the fill
+        var many = circles.Count > 1;
+        if (many && pixels is not null) sources = Together(pixels, inside, circles, sources, aspect);
         var spots = new List<Spot>();
-        foreach (var (cx, cy, r) in circles)
+        foreach (var ((cx, cy, r), src) in circles.Zip(sources))
         {
-            var src = pixels is null ? null : PickSource(pixels, inside, edge, (cx, cy), r, aspect);
             double sx, sy;
             if (src is { } s) (sx, sy) = s;
             else
@@ -176,7 +250,7 @@ public static class AiRemove
                 sx = Math.Min(Math.Max(cx + dx <= 1 ? cx + dx : cx - dx, 0), 1);
                 sy = cy;
             }
-            spots.Add(new Spot { TX = cx, TY = cy, SX = sx, SY = sy, Radius = Math.Min(r, 0.5), Algo = "heal" });
+            spots.Add(new Spot { TX = cx, TY = cy, SX = sx, SY = sy, Radius = Math.Min(r, 0.5), Algo = many ? "clone" : "heal" });
         }
         return spots;
     }

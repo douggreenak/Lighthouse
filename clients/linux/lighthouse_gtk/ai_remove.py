@@ -90,9 +90,9 @@ def _px(pixels, fx, fy):
     return row[3 * x], row[3 * x + 1], row[3 * x + 2]
 
 
-def _ring(cx, cy, r, aspect, n=24):
+def _ring(cx, cy, r, aspect, n=24, out=1.3):
     sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
-    return [(cx + 1.3 * r * math.cos(2 * math.pi * k / n) / sx, cy + 1.3 * r * math.sin(2 * math.pi * k / n) / sy)
+    return [(cx + out * r * math.cos(2 * math.pi * k / n) / sx, cy + out * r * math.sin(2 * math.pi * k / n) / sy)
             for k in range(n)]
 
 
@@ -129,6 +129,45 @@ def pick_source(pixels, inside, edge, target, r, aspect):
     return best
 
 
+def _differ(pixels, a, b):
+    p, q = _px(pixels, *a), _px(pixels, *b)
+    return abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2])
+
+
+def _in_picture(p):
+    return 0 <= p[0] <= 1 and 0 <= p[1] <= 1
+
+
+def common_shift(pixels, inside, circles, aspect):
+    """One shift that moves all the circles onto clean picture, so that a large object is covered by one piece of its
+    surroundings, texture and all, and not by a patchwork. Returns ((dx, dy), mismatch) or None."""
+    sx, sy = (aspect, 1.0) if aspect >= 1 else (1.0, 1.0 / aspect)
+    # where the object meets what is left of the picture: what the shifted piece has to agree with
+    border = [p for cx, cy, r in circles for p in _ring(cx, cy, r, aspect, 12) if _in_picture(p) and not inside(*p)]
+    if len(border) < 6:
+        return None
+    wide = max((cx + r / sx) * sx for cx, _cy, r in circles) - min((cx - r / sx) * sx for cx, _cy, r in circles)
+    high = max((cy + r / sy) * sy for _cx, cy, r in circles) - min((cy - r / sy) * sy for _cx, cy, r in circles)
+    patches = [p for cx, cy, r in circles for p in _ring(cx, cy, r, aspect, 8, 1.0) + [(cx, cy)]]
+    found = None
+    for k in (0.7, 0.8, 0.9, 1.0, 1.15, 1.35, 1.7, 2.2):    # of the circles' width: what is in reach of clean
+        for a in range(32):
+            ang = 2 * math.pi * a / 32
+            far = k * (abs(math.cos(ang)) * wide + abs(math.sin(ang)) * high)
+            dx, dy = far * math.cos(ang) / sx, far * math.sin(ang) / sy
+            if not all(_in_picture((x + dx, y + dy)) and not inside(x + dx, y + dy) for x, y in patches):
+                continue
+            seen = [_differ(pixels, (x, y), (x + dx, y + dy)) for x, y in border
+                    if _in_picture((x + dx, y + dy)) and not inside(x + dx, y + dy)]
+            if len(seen) * 4 < len(border) * 3:
+                continue
+            mismatch = sum(seen) / len(seen)
+            score = mismatch + 12.0 * k          # nearer matches the light better
+            if found is None or score < found[0]:
+                found = score, (dx, dy), mismatch
+    return found and (found[1], found[2])
+
+
 def area(poly):
     """The outline's area as a fraction of the picture."""
     return abs(sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
@@ -141,12 +180,43 @@ MAX_AREA = 0.12          # an outline bigger than this is background, not an obj
 def _spots(circles, inside, edge, aspect, pixels):
     """A heal spot for each circle (cx, cy, r), with where it copies from."""
     out = []
-    for cx, cy, r in circles:
-        src = pick_source(pixels, inside, edge, [cx, cy], r, aspect) if pixels else None
+    sources = [pick_source(pixels, inside, edge, [cx, cy], r, aspect) if pixels else None for cx, cy, r in circles]
+    # circles that overlap are copied, not healed: healing fits each to its rim, and a rim that lies on the object,
+    # which is not gone yet, pulls the object's own color into the fill
+    many = len(circles) > 1
+    if many and pixels:
+        sources = _together(pixels, inside, circles, sources, aspect)
+    for (cx, cy, r), src in zip(circles, sources):
         if src is None:
             sx = 2.6 * r / (aspect if aspect >= 1 else 1.0)
             src = [min(max(cx + sx if cx + sx <= 1 else cx - sx, 0.0), 1.0), cy]
-        out.append(Spot([cx, cy], src, min(r, 0.5), "heal"))
+        out.append(Spot([cx, cy], src, min(r, 0.5), "clone" if many else "heal"))
+    return out
+
+
+def _together(pixels, inside, circles, alone, aspect):
+    """Sources that agree with each other: one shift for all when that fits the surroundings about as well as each
+    circle does on its own, and otherwise each circle's own, with those deep in the object following a neighbor."""
+    each, judged = [], []
+    for i, ((cx, cy, r), src) in enumerate(zip(circles, alone)):
+        if not src:
+            continue
+        seen = [_differ(pixels, a, b) for a, b in zip(_ring(cx, cy, r, aspect), _ring(src[0], src[1], r, aspect))
+                if _in_picture(a) and not inside(*a)]
+        if seen:
+            each.append(sum(seen) / len(seen))
+            judged.append(i)
+    shift = common_shift(pixels, inside, circles, aspect)
+    if shift and (not each or shift[1] <= 1.5 * sum(each) / len(each) + 8):
+        return [[cx + shift[0][0], cy + shift[0][1]] for cx, cy, _r in circles]
+    out = list(alone)
+    for i, (cx, cy, r) in enumerate(circles):
+        if i in judged or not judged:
+            continue
+        j = min(judged, key=lambda k: math.hypot((circles[k][0] - cx) * aspect, circles[k][1] - cy))
+        at = [cx + alone[j][0] - circles[j][0], cy + alone[j][1] - circles[j][1]]
+        if all(_in_picture(p) and not inside(*p) for p in _ring(at[0], at[1], r, aspect, 8, 1.0) + [tuple(at)]):
+            out[i] = at
     return out
 
 

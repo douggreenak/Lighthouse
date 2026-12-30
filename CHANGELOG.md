@@ -6,6 +6,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 - **Depth blur** under Presets: click what should stay sharp, and the rest blurs more the farther away it is, using a
   depth model on your computer (99 MB, asked for on first use).
+- Removing a large object looks much better: it is covered by one piece of the surroundings where that fits, and the
+  object's own colors no longer bleed into the fill.
 
 ## 1.0.89
 

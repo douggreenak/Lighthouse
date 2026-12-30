@@ -1022,7 +1022,9 @@ public class AiRemoveTests
     [Fact]
     public void ABigObjectIsTiledAndAHugeOneRefused()
     {
-        Assert.True(AiRemove.Plan(Square(0.5, 0.5, 0.15), 1, null).Count > 1);
+        var tiled = AiRemove.Plan(Square(0.5, 0.5, 0.15), 1, null);
+        Assert.True(tiled.Count > 1);
+        Assert.All(tiled, s => Assert.Equal("clone", s.Algo));      // overlapping circles copy
         Assert.Empty(AiRemove.Plan(Square(0.5, 0.5, 0.4), 1, null));
     }
 

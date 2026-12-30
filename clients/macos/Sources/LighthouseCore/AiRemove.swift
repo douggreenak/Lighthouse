@@ -88,11 +88,11 @@ public enum AiRemove {
         return out
     }
 
-    static func ring(_ cx: Double, _ cy: Double, _ r: Double, _ aspect: Double, n: Int = 24) -> [Point] {
+    static func ring(_ cx: Double, _ cy: Double, _ r: Double, _ aspect: Double, n: Int = 24, out: Double = 1.3) -> [Point] {
         let (sx, sy) = scale(aspect)
         return (0..<n).map { k in
             let a = 2 * Double.pi * Double(k) / Double(n)
-            return (cx + 1.3 * r * cos(a) / sx, cy + 1.3 * r * sin(a) / sy)
+            return (cx + out * r * cos(a) / sx, cy + out * r * sin(a) / sy)
         }
     }
 
@@ -132,16 +132,89 @@ public enum AiRemove {
         abs(poly.indices.reduce(0.0) { $0 + poly[$1].x * poly[($1 + 1) % poly.count].y - poly[($1 + 1) % poly.count].x * poly[$1].y }) / 2
     }
 
-    /// A heal spot for each circle, with where it copies from.
+    static func differ(_ px: Pixels, _ a: Point, _ b: Point) -> Double {
+        let p = px.at(a.x, a.y), q = px.at(b.x, b.y)
+        return Double(abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2))
+    }
+
+    static func inPicture(_ p: Point) -> Bool { (0...1).contains(p.x) && (0...1).contains(p.y) }
+
+    /// One shift that moves all the circles onto clean picture, so that a large object is covered by one piece of its
+    /// surroundings, texture and all, and not by a patchwork.
+    static func commonShift(_ px: Pixels, inside: (Double, Double) -> Bool, circles: [(Double, Double, Double)],
+                            aspect: Double) -> (dx: Double, dy: Double, mismatch: Double)? {
+        let (sx, sy) = scale(aspect)
+        // where the object meets what is left of the picture: what the shifted piece has to agree with
+        let border = circles.flatMap { ring($0.0, $0.1, $0.2, aspect, n: 12) }.filter { inPicture($0) && !inside($0.x, $0.y) }
+        if border.count < 6 { return nil }
+        let wide = circles.map { ($0.0 + $0.2 / sx) * sx }.max()! - circles.map { ($0.0 - $0.2 / sx) * sx }.min()!
+        let high = circles.map { ($0.1 + $0.2 / sy) * sy }.max()! - circles.map { ($0.1 - $0.2 / sy) * sy }.min()!
+        let patches = circles.flatMap { ring($0.0, $0.1, $0.2, aspect, n: 8, out: 1.0) + [(x: $0.0, y: $0.1)] }
+        var best: (dx: Double, dy: Double, mismatch: Double)?
+        var bestScore = 1e18
+        for k in [0.7, 0.8, 0.9, 1.0, 1.15, 1.35, 1.7, 2.2] {      // of the circles' width: what is in reach of clean
+            for a in 0..<32 {
+                let ang = 2 * Double.pi * Double(a) / 32
+                let far = k * (abs(cos(ang)) * wide + abs(sin(ang)) * high)
+                let dx = far * cos(ang) / sx, dy = far * sin(ang) / sy
+                if !patches.allSatisfy({ inPicture(($0.x + dx, $0.y + dy)) && !inside($0.x + dx, $0.y + dy) }) { continue }
+                let seen = border.filter { inPicture(($0.x + dx, $0.y + dy)) && !inside($0.x + dx, $0.y + dy) }
+                    .map { differ(px, $0, ($0.x + dx, $0.y + dy)) }
+                if seen.count * 4 < border.count * 3 { continue }
+                let mismatch = seen.reduce(0, +) / Double(seen.count)
+                let score = mismatch + 12.0 * k          // nearer matches the light better
+                if score < bestScore { best = (dx, dy, mismatch); bestScore = score }
+            }
+        }
+        return best
+    }
+
+    /// Sources that agree with each other: one shift for all when that fits the surroundings about as well as each
+    /// circle does on its own, and otherwise each circle's own, with those deep in the object following a neighbor.
+    private static func together(_ px: Pixels, inside: (Double, Double) -> Bool, circles: [(Double, Double, Double)],
+                                 alone: [Point?], aspect: Double) -> [Point?] {
+        var each: [Double] = [], judged: [Int] = []
+        for (i, ((cx, cy, r), src)) in zip(circles, alone).enumerated() {
+            guard let src else { continue }
+            let seen = zip(ring(cx, cy, r, aspect), ring(src.x, src.y, r, aspect))
+                .filter { inPicture($0.0) && !inside($0.0.x, $0.0.y) }.map { differ(px, $0.0, $0.1) }
+            if !seen.isEmpty {
+                each.append(seen.reduce(0, +) / Double(seen.count))
+                judged.append(i)
+            }
+        }
+        if let shift = commonShift(px, inside: inside, circles: circles, aspect: aspect),
+           each.isEmpty || shift.mismatch <= 1.5 * each.reduce(0, +) / Double(each.count) + 8 {
+            return circles.map { (x: $0.0 + shift.dx, y: $0.1 + shift.dy) }
+        }
+        var out = alone
+        for (i, (cx, cy, r)) in circles.enumerated() where !judged.contains(i) {
+            func away(_ k: Int) -> Double { hypot((circles[k].0 - cx) * aspect, circles[k].1 - cy) }
+            guard let j = judged.min(by: { away($0) < away($1) }), let from = alone[j] else { continue }
+            let at: Point = (cx + from.x - circles[j].0, cy + from.y - circles[j].1)
+            if (ring(at.x, at.y, r, aspect, n: 8, out: 1.0) + [at]).allSatisfy({ inPicture($0) && !inside($0.x, $0.y) }) { out[i] = at }
+        }
+        return out
+    }
+
+    /// A spot for each circle, with where it copies from.
     private static func spots(_ circles: [(Double, Double, Double)], inside: (Double, Double) -> Bool,
                               edge: (Double, Double) -> Double, aspect: Double, pixels: Pixels?) -> [Spot] {
-        circles.map { cx, cy, r in
-            var src = pixels.flatMap { pickSource($0, inside: inside, edge: edge, target: (cx, cy), r: r, aspect: aspect) }
+        var sources: [Point?] = circles.map { cx, cy, r in
+            pixels.flatMap { pickSource($0, inside: inside, edge: edge, target: (cx, cy), r: r, aspect: aspect) }
+        }
+        // circles that overlap are copied, not healed: healing fits each to its rim, and a rim that lies on the object,
+        // which is not gone yet, pulls the object's own color into the fill
+        let many = circles.count > 1
+        if many, let pixels { sources = together(pixels, inside: inside, circles: circles, alone: sources, aspect: aspect) }
+        return zip(circles, sources).map { circle, found in
+            let (cx, cy, r) = circle
+            var src = found
             if src == nil {
                 let dx = 2.6 * r / (aspect >= 1 ? aspect : 1)
                 src = (min(max(cx + dx <= 1 ? cx + dx : cx - dx, 0), 1), cy)
             }
-            return Spot(tx: cx, ty: cy, sx: src!.x, sy: src!.y, radius: min(r, 0.5), algo: "heal")
+            return Spot(tx: cx, ty: cy, sx: src!.x, sy: src!.y, radius: min(r, 0.5), algo: many ? "clone" : "heal")
         }
     }
 

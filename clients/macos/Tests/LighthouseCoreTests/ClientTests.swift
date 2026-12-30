@@ -1240,7 +1240,9 @@ final class AiRemoveTests: XCTestCase {
     }
 
     func testABigObjectIsTiledAndAHugeOneRefused() {
-        XCTAssertGreaterThan(AiRemove.plan(nodes: square(0.5, 0.5, 0.15), aspect: 1, pixels: nil).count, 1)
+        let tiled = AiRemove.plan(nodes: square(0.5, 0.5, 0.15), aspect: 1, pixels: nil)
+        XCTAssertGreaterThan(tiled.count, 1)
+        XCTAssertTrue(tiled.allSatisfy { $0.algo == "clone" })       // overlapping circles copy
         XCTAssertTrue(AiRemove.plan(nodes: square(0.5, 0.5, 0.4), aspect: 1, pixels: nil).isEmpty)
     }
 
