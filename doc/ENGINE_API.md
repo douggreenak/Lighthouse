@@ -309,6 +309,15 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
 
+### `find_dust`
+
+Look for sensor dust: small dark specks on smooth parts of the picture as the stack draws it. Returns [{target, source, radius}], ready to use as heal spots in a retouch stack entry (give them algo "heal"). Textured areas are left alone.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `stack` | array of object | no | as for preview |
+
 ### `list_proof_profiles`
 
 The color profiles a preview can be soft proofed with: the installed ICC files plus sRGB and Adobe RGB, as [{name, path}]. Pass a path as preview's proof.profile.

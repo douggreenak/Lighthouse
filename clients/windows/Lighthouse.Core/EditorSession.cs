@@ -152,6 +152,18 @@ public sealed class EditorSession
     public void CurveChanged() => LocalsChanged();
 
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
+    /// <summary>Look for sensor dust and heal it. Returns how many spots were added, or why it could not look.</summary>
+    public async Task<(int Added, string? Error)> FindDustAsync()
+    {
+        var img = ImgId;
+        var r = await _engine.CallAsync("find_dust", new JsonObject { ["imgid"] = img, ["stack"] = FullStack() });
+        if (ImgId != img) return (0, null);
+        if (r.IsError || r.Json is not JsonArray found) return (0, r.Text);
+        var n = Spots.AddFound(found);
+        if (n > 0) LocalsChanged();
+        return (n, null);
+    }
+
     public void LocalsChanged()
     {
         SendMask();
@@ -522,7 +534,7 @@ public sealed class EditorSession
         var values = new Dictionary<string, double>();
         foreach (var (key, param) in new[] { ("ashift.rotation", rotation), ("ashift.lensshift_v", vertical), ("ashift.lensshift_h", horizontal) })
         {
-            var p = Develop.All.First(d => d.Key == key);
+            var p = DevelopTable.All.First(d => d.Key == key);
             values[key] = Math.Clamp(param / p.Factor, p.Lo, p.Hi);
         }
         ApplyValues(values);

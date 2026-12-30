@@ -311,6 +311,9 @@ char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean
 /** proof the previews that follow with this ICC profile (see mcp_proof.h); NULL turns it off */
 void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolean warn);
 
+/** specks of sensor dust on the smooth parts of a photo, as heal spots: [{target, source, radius}] */
+char *dt_bridge_find_dust_json(int imgid, void *stack_jsonarray, char **err);
+
 /** write .xmp sidecars beside the originals of these photos (never done otherwise); JSON {"written":[paths]} */
 char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err);
 

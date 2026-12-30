@@ -14,6 +14,10 @@ Drag a spot to move it. The one you touched last is orange: *Spot size*, Heal an
 
 ## Finding dust
 
+**Find dust** looks for sensor specks on skies, walls and other smooth areas and heals each one. Busy areas are left
+alone, so check the edges of the frame for any it missed. The spots are ordinary ones: move or remove any of them, or
+undo them all at once.
+
 Turn on **Make dust easy to see** to draw only the edges of the photo, white on black. Sensor spots in a smooth sky
 show as small white dots. Place spots as usual, then turn it off again; it changes nothing about the photo.
 

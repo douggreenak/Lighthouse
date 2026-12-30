@@ -17,7 +17,7 @@ public sealed class Spot
 
     public JsonObject ToJson() => new()
     {
-        ["target"] = new JsonArray(TX, TY), ["source"] = new JsonArray(SX, SY), ["radius"] = Radius, ["feather"] = 0.02,
+        ["target"] = new JsonArray(TX, TY), ["source"] = new JsonArray(SX, SY), ["radius"] = Radius, ["feather"] = Math.Min(0.02, 0.4 * Radius),
         ["algo"] = Algo,
     };
 }
@@ -27,6 +27,22 @@ public sealed class SpotSet
 {
     public const int MaxSpots = 100;
     public const double DefaultRadius = 0.03;
+
+    /// <summary>Add what find_dust returned, leaving out those already under a spot. Returns how many were added.</summary>
+    public int AddFound(JsonArray found)
+    {
+        var added = 0;
+        foreach (var f in found.OfType<JsonObject>())
+        {
+            if (f["target"] is not JsonArray t || f["source"] is not JsonArray s || f["radius"] is not { } radius) continue;
+            double x = t[0]!.GetValue<double>(), y = t[1]!.GetValue<double>();
+            if (Spots.Count >= MaxSpots || Spots.Any(p => Math.Sqrt((p.TX - x) * (p.TX - x) + (p.TY - y) * (p.TY - y)) < p.Radius)) continue;
+            Spots.Add(new Spot { TX = x, TY = y, SX = s[0]!.GetValue<double>(), SY = s[1]!.GetValue<double>(), Radius = radius.GetValue<double>() });
+            added++;
+        }
+        if (added > 0) Selected = -1;
+        return added;
+    }
     public List<Spot> Spots { get; set; } = [];
     public string Algo { get; set; } = "heal";          // what a new spot does
     public double Radius { get; set; } = DefaultRadius; // how big a new spot is

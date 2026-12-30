@@ -391,6 +391,7 @@ class EditorPage(Gtk.Box):
         self.local_panel.on_adjusting = lambda: self.mask_view.peek(lambda: self.local_panel.held)
         self.spot_panel = SpotPanel(self._spots_changed, self._spot_tool_toggled, self.set_removing, self._fix_eye)
         self.spot_panel.on_size = self._removal_size
+        self.spot_panel.on_find = self._find_dust
         self.spot_panel.on_dust = lambda: self.photo is not None and self._request_preview()
         self.local_panel.on_added = lambda: (self.stop_picking(), self.mask_btn.set_active(True))
         self.connect("unmap", lambda _w: self.stop_picking())
@@ -2697,6 +2698,34 @@ class EditorPage(Gtk.Box):
         self._request_preview(self._draft_size())
         self._schedule_settle()
         self._schedule_commit()
+
+    def _find_dust(self):
+        photo = self.photo
+        if photo is None:
+            return
+        self.spot_panel.find.set_sensitive(False)
+        self.status.set_text("Looking for dust…")
+        fut = self.engine.call("find_dust", imgid=photo.imgid, stack=self._shown_stack())
+
+        def done(f):
+            self.spot_panel.find.set_sensitive(True)
+            if self.photo is not photo:
+                return False
+            try:
+                res = f.result()
+            except EngineError as e:
+                self.status.set_text(str(e))
+                return False
+            if res.is_error:
+                self.status.set_text(res.text)
+                return False
+            n = self.spot_panel.spots.add_found(res.json)
+            self.status.set_text("%d dust spot%s healed" % (n, "" if n == 1 else "s") if n else "No dust found")
+            if n:
+                self.spot_panel.refresh()
+                self._spots_changed()
+            return False
+        fut.add_done_callback(lambda f: GLib.idle_add(done, f))
 
     def _spot_tool_toggled(self):
         if self.spot_panel.placing:

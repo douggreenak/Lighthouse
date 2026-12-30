@@ -13,6 +13,7 @@ add_executable(darktable-mcp
   mcp_qr.c
   mcp_reach.c
   mcp_proof.c
+  mcp_dust.c
   dt_bridge.c
   dt_bridge_ai.c
   dt_bridge_denoise.c

@@ -41,6 +41,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Perspective correction (Upright) | Yes: Auto level, automatic perspective (verticals, or verticals and horizontals), sliders; no guided lines |  |
 | Calibration (camera primaries) | Yes | |
 | Defringe | Yes | |
+| Find sensor dust | Yes: **Find dust** heals the specks on smooth areas | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
 | Camera profiles and profile browser | Yes: built-in looks and camera-matching styles under Presets, with an Amount slider |  |
 | Convert to DNG | No, left out: photos are edited from the raw files as they are |  |
 | Vignette, grain | Yes |  |

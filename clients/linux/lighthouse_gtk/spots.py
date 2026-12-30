@@ -21,7 +21,7 @@ class Spot:
     algo: str = "heal"
 
     def as_dict(self):
-        return {"target": list(self.target), "source": list(self.source), "radius": self.radius, "feather": 0.02,
+        return {"target": list(self.target), "source": list(self.source), "radius": self.radius, "feather": min(0.02, 0.4 * self.radius),
                 "algo": self.algo}
 
 
@@ -52,6 +52,19 @@ class SpotSet:
         self.spots.append(s)
         self.selected = len(self.spots) - 1
         return s
+
+    def add_found(self, found):
+        """Add what find_dust returned, leaving out those already under a spot. Returns how many were added."""
+        added = 0
+        for f in found:
+            x, y = f["target"]
+            if len(self.spots) >= MAX_SPOTS or any(math.hypot(s.target[0] - x, s.target[1] - y) < s.radius for s in self.spots):
+                continue
+            self.spots.append(Spot(list(f["target"]), list(f["source"]), f["radius"], "heal"))
+            added += 1
+        if added:
+            self.selected = None
+        return added
 
     def hit(self, px, py, rect):
         """(index, "target" or "source") of the circle to take hold of at (px, py), or None. The nearest center wins: circles overlap."""

@@ -722,6 +722,18 @@
     }
   },
   {
+    "name": "find_dust",
+    "description": "Look for sensor dust: small dark specks on smooth parts of the picture as the stack draws it. Returns [{target, source, radius}], ready to use as heal spots in a retouch stack entry (give them algo \"heal\"). Textured areas are left alone.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer" },
+        "stack": { "type": "array", "items": { "type": "object" }, "description": "as for preview" }
+      },
+      "required": ["imgid"]
+    }
+  },
+  {
     "name": "list_proof_profiles",
     "description": "The color profiles a preview can be soft proofed with: the installed ICC files plus sRGB and Adobe RGB, as [{name, path}]. Pass a path as preview's proof.profile.",
     "inputSchema": { "type": "object", "properties": {} }

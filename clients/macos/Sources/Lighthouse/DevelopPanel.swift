@@ -933,6 +933,8 @@ struct SpotSection: View {
                 Button { model.startEyeFix() } label: { Text("Fix red or pet eye").frame(maxWidth: .infinity) }.font(.callout).help("Click the glowing pupil. Spot size sets how big an area is fixed")
                 Toggle("Make dust easy to see", isOn: $model.showDust).font(.callout)
                     .help("Shows edges only, white on black, so faint sensor spots stand out")
+                Button { Task { await model.findDust() } } label: { Text("Find Dust").frame(maxWidth: .infinity) }
+                    .font(.callout).help("Look for sensor dust on skies and other smooth areas and heal it")
                 Toggle(isOn: Binding(get: { model.removing }, set: { model.setRemoving($0) })) { Text("Paint to remove").frame(maxWidth: .infinity) }
                     .toggleStyle(.button).font(.callout)
                     .help("Paint over an object and it is healed away when you let go. Spot size is the brush size")

@@ -13,7 +13,7 @@ public struct Spot: Equatable {
     }
 
     public func json() -> [String: Any] {
-        ["target": [tx, ty], "source": [sx, sy], "radius": radius, "feather": 0.02, "algo": algo]
+        ["target": [tx, ty], "source": [sx, sy], "radius": radius, "feather": min(0.02, 0.4 * radius), "algo": algo]
     }
 }
 
@@ -31,6 +31,20 @@ public struct SpotSet: Equatable {
     public var current: Spot? { selected.flatMap { spots.indices.contains($0) ? spots[$0] : nil } }
 
     public init() {}
+
+    /// Add what find_dust returned, leaving out those already under a spot. Returns how many were added.
+    public mutating func addFound(_ found: [[String: Any]]) -> Int {
+        var added = 0
+        for f in found {
+            guard let t = f["target"] as? [Double], let s = f["source"] as? [Double], t.count == 2, s.count == 2,
+                  let r = (f["radius"] as? NSNumber)?.doubleValue else { continue }
+            if spots.count >= Self.maxSpots || spots.contains(where: { hypot($0.tx - t[0], $0.ty - t[1]) < $0.radius }) { continue }
+            spots.append(Spot(tx: t[0], ty: t[1], sx: s[0], sy: s[1], radius: r, algo: "heal"))
+            added += 1
+        }
+        if added > 0 { selected = nil }
+        return added
+    }
 
     /// Where to copy from when a spot is placed: beside it, on the side with more room.
     public static func autoSource(tx: Double, ty: Double, radius: Double, in r: CGRect) -> (Double, Double) {

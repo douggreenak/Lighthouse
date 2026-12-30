@@ -27,6 +27,7 @@
 #include "mcp/dt_bridge_matte.h"
 #include "mcp/mcp_reach.h"
 #include "mcp/mcp_proof.h"
+#include "mcp/mcp_dust.h"
 #include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
@@ -4321,6 +4322,44 @@ char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean
   json_builder_set_member_name(b, "lensshift_v"); json_builder_add_double_value(b, v);
   json_builder_set_member_name(b, "lensshift_h"); json_builder_add_double_value(b, h);
   json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
+char *dt_bridge_find_dust_json(int imgid, void *stack_jsonarray, char **err)
+{
+  uint8_t *png = NULL;
+  size_t len = 0;
+  _preview_keep = TRUE;
+  const gboolean ok = dt_bridge_preview_png(imgid, 2000, stack_jsonarray, TRUE, &png, &len, err);
+  _preview_keep = FALSE;
+  g_free(png);
+  if(!ok) return NULL;
+  mcp_dust_spot_t spots[60];
+  const int n = _kept ? mcp_dust_find(_kept, _kept_width, _kept_height, spots, G_N_ELEMENTS(spots)) : 0;
+  dt_free_align(_kept);
+  _kept = NULL;
+
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(int i = 0; i < n; i++)
+  {
+    json_builder_begin_object(b);
+    const float pairs[2][2] = { { spots[i].x, spots[i].y }, { spots[i].source_x, spots[i].source_y } };
+    for(int k = 0; k < 2; k++)
+    {
+      json_builder_set_member_name(b, k ? "source" : "target");
+      json_builder_begin_array(b);
+      json_builder_add_double_value(b, pairs[k][0]);
+      json_builder_add_double_value(b, pairs[k][1]);
+      json_builder_end_array(b);
+    }
+    json_builder_set_member_name(b, "radius");
+    json_builder_add_double_value(b, spots[i].radius);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
   char *out = _builder_to_string(b);
   g_object_unref(b);
   return out;

@@ -46,6 +46,10 @@ class SpotPanel(Gtk.Box):
                                      tooltip_text="Shows edges only, white on black, so faint sensor spots stand out")
         self.dust.connect("toggled", lambda _b: self.on_dust())
         self.append(self.dust)
+        self.on_find = lambda: None
+        self.find = Gtk.Button(label="Find dust", tooltip_text="Look for sensor dust on skies and other smooth areas and heal it")
+        self.find.connect("clicked", lambda _b: self.on_find())
+        self.append(self.find)
         modes = Gtk.Box(css_classes=["linked"], homogeneous=True)
         first = None
         self._algos = {}

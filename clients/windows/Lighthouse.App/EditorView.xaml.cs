@@ -1063,6 +1063,22 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(dust, "Shows edges only, white on black, so faint sensor spots stand out");
         dust.Click += (_, _) => { _session.ShowDust = dust.IsChecked == true; _session.Redraw(); };
         inner.Children.Add(dust);
+        var find = new Button { Content = "Find dust", HorizontalAlignment = HorizontalAlignment.Stretch };
+        ToolTipService.SetToolTip(find, "Look for sensor dust on skies and other smooth areas and heal it");
+        find.Click += async (_, _) =>
+        {
+            find.IsEnabled = false;
+            StatusText.Text = "Looking for dust…";
+            try
+            {
+                var (n, error) = await _session.FindDustAsync();
+                StatusText.Text = error ?? (n > 0 ? $"{n} dust spot{(n == 1 ? "" : "s")} healed" : "No dust found");
+                if (n > 0) DrawMask();
+            }
+            catch (EngineException ex) { StatusText.Text = ex.Message; }
+            find.IsEnabled = true;
+        };
+        inner.Children.Add(find);
         _removeTool = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Paint to remove", HorizontalAlignment = HorizontalAlignment.Stretch };
         ToolTipService.SetToolTip(_removeTool, "Paint over an object and it is healed away when you let go. Spot size is the brush size");
         _removeTool.Click += (_, _) => { if (_removeTool.IsChecked == true) { _spotTool.IsChecked = false; EndCompare(); } _removalBrush = null; DrawMask(); };

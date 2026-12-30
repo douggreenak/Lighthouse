@@ -755,6 +755,23 @@ final class EditorModel {
 
     // MARK: - local adjustments
 
+    /// Look for sensor dust on the smooth parts of the photo and heal it.
+    func findDust() async {
+        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        let id = photo.id
+        status = "Looking for dust…"
+        guard let r = try? await engine.call("find_dust", ["imgid": id, "stack": stack]), photo.id == id else { return }
+        guard !r.isError, let found = (try? r.decodeJSON()) as? [[String: Any]] else { status = r.text; return }
+        var probe = spotSet
+        let n = probe.addFound(found)
+        status = n > 0 ? "\(n) dust spot\(n == 1 ? "" : "s") healed" : "No dust found"
+        if n > 0 {
+            extrasStep = nil
+            editSpots { $0 = probe }
+            extrasStep = nil
+        }
+    }
+
     /// Change the spots (placing one, moving a source, removing them) and preview and save the result.
     func editSpots(_ change: (inout SpotSet) -> Void) {
         checkpointExtras()
