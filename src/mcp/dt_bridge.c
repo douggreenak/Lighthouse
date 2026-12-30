@@ -4365,6 +4365,11 @@ char *dt_bridge_find_dust_json(int imgid, void *stack_jsonarray, char **err)
   return out;
 }
 
+gboolean dt_bridge_jpeg(void *cairo_surface, int quality, uint8_t **out, size_t *out_len)
+{
+  return _encode_jpeg(cairo_surface, quality, out, out_len);
+}
+
 // the picture as edited, 4 floats a pixel (display values), its long edge at most `size`; NULL with `err` set
 float *dt_bridge_render_rgba(int imgid, int size, int *width, int *height, char **err)
 {

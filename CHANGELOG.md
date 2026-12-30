@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.89
 
+- Print layouts (contact sheets, picture packages and more, as a PDF) and web galleries.
 - Videos: importing a card copies its videos too, and the new Videos window lists and plays them.
 - People: Lighthouse finds the faces in your photos, groups them by person, and a name you give becomes a keyword you
   can filter by. It all runs on your computer.

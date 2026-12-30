@@ -314,6 +314,17 @@ void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolea
 /** the picture as edited as 4 floats a pixel, for models; free with dt_free_align */
 float *dt_bridge_render_rgba(int imgid, int size, int *width, int *height, char **err);
 
+/** a cairo image as a JPEG (g_free) */
+gboolean dt_bridge_jpeg(void *cairo_surface, int quality, uint8_t **out, size_t *out_len);
+
+/** photos laid out on paper as a PDF; JSON {pages}, or NULL with `err` set */
+char *dt_bridge_make_pages_json(void *imgids_jsonarray, const char *path, const char *layout, const char *paper,
+                                gboolean captions, double margin_mm, char **err);
+
+/** photos as a web page in `folder`; JSON {photos}, or NULL with `err` set */
+char *dt_bridge_make_gallery_json(void *imgids_jsonarray, const char *folder, const char *title, gboolean captions,
+                                  char **err);
+
 /** the videos beside the library's photos: [{path, size, modified}] */
 char *dt_bridge_list_videos_json(void);
 

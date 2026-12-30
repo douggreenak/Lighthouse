@@ -688,6 +688,7 @@ struct LibrarySheets: ViewModifier {
         .sheet(isPresented: $library.showMap) { MapSheet(onClose: { library.showMap = false }).environment(library) }
         .sheet(isPresented: $library.showPeople) { PeopleSheet().environment(library) }
         .sheet(isPresented: $library.showVideos) { VideosSheet().environment(library) }
+        .sheet(item: $library.layoutRequest) { LayoutSheet(request: $0).environment(library) }
         .sheet(isPresented: Binding(get: { library.relinkRolls != nil }, set: { if !$0 { library.relinkRolls = nil; Task { await library.checkMissingRolls() } } })) {
             RelinkSheet(rolls: library.relinkRolls ?? [], onClose: { library.relinkRolls = nil; Task { await library.checkMissingRolls() } }).environment(library)
         }

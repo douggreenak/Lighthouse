@@ -451,7 +451,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                                                ("Write XMP files for selected photos", "write-xmp"),
                                                ("Copy originals with edits…", "copy-with-edits"),
                                                ("Remove or move to trash\u2026", "remove-photos")))
-        showing = group(("Export again (Ctrl+Shift+E)", "export-again"), ("Print…", "print"))
+        showing = group(("Export again (Ctrl+Shift+E)", "export-again"), ("Print…", "print"),
+                        ("Print layouts…", "print-layouts"), ("Web gallery…", "web-gallery"))
         showing.append_submenu("View", group(("Slideshow (selected, or all in view)", "slideshow"),
                                              ("Shuffled slideshow", "slideshow-shuffle"), ("Map…", "map"),
                                              ("Add locations from a GPS track…", "gpx"), ("People…", "people"), ("Videos…", "videos"), ("Lights out (L)", "lights-out")))

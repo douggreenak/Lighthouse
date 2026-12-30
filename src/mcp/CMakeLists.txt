@@ -19,6 +19,7 @@ add_executable(darktable-mcp
   dt_bridge_denoise.c
   dt_bridge_matte.c
   dt_bridge_faces.c
+  dt_bridge_layout.c
   dt_bridge_merge.c)
 
 set_target_properties(darktable-mcp PROPERTIES LINKER_LANGUAGE C)

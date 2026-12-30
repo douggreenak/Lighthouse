@@ -13,6 +13,7 @@ from . import info as info_dialog  # noqa: E402
 from . import preset_list  # noqa: E402
 from .people import PeopleDialog  # noqa: E402
 from .videos import VideosDialog  # noqa: E402
+from .layouts import GalleryDialog, PagesDialog  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .export import export_arguments  # noqa: E402
 from .settings import stack_from_history  # noqa: E402
@@ -42,7 +43,7 @@ class MoreActions:
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure),
                               ("apply-preset", self.apply_preset), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("ai-denoise", self.ask_denoise), ("ai-enlarge", self.ask_enlarge), ("people", self.show_people), ("videos", self.show_videos), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("ai-denoise", self.ask_denoise), ("ai-enlarge", self.ask_enlarge), ("people", self.show_people), ("print-layouts", self.print_layouts), ("web-gallery", self.web_gallery), ("videos", self.show_videos), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -379,6 +380,21 @@ class MoreActions:
 
     def show_videos(self):
         VideosDialog(self.engine, self).present(self)
+
+    def _layout_targets(self):
+        """The selected photos, or everything in view when none is."""
+        photos = self.picked_photos() or [self.store.get_item(i) for i in range(self.store.get_n_items())]
+        if not photos:
+            self.toast("No photos to use")
+        return [p.imgid for p in photos]
+
+    def print_layouts(self):
+        if ids := self._layout_targets():
+            PagesDialog(self, ids).present(self)
+
+    def web_gallery(self):
+        if ids := self._layout_targets():
+            GalleryDialog(self, ids).present(self)
 
     def make_virtual_copy(self):
         """Another version of each selected photo, with its own edits, starting from the same ones."""

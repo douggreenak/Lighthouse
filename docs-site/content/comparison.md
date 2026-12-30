@@ -74,9 +74,9 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Export presets, watermark, naming, output sharpening | Partly: saved presets, naming, text watermark, sharpening; no image watermark | [#71](https://github.com/douggreenak/Lighthouse/issues/71) |
 | Metadata choices on export | Yes: remove the location, or all information. Emailing from the app was left out |  |
 | HDR and panorama merge | Yes. Projection choices, boundary warp and a 32-bit DNG result were left out |  |
-| Print | Partly: one photo, no layout templates | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
-| Slideshow | Partly: no templates or video export | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
-| Web galleries | No | [#73](https://github.com/douggreenak/Lighthouse/issues/73) |
+| Print | Yes: one photo to the printer, or layouts (1 to 9 a page, contact sheet, picture package) saved as a PDF; no free-form layout editor |  |
+| Slideshow | Partly: plays full screen; no templates, music or video export |  |
+| Web galleries | Yes: one plain design, as a folder ready to upload |  |
 | Book, publish services | Not planned: rarely used |  |
 | Quick Develop panel, Painter tool, plug-ins | Not planned: rarely used, or one control already does it |  |
 | Map and GPS track logs | Yes: place photos by hand, from saved places or from a GPX track |  |

@@ -684,6 +684,25 @@ static JsonNode *_tool_detect_level(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_make_pages(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_make_pages_json(_arg_array(args, "imgids"), _arg_string(args, "path"),
+                                         _arg_string(args, "layout"), _arg_string(args, "paper"),
+                                         json_object_get_boolean_member_with_default(args, "captions", FALSE),
+                                         json_object_get_double_member_with_default(args, "margin_mm", 8.0), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_make_gallery(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_make_gallery_json(_arg_array(args, "imgids"), _arg_string(args, "folder"),
+                                           _arg_string(args, "title"),
+                                           json_object_get_boolean_member_with_default(args, "captions", FALSE), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_list_videos(JsonObject *args)
 {
   return _json_text_or_err(dt_bridge_list_videos_json(), NULL);
@@ -1298,6 +1317,8 @@ static const mcp_handler_t _handlers[] = {
   { "find_dust",        _tool_find_dust },
   { "faces",            _tool_faces },
   { "list_videos",      _tool_list_videos },
+  { "make_pages",       _tool_make_pages },
+  { "make_gallery",     _tool_make_gallery },
   { "list_proof_profiles", _tool_list_proof_profiles },
   { "move_images",      _tool_move_images },
   { "watch_folder",     _tool_watch_folder },
@@ -1473,7 +1494,7 @@ static gboolean _writes_library(const char *name, JsonObject *args)
 // reason, where trying would hang or fail with something about pipelines
 static const char *const _need_originals[] = {
   "preview", "render", "matte_preview", "image_stats", "pick_white_balance", "auto_settings", "export_images",
-  "denoise_photo", "enlarge_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "faces", "score_sharpness", "match_exposures",
+  "denoise_photo", "enlarge_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "faces", "make_pages", "make_gallery", "score_sharpness", "match_exposures",
   "edit_copy", "copy_with_edits", "rename_images", "move_images", "duplicate_image", "set_capture_time",
   "write_sidecars", "reset_history", "apply_style", "change_history", "transform_images", NULL };
 

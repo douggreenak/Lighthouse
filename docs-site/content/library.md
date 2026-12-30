@@ -48,6 +48,13 @@ Videos are kept beside your photos and played by your computer's own video playe
 photos one by one). **Photo > View > Videos…** (on Mac and Windows, **Videos…** in the Photo menu) lists the videos
 in your photo folders, newest first, with a **Play** button.
 
+## Print layouts and web galleries
+
+Both use the selected photos, or everything in view when none is selected. **Print layouts…** in the Photo menu puts
+photos on pages: one, two, four or nine a page, a contact sheet, or a picture package with each photo repeated. It
+saves a PDF and opens it, so you can look before you print. **Web gallery…** writes a web page with your photos into an
+empty folder; upload the folder to any web host. The gallery's pictures carry no camera or location data.
+
 ## Collections
 
 - *Add to collection* (Photo menu or right-click) puts the selected photos in a collection you name.

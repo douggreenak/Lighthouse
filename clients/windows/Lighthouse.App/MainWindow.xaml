@@ -187,6 +187,8 @@
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem Text="Export again (Ctrl+Shift+E)" Click="OnExportAgainMenu" />
                                 <MenuFlyoutItem Text="Print…" Click="OnPrint" />
+                                <MenuFlyoutItem Text="Print layouts…" Click="OnPrintLayouts" />
+                                <MenuFlyoutItem Text="Web gallery…" Click="OnWebGallery" />
                                 <MenuFlyoutSubItem Text="View">
                                     <MenuFlyoutItem Text="Slideshow (selected, or all in view)" Click="OnSlideshow" />
                                     <MenuFlyoutItem Text="Shuffled slideshow" Click="OnSlideshowShuffle" />

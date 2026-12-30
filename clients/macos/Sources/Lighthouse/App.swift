@@ -221,6 +221,8 @@ struct LighthouseApp: App {
                     .keyboardShortcut("e", modifiers: [.command, .option])
                 Button("Print…") { lib.printSelected() }
                     .keyboardShortcut("p", modifiers: .command)
+                Button("Print Layouts…") { lib.askLayout(web: false) }
+                Button("Web Gallery…") { lib.askLayout(web: true) }
                 Menu("View") {
                     Button("Slideshow") { lib.startSlideshow(shuffle: false) }
                     Button("Shuffled Slideshow") { lib.startSlideshow(shuffle: true) }

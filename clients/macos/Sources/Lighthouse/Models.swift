@@ -190,6 +190,7 @@ final class LibraryModel {
     var showMap = false                  // the map sheet
     var showPeople = false               // faces grouped by person
     var showVideos = false               // the videos beside the photos
+    var layoutRequest: LayoutSheet.Request?      // photos going to paper or the web
     var showCompanion = false            // the tablet companion sheet
     var companionTurnOn = false          // opened by the QR button: switch the server on
     var mergeRequest: MergeRequest?      // the merge sheet
@@ -621,6 +622,11 @@ final class LibraryModel {
     func startSlideshow(shuffle: Bool, fullScreen: Bool = true) {
         let chosen = selectedPhotos.count > 1 ? selectedPhotos : photos
         SlideshowLauncher.start(photos: chosen, engine: engine, shuffle: shuffle, fullScreen: fullScreen)
+    }
+
+    func askLayout(web: Bool) {
+        let ids = exportTargets.map(\.id)
+        if !ids.isEmpty { layoutRequest = LayoutSheet.Request(web: web, imgids: ids) }
     }
 
     /// The selection, or every photo shown when nothing is selected.

@@ -318,6 +318,30 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
 
+### `make_pages`
+
+Lay photos out on paper and write a PDF, at 300 dots to the inch. layout: full (one a page), two, four, nine, contact (4 by 5 small ones) or package (each photo repeated over its own page). paper: letter, a4, 4x6, 5x7, 8x10 or 11x17. captions puts file names under the photos. Returns {pages}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `path` | string | yes | the .pdf to write |
+| `layout` | string | no |  |
+| `paper` | string | no |  |
+| `captions` | boolean | no |  |
+| `margin_mm` | number | no |  |
+
+### `make_gallery`
+
+Write a web gallery into a folder: index.html, photos/ (2048 pixels) and thumbs/, ready to upload to any web host. The pictures carry no camera or location data. A folder that holds some other index.html is refused. Returns {photos}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `folder` | string | yes |  |
+| `title` | string | no |  |
+| `captions` | boolean | no | show file names |
+
 ### `list_videos`
 
 The video files in the folders of the library's photos, and in folders videos were copied into with ingest_images: [{path, size, modified}]. Videos are not developed; open them with a player.
