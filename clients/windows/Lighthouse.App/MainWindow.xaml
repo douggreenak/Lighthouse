@@ -193,6 +193,7 @@
                                     <MenuFlyoutItem Text="Map…" Click="OnMap" />
                                     <MenuFlyoutItem Text="Add locations from a GPS track…" Click="OnGpsTrack" />
                                     <MenuFlyoutItem Text="People…" Click="OnPeople" />
+                                    <MenuFlyoutItem Text="Videos…" Click="OnVideos" />
                                     <MenuFlyoutItem Text="Lights out (L)" Click="OnLightsOutMenu" />
                                     <MenuFlyoutItem Text="Full screen (F11)" Click="OnFullScreenMenu" />
                                 </MenuFlyoutSubItem>

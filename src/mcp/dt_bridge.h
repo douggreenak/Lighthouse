@@ -314,6 +314,9 @@ void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolea
 /** the picture as edited as 4 floats a pixel, for models; free with dt_free_align */
 float *dt_bridge_render_rgba(int imgid, int size, int *width, int *height, char **err);
 
+/** the videos beside the library's photos: [{path, size, modified}] */
+char *dt_bridge_list_videos_json(void);
+
 /** People: action status, scan (imgids), groups, name (faces, name) or download; JSON, or NULL with `err` set */
 char *dt_bridge_faces_json(const char *action, void *imgids_jsonarray, void *faces_jsonarray, const char *name,
                            char **err);

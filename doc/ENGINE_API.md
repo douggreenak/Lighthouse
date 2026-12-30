@@ -289,7 +289,7 @@ Point a film roll at the folder its photos moved to. Refuses unless the new fold
 
 ### `ingest_images`
 
-Copy photos from a card or folder into a destination folder, then import the copies: the ingest step of a Lightroom-style workflow. `rename` is a pattern using {name} {ext} {seq} {date} {year} {month} {day} and may contain folders, e.g. "{date}/{date}_{seq}_{name}.{ext}" (the date is the file's modification time; {seq} counts from 1 in file-name order). Files already in the destination are not copied again, so running it twice on the same card only ingests what is new. A file whose name and capture time match a photo already in the library is skipped and counted in already_in_library. `backup` copies each file to a second folder too. `style` (a saved style name) and `keywords` apply to the newly imported photos only. Returns what was copied and the import result.
+Copy photos from a card or folder into a destination folder, then import the copies: the ingest step of a Lightroom-style workflow. `rename` is a pattern using {name} {ext} {seq} {date} {year} {month} {day} and may contain folders, e.g. "{date}/{date}_{seq}_{name}.{ext}" (the date is the file's modification time; {seq} counts from 1 in file-name order). Files already in the destination are not copied again, so running it twice on the same card only ingests what is new. A file whose name and capture time match a photo already in the library is skipped and counted in already_in_library. `backup` copies each file to a second folder too. `style` (a saved style name) and `keywords` apply to the newly imported photos only. With 'folder', the video files in it are copied too (counted in `videos`); they are listed by list_videos, not imported. Returns what was copied and the import result.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -317,6 +317,12 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 |---|---|---|---|
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
+
+### `list_videos`
+
+The video files in the folders of the library's photos, and in folders videos were copied into with ingest_images: [{path, size, modified}]. Videos are not developed; open them with a player.
+
+No arguments.
 
 ### `faces`
 

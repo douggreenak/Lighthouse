@@ -4979,6 +4979,98 @@ char *dt_bridge_image_stats_json(const char *path, int imgid_in, int width, int 
 // library (catalog) tools
 // ---------------------------------------------------------------------------
 
+static int _cmp_strp(const void *a, const void *b);
+
+// videos are kept and played, never developed: they stay out of the photo database, and only the folders that hold
+// them are remembered, for those without a single photo
+static gboolean _is_video(const char *name)
+{
+  static const char *const ends[] = { ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".mts", ".m2ts", ".3gp", ".webm", ".mpg" };
+  const char *dot = strrchr(name, '.');
+  for(size_t i = 0; dot && i < G_N_ELEMENTS(ends); i++)
+    if(!g_ascii_strcasecmp(dot, ends[i])) return TRUE;
+  return FALSE;
+}
+
+static void _collect_videos(const char *folder, gboolean recursive, GPtrArray *out)
+{
+  GDir *d = g_dir_open(folder, 0, NULL);
+  if(!d) return;
+  const char *name;
+  while((name = g_dir_read_name(d)))
+  {
+    gchar *full = g_build_filename(folder, name, NULL);
+    if(recursive && g_file_test(full, G_FILE_TEST_IS_DIR) && !g_file_test(full, G_FILE_TEST_IS_SYMLINK))
+      _collect_videos(full, TRUE, out);
+    // names starting with ._ are the shadow files a Mac leaves on cards
+    else if(_is_video(name) && !g_str_has_prefix(name, "._") && g_file_test(full, G_FILE_TEST_IS_REGULAR))
+    {
+      g_ptr_array_add(out, full);
+      continue;
+    }
+    g_free(full);
+  }
+  g_dir_close(d);
+}
+
+static sqlite3 *_video_folders(void)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS main.lighthouse_video_folders (folder TEXT PRIMARY KEY)", NULL, NULL, NULL);
+  return db;
+}
+
+static void _remember_videos(const char *path)
+{
+  sqlite3 *db = _video_folders();
+  sqlite3_stmt *st = NULL;
+  gchar *dir = g_path_get_dirname(path);
+  if(sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO main.lighthouse_video_folders VALUES (?1)", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_text(st, 1, dir, -1, SQLITE_TRANSIENT);
+    sqlite3_step(st);
+    sqlite3_finalize(st);
+  }
+  g_free(dir);
+}
+
+char *dt_bridge_list_videos_json(void)
+{
+  sqlite3 *db = _video_folders();
+  sqlite3_stmt *st = NULL;
+  GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+  if(sqlite3_prepare_v2(db, "SELECT folder FROM main.film_rolls UNION SELECT folder FROM main.lighthouse_video_folders",
+                        -1, &st, NULL) == SQLITE_OK)
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const char *folder = (const char *)sqlite3_column_text(st, 0);
+      if(folder && _folder_there(folder)) _collect_videos(folder, FALSE, files);
+    }
+  sqlite3_finalize(st);
+  g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(guint i = 0; i < files->len; i++)
+  {
+    const char *path = g_ptr_array_index(files, i);
+    GStatBuf info;
+    if(g_stat(path, &info)) continue;
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "path");
+    json_builder_add_string_value(b, path);
+    json_builder_set_member_name(b, "size");
+    json_builder_add_int_value(b, info.st_size);
+    json_builder_set_member_name(b, "modified");
+    json_builder_add_int_value(b, info.st_mtime);
+    json_builder_end_object(b);
+  }
+  json_builder_end_array(b);
+  g_ptr_array_free(files, TRUE);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 // a walked folder is filtered by dt_supported_image(), so sidecars are skipped
 // quietly; an explicitly named path is always attempted, so its failure reports
 static void _collect_folder(const char *folder, gboolean recursive, GPtrArray *out)
@@ -5889,9 +5981,12 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   }
   // card order is capture order: sort so {seq} follows the files, not the directory listing
   g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
+  // the card's videos come along when the whole folder is taken; they are copied, not imported
+  const guint n_photos = files->len;
+  if(folder && *folder) _collect_videos(folder, recursive, files);
 
   JsonArray *copies = json_array_new();
-  int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0, n_moved = 0;
+  int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0, n_moved = 0, n_videos = 0;
   // originals a move may remove: only those this run made the copy of, which cannot then be the same file
   GPtrArray *from = g_ptr_array_new_with_free_func(g_free), *made = g_ptr_array_new_with_free_func(g_free);
   for(guint i = 0; i < files->len; i++)
@@ -5900,7 +5995,8 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     gchar *name = _ingest_name(pattern, src, (int)i + 1);
     gchar *target = g_build_filename(destination, name, NULL);
     // a file already at the destination is the same card being read again: that is counted below
-    const gboolean known = !g_file_test(target, G_FILE_TEST_EXISTS) && _already_in_library(src);
+    const gboolean video = i >= n_photos;
+    const gboolean known = !video && !g_file_test(target, G_FILE_TEST_EXISTS) && _already_in_library(src);
     g_free(target);
     if(known)
     {
@@ -5925,14 +6021,20 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
       g_ptr_array_add(from, g_strdup(src));
       g_ptr_array_add(made, g_strdup(to));
     }
-    json_array_add_string_element(copies, to);
+    if(video)
+    {
+      _remember_videos(to);
+      n_videos++;
+    }
+    else
+      json_array_add_string_element(copies, to);
     g_free(to);
     g_free(name);
   }
   g_ptr_array_free(files, TRUE);
 
-  // everything known already: there is nothing to import, which is not a failure
-  char *imported = json_array_get_length(copies) || !n_known
+  // everything known already, or only videos: there is nothing to import, which is not a failure
+  char *imported = json_array_get_length(copies) || (!n_known && !n_videos)
     ? dt_bridge_import_images_json(copies, NULL, FALSE, err)
     : g_strdup("{\"imported\":0,\"images\":[]}");
   json_array_unref(copies);
@@ -5980,6 +6082,7 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   JsonBuilder *b = json_builder_new();
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "copied"); json_builder_add_int_value(b, n_copied);
+  json_builder_set_member_name(b, "videos"); json_builder_add_int_value(b, n_videos);
   json_builder_set_member_name(b, "already_in_destination"); json_builder_add_int_value(b, n_have);
   json_builder_set_member_name(b, "backed_up"); json_builder_add_int_value(b, n_backup);
   json_builder_set_member_name(b, "already_in_library"); json_builder_add_int_value(b, n_known);

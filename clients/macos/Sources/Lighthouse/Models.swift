@@ -189,6 +189,7 @@ final class LibraryModel {
     var survey: [Photo]?                 // the photos being compared, if any
     var showMap = false                  // the map sheet
     var showPeople = false               // faces grouped by person
+    var showVideos = false               // the videos beside the photos
     var showCompanion = false            // the tablet companion sheet
     var companionTurnOn = false          // opened by the QR button: switch the server on
     var mergeRequest: MergeRequest?      // the merge sheet

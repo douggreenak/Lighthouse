@@ -684,6 +684,11 @@ static JsonNode *_tool_detect_level(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_list_videos(JsonObject *args)
+{
+  return _json_text_or_err(dt_bridge_list_videos_json(), NULL);
+}
+
 static JsonNode *_tool_faces(JsonObject *args)
 {
   char *err = NULL;
@@ -1292,6 +1297,7 @@ static const mcp_handler_t _handlers[] = {
   { "auto_perspective", _tool_auto_perspective },
   { "find_dust",        _tool_find_dust },
   { "faces",            _tool_faces },
+  { "list_videos",      _tool_list_videos },
   { "list_proof_profiles", _tool_list_proof_profiles },
   { "move_images",      _tool_move_images },
   { "watch_folder",     _tool_watch_folder },

@@ -227,6 +227,7 @@ struct LighthouseApp: App {
                     Button("Map…") { lib.showMap = true }
                     Button("Add Locations from a GPS Track…") { Task { await lib.addLocationsFromTrack(lib.contextPhotos) } }
                     Button("People…") { lib.showPeople = true }
+                    Button("Videos…") { lib.showVideos = true }
                     Button("Lights Out (L)") { lib.lightsOut() }
                 }
                 Divider()

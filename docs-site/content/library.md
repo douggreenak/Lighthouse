@@ -41,6 +41,13 @@ person appears in the sidebar's keywords, and **Show** lists their photos. Clear
 given the same name become one person. Groups can be wrong for children, strong profiles and sunglasses; name only
 the ones that are right.
 
+## Videos
+
+Videos are kept beside your photos and played by your computer's own video player; Lighthouse does not edit them.
+**Import with copy** brings a card's videos over with its photos when you take everything on it (not when you pick
+photos one by one). **Photo > View > Videos…** (on Mac and Windows, **Videos…** in the Photo menu) lists the videos
+in your photo folders, newest first, with a **Play** button.
+
 ## Collections
 
 - *Add to collection* (Photo menu or right-click) puts the selected photos in a collection you name.

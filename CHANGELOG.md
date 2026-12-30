@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.89
 
+- Videos: importing a card copies its videos too, and the new Videos window lists and plays them.
 - People: Lighthouse finds the faces in your photos, groups them by person, and a name you give becomes a keyword you
   can filter by. It all runs on your computer.
 - Super Resolution: a copy of a photo twice as wide and twice as high, made by a local model (Photo menu).
