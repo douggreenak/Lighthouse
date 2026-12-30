@@ -155,7 +155,7 @@ struct PresetsView: View {
                     Section("My presets") { ForEach(mine) { row($0) } }
                 }
                 let groups = Dictionary(grouping: shown.filter { $0.isBuiltIn && !$0.isCamera }, by: \.group)
-                ForEach(groups.keys.sorted(), id: \.self) { g in
+                ForEach(groups.keys.sorted { a, b in a == "looks" ? b != "looks" : b != "looks" && a < b }, id: \.self) { g in
                     Section(Preset.heading(g)) { ForEach(groups[g]!) { row($0) } }
                 }
                 // folded, unless something was searched for: they run to hundreds

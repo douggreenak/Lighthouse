@@ -41,7 +41,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Perspective correction (Upright) | Yes: Auto level, automatic perspective (verticals, or verticals and horizontals), sliders; no guided lines |  |
 | Calibration (camera primaries) | Yes | |
 | Defringe | Yes | |
-| Camera profiles and profile browser, DNG | No | [#74](https://github.com/douggreenak/Lighthouse/issues/74) |
+| Camera profiles and profile browser | Yes: built-in looks and camera-matching styles under Presets, with an Amount slider |  |
+| Convert to DNG | No, left out: photos are edited from the raw files as they are |  |
 | Vignette, grain | Yes |  |
 | Crop overlays and straighten tool | Yes: thirds, golden ratio, diagonals, grid, and Level by drawing a line. Spiral, triangle and saved custom shapes were left out |  |
 | Spot removal: heal and clone | Yes |  |

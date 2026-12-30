@@ -1,5 +1,11 @@
 # Presets, copying settings and syncing
 
+## Looks
+
+**Presets** starts with *Looks*: Vivid, Landscape, Portrait, Soft, Punchy, Muted and two black and whites. A look moves
+ordinary sliders, so the **Amount** slider blends it in and you can adjust anything it did. Further down are the
+*Camera styles*, which copy a camera maker's own rendering for your camera.
+
 ## Presets
 
 *Presets* lists your own presets first, then ready-made looks, then styles that imitate cameras, with a search box. Rest the pointer on one to see what it would do to this photo, and click it to apply it. Type a name and choose *Save current* to keep this photo's settings. You can also import a darktable `.dtstyle` file.

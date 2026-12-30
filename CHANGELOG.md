@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.88
 
+- Looks: eight built-in ones (Vivid, Landscape, Portrait, black and white and more) at the top of Presets, with the
+  Amount slider to set their strength.
 - Soft proofing: a Proof menu in the editor shows the photo as a chosen printer or paper profile will print it, and can
   gray out colors it cannot print.
 - Perspective: one click makes leaning verticals (and, if you like, horizontals) straight, and the empty corners that

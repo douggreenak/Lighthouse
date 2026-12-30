@@ -50,7 +50,7 @@ public sealed record Preset(string Name, string Title, string Group, bool BuiltI
         var mine = shown.Where(p => !p.BuiltIn).ToList();
         if (mine.Count > 0) output.Add(("My presets", mine));
         var limit = query.Trim().Length == 0 ? BuiltInShown : 400;
-        foreach (var g in shown.Where(p => p.BuiltIn).GroupBy(p => p.Group).OrderBy(g => IsCamera(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal))
+        foreach (var g in shown.Where(p => p.BuiltIn).GroupBy(p => p.Group).OrderBy(g => IsCamera(g.Key)).ThenBy(g => g.Key != "looks").ThenBy(g => g.Key, StringComparer.Ordinal))
             output.Add((HeadingFor(g.Key), g.Take(limit).ToList()));
         return output;
     }

@@ -58,7 +58,7 @@ def sections(presets, query=""):
         if p.built_in:
             groups.setdefault(p.group, []).append(p)
     limit = BUILT_IN_SHOWN if not query.strip() else 400
-    for g in sorted(groups, key=lambda g: (is_camera(g), g)):
+    for g in sorted(groups, key=lambda g: (is_camera(g), g != "looks", g)):     # the looks come first
         out.append((heading_for(g), groups[g][:limit]))
     return out
 
