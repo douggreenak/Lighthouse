@@ -98,6 +98,8 @@ def main(binary, image):
                 return audit.Pic(r.image_bytes)
 
             for s in local.SLIDERS:
+                if s in develop.LOCAL_ONLY:         # there is no plain slider to compare with: test_blur_mask.py
+                    continue
                 v = s.neutral + (s.hi - s.neutral) * 0.6
                 everywhere = local.Adjustment(1, {"type": "ellipse", "center": [0.5, 0.5], "radius": [1.0, 1.0],
                                                   "rotation": 90.0, "border": 0.01}, values={s.key: v})
