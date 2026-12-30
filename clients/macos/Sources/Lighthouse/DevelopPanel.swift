@@ -269,6 +269,19 @@ struct SectionView: View {
         _open = AppStorage(wrappedValue: section.id == "basic", "section.\(section.id)")
     }
 
+    @AppStorage("soloSections") private var solo = false
+    @AppStorage("openSolo") private var openSolo = "basic"
+    @AppStorage("hiddenSections") private var hidden = ""      // section ids, comma separated
+
+    /// Open or closed; with one section at a time, which one is open is shared by all of them.
+    private var expanded: Binding<Bool> {
+        Binding(get: { solo ? openSolo == section.id : open },
+                set: { now in
+                    if solo { openSolo = now ? section.id : "" }
+                    open = now
+                })
+    }
+
     private var edited: Bool { section.params.contains { !$0.isNeutral(model.cell($0.key).value) } }
 
     @Environment(\.inPopout) private var inPopout
@@ -324,8 +337,8 @@ struct SectionView: View {
     var body: some View {
         if inPopout {
             content.padding(.horizontal, 16).padding(.vertical, 10)
-        } else {
-        DisclosureGroup(isExpanded: $open) {
+        } else if !hidden.split(separator: ",").contains(Substring(section.id)) {
+        DisclosureGroup(isExpanded: expanded) {
             content
         } label: {
             HStack(spacing: 8) {
@@ -339,7 +352,13 @@ struct SectionView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { withAnimation(.snappy(duration: 0.2)) { open.toggle() } }
+            .onTapGesture { withAnimation(.snappy(duration: 0.2)) { expanded.wrappedValue.toggle() } }
+            .contextMenu {
+                Toggle("One Section at a Time", isOn: Binding(get: { solo }, set: { on in if on { openSolo = section.id }; solo = on }))
+                Button("Hide \(section.title)") { hidden += "\(section.id)," }
+                if !hidden.isEmpty { Button("Show Hidden Sections") { hidden = "" } }
+            }
+            .help("Right-click to show fewer sections")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         }

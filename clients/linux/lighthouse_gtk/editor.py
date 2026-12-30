@@ -14,6 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
+from . import prefs  # noqa: E402
 from .split_view import SplitView  # noqa: E402
 from .region_view import RegionView, covers, part_in_view, picture_rect  # noqa: E402
 from .history_view import HistoryButton  # noqa: E402
@@ -106,6 +107,7 @@ class EditorPage(Gtk.Box):
         self._hist = None
         self._hist_seq = 0
         self._dots = {}              # section id -> its "edited" marker
+        self._expanders = {}
 
         header = Adw.HeaderBar(show_back_button=False)      # it has its own way back to the library
         self.status = StatusLine(lambda: self._range_pick is not None or self.wb_btn.get_active())
@@ -559,7 +561,58 @@ class EditorPage(Gtk.Box):
         head.append(reset)
         if not expander:
             return inner
-        return Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
+        box = Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
+        self._expanders[sec.id] = box
+        box.set_visible(sec.id not in prefs.get("hidden_sections", []))
+        box.connect("notify::expanded", self._solo)
+        menu = Gtk.GestureClick(button=3)
+        menu.connect("pressed", lambda _g, _n, x, y: self._section_menu(sec, head, x, y))
+        head.add_controller(menu)
+        head.set_tooltip_text("Right-click to show fewer sections")
+        return box
+
+    def _solo(self, opened, *_a):
+        """With one section at a time, opening one closes the others."""
+        if opened.get_expanded() and prefs.get("solo_sections", False):
+            for other in self._expanders.values():
+                if other is not opened:
+                    other.set_expanded(False)
+
+    def _section_menu(self, sec, head, x, y):
+        pop = Gtk.Popover(has_arrow=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        solo = Gtk.CheckButton(label="One section at a time", active=prefs.get("solo_sections", False))
+        solo.connect("toggled", lambda b: self.set_solo(b.get_active(), sec.id))
+        box.append(solo)
+        hide = Gtk.Button(label="Hide %s" % sec.title, css_classes=["flat"])
+        hide.connect("clicked", lambda _b: (pop.popdown(), self.hide_section(sec.id)))
+        box.append(hide)
+        if prefs.get("hidden_sections", []):
+            back = Gtk.Button(label="Show hidden sections", css_classes=["flat"])
+            back.connect("clicked", lambda _b: (pop.popdown(), self.show_sections()))
+            box.append(back)
+        pop.set_child(box)
+        pop.set_parent(head)
+        pop.set_pointing_to(Gdk.Rectangle(x, y, 1, 1))
+        pop.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        pop.popup()
+
+    def set_solo(self, on, keep=None):
+        prefs.put("solo_sections", on)
+        if on and keep in self._expanders:
+            for key, other in self._expanders.items():
+                other.set_expanded(key == keep)
+
+    def hide_section(self, key):
+        hidden = [k for k in prefs.get("hidden_sections", []) if k != key] + [key]
+        prefs.put("hidden_sections", hidden)
+        self._expanders[key].set_visible(False)
+        self.status.set_text("Hidden. Right-click another section to show it again")
+
+    def show_sections(self):
+        prefs.put("hidden_sections", [])
+        for other in self._expanders.values():
+            other.set_visible(True)
 
     def _mixer_picker(self):
         """Click a color on the photo to be shown only that color's sliders."""

@@ -507,11 +507,13 @@ public sealed partial class EditorView : UserControl
             var sec = section;
             reset.Click += (_, _) => _session.ApplyValues(sec.Params.ToDictionary(p => p.Key, p => p.Neutral));
             header.Children.Add(reset);
-            Sections.Children.Add(new Expander
+            var expander = new Expander
             {
                 Header = header, Content = inner, IsExpanded = section.Id == InitialSection,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            }.AsCard());
+            }.AsCard();
+            AddSectionChoices(expander, header, section.Id, section.Title);
+            Sections.Children.Add(expander);
         }
         BuildCurvePanel();
         BuildLocalPanel();

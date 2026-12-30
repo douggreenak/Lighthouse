@@ -85,8 +85,8 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 
 | Lightroom Classic feature | In Lighthouse | Issue |
 |---|---|---|
-| Keyboard shortcuts | Yes, fixed | [#76](https://github.com/douggreenak/Lighthouse/issues/76) |
-| Customize panels, second window | No | [#76](https://github.com/douggreenak/Lighthouse/issues/76) |
+| Keyboard shortcuts | Yes; they cannot be changed |  |
+| Customize panels, second window | Yes: hide sections, one at a time, and a second-screen window; sections cannot be reordered |  |
 | Smart previews (edit with the drive unplugged) | No | [#77](https://github.com/douggreenak/Lighthouse/issues/77) |
 | Tethered capture | Not planned |  |
 | Cloud sync and Lightroom mobile | Not planned; a [web page on your own network](tablet.html) controls the sliders |  |

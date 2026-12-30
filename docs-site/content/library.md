@@ -55,6 +55,13 @@ photos on pages: one, two, four or nine a page, a contact sheet, or a picture pa
 saves a PDF and opens it, so you can look before you print. **Web gallery…** writes a web page with your photos into an
 empty folder; upload the folder to any web host. The gallery's pictures carry no camera or location data.
 
+## Screen space and a second screen
+
+Right-click the header of a section in the edit panel to show **one section at a time**, or to **hide** a section you
+never use; the same menu brings hidden ones back. **Second screen** in the Photo menu opens a window with only the
+photo, which follows what you select and how you edit it. Put it on another display and press F11 (on a Mac, the green
+button) to fill it.
+
 ## Collections
 
 - *Add to collection* (Photo menu or right-click) puts the selected photos in a collection you name.

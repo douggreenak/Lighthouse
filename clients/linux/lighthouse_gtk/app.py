@@ -455,7 +455,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                         ("Print layouts…", "print-layouts"), ("Web gallery…", "web-gallery"))
         showing.append_submenu("View", group(("Slideshow (selected, or all in view)", "slideshow"),
                                              ("Shuffled slideshow", "slideshow-shuffle"), ("Map…", "map"),
-                                             ("Add locations from a GPS track…", "gpx"), ("People…", "people"), ("Videos…", "videos"), ("Lights out (L)", "lights-out")))
+                                             ("Add locations from a GPS track…", "gpx"), ("People…", "people"), ("Videos…", "videos"), ("Second screen", "second-screen"), ("Lights out (L)", "lights-out")))
         rest = Gio.Menu()
         rest.append_submenu("Library", group(("Photos not found\u2026", "relink"),
                                              ("Check library for missing photos…", "check-library"),
