@@ -1198,6 +1198,31 @@
     }
   },
   {
+    "name": "rename_folder",
+    "description": "Rename the folder of a film roll on the disk itself. The photos keep their edits and place in the library, and listed folders below it follow. Refuses a name that is already taken. (rename_film_roll only changes the name the sidebar shows.)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "film_roll": { "type": "integer", "description": "film roll id from list_film_rolls" },
+        "name": { "type": "string", "description": "the folder's new name, without a path" }
+      },
+      "required": ["film_roll", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "delete_folder",
+    "description": "Move every photo of a film roll (and its .xmp sidecar) to the system trash and take it out of the library. The folder is removed only if that leaves it empty; other files in it stay. Returns {removed, failed}.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "film_roll": { "type": "integer", "description": "film roll id from list_film_rolls" }
+      },
+      "required": ["film_roll"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "write_sidecars",
     "description": "Write the .xmp sidecar of each photo next to its original file. The engine never does this by itself: edits, ratings, labels and tags are kept in the project's library, and the folder the photos are in is left alone. Photos whose original cannot be found are skipped. Returns the paths written.",
     "inputSchema": {

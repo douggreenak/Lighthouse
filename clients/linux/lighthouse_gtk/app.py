@@ -2379,6 +2379,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             row.rolldata = next((r for r in self.rolls if r["film_roll"] == roll), None)
             if roll is not None:
                 row.set_tooltip_text(row.rolldata["folder"] if row.rolldata else None)
+                row.set_margin_start(14 * (row.rolldata or {}).get("depth", 0))     # inside the folder above it
                 click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
                 click.connect("pressed", lambda g, _n, x, y, row=row: self._roll_menu(row, x, y))
                 row.add_controller(click)
@@ -2507,6 +2508,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         pop.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4, margin_start=4, margin_end=4)
         items = [("Rename…", lambda: self.rename_roll(rd))]
+        if not rd.get("in_project") and rd["film_roll"] not in getattr(self, "_missing", set()):
+            items.append(("Delete from disk…", lambda: self.delete_roll(rd)))
         if rd["film_roll"] in getattr(self, "_missing", set()):
             items.append(("Locate the folder…", lambda: self.show_relink([rd])))
         for label, fn in items:
@@ -2571,11 +2574,18 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         dlg.present(self)
 
     def rename_roll(self, rd):
-        """Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched)."""
+        """Give a folder a name: the one the sidebar shows (kept in the project), or with the box ticked the folder's own."""
+        folder = os.path.basename(rd["folder"].rstrip("/\\"))
         entry = Gtk.Entry(text=rd["name"], activates_default=True, width_chars=32)
-        dlg = Adw.AlertDialog(heading="Rename", body="This is the name the sidebar shows. The folder on the disk keeps its own name. "
-                                                     "Leave it empty to go back to the folder's name (%s)." % os.path.basename(rd["folder"].rstrip("/\\")))
-        dlg.set_extra_child(entry)
+        disk = Gtk.CheckButton(label="Rename the folder on the disk too", visible=not rd.get("in_project"))
+        # on the disk it is the folder's own name that is edited, not the longer one the sidebar may show
+        disk.connect("toggled", lambda c: entry.set_text(folder if c.get_active() else rd["name"]))
+        dlg = Adw.AlertDialog(heading="Rename", body="This is the name the sidebar shows. "
+                                                     "Leave it empty to go back to the folder's name (%s)." % folder)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.append(entry)
+        box.append(disk)
+        dlg.set_extra_child(box)
         dlg.add_response("cancel", "Cancel")
         dlg.add_response("rename", "Rename")
         dlg.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
@@ -2584,10 +2594,44 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         def answered(_d, r):
             if r != "rename":
                 return
-            fut = self.engine.call("rename_film_roll", film_roll=rd["film_roll"], name=entry.get_text())
-            fut.add_done_callback(lambda f: GLib.idle_add(self.refresh))
+            tool = "rename_folder" if disk.get_active() else "rename_film_roll"
+            self._folder_change(self.engine.call(tool, film_roll=rd["film_roll"], name=entry.get_text()))
         dlg.connect("response", answered)
         dlg.present(self)
+
+    def delete_roll(self, rd):
+        dlg = Adw.AlertDialog(heading="Delete “%s” from disk?" % rd["name"],
+                              body="Its %d photos and their sidecar files go to the trash. Other files in the folder stay, "
+                                   "and so do folders inside it." % rd["images"])
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("delete", "Move to Trash")
+        dlg.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(_d, r):
+            if r != "delete":
+                return
+            if self._roll == rd["film_roll"]:
+                self._roll = None
+            self._folder_change(self.engine.call("delete_folder", film_roll=rd["film_roll"]))
+        dlg.connect("response", answered)
+        dlg.present(self)
+
+    def _folder_change(self, fut):
+        """Show the folders and photos as they now are, and say what did not work."""
+        def done(f):
+            try:
+                res = f.result()
+            except EngineError as e:
+                GLib.idle_add(self.toast, str(e))
+                return
+            if res.is_error:
+                GLib.idle_add(self.toast, res.text)
+            elif res.json.get("failed"):
+                GLib.idle_add(self.toast, "%d could not be moved to the trash: %s"
+                              % (len(res.json["failed"]), res.json["failed"][0]["error"]))
+            GLib.idle_add(self.refresh)
+            GLib.idle_add(self.reload)
+        fut.add_done_callback(done)
 
     def _on_roll_selected(self, _lb, row):
         self.split.set_show_content(True)          # one at a time in a narrow window: now the photos

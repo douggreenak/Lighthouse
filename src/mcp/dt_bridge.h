@@ -299,6 +299,12 @@ void dt_bridge_project_fixup(void);
 /** give a film roll the name the sidebar shows; an empty name goes back to the folder's name */
 char *dt_bridge_rename_film_roll_json(int film_roll, const char *name, char **err);
 
+/** rename a film roll's folder on the disk, and follow it for this roll and the listed folders below it */
+char *dt_bridge_rename_folder_json(int film_roll, const char *name, char **err);
+
+/** move a film roll's photos to the system trash and take them out of the library; an emptied folder goes too */
+char *dt_bridge_delete_folder_json(int film_roll, char **err);
+
 /** write .xmp sidecars beside the originals of these photos (never done otherwise); JSON {"written":[paths]} */
 char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err);
 

@@ -6360,6 +6360,120 @@ static void _relink_alike(JsonBuilder *rb, const int done, const char *was, cons
   g_array_unref(ids);
 }
 
+// whether `path` is somewhere below the folder `dir`; either system's separator, as a project travels
+static gboolean _inside(const char *path, const char *dir)
+{
+  const size_t n = strlen(dir);
+  return n && !strncmp(path, dir, n) && (path[n] == '/' || path[n] == '\\');
+}
+
+// the folder of a roll that may be changed on the disk, or NULL with the reason
+static gchar *_folder_to_change(const int film_roll, const char *what, char **err)
+{
+  sqlite3 *db = dt_database_get(darktable.db);
+  if(!db || film_roll <= 0) { _seterr(err, "%s: film_roll is required", what); return NULL; }
+  if(_read_only) { _seterr(err, "server is --read-only: cannot change folders"); return NULL; }
+  dt_bridge_lh_tables();
+  sqlite3_stmt *st = NULL;
+  gchar *folder = NULL;
+  gboolean internal = FALSE;
+  sqlite3_prepare_v2(db, "SELECT f.folder, COALESCE(r.internal, 0) FROM main.film_rolls f"
+                         " LEFT JOIN main.lighthouse_roll_info r ON r.film_id = f.id WHERE f.id = ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  if(sqlite3_step(st) == SQLITE_ROW)
+  {
+    folder = g_strdup((const char *)sqlite3_column_text(st, 0));
+    internal = sqlite3_column_int(st, 1);
+  }
+  sqlite3_finalize(st);
+  const mcp_reach_t state = folder ? mcp_reach_path(folder) : MCP_REACH_OK;
+  if(!folder) _seterr(err, "%s: no folder %d", what, film_roll);
+  else if(internal) _seterr(err, "%s: this folder is kept inside the project", what);
+  else if(state != MCP_REACH_OK)
+  {
+    gchar *why = mcp_reach_message(state, folder);
+    _seterr(err, "%s: %s", what, why);
+    g_free(why);
+  }
+  else return folder;
+  g_free(folder);
+  return NULL;
+}
+
+char *dt_bridge_rename_folder_json(int film_roll, const char *name, char **err)
+{
+  gchar *folder = _folder_to_change(film_roll, "rename_folder", err);
+  if(!folder) return NULL;
+  gchar *clean = g_strstrip(g_strdup(name ? name : ""));
+  if(!*clean || strpbrk(clean, "/\\") || !strcmp(clean, ".") || !strcmp(clean, ".."))
+  {
+    _seterr(err, "rename_folder: a folder name cannot be empty or contain slashes");
+    g_free(clean); g_free(folder);
+    return NULL;
+  }
+  gchar *parent = g_path_get_dirname(folder);
+  gchar *to = g_build_filename(parent, clean, NULL);
+  g_free(parent);
+  g_free(clean);
+  char *out = NULL;
+  if(!strcmp(to, folder))
+    out = g_strdup("{\"ok\":true}");
+  else if(g_file_test(to, G_FILE_TEST_EXISTS))
+    _seterr(err, "rename_folder: %s is already there", to);
+  else if(g_rename(folder, to))
+    _seterr(err, "rename_folder: %s", g_strerror(errno));
+  else
+  {
+    // this folder, and every listed folder below it
+    sqlite3 *db = dt_database_get(darktable.db);
+    sqlite3_stmt *st = NULL;
+    GArray *ids = g_array_new(FALSE, FALSE, sizeof(int));
+    GPtrArray *dirs = g_ptr_array_new_with_free_func(g_free);
+    sqlite3_prepare_v2(db, "SELECT id, folder FROM main.film_rolls", -1, &st, NULL);
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const int id = sqlite3_column_int(st, 0);
+      const char *f = (const char *)sqlite3_column_text(st, 1);
+      if(!f || (id != film_roll && !_inside(f, folder))) continue;
+      g_array_append_val(ids, id);
+      g_ptr_array_add(dirs, g_strconcat(to, f + strlen(folder), NULL));
+    }
+    sqlite3_finalize(st);
+    for(guint i = 0; i < ids->len; i++)
+      _set_roll_folder(g_array_index(ids, int, i), g_ptr_array_index(dirs, i));
+    g_array_unref(ids);
+    g_ptr_array_unref(dirs);
+    // the folder has the new name now, so a name given to the listing alone would only hide it
+    sqlite3_prepare_v2(db, "UPDATE main.lighthouse_roll_info SET name = NULL WHERE film_id = ?1", -1, &st, NULL);
+    sqlite3_bind_int(st, 1, film_roll);
+    sqlite3_step(st);
+    sqlite3_finalize(st);
+    out = g_strdup("{\"ok\":true}");
+  }
+  g_free(to);
+  g_free(folder);
+  return out;
+}
+
+char *dt_bridge_delete_folder_json(int film_roll, char **err)
+{
+  gchar *folder = _folder_to_change(film_roll, "delete_folder", err);
+  if(!folder) return NULL;
+  JsonArray *ids = json_array_new();
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(dt_database_get(darktable.db), "SELECT id FROM main.images WHERE film_id = ?1", -1, &st, NULL);
+  sqlite3_bind_int(st, 1, film_roll);
+  while(sqlite3_step(st) == SQLITE_ROW) json_array_add_int_element(ids, sqlite3_column_int(st, 0));
+  sqlite3_finalize(st);
+  char *out = json_array_get_length(ids) ? dt_bridge_remove_images_json(ids, TRUE, err)
+                                         : g_strdup("{\"removed\":[],\"failed\":[]}");
+  json_array_unref(ids);
+  // only an empty directory can be removed: anything the library does not know about stays, and so does the folder
+  if(out) g_rmdir(folder);
+  g_free(folder);
+  return out;
+}
+
 char *dt_bridge_folder_status_json(void)
 {
   sqlite3 *db = dt_database_get(darktable.db);
@@ -6497,6 +6611,7 @@ char *dt_bridge_list_film_rolls_json(void)
     " GROUP BY f.id, f.folder ORDER BY f.folder";
   if(db && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK)
   {
+    GPtrArray *above = g_ptr_array_new_with_free_func(g_free);
     while(sqlite3_step(st) == SQLITE_ROW)
     {
       json_builder_begin_object(b);
@@ -6523,8 +6638,19 @@ char *dt_bridge_list_film_rolls_json(void)
       json_builder_add_string_value(b, fold);
       json_builder_set_member_name(b, "images");
       json_builder_add_int_value(b, sqlite3_column_int(st, 2));
+      // how many of the listed folders this one is inside, for the sidebar to indent it by
+      int depth = 0;
+      for(guint i = 0; fold && i < above->len; i++)
+        if(_inside(fold, g_ptr_array_index(above, i))) depth++;
+      if(depth)
+      {
+        json_builder_set_member_name(b, "depth");
+        json_builder_add_int_value(b, depth);
+      }
+      if(fold) g_ptr_array_add(above, g_strdup(fold));
       json_builder_end_object(b);
     }
+    g_ptr_array_unref(above);
     sqlite3_finalize(st);
   }
 

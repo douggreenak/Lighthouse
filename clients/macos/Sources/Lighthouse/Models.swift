@@ -50,6 +50,8 @@ struct FilmRoll: Identifiable, Hashable {
     let name: String
     let images: Int
     var folder = ""
+    var inProject = false
+    var depth = 0
 }
 
 /// A tag (keyword or Lightroom collection) and how many photos carry it.
@@ -874,7 +876,8 @@ final class LibraryModel {
                 rolls = arr.map { FilmRoll(id: $0["film_roll"] as? Int ?? 0,
                                            name: $0["name"] as? String ?? "",
                                            images: $0["images"] as? Int ?? 0,
-                                           folder: $0["folder"] as? String ?? "") }
+                                           folder: $0["folder"] as? String ?? "",
+                                           inProject: $0["in_project"] as? Bool ?? false, depth: $0["depth"] as? Int ?? 0) }
             }
             if let t = try await engine.call("list_tags").decodeJSON() as? [[String: Any]] {
                 tags = t.compactMap { d in

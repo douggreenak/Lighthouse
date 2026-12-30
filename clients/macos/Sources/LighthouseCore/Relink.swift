@@ -8,6 +8,9 @@ public struct RollInfo: Equatable, Sendable, Identifiable {
     public var images: Int
     public var inProject: Bool
 
+    /// how many of the listed folders this one is inside
+    public var depth: Int = 0
+
     public init(id: Int, name: String, folder: String, images: Int, inProject: Bool) {
         self.id = id; self.name = name; self.folder = folder; self.images = images; self.inProject = inProject
     }

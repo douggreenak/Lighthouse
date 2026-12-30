@@ -19,6 +19,13 @@ public sealed partial class MainWindow
         var rename = new MenuFlyoutItem { Text = "Rename…" };
         rename.Click += async (_, _) => await RenameRollAsync(roll);
         menu.Items.Add(rename);
+        item.Margin = new Thickness(14 * roll.Depth, 0, 0, 0);      // inside the folder above it
+        if (!roll.InProject && !_missingRolls.Contains(roll.Id))
+        {
+            var delete = new MenuFlyoutItem { Text = "Delete from disk…" };
+            delete.Click += async (_, _) => await DeleteRollAsync(roll);
+            menu.Items.Add(delete);
+        }
         if (_missingRolls.Contains(roll.Id))
         {
             var locate = new MenuFlyoutItem { Text = "Locate the folder…" };
@@ -29,23 +36,59 @@ public sealed partial class MainWindow
         item.ContextFlyout = menu;
     }
 
-    /// <summary>Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched).</summary>
+    /// <summary>Give a folder a name: the one the sidebar shows (kept in the project), or with the box ticked the folder's own.</summary>
     private async Task RenameRollAsync(RollInfo roll)
     {
         if (_engine is null) return;
+        var folder = RollInfo.LastPart(roll.Folder);
         var box = new TextBox { Text = roll.Name, MinWidth = 320 };
+        var disk = new CheckBox { Content = "Rename the folder on the disk too", Visibility = roll.InProject ? Visibility.Collapsed : Visibility.Visible };
+        // on the disk it is the folder's own name that is edited, not the longer one the sidebar may show
+        disk.Checked += (_, _) => box.Text = folder;
+        disk.Unchecked += (_, _) => box.Text = roll.Name;
         var body = new StackPanel { Spacing = 10 };
         body.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            Text = "This is the name the sidebar shows. The folder on the disk keeps its own name. Leave it empty to go back to the folder's name ("
-                   + RollInfo.LastPart(roll.Folder) + ").",
+            Text = "This is the name the sidebar shows. Leave it empty to go back to the folder's name (" + folder + ").",
         });
         body.Children.Add(box);
+        body.Children.Add(disk);
         var dlg = new ContentDialog { Title = "Rename", XamlRoot = Content.XamlRoot, PrimaryButtonText = "Rename", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = body };
         if (await dlg.ShowInTurnAsync() != ContentDialogResult.Primary) return;
-        await _engine.CallAsync("rename_film_roll", new JsonObject { ["film_roll"] = roll.Id, ["name"] = box.Text });
+        var tool = disk.IsChecked == true ? "rename_folder" : "rename_film_roll";
+        await ChangeFolderAsync(tool, new JsonObject { ["film_roll"] = roll.Id, ["name"] = box.Text });
+    }
+
+    private async Task DeleteRollAsync(RollInfo roll)
+    {
+        if (_engine is null) return;
+        var dlg = new ContentDialog
+        {
+            Title = "Delete “" + roll.Name + "” from disk?",
+            XamlRoot = Content.XamlRoot,
+            PrimaryButtonText = "Move to Recycle Bin",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            Content = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = "Its " + roll.Images + " photos and their sidecar files go to the Recycle Bin. Other files in the folder stay, and so do folders inside it.",
+            },
+        };
+        if (await dlg.ShowInTurnAsync() != ContentDialogResult.Primary) return;
+        await ChangeFolderAsync("delete_folder", new JsonObject { ["film_roll"] = roll.Id });
+    }
+
+    /// <summary>Show the folders and photos as they now are, and say what did not work.</summary>
+    private async Task ChangeFolderAsync(string tool, JsonObject args)
+    {
+        var r = await _engine!.CallAsync(tool, args);
+        var failed = r.IsError ? null : (r.Json as JsonObject)?["failed"] as JsonArray;
         await RefreshAsync();
+        if (r.IsError) ShowToast(r.Text, InfoBarSeverity.Error);
+        else if (failed is { Count: > 0 })
+            ShowToast(failed.Count + " could not be moved to the Recycle Bin: " + failed[0]?["error"]?.GetValue<string>(), InfoBarSeverity.Warning);
     }
 
     private Dictionary<int, string>? _folderStates;     // per film roll, as the engine last said

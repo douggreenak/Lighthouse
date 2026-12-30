@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.88
+
+- Folders: a folder inside another is indented under it, can be renamed on the disk, and can be deleted (its photos go
+  to the trash; anything else in it stays).
+
 ## 1.0.87
 
 - Losing a network share or drive no longer freezes or breaks anything. A bar says which folders are disconnected,

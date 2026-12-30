@@ -169,21 +169,53 @@ extension LibraryModel {
         }
     }
 
-    /// Give a folder in the sidebar the name it is to be shown by (kept in the project; the folder itself is not touched).
+    /// Give a folder a name: the one the sidebar shows (kept in the project), or with the box ticked the folder's own.
     func renameRoll(_ roll: FilmRoll) {
         let alert = NSAlert()
         alert.messageText = "Rename"
-        let was = RollInfo.lastPart(roll.folder)
-        alert.informativeText = "This is the name the sidebar shows. The folder on the disk keeps its own name. Leave it empty to go back to the folder's name (\(was))."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        let folder = RollInfo.lastPart(roll.folder)
+        alert.informativeText = "This is the name the sidebar shows. Leave it empty to go back to the folder's name (\(folder))."
+        let field = NSTextField(frame: NSRect(x: 0, y: 28, width: 300, height: 24))
         field.stringValue = roll.name
-        alert.accessoryView = field
+        let disk = NSButton(checkboxWithTitle: "Rename the folder on the disk too", target: nil, action: nil)
+        disk.frame = NSRect(x: 0, y: 0, width: 300, height: 20)
+        disk.isHidden = roll.inProject
+        // on the disk it is the folder's own name that is edited, not the longer one the sidebar may show
+        let swap = Action { field.stringValue = disk.state == .on ? folder : roll.name }
+        disk.target = swap
+        disk.action = #selector(Action.run)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 52))
+        box.addSubview(field)
+        box.addSubview(disk)
+        alert.accessoryView = box
         alert.addButton(withTitle: "Rename")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn, let engine else { return }
-        let name = field.stringValue
+        let answer = withExtendedLifetime(swap) { alert.runModal() }
+        guard answer == .alertFirstButtonReturn else { return }
+        changeFolder(disk.state == .on ? "rename_folder" : "rename_film_roll", ["film_roll": roll.id, "name": field.stringValue])
+    }
+
+    func deleteRoll(_ roll: FilmRoll) {
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(roll.name)” from disk?"
+        alert.informativeText = "Its \(roll.images) photos and their sidecar files go to the Trash. Other files in the folder stay, and so do folders inside it."
+        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        changeFolder("delete_folder", ["film_roll": roll.id])
+    }
+
+    /// Show the folders and photos as they now are, and say what did not work.
+    private func changeFolder(_ tool: String, _ args: [String: Any]) {
+        guard let engine else { return }
         Task {
-            _ = try? await engine.call("rename_film_roll", ["film_roll": roll.id, "name": name])
+            if let r = try? await engine.call(tool, args) {
+                if r.isError {
+                    message = r.text
+                } else if let failed = (try? r.decodeJSON() as? [String: Any])?["failed"] as? [[String: Any]], !failed.isEmpty {
+                    message = "\(failed.count) could not be moved to the Trash: \(failed[0]["error"] as? String ?? "")"
+                }
+            }
             await reload()
         }
     }
@@ -281,4 +313,11 @@ extension LibraryModel {
             message = "\(n) XMP file\(n == 1 ? "" : "s") written"
         }
     }
+}
+
+/// A closure as the target of an AppKit control.
+private final class Action: NSObject {
+    let body: () -> Void
+    init(_ body: @escaping () -> Void) { self.body = body }
+    @objc func run() { body() }
 }

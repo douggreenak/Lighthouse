@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Lighthouse.Core;
 
 /// <summary>A film roll (an imported folder) as list_film_rolls reports it.</summary>
-public sealed record RollInfo(int Id, string Name, string Folder, int Images, bool InProject)
+public sealed record RollInfo(int Id, string Name, string Folder, int Images, bool InProject, int Depth = 0)
 {
     public static List<RollInfo> Parse(string text)
     {
@@ -12,7 +12,7 @@ public sealed record RollInfo(int Id, string Name, string Folder, int Images, bo
         {
             return (JsonNode.Parse(text) as JsonArray ?? []).OfType<JsonObject>()
                 .Select(o => new RollInfo(o["film_roll"]?.GetValue<int>() ?? 0, o["name"]?.GetValue<string>() ?? "", o["folder"]?.GetValue<string>() ?? "",
-                    o["images"]?.GetValue<int>() ?? 0, o["in_project"]?.GetValue<bool>() ?? false)).ToList();
+                    o["images"]?.GetValue<int>() ?? 0, o["in_project"]?.GetValue<bool>() ?? false, o["depth"]?.GetValue<int>() ?? 0)).ToList();
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { return []; }
     }

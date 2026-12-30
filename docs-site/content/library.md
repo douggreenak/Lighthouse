@@ -6,7 +6,7 @@ The library is the grid of every photo in the project.
 
 ## The sidebar
 
-- **All Photos** and one entry for each imported folder. Right-click a folder to rename it in Lighthouse; the folder on disk keeps its name.
+- **All Photos** and one entry for each imported folder. A folder inside another is indented under it. Right-click a folder to rename it: the name shown in Lighthouse, or, with *Rename the folder on the disk too* ticked, the real folder. **Delete from disk** moves its photos to the trash; other files in it, and folders inside it, stay.
 - **Collections and keywords:** choose one to see its photos.
 - **Quick filters:** Edited, Flagged, Rejected, each color label and each star rating, with counts.
 

@@ -544,6 +544,23 @@ Give a film roll (what the sidebar lists as a folder) the name it is shown by. T
 | `film_roll` | integer | yes | film roll id from list_film_rolls |
 | `name` | string | yes | the name to show; empty to go back to the folder's name |
 
+### `rename_folder`
+
+Rename the folder of a film roll on the disk itself. The photos keep their edits and place in the library, and listed folders below it follow. Refuses a name that is already taken. (rename_film_roll only changes the name the sidebar shows.)
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `film_roll` | integer | yes | film roll id from list_film_rolls |
+| `name` | string | yes | the folder's new name, without a path |
+
+### `delete_folder`
+
+Move every photo of a film roll (and its .xmp sidecar) to the system trash and take it out of the library. The folder is removed only if that leaves it empty; other files in it stay. Returns {removed, failed}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `film_roll` | integer | yes | film roll id from list_film_rolls |
+
 ### `write_sidecars`
 
 Write the .xmp sidecar of each photo next to its original file. The engine never does this by itself: edits, ratings, labels and tags are kept in the project's library, and the folder the photos are in is left alone. Photos whose original cannot be found are skipped. Returns the paths written.

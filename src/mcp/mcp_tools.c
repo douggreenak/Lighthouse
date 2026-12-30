@@ -549,6 +549,20 @@ static JsonNode *_tool_rename_film_roll(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_rename_folder(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_rename_folder_json(_arg_int(args, "film_roll", 0), _arg_string(args, "name"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_delete_folder(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_delete_folder_json(_arg_int(args, "film_roll", 0), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_write_sidecars(JsonObject *args)
 {
   char *err = NULL;
@@ -1209,6 +1223,8 @@ static const mcp_handler_t _handlers[] = {
   { "set_rating",       _tool_set_rating },
   { "write_sidecars",   _tool_write_sidecars },
   { "rename_film_roll", _tool_rename_film_roll },
+  { "rename_folder",    _tool_rename_folder },
+  { "delete_folder",    _tool_delete_folder },
   { "set_color_label",  _tool_set_color_label },
   { "list_locations",   _tool_list_locations },
   { "list_ai_models",   _tool_list_ai_models },
@@ -1313,6 +1329,8 @@ static const struct { const char *tool; const char *what; } _changes[] = {
   { "relink_film_roll", "images,rolls" },
   { "duplicate_image",  "images" },
   { "remove_images",    "images,rolls,tags" },
+  { "rename_folder",    "images,rolls" },
+  { "delete_folder",    "images,rolls,tags" },
   { "transform_images", "history" },
   { "rename_images",    "images" },
   { "move_images",      "images,rolls" },

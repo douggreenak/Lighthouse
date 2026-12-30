@@ -174,9 +174,13 @@ struct ContentView: View {
             if !library.rolls.isEmpty { Section("Folders") {
                 ForEach(library.rolls) { roll in
                     Label(roll.name, systemImage: library.missingRolls.contains(roll.id) ? "exclamationmark.triangle" : "folder")
-                        .badge(roll.images).tag(SidebarItem.roll(roll))
+                        .padding(.leading, CGFloat(14 * roll.depth))     // inside the folder above it
+                        .badge(roll.images).tag(SidebarItem.roll(roll)).help(roll.folder)
                         .contextMenu {
                             Button("Rename…") { library.renameRoll(roll) }
+                            if !roll.inProject && !library.missingRolls.contains(roll.id) {
+                                Button("Delete from Disk…") { library.deleteRoll(roll) }
+                            }
                             if library.missingRolls.contains(roll.id) {
                                 Button("Locate the Folder…") {
                                     Task { await library.showRelink([RollInfo(id: roll.id, name: roll.name, folder: roll.folder, images: roll.images, inProject: false)]) }
