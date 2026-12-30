@@ -828,6 +828,7 @@ public sealed partial class EditorView : UserControl
     {
         if (!Picking) return false;
         _pickingSubject = false;
+        HoverOff();
         _pickRange = null;
         WbButton.IsChecked = false;
         _combineInto = null;
@@ -936,9 +937,78 @@ public sealed partial class EditorView : UserControl
 
     private Dictionary<string, double>? _subjectValues;      // what an adaptive preset gives the new mask
 
+    // what a click would select, shown as the pointer moves
+    private JsonArray? _hoverNodes;
+    private Windows.Foundation.Point? _hoverAt;     // fractions of the image
+    private bool _hoverAsking;
+
+    private void HoverSubject(Windows.Foundation.Point view)
+    {
+        if (!_pickingSubject || _subjectMode == "depth" || _pixelWidth <= 0) return;
+        var r = MaskRect();
+        var inside = view.X >= r.X && view.X <= r.X + r.W && view.Y >= r.Y && view.Y <= r.Y + r.H;
+        _hoverAt = inside ? new((view.X - r.X) / r.W, (view.Y - r.Y) / r.H) : null;
+        if (!inside) { if (_hoverNodes is not null) { _hoverNodes = null; DrawMask(); } return; }
+        if (!_hoverAsking) _ = AskHover();
+    }
+
+    private async Task AskHover()
+    {
+        _hoverAsking = true;
+        try
+        {
+            while (_pickingSubject && _hoverAt is { } at)
+            {
+                await Task.Delay(80);       // a moment's rest before asking what is under the pointer
+                if (!_pickingSubject || _hoverAt is not { } now) break;
+                var r = await _engine.CallAsync("segment", new JsonObject
+                {
+                    ["imgid"] = Photo.ImgId, ["target"] = "hover",
+                    ["points"] = new JsonArray(new JsonObject { ["x"] = now.X, ["y"] = now.Y }),
+                });
+                if (!_pickingSubject || _hoverAt is null) break;
+                var found = r.IsError ? null : JsonNode.Parse(r.Text);
+                // most of the frame is not a thing someone is pointing at
+                _hoverNodes = found?["area"]?.GetValue<double>() < 0.5 ? found?["shape"]?["nodes"]?.DeepClone() as JsonArray : null;
+                DrawMask();
+                if (_hoverAt == now) break;     // else the pointer moved on while the engine looked
+            }
+        }
+        finally { _hoverAsking = false; }
+    }
+
+    private void HoverOff()
+    {
+        _hoverAt = null;
+        if (_hoverNodes is null) return;
+        _hoverNodes = null;
+        DrawMask();
+    }
+
+    private void DrawHover()
+    {
+        if (!_pickingSubject || _hoverNodes is not { Count: >= 3 } nodes || _pixelWidth <= 0) return;
+        var r = MaskRect();
+        Windows.Foundation.Point At(JsonNode? n, int i) => new(r.X + n![i]!.GetValue<double>() * r.W, r.Y + n[i + 1]!.GetValue<double>() * r.H);
+        var figure = new PathFigure { StartPoint = At(nodes[0], 0), IsClosed = true };
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var next = nodes[(i + 1) % nodes.Count];
+            figure.Segments.Add(new BezierSegment { Point1 = At(nodes[i], 4), Point2 = At(next, 2), Point3 = At(next, 0) });
+        }
+        var shape = new PathGeometry();
+        shape.Figures.Add(figure);
+        MaskCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = shape, StrokeThickness = 1.5, Stroke = new SolidColorBrush(Microsoft.UI.Colors.White),
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(64, 255, 51, 51)),
+        });
+    }
+
     private async Task PickSubject(double fx, double fy)
     {
         _pickingSubject = false;
+        HoverOff();
         var mode = _subjectMode;
         StatusText.Text = mode switch { "sky" => "Finding the sky\u2026", "depth" => "Measuring the depth\u2026", _ => "Finding the subject\u2026" };
         var args = new JsonObject { ["imgid"] = Photo.ImgId };
@@ -2233,6 +2303,7 @@ public sealed partial class EditorView : UserControl
         var inside = new Windows.Foundation.Rect(0, 0, Math.Max(0, Scroller.ActualWidth), Math.Max(0, Scroller.ActualHeight));
         MaskCanvas.Clip = new RectangleGeometry { Rect = inside };          // a zoomed photo reaches past the view
         CompareCanvas.Clip = new RectangleGeometry { Rect = inside };
+        DrawHover();
         if (_straightening && !_session.CropActive && _pixelWidth > 0)     // the panel's Angle
         {
             var whole = MaskRect();
@@ -2488,6 +2559,7 @@ public sealed partial class EditorView : UserControl
     {
         _brushAt = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch ? null : e.GetCurrentPoint(Scroller).Position;
         UpdateBrushRing();
+        if (_pickingSubject) HoverSubject(e.GetCurrentPoint(Scroller).Position);
         if (_maskGrab is not null)
         {
             // the button came up without a release reaching us: end the stroke so the next press starts clean

@@ -8,6 +8,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
   depth model on your computer (99 MB, asked for on first use).
 - Removing a large object looks much better: it is covered by one piece of the surroundings where that fits, and the
   object's own colors no longer bleed into the fill.
+- Select subject shows what a click would take as you move the pointer over the photo.
 
 ## 1.0.89
 

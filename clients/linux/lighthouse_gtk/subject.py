@@ -10,12 +10,16 @@ from . import local  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .local import mask_model  # noqa: E402
 
+HOVER_MS = 80                  # a moment's rest before asking what is under the pointer
+
+
 class SubjectFlow:
     def __init__(self, editor):
         self.editor = editor
         self.busy = False
         self.mode = "subject"
         self.hint = None              # the message shown while waiting for a click
+        self._over, self._wait, self._asking = None, 0, False
 
     def toast(self, message):
         self.editor.window.toast(message)
@@ -132,7 +136,9 @@ class SubjectFlow:
         # the slow part looks at the whole photo: it starts now, not with the click
         if self.mode != "depth":
             self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True)
-        self.editor.mask_view.pick = self._clicked
+        view = self.editor.mask_view
+        view.pick = self._clicked
+        view.hover = self._hover if self.mode in ("subject", "background") else None
         # stays until the click: gone after a few seconds, nothing would say what the next click does
         words = {"subject": "Click the subject", "depth": "Click what should stay sharp"}
         self.hint = Adw.Toast(title=words.get(self.mode, "Click the subject to keep out of the selection"),
@@ -147,10 +153,59 @@ class SubjectFlow:
         hint, self.hint = self.hint, None
         hint.dismiss()
         self.editor.mask_view.pick = None
+        self._hover_off()
         self.busy = False
         return True
 
+    # -- what a click would select, shown as the pointer moves ---------------
+    def _hover(self, point):
+        self._over = point
+        if point is None:
+            self._outlined(None)
+        elif not self._wait and not self._asking:
+            self._wait = GLib.timeout_add(HOVER_MS, self._ask_hover)
+
+    def _ask_hover(self):
+        self._wait = 0
+        point = self._over
+        if point is None or self.hint is None:
+            return GLib.SOURCE_REMOVE
+        self._asking = True
+        fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, target="hover",
+                                      points=[{"x": point[0], "y": point[1]}])
+
+        def ready(f):
+            self._asking = False
+            if self.hint is None or self._over is None:
+                return GLib.SOURCE_REMOVE
+            try:
+                res = f.result().json
+                # most of the frame is not a thing someone is pointing at
+                self._outlined(res["shape"]["nodes"] if res["area"] < 0.5 else None)
+            except (EngineError, ValueError, KeyError, TypeError):
+                self._outlined(None)
+            if self._over != point:
+                self._hover(self._over)       # the pointer moved on while the engine looked
+            return GLib.SOURCE_REMOVE
+        fut.add_done_callback(lambda f: GLib.idle_add(ready, f))
+        return GLib.SOURCE_REMOVE
+
+    def _outlined(self, nodes):
+        view = self.editor.mask_view
+        if view.outline != nodes:
+            view.outline = nodes
+            view.queue_draw()
+
+    def _hover_off(self):
+        if self._wait:
+            GLib.source_remove(self._wait)
+            self._wait = 0
+        self._over = None
+        self.editor.mask_view.hover = None
+        self._outlined(None)
+
     def _clicked(self, fx, fy):
+        self._hover_off()
         self.hint = None              # the next message takes its place
         words = {"sky": "Finding the sky…", "depth": "Measuring the depth…"}
         self.finding = Adw.Toast(title=words.get(self.mode, "Finding the subject…"), timeout=0)

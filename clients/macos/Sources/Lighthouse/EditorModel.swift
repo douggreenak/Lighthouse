@@ -822,7 +822,44 @@ final class EditorModel {
     // MARK: - select subject
 
     var subjectOffer: String?      // a model that must be downloaded first: the user is asked
-    var pickingSubject = false     // the next click on the photo outlines the subject under it
+    var pickingSubject = false {   // the next click on the photo outlines the subject under it
+        didSet { if !pickingSubject { hoverAt = nil; hoverOutline = nil } }
+    }
+
+    // what a click there would select, shown as the pointer moves
+    var hoverOutline: [[Double]]?
+    @ObservationIgnored private var hoverAt: CGPoint?
+    @ObservationIgnored private var hoverAsking = false
+
+    /// The pointer is over `point` (fractions of the image) while a subject is being picked; nil when it left the photo.
+    func hoverSubject(_ point: CGPoint?) {
+        guard pickingSubject, subjectMode != "depth" else { return }
+        hoverAt = point
+        if point == nil { hoverOutline = nil; return }
+        if !hoverAsking { askHover() }
+    }
+
+    private func askHover() {
+        guard let at = hoverAt else { return }
+        hoverAsking = true
+        Task {
+            // a moment's rest before asking what is under the pointer
+            try? await Task.sleep(for: .milliseconds(80))
+            guard let now = hoverAt else { hoverAsking = false; return }
+            let args: [String: Any] = ["imgid": photo.id, "target": "hover", "points": [["x": Double(now.x), "y": Double(now.y)]]]
+            let r = try? await engine.call("segment", args)
+            hoverAsking = false
+            guard pickingSubject, hoverAt != nil else { return }
+            let obj = r.flatMap { $0.isError ? nil : (try? $0.decodeJSON()) as? [String: Any] }
+            // most of the frame is not a thing someone is pointing at
+            if let obj, (obj["area"] as? Double ?? 1) < 0.5, let shape = obj["shape"] as? [String: Any] {
+                hoverOutline = (shape["nodes"] as? [[Any]])?.map { $0.compactMap { ($0 as? NSNumber)?.doubleValue } }
+            } else {
+                hoverOutline = nil
+            }
+            if hoverAt != now && hoverAt != at { askHover() }      // the pointer moved on while the engine looked
+        }
+    }
 
     /// Forget a click on the photo that a button asked for: another tool, another mask or Esc calls it off. True when there was one.
     @discardableResult

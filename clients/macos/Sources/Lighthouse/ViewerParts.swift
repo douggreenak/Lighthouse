@@ -260,6 +260,20 @@ struct MaskOverlay: View {
     @GestureState private var held = false  // the press is still down; it resets by itself when a drag is cancelled, which `onEnded` never hears of
     @Bindable var model: EditorModel
     let imageSize: CGSize   // only its shape is used
+
+    /// A traced shape's nodes, [x, y, c1x, c1y, c2x, c2y] in fractions of the image, as a closed curve over `rect`.
+    static func outlinePath(_ nodes: [[Double]], in rect: CGRect) -> Path {
+        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
+        return Path { path in
+            path.move(to: at(nodes[0][0], nodes[0][1]))
+            for (i, n) in nodes.enumerated() {
+                let next = nodes[(i + 1) % nodes.count]
+                path.addCurve(to: at(next[0], next[1]), control1: at(n[4], n[5]), control2: at(next[2], next[3]))
+            }
+            path.closeSubpath()
+        }
+    }
+
     var body: some View {
         GeometryReader { geo in
             let rect = model.zoom100 ? model.zoomedRect : MaskGeometry.fit(view: geo.size, image: imageSize)
@@ -273,7 +287,21 @@ struct MaskOverlay: View {
                         // the tap is in the rectangle's own space
                         model.pickSubject(Double(p.x / rect.width), Double(p.y / rect.height))
                     }
+                    .onContinuousHover(coordinateSpace: .local) { phase in
+                        switch phase {
+                        case .active(let p): model.hoverSubject(CGPoint(x: p.x / rect.width, y: p.y / rect.height))
+                        case .ended: model.hoverSubject(nil)
+                        }
+                    }
                     .accessibilityLabel("Click the subject")
+                if let nodes = model.hoverOutline, nodes.count >= 3, nodes.allSatisfy({ $0.count == 6 }) {
+                    let outline = Self.outlinePath(nodes, in: rect)
+                    ZStack {
+                        outline.fill(Color.red.opacity(0.25))
+                        outline.stroke(Color.white, lineWidth: 1.5)
+                    }
+                    .allowsHitTesting(false)
+                }
             }
             if model.straightening, rect.width > 0 {      // the panel's Angle, with the crop tool shut
                 Canvas { ctx, _ in drawStraightenGuides(ctx, rect) }.allowsHitTesting(false)

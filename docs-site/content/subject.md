@@ -5,7 +5,7 @@
 1. Open a photo and the **Masks** panel.
 2. Choose *Select subject*.
 3. The first time, Lighthouse asks to download a model file (a few hundred MB) from GitHub. Choose *Download*. This happens once.
-4. Click the subject on the photo.
+4. Rest the pointer on the photo: what a click there would select is outlined in red. Click the subject.
 5. A few seconds later the outline appears and a new **Subject** adjustment is added. Set its sliders as usual. *Invert the mask* adjusts everything else instead.
 
 ![After choosing Subject, Lighthouse asks you to click it on the photo.](shot:subject_click)

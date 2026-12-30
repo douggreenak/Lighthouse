@@ -580,8 +580,10 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
     if(!matte) { _err(err, "%s", why ? why : "no sky found in this photo"); g_free(why); return NULL; }
     return _matte_answer(imgid, matte, w, h, err);
   }
-  // the "remove" tool clones over an outline and passes this: it wants the outline alone
-  const gboolean outline = target && !g_strcmp0(target, "outline");
+  // "outline" wants the traced shape alone, with no matte. "hover" is the quick one, asked for as the pointer moves:
+  // no second, closer look, and nothing there is not a reason to forget what is known about the picture
+  const gboolean hover = target && !g_strcmp0(target, "hover");
+  const gboolean outline = hover || (target && !g_strcmp0(target, "outline"));
 
   char *model = model_id && model_id[0] ? g_strdup(model_id) : dt_ai_models_get_active_for_task("mask");
   if(!model || !model[0])
@@ -673,7 +675,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   int closer_w = 0, closer_h = 0;
   double closer_at[4] = { 0 };
   const double bw = (bx1 - bx0 + 1.0) / mw, bh = (by1 - by0 + 1.0) / mh;     // fractions of the picture
-  if(fmax(bw, bh) < 0.3 && scale < 0.999)
+  if(!hover && fmax(bw, bh) < 0.3 && scale < 0.999)
   {
     const double side = CLAMP(fmax(bw, bh) * 2.2 + 0.01, 0.06, 0.6);          // fraction of the long edge
     const double longe = MAX(width, height);
@@ -801,7 +803,7 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
 done:
   _look->used = g_get_monotonic_time();
   // a try again after an edit should see the photo as it is then
-  if(!out) _look_free();
+  if(!out && !hover) _look_free();
   return out;
 }
 
