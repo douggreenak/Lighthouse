@@ -370,38 +370,38 @@ static char *_depth_answer(const int imgid, const double x, const double y, char
   float *rgbf = _matte_render(imgid, &w, &h);
   if(!rgbf) { _err(err, "could not render image %d", imgid); return NULL; }
   char *why = NULL;
-  float *near = dt_matte_depth(rgbf, w, h, &why);
+  float *closeness = dt_matte_depth(rgbf, w, h, &why);
   g_free(rgbf);
-  if(!near) { _err(err, "%s", why); g_free(why); return NULL; }
+  if(!closeness) { _err(err, "%s", why); g_free(why); return NULL; }
   // the middle value around the point: one stray pixel does not decide what is in focus
   const int r = MAX(2, MAX(w, h) / 150), cx = (int)(x * (w - 1)), cy = (int)(y * (h - 1));
   GArray *around = g_array_new(FALSE, FALSE, sizeof(float));
   for(int j = MAX(0, cy - r); j <= MIN(h - 1, cy + r); j++)
-    for(int i = MAX(0, cx - r); i <= MIN(w - 1, cx + r); i++) g_array_append_val(around, near[(size_t)j * w + i]);
+    for(int i = MAX(0, cx - r); i <= MIN(w - 1, cx + r); i++) g_array_append_val(around, closeness[(size_t)j * w + i]);
   g_array_sort(around, _by_value);
   const float focus = g_array_index(around, float, around->len / 2);
   g_array_free(around, TRUE);
 
   const size_t n = (size_t)w * h;
-  float *mid = g_try_malloc(sizeof(float) * n), *far = g_try_malloc(sizeof(float) * n);
+  float *mid = g_try_malloc(sizeof(float) * n), *beyond = g_try_malloc(sizeof(float) * n);
   char *mid_name = NULL, *far_name = NULL;
   size_t blurred = 0, farther = 0;
-  if(mid && far)
+  if(mid && beyond)
   {
     for(size_t k = 0; k < n; k++)
     {
-      const float off = fabsf(near[k] - focus) - DEPTH_SHARP;
+      const float off = fabsf(closeness[k] - focus) - DEPTH_SHARP;
       mid[k] = CLIP(off / DEPTH_MID);
-      far[k] = CLIP((off - DEPTH_MID) / DEPTH_FAR);
+      beyond[k] = CLIP((off - DEPTH_MID) / DEPTH_FAR);
       blurred += mid[k] > 0.5f;
-      farther += far[k] > 0.5f;
+      farther += beyond[k] > 0.5f;
     }
     if(blurred > n / 200) mid_name = _matte_save(imgid, mid, w, h);
-    if(farther > n / 200) far_name = _matte_save(imgid, far, w, h);
+    if(farther > n / 200) far_name = _matte_save(imgid, beyond, w, h);
   }
-  g_free(near);
+  g_free(closeness);
   g_free(mid);
-  g_free(far);
+  g_free(beyond);
   if(!mid_name)
   {
     g_free(far_name);

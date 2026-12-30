@@ -288,9 +288,9 @@ float *dt_matte_depth(const float *rgb, const int w, const int h, char **err)
   const size_t n = (size_t)sw * sh;
   float *small = g_try_malloc(sizeof(float) * 3 * n);
   float *input = g_try_malloc(sizeof(float) * 3 * n);
-  float *near = g_try_malloc(sizeof(float) * n);
+  float *closeness = g_try_malloc(sizeof(float) * n);
   float *out = g_try_malloc(sizeof(float) * w * h);
-  gboolean ok = small && input && near && out && dt_ai_get_output_count(ctx) == 1;
+  gboolean ok = small && input && closeness && out && dt_ai_get_output_count(ctx) == 1;
   if(ok)
   {
     _resize(rgb, w, h, small, sw, sh, 3);
@@ -298,29 +298,29 @@ float *dt_matte_depth(const float *rgb, const int w, const int h, char **err)
       for(size_t i = 0; i < n; i++) input[c * n + i] = (small[3 * i + c] - m->mean[c]) / m->std[c];
     int64_t in_shape[4] = { 1, 3, sh, sw }, out_shape[3] = { 1, sh, sw };
     dt_ai_tensor_t in = { input, DT_AI_FLOAT, in_shape, 4 };
-    dt_ai_tensor_t answer = { near, DT_AI_FLOAT, out_shape, 3 };
+    dt_ai_tensor_t answer = { closeness, DT_AI_FLOAT, out_shape, 3 };
     ok = dt_ai_run(ctx, &in, 1, &answer, 1) == 0;
   }
   dt_ai_unload_model(ctx);
   if(ok)
   {
     // the answer is larger for what is nearer, on no particular scale: 0 is the farthest here, 1 the nearest
-    float lo = near[0], hi = near[0];
-    for(size_t i = 1; i < n; i++) lo = MIN(lo, near[i]), hi = MAX(hi, near[i]);
-    for(size_t i = 0; i < n; i++) near[i] = (near[i] - lo) / MAX(hi - lo, 1e-6f);
+    float lo = closeness[0], hi = closeness[0];
+    for(size_t i = 1; i < n; i++) lo = MIN(lo, closeness[i]), hi = MAX(hi, closeness[i]);
+    for(size_t i = 0; i < n; i++) closeness[i] = (closeness[i] - lo) / MAX(hi - lo, 1e-6f);
     float *big = g_try_malloc(sizeof(float) * w * h);
     ok = big != NULL;
     if(ok)
     {
-      _resize(near, sw, sh, big, w, h, 1);
-      // so that a near thing's blur stops at its edge and not beside it
+      _resize(closeness, sw, sh, big, w, h, 1);
+      // so that a closeness thing's blur stops at its edge and not beside it
       guided_filter(rgb, big, out, w, h, 3, MAX(3, w / 200), 0.01f, 1.0f, 0.0f, 1.0f);
     }
     g_free(big);
   }
   g_free(small);
   g_free(input);
-  g_free(near);
+  g_free(closeness);
   if(!ok)
   {
     g_free(out);

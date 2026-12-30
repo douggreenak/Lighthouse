@@ -178,7 +178,7 @@ public static class AiRemove
         if (border.Count < 6) return null;
         var wide = circles.Max(c => (c.Cx + c.R / sx) * sx) - circles.Min(c => (c.Cx - c.R / sx) * sx);
         var high = circles.Max(c => (c.Cy + c.R / sy) * sy) - circles.Min(c => (c.Cy - c.R / sy) * sy);
-        var patches = circles.SelectMany(c => Ring(c.Cx, c.Cy, c.R, aspect, 8, 1.0).Append((c.Cx, c.Cy))).ToList();
+        var patches = circles.SelectMany(c => Ring(c.Cx, c.Cy, c.R, aspect, 8, 1.0).Append((X: c.Cx, Y: c.Cy))).ToList();
         (double, double, double)? best = null;
         var bestScore = 1e18;
         foreach (var k in new[] { 0.7, 0.8, 0.9, 1.0, 1.15, 1.35, 1.7, 2.2 })      // of the circles' width: what is in reach of clean
