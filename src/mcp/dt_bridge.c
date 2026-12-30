@@ -26,6 +26,7 @@
 #include "mcp/dt_bridge.h"
 #include "mcp/dt_bridge_matte.h"
 #include "mcp/mcp_reach.h"
+#include "mcp/mcp_proof.h"
 #include "mcp/mcp_jsonrpc.h"
 
 #include "common/colorspaces.h"
@@ -4121,6 +4122,17 @@ static void _dust_view(cairo_surface_t *surf)
 static gboolean _preview_level = FALSE;
 static double _preview_tilt = NAN;
 
+// soft proofing of the next previews: the profile, or NULL for none
+static const char *_proof_profile = NULL;
+static gboolean _proof_relative = FALSE, _proof_warn = FALSE;
+
+void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolean warn)
+{
+  _proof_profile = profile;
+  _proof_relative = relative;
+  _proof_warn = warn;
+}
+
 // likewise: keep the next preview's picture, as floats, for the perspective fit
 static gboolean _preview_keep = FALSE;
 static float *_kept = NULL;
@@ -4462,6 +4474,18 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   }
   if(_preview_level) _preview_tilt = _tilt_of(surf);
   if(_preview_keep) _keep_picture(surf);
+  if(_proof_profile)
+  {
+    cairo_surface_flush(surf);
+    if(!mcp_proof_apply(cairo_image_surface_get_data(surf), cairo_image_surface_get_width(surf),
+                        cairo_image_surface_get_height(surf), cairo_image_surface_get_stride(surf),
+                        _proof_profile, _proof_relative, _proof_warn, err))
+    {
+      cairo_surface_destroy(surf);
+      return FALSE;
+    }
+    cairo_surface_mark_dirty(surf);
+  }
   if(_preview_dust) _dust_view(surf);
   gboolean ok = FALSE;
   if(jpeg)

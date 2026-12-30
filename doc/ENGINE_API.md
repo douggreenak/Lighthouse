@@ -133,6 +133,7 @@ Render a library image with a stack of edits applied on top of its current histo
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `proof` | object | no | soft proof: {profile: a path from list_proof_profiles, intent: perceptual (default) or relative, warn: paint colors the profile cannot reproduce gray}. shows how an sRGB export would come out; changes nothing |
 | `imgid` | integer | yes | library image id |
 | `size` | integer | no | longest side in pixels, 64 to 2048, default 1024 |
 | `format` | string | no | image encoding, default png. jpeg (quality 90) is several times faster to produce at large sizes: a 1600 px PNG takes about 0.6 s to compress, a JPEG a few ms |
@@ -307,6 +308,12 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 |---|---|---|---|
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
+
+### `list_proof_profiles`
+
+The color profiles a preview can be soft proofed with: the installed ICC files plus sRGB and Adobe RGB, as [{name, path}]. Pass a path as preview's proof.profile.
+
+No arguments.
 
 ### `auto_perspective`
 

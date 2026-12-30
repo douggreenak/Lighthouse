@@ -54,6 +54,21 @@ public sealed class EditorSession
     public SpotSet Spots { get; private set; } = new();
     /// <summary>Show previews as fine detail alone, so sensor dust stands out.</summary>
     public bool ShowDust { get; set; }
+    /// <summary>Soft proofing with this ICC profile; empty is off.</summary>
+    public string ProofProfile { get; set; } = "";
+    public bool ProofWarn { get; set; }
+
+    private void AddProof(JsonObject args)
+    {
+        if (ProofProfile.Length > 0) args["proof"] = new JsonObject { ["profile"] = ProofProfile, ["warn"] = ProofWarn };
+    }
+
+    public async Task<List<(string Name, string Path)>> ProofProfilesAsync()
+    {
+        var r = await _engine.CallAsync("list_proof_profiles");
+        return r.IsError || r.Json is not JsonArray list ? [] :
+            list.OfType<JsonObject>().Select(p => (p["name"]!.GetValue<string>(), p["path"]!.GetValue<string>())).ToList();
+    }
     public void Redraw() => RequestPreview();
     /// <summary>The combined curve, then red, green and blue; <see cref="Curve"/> is the one on screen.</summary>
     public ToneCurve[] Curves { get; private set; } = [new(), new(), new(), new()];
@@ -916,7 +931,7 @@ public sealed class EditorSession
         Zoomed && _shown > 0 && PartInView?.Invoke(margin) is { } v && Math.Min(v.Edge, PhotoEdge) is var edge && edge > FitSize * 1.05
             ? (v.Part, edge) : null;
 
-    private string MadeFrom(JsonArray stack) => $"{Lossless}{ShowDust}{stack.ToJsonString()}";
+    private string MadeFrom(JsonArray stack) => $"{Lossless}{ShowDust}{ProofProfile}{ProofWarn}{stack.ToJsonString()}";
 
     private bool PartIsCurrent(string from) =>
         WantedPart(0) is not { } want
@@ -954,6 +969,7 @@ public sealed class EditorSession
                 ["region"] = new JsonArray(part.Select(v => (JsonNode)JsonValue.Create(Math.Round(v, 5))!).ToArray()),
             };
             if (ShowDust) args["show_dust"] = true;
+            AddProof(args);
             res = await _engine.CallAsync("preview", args);
         }
         catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }
@@ -1031,6 +1047,7 @@ public sealed class EditorSession
                 ["format"] = Lossless ? "png" : "jpeg",   // a JPEG is several times faster to make; clipping paint needs exact pixels
             };
             if (ShowDust) args["show_dust"] = true;
+            AddProof(args);
             res = await _engine.CallAsync("preview", args);
         }
         catch (EngineException e) { Status?.Invoke(e.Message); Idle?.Invoke(); return; }

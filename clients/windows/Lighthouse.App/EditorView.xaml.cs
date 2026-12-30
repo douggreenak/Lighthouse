@@ -187,6 +187,34 @@ public sealed partial class EditorView : UserControl
         catch (EngineException ex) { StatusText.Text = ex.Message; }
     }
 
+    private List<(string Name, string Path)>? _proofs;
+
+    private async void OnProofOpening(object? sender, object e)
+    {
+        if (_proofs is null)
+        {
+            // the menu fills as soon as the engine answers
+            try { _proofs = await _session.ProofProfilesAsync(); }
+            catch (EngineException ex) { StatusText.Text = ex.Message; return; }
+        }
+        ProofMenu.Items.Clear();
+        var warn = new ToggleMenuFlyoutItem { Text = "Gray out colors it cannot print", IsChecked = _session.ProofWarn };
+        warn.Click += (_, _) => { _session.ProofWarn = warn.IsChecked; _session.Redraw(); };
+        ProofMenu.Items.Add(warn);
+        ProofMenu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var (name, path) in _proofs.Prepend(("Off", "")))
+        {
+            var item = new RadioMenuFlyoutItem { Text = name, GroupName = "proof", IsChecked = _session.ProofProfile == path };
+            item.Click += (_, _) =>
+            {
+                _session.ProofProfile = path;
+                ProofButton.Content = path.Length > 0 ? "Proofing" : "Proof";
+                _session.Redraw();
+            };
+            ProofMenu.Items.Add(item);
+        }
+    }
+
     private async void OnPerspective(object sender, RoutedEventArgs e)
     {
         var how = (string)((FrameworkElement)sender).Tag;

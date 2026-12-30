@@ -3,6 +3,7 @@ include_directories(${DARKTABLE_BINDIR})
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 find_package(JPEG REQUIRED)
+pkg_check_modules(LCMS2 REQUIRED lcms2)
 
 add_executable(darktable-mcp
   main.c
@@ -11,6 +12,7 @@ add_executable(darktable-mcp
   mcp_remote.c
   mcp_qr.c
   mcp_reach.c
+  mcp_proof.c
   dt_bridge.c
   dt_bridge_ai.c
   dt_bridge_denoise.c
@@ -21,7 +23,7 @@ set_target_properties(darktable-mcp PROPERTIES LINKER_LANGUAGE C)
 
 target_include_directories(darktable-mcp PRIVATE ${JSON_GLIB_INCLUDE_DIRS} ${JPEG_INCLUDE_DIR})
 target_link_directories(darktable-mcp PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
-target_link_libraries(darktable-mcp lib_darktable whereami ${JSON_GLIB_LIBRARIES} ${JPEG_LIBRARIES})
+target_link_libraries(darktable-mcp lib_darktable whereami ${JSON_GLIB_LIBRARIES} ${JPEG_LIBRARIES} ${LCMS2_LIBRARIES})
 
 if(WIN32)
   _detach_debuginfo(darktable-mcp bin)

@@ -155,7 +155,7 @@ final class EditorModel {
 
     private var partSize: Int { max(1, Int((photoEdge * min(1, zoomLevel)).rounded())) }
 
-    private var madeFrom: NSArray { [shownStack as NSArray, showClipping, showDust] as NSArray }
+    private var madeFrom: NSArray { [shownStack as NSArray, showClipping, showDust, proofProfile, proofWarn] as NSArray }
 
     /// All that is in view is drawn, as sharp as this zoom shows it and with the edits as they are now.
     private var partIsCurrent: Bool {
@@ -270,6 +270,17 @@ final class EditorModel {
     }
     var locals: [LocalAdjustment] = []     // gradient and radial adjustments
     var spotSet = SpotSet()                // spot removal: heal and clone circles
+    var proofProfile = "" { didSet { requestPreview() } }     // soft proofing with this ICC profile; empty is off
+    var proofWarn = false { didSet { requestPreview() } }     // gray out what the profile cannot print
+    var proofProfiles: [(name: String, path: String)] = []
+    func loadProofProfiles() async {
+        guard proofProfiles.isEmpty, let r = try? await engine.call("list_proof_profiles"),
+              let list = (try? r.decodeJSON()) as? [[String: Any]] else { return }
+        proofProfiles = list.compactMap { p in
+            guard let name = p["name"] as? String, let path = p["path"] as? String else { return nil }
+            return (name, path)
+        }
+    }
     var showDust = false { didSet { requestPreview() } }     // previews show fine detail alone, so sensor dust stands out
     var healing = false { didSet { if !healing { setRemoving(false) } } }    // the Heal tool is open: its circles are over the photo
     var placingSpots = false { didSet { if placingSpots { comparing = false; setRemoving(false) } } }    // a click or drag on the photo places spots
@@ -1453,6 +1464,7 @@ final class EditorModel {
             var args: [String: Any] = ["imgid": photo.id, "size": size, "format": showClipping ? "png" : "jpeg",
                                        "quality": draft ? 90 : 98, "stack": stack, "show_dust": showDust]
             if let region { args["region"] = region }
+            if !proofProfile.isEmpty { args["proof"] = ["profile": proofProfile, "warn": proofWarn] as [String: Any] }
             do { r = try await engine.call("preview", args) }
             catch {
                 if mine == seq { busy = false }
@@ -1516,7 +1528,7 @@ final class EditorModel {
                 if !status.isEmpty { status = "" }
                 lastData = data
                 if draft { return }              // the histogram and clipping wait for the full-size picture
-                if !showDust { library.seenPictures.setObject(img, forKey: photo.id as NSNumber) }
+                if !showDust && proofProfile.isEmpty { library.seenPictures.setObject(img, forKey: photo.id as NSNumber) }
                 histogram = await Task.detached { Histogram.from(imageData: data) }.value
                 if showClipping { await updateClipping() }
             } else {

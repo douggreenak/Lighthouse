@@ -218,6 +218,17 @@ struct EditorView: View {
                 .help("Before and after side by side; drag the line (Y)")
         }
         ToolbarItem {
+            Menu(model.proofProfile.isEmpty ? "Proof" : "Proofing") {
+                Picker("Profile", selection: $model.proofProfile) {
+                    Text("Off").tag("")
+                    ForEach(model.proofProfiles, id: \.path) { Text($0.name).tag($0.path) }
+                }
+                Toggle("Gray Out Colors It Cannot Print", isOn: $model.proofWarn)
+            }
+            .help("Soft proof: see how the photo will print")
+            .task { await model.loadProofProfiles() }
+        }
+        ToolbarItem {
             Picker("Zoom", selection: $model.zoom100) {
                 Text("Fit").tag(false)
                 Text(model.zoom100 ? "\(Int((model.zoomLevel * 100).rounded()))%" : "100%").tag(true)

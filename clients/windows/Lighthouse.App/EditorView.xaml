@@ -54,6 +54,11 @@
                               ToolTipService.ToolTip="Show the photo without any edits (backslash key)" />
                 <ToggleButton x:Name="CompareButton" Content="Compare" Click="OnCompareClick"
                               ToolTipService.ToolTip="Before and after side by side; drag the line (Y)" />
+                <DropDownButton x:Name="ProofButton" Content="Proof" ToolTipService.ToolTip="Soft proof: see how the photo will print">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="ProofMenu" Opening="OnProofOpening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <ToggleButton x:Name="ZoomButton" Content="Fit" Click="OnZoomClick"
                               ToolTipService.ToolTip="Zoom to 100% (Z, or double-click). Ctrl or Alt and scroll, or pinch, to zoom up to 1600%" />
                 <Button x:Name="TurnButton" AutomationProperties.Name="Rotate and flip" ToolTipService.ToolTip="Rotate and flip">

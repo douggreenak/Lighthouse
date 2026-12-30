@@ -39,6 +39,12 @@ The clean copy has the same edits as the original and is stacked with it. The or
 
 ![Glow softens and blooms the bright parts.](assets/pair_glow.webp)
 
+## Soft proofing
+
+**Proof**, at the top of the editor, shows how the photo will come out on a particular printer, paper or screen: pick
+its profile (the ones installed on this computer are listed). *Gray out colors it cannot print* marks what will be lost.
+It only changes what you see. The proof starts from an sRGB export, which is what most print services take.
+
 ## Geometry
 
 - **Crop:** left, top, right and bottom as numbers; see [Crop](crop.html) to do it on the photo.

@@ -308,6 +308,9 @@ char *dt_bridge_delete_folder_json(int film_roll, char **err);
 /** the rotation and lens shift that make the lines of a photo upright (`full`: level too), or found false */
 char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean full, char **err);
 
+/** proof the previews that follow with this ICC profile (see mcp_proof.h); NULL turns it off */
+void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolean warn);
+
 /** write .xmp sidecars beside the originals of these photos (never done otherwise); JSON {"written":[paths]} */
 char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err);
 

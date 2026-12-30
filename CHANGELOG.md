@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.88
 
+- Soft proofing: a Proof menu in the editor shows the photo as a chosen printer or paper profile will print it, and can
+  gray out colors it cannot print.
 - Perspective: one click makes leaning verticals (and, if you like, horizontals) straight, and the empty corners that
   perspective correction leaves are now cropped away, for the sliders too.
 - Import with options can move instead of copy. An original is only removed once its copy is checked.

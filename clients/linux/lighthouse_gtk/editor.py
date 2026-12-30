@@ -206,7 +206,8 @@ class EditorPage(Gtk.Box):
         both = Gtk.Box(css_classes=["linked"])          # one control: what to see of the unedited photo
         both.append(self.before_btn)
         both.append(self.compare_btn)
-        for w in (both, self.zoom_btn, turn):
+        self.proof = None           # soft proofing: {"profile": path, "warn": bool} while on
+        for w in (both, self.zoom_btn, turn, self._build_proof()):
             header.pack_start(w)
         # not shown: a click on the histogram and J turn it on
         self.clip_btn = Gtk.ToggleButton(label="Clipping", tooltip_text="Paint clipped highlights red and clipped shadows blue (J)")
@@ -848,7 +849,51 @@ class EditorPage(Gtk.Box):
         return max(self._photo_size()) * self.zoom_target * self.get_scale_factor() > self.fit_size() * 1.05
 
     def _made_from(self, stack):
-        return (stack, self.clip_btn.get_active(), self.spot_panel.dust.get_active())
+        return (stack, self.clip_btn.get_active(), self.spot_panel.dust.get_active(), self.proof and tuple(self.proof.values()))
+
+    # -- soft proofing ----------------------------------------------------
+    def _build_proof(self):
+        """See how an export would print: pick a printer or paper profile."""
+        self.proof_btn = Gtk.MenuButton(label="Proof", tooltip_text="Soft proof: see how the photo will print")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8, margin_bottom=8,
+                      margin_start=8, margin_end=8)
+        self._proof_paths = [None]
+        self.proof_choice = Gtk.DropDown(model=Gtk.StringList.new(["Off"]), enable_search=True,
+                                         expression=Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        self.proof_choice.update_property([Gtk.AccessibleProperty.LABEL], ["Proof profile"])
+        self.proof_warn = Gtk.CheckButton(label="Gray out colors it cannot print")
+        self.proof_choice.connect("notify::selected", lambda *_a: self._proof_changed())
+        self.proof_warn.connect("toggled", lambda _b: self._proof_changed())
+        box.append(self.proof_choice)
+        box.append(self.proof_warn)
+        pop = Gtk.Popover(child=box)
+        pop.connect("show", lambda _p: self._load_proofs())
+        self.proof_btn.set_popover(pop)
+        return self.proof_btn
+
+    def _load_proofs(self):
+        if len(self._proof_paths) > 1:
+            return
+
+        def done(profiles):
+            if len(self._proof_paths) > 1:
+                return False
+            self._proof_paths = [None] + [p["path"] for p in profiles]
+            self.proof_choice.set_model(Gtk.StringList.new(["Off"] + [p["name"] for p in profiles]))
+            return False
+        self.engine.call("list_proof_profiles").add_done_callback(lambda f: GLib.idle_add(done, f.result().json))
+
+    def _proof_changed(self):
+        i = self.proof_choice.get_selected()
+        path = self._proof_paths[i] if i < len(self._proof_paths) else None
+        proof = {"profile": path, "warn": self.proof_warn.get_active()} if path else None
+        if proof != self.proof:
+            self.proof = proof
+            self.proof_btn.set_label("Proofing" if proof else "Proof")
+            self._request_preview()
+
+    def _proof_args(self):
+        return {"proof": self.proof} if self.proof else {}
 
     def _view_moved(self):
         """Panned or zoomed: soon after, draw what came into view. Not once per pixel moved, and one at a time."""
@@ -901,7 +946,7 @@ class EditorPage(Gtk.Box):
         made_from = self._made_from(self._shown_stack())
         dust = {"show_dust": True} if made_from[2] else {}
         fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, region=part, stack=made_from[0],
-                               format="png" if made_from[1] else "jpeg", **dust)
+                               format="png" if made_from[1] else "jpeg", **dust, **self._proof_args())
         fut.add_done_callback(lambda f: GLib.idle_add(self._region_done, seq, made_from, f))
 
     def _region_done(self, seq, made_from, fut):
@@ -1719,7 +1764,7 @@ class EditorPage(Gtk.Box):
         # a JPEG is several times faster to make than a PNG; the clipping paint needs exact pixels, so it asks for a PNG
         fmt = "png" if self.clip_btn.get_active() else "jpeg"
         dust = {"show_dust": True} if self.spot_panel.dust.get_active() else {}
-        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack, **dust)
+        fut = self.engine.call("preview", imgid=self.photo.imgid, size=size, format=fmt, stack=stack, **dust, **self._proof_args())
         fut.add_done_callback(lambda f, seq=seq: GLib.idle_add(self._preview_done, seq, f))
 
     def _shown_stack(self):

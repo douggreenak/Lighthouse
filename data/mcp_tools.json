@@ -277,6 +277,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "proof": { "type": "object", "description": "soft proof: {profile: a path from list_proof_profiles, intent: perceptual (default) or relative, warn: paint colors the profile cannot reproduce gray}. shows how an sRGB export would come out; changes nothing" },
         "imgid": {
           "type": "integer",
           "description": "library image id"
@@ -719,6 +720,11 @@
         "name"
       ]
     }
+  },
+  {
+    "name": "list_proof_profiles",
+    "description": "The color profiles a preview can be soft proofed with: the installed ICC files plus sRGB and Adobe RGB, as [{name, path}]. Pass a path as preview's proof.profile.",
+    "inputSchema": { "type": "object", "properties": {} }
   },
   {
     "name": "auto_perspective",

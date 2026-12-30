@@ -19,6 +19,7 @@
 #include "mcp/mcp_tools.h"
 #include "mcp/mcp_remote.h"
 #include "mcp/dt_bridge.h"
+#include "mcp/mcp_proof.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -396,12 +397,21 @@ static JsonNode *_tool_preview(JsonObject *args)
     if(!good || xywh[2] <= 0.0 || xywh[3] <= 0.0)
       return _text_result("preview: region must be [x, y, width, height] in fractions of the picture", TRUE);
   }
+  JsonNode *pn = args ? json_object_get_member(args, "proof") : NULL;
+  if(pn && JSON_NODE_HOLDS_OBJECT(pn))
+  {
+    JsonObject *proof = json_node_get_object(pn);
+    const char *profile = _arg_string(proof, "profile");
+    if(!profile) return _text_result("preview: proof needs a profile", TRUE);
+    dt_bridge_preview_set_proof(profile, !g_strcmp0(_arg_string(proof, "intent"), "relative"), _arg_bool(proof, "warn", FALSE));
+  }
   dt_bridge_preview_set_region(region ? xywh : NULL);
   dt_bridge_preview_set_style(style);
   const gboolean drawn = dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, region ? 65536 : 8192), stack, jpeg, &png,
                                                &len, &err);
   dt_bridge_preview_set_region(NULL);
   dt_bridge_preview_set_style(NULL);
+  dt_bridge_preview_set_proof(NULL, FALSE, FALSE);
   if(!drawn)
   {
     if(dt_bridge_preview_cancelled())
@@ -672,6 +682,14 @@ static JsonNode *_tool_detect_level(JsonObject *args)
   char *err = NULL;
   char *json = dt_bridge_detect_level_json(imgid, _arg_array(args, "stack"), &err);
   return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_list_proof_profiles(JsonObject *args)
+{
+  JsonNode *n = mcp_proof_profiles();
+  char *json = json_to_string(n, FALSE);
+  json_node_unref(n);
+  return _json_text_or_err(json, NULL);
 }
 
 static JsonNode *_tool_auto_perspective(JsonObject *args)
@@ -1246,6 +1264,7 @@ static const mcp_handler_t _handlers[] = {
   { "change_tag",       _tool_change_tag },
   { "detect_level",     _tool_detect_level },
   { "auto_perspective", _tool_auto_perspective },
+  { "list_proof_profiles", _tool_list_proof_profiles },
   { "move_images",      _tool_move_images },
   { "watch_folder",     _tool_watch_folder },
   { "copy_with_edits",  _tool_copy_with_edits },

@@ -57,7 +57,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Before and after side by side | Yes: a split with a line you drag |  |
 | Reference view (another photo beside the one you edit) | Not planned: rarely used |  |
 | Presets, copy, paste, sync, auto sync, previous | Yes, with a preset Amount slider |  |
-| Soft proofing | No | [#63](https://github.com/douggreenak/Lighthouse/issues/63) |
+| Soft proofing | Yes: printer, paper and screen profiles, with a warning for colors that cannot be printed; proofs an sRGB export |  |
 | AI Denoise | Yes | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
 | Super Resolution | No | [#288](https://github.com/douggreenak/Lighthouse/issues/288) |
 | Histogram and clipping | Yes |  |
