@@ -80,7 +80,7 @@ class App(Adw.Application):
         rd = w.rolls[0]
         w.rename_roll(rd)
         top = w.get_visible_dialog()
-        top.get_extra_child().set_text("Iceland, summer")
+        top.get_extra_child().get_first_child().set_text("Iceland, summer")
         top.emit("response", "rename")
         pump(3000, lambda: any(getattr(r, "rolldata", None) and w.rolls and w.rolls[0].get("renamed") for r in [w.roll_list.get_row_at_index(1)]))
         assert w.rolls[0]["name"] == "Iceland, summer", w.rolls
