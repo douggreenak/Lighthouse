@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.90
 
+- Linux: a start from the applications menu is recorded in `~/.local/state/lighthouse/start.log`, so one that fails
+  can be explained.
 - **Depth blur** under Presets: click what should stay sharp, and the rest blurs more the farther away it is, using a
   depth model on your computer (99 MB, asked for on first use).
 - Removing a large object looks much better: it is covered by one piece of the surroundings where that fits, and the

@@ -36,10 +36,18 @@ cat > "$root/usr/bin/lighthouse" <<'EOS'
 #!/bin/sh
 # the native client needs libadwaita 1.6 or newer from the system; without it the classic editor starts
 root=/opt/lighthouse
+# started from the menu, whatever is printed goes nowhere anyone looks: keep it, to tell why a start failed
+log="${XDG_STATE_HOME:-$HOME/.local/state}/lighthouse/start.log"
+if [ ! -t 2 ] && mkdir -p "${log%/*}" 2>/dev/null && touch "$log" 2>/dev/null; then
+  [ "$(wc -c < "$log" 2>/dev/null || echo 0)" -lt 1000000 ] || mv -f "$log" "$log.1"
+  exec >>"$log" 2>&1
+  echo "$(date '+%F %T') starting: ${XDG_SESSION_TYPE:-unknown} session, ${XDG_CURRENT_DESKTOP:-unknown desktop}"
+fi
 if python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("Adw","1"); from gi.repository import Adw; import sys; sys.exit(0 if Adw.get_major_version()==1 and Adw.get_minor_version()>=6 else 1)' 2>/dev/null; then
   export LIGHTHOUSE_ENGINE="$root/usr/bin/lighthouse-engine-run"
   exec python3 "$root/usr/bin/lighthouse-gtk" "$@"
 fi
+echo "libadwaita 1.6 or newer was not found: starting the classic editor"
 exec "$root/AppRun" darktable "$@"
 EOS
 chmod 755 "$root/usr/bin/lighthouse"

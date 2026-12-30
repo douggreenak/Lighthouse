@@ -26,7 +26,7 @@ def main():
         for name in ("lighthouse-engine", "lighthouse-gtk"):
             open(os.path.join(app, "usr/bin", name), "w").write("#!/bin/sh\necho engine\n")
             os.chmod(os.path.join(app, "usr/bin", name), 0o755)
-        open(os.path.join(app, "AppRun"), "w").write("#!/bin/sh\nexit 0\n")
+        open(os.path.join(app, "AppRun"), "w").write("#!/bin/sh\necho said-on-stderr >&2\nexit 0\n")
         os.chmod(os.path.join(app, "AppRun"), 0o755)
         open(os.path.join(app, "usr/share/icons/hicolor/256x256/apps/io.github.douggreenak.Lighthouse.png"), "wb").write(b"png")
         out = os.path.join(tmp, "out")
@@ -51,6 +51,13 @@ def main():
         assert os.path.isfile(os.path.join(share, "uninstall.py"))
         # the launcher marks the copy as installed, which is what makes the in-app update run the installer
         assert "LIGHTHOUSE_INSTALLED" in open(os.path.join(share, "app/usr/bin/lighthouse")).read()
+
+        # a start from the menu is written down, with what was printed; this stand-in falls back or starts, either way
+        state = os.path.join(tmp, "state")
+        subprocess.run([cmd], env=dict(env, XDG_STATE_HOME=state), capture_output=True, timeout=60)
+        started = open(os.path.join(state, "lighthouse/start.log")).read()
+        # the stand-in client is no Python (an error on stderr), and the stand-in classic editor writes to stderr too
+        assert "starting:" in started and ("SyntaxError" in started or "said-on-stderr" in started), started
 
         # a second run is an update: the app is replaced whole, a leftover from the first is gone
         open(os.path.join(share, "app/stale-file"), "w").write("x")

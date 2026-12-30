@@ -12,6 +12,15 @@ The engine is the program inside Lighthouse that reads photos and develops them.
 
 
 ::: mac
+## Linux: the icon bounces and nothing opens
+
+Run `lighthouse` in a terminal and see what it prints. A start from the applications menu is written to
+`~/.local/state/lighthouse/start.log` (installer and .deb), and errors inside the app to
+`~/.local/state/lighthouse/gtk-errors.log`. Send both with a report.
+
+The new interface needs libadwaita 1.6 or newer (on Ubuntu, the packages `python3-gi` and `gir1.2-adw-1`); without it
+the classic editor starts instead.
+
 ## macOS says the app cannot be opened
 
 The app is not signed. Control-click it and choose *Open*, or use *System Settings > Privacy & Security > Open Anyway*.
