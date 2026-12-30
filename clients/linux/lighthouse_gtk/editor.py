@@ -1064,6 +1064,28 @@ class EditorPage(Gtk.Box):
     def _fill_presets(self):
         preset_list.fill(self.preset_box, self._presets or [], self.preset_search.get_text(), self._apply_preset,
                          self._try_preset)
+        self._add_adaptive()
+
+    def _add_adaptive(self):
+        """Above the saved presets: the ones that find the sky or the subject and adjust only that."""
+        query = self.preset_search.get_text().strip().lower()
+        found = [a for a in local_adj.ADAPTIVE if query in a[0].lower() or query in "adaptive"]
+        if not found:
+            return
+        group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        group.append(Gtk.Label(label="Adaptive", xalign=0, css_classes=["heading"], margin_top=4, margin_start=8))
+        for title, what, values in found:
+            b = Gtk.Button(child=Gtk.Label(label=title, xalign=0), css_classes=["flat"],
+                           tooltip_text="Finds the %s in this photo and adjusts only that; change it in Masks" % what)
+            b.connect("clicked", lambda _b, what=what, values=values: self._apply_adaptive(what, values))
+            group.append(b)
+        self.preset_box.prepend(group)
+
+    def _apply_adaptive(self, what, values):
+        self.preset_btn.get_popover().popdown()
+        self.mask_btn.set_active(True)
+        self.local_panel._into = None
+        self.subject.start(what, dict(values))
 
     def _try_preset(self, preset):
         """Show the photo as it would look with this preset, without applying it; None goes back to the photo as it is."""

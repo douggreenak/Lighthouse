@@ -168,6 +168,7 @@ private struct ToolButton: View {
 /// What changes the whole photo in one click, over the sliders.
 private struct QuickRow: View {
     @Bindable var model: EditorModel
+    @Binding var tool: EditorTool?
     @State private var showPresets = false
 
     var body: some View {
@@ -183,7 +184,8 @@ private struct QuickRow: View {
             Button { showPresets.toggle() } label: { Text("Presets").frame(maxWidth: .infinity) }
                 .help("Apply or save a preset")
                 .popover(isPresented: $showPresets, arrowEdge: .leading) {      // beside the panel, so the photo's look can be seen
-                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) }, onLook: { model.tryPreset($0) })
+                    PresetsView(onApply: { await model.apply($0) }, onSave: { await model.saveAsPreset($0) }, onLook: { model.tryPreset($0) },
+                                onAdaptive: { what, values in showPresets = false; tool = .masks; model.startSubject(what, values: values) })
                         .task { await model.commit() }          // a look goes on top of the saved edits
                         .onDisappear { model.tryPreset(nil) }
                 }
@@ -213,7 +215,7 @@ struct DevelopPanel: View {
                     VStack(alignment: .leading, spacing: 0) {
                         InfoHost(model: model)
                             .padding(.horizontal, 16).padding(.vertical, 10)
-                        QuickRow(model: model).padding(.horizontal, 16).padding(.bottom, 12)
+                        QuickRow(model: model, tool: $tool).padding(.horizontal, 16).padding(.bottom, 12)
                         Divider()
                         ForEach(Develop.sections.filter { !EditorTool.sectionIDs.contains($0.id) }) { section in
                             SectionView(section: section, model: model)

@@ -19,13 +19,14 @@ class SubjectFlow:
     def toast(self, message):
         self.editor.window.toast(message)
 
-    def start(self, mode="subject"):
+    def start(self, mode="subject", values=None):
         """The Select subject, sky or background button: make sure the model is there, then wait for a click on the
         picture (sky needs none)."""
         self.cancel()                 # another choice while waiting for the click
         if self.busy:
             return
         self.mode = mode
+        self.values = values          # the sliders an adaptive preset gives the new mask
         self.busy = True
         self.editor.engine.call("list_ai_models").add_done_callback(lambda f: GLib.idle_add(self._models, f))
 
@@ -148,5 +149,5 @@ class SubjectFlow:
         except (EngineError, ValueError, KeyError) as e:
             self.toast("Could not select the %s: %s" % (self.mode, e))
             return
-        if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background"):
+        if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background", values=self.values):
             self.toast("All six local adjustments are used; remove one first")

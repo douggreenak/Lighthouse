@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.88
 
+- Adaptive presets: Deeper sky, Brighter subject, Soft background and Darker background find that part of the photo
+  and adjust only it. Change any of it afterwards in Masks.
 - Find dust: one button in Spot removal looks for sensor specks on skies and other smooth areas and heals them.
 - A small spot now has a soft edge in proportion, so healing a speck no longer drags a ghost of it along.
 - Looks: eight built-in ones (Vivid, Landscape, Portrait, black and white and more) at the top of Presets, with the

@@ -854,11 +854,12 @@ public sealed partial class EditorView : UserControl
     // "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
     private string _subjectMode = "subject";
 
-    private async Task StartSubject(string mode = "subject", (LocalAdjustment, string)? into = null)
+    private async Task StartSubject(string mode = "subject", (LocalAdjustment, string)? into = null, Dictionary<string, double>? values = null)
     {
         if (_subjectBusy) return;
         _subjectMode = mode;
         _combineInto = into;
+        _subjectValues = values;
         _subjectBusy = true;
         try
         {
@@ -894,6 +895,8 @@ public sealed partial class EditorView : UserControl
         finally { _subjectBusy = false; }
     }
 
+    private Dictionary<string, double>? _subjectValues;      // what an adaptive preset gives the new mask
+
     private async Task PickSubject(double fx, double fy)
     {
         _pickingSubject = false;
@@ -916,6 +919,7 @@ public sealed partial class EditorView : UserControl
         if (LocalAdjustment.Subject(shape, _session.Locals) is not { } a)
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
         a.Invert = mode == "background";
+        foreach (var (key, v) in _subjectValues ?? []) a.Set(key, v);
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
         ShowMask(a);
@@ -1706,15 +1710,44 @@ public sealed partial class EditorView : UserControl
         _presets = null;        // read again the next time the list is opened
     }
 
-    private void FillPresets() => FillPresetList(PresetList, _presets ?? [], PresetSearch.Text, async preset =>
+    private void FillPresets()
     {
-        _applyingPreset = true;         // what was tried stays on screen until the real one replaces it
-        PresetsButton.Flyout.Hide();
-        _trying = null;
-        await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; });
-        _applyingPreset = false;
-        TryPreset(null);
-    }, TryPreset);
+        FillPresetList(PresetList, _presets ?? [], PresetSearch.Text, async preset =>
+        {
+            _applyingPreset = true;         // what was tried stays on screen until the real one replaces it
+            PresetsButton.Flyout.Hide();
+            _trying = null;
+            await Working(async () => { await _session.ApplyPresetAsync(preset); return 0; });
+            _applyingPreset = false;
+            TryPreset(null);
+        }, TryPreset);
+        AddAdaptive();
+    }
+
+    /// <summary>Above the saved presets: the ones that find the sky or the subject and adjust only that.</summary>
+    private void AddAdaptive()
+    {
+        var query = PresetSearch.Text.Trim();
+        var found = LocalAdjustment.Adaptive.Where(a => a.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || "adaptive".Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (found.Count == 0) return;
+        var group = new StackPanel();
+        group.Children.Add(new TextBlock { Text = "Adaptive", Margin = new Thickness(8, 4, 0, 2), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        foreach (var (title, what, values) in found)
+        {
+            var b = new Button { Content = title, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+            ToolTipService.SetToolTip(b, $"Finds the {what} in this photo and adjusts only that; change it in Masks");
+            b.Click += (_, _) =>
+            {
+                PresetsButton.Flyout.Hide();
+                ShowTool("Masks");
+                _ = StartSubject(what, null, new(values));
+            };
+            group.Children.Add(b);
+        }
+        PresetList.Children.Insert(0, group);
+    }
 
     /// <summary>A button for each preset that matches, as the editor and the library's "Apply a preset" window list them.</summary>
     private Preset? _trying;            // the preset under the pointer, whose look is on screen

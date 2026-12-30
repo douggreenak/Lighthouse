@@ -306,13 +306,13 @@ class LocalPanel(Gtk.Box):
         self.held = False        # the sliders are made anew: a release would not reach the new ones
         self._rebuild()
 
-    def add_subject(self, shape, invert=False):
+    def add_subject(self, shape, invert=False, values=None):
         """A subject, sky or background outlined by the AI becomes a new adjustment (the background is the subject's
         outline, inverted), or part of the mask it was asked for. False when all six are used."""
         into, self._into = self._into, None
         if into and any(a is into[0] and not a.removed for a in self.adjustments):
             return self._combined(into[0], into[1], shape)
-        return self._add(shape["type"], shape, invert)
+        return self._add(shape["type"], shape, invert, values)
 
     def add_eye(self, x, y, radius, color):
         """A red or pet eye clicked on the photo becomes an adjustment like any other. False when all are used."""
@@ -324,12 +324,13 @@ class LocalPanel(Gtk.Box):
         self.changed()
         return True
 
-    def _add(self, kind, shape=None, invert=False):
+    def _add(self, kind, shape=None, invert=False, values=None):
         self.on_added()          # before anything changes: Cancel in the masking panel goes back to this
         a = local.new_adjustment(self.adjustments, kind, shape)
         if a is None:
             return False
         a.invert = invert
+        a.values.update(values or {})
         self.erasing, self.part = False, None
         self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
         self.selected = a

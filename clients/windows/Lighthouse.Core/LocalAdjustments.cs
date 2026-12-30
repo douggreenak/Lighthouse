@@ -9,6 +9,15 @@ namespace Lighthouse.Core;
 /// </summary>
 public sealed class LocalAdjustment
 {
+    /// <summary>Presets that act on a part of the picture the AI finds: title, what to find, slider values.</summary>
+    public static readonly (string Title, string What, Dictionary<string, double> Values)[] Adaptive =
+    [
+        ("Deeper sky", "sky", new() { ["exposure.exposure"] = -0.4, ["colorbalancergb.saturation_global"] = 15, ["hazeremoval.strength"] = 20 }),
+        ("Brighter subject", "subject", new() { ["exposure.exposure"] = 0.35, ["contrastntexture.gain_coarse"] = 10 }),
+        ("Soft background", "background", new() { ["contrastntexture.gain_coarse"] = -40, ["contrastntexture.gain_fine"] = -40 }),
+        ("Darker background", "background", new() { ["exposure.exposure"] = -0.6, ["colorbalancergb.saturation_global"] = -20 }),
+    ];
+
     /// <summary>A range of brightness or color: a mask by itself, or a limit on a drawn one (Subtract keeps it out instead).</summary>
     public sealed record RangeSpec(string Type, double Low = 0.5, double High = 1, double Hue = 215, double Width = 60,
                                    double Feather = 0.1, bool Subtract = false)

@@ -133,6 +133,7 @@ struct PresetsView: View {
     let onApply: (Preset) async -> Void
     let onSave: ((String) async -> Bool)?
     var onLook: ((Preset?) -> Void)? = nil          // the preset under the pointer, nil when it leaves
+    var onAdaptive: ((String, [String: Double]) -> Void)? = nil     // a preset for the sky or subject, for one open photo
     @State private var query = ""
     @State private var camerasOpen = false
     @State private var naming = false
@@ -150,6 +151,18 @@ struct PresetsView: View {
         VStack(spacing: 0) {
             TextField("Search presets", text: $query).textFieldStyle(.roundedBorder).padding(10)
             List {
+                let adaptive = LocalAdjustment.adaptive.filter {
+                    query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || "adaptive".localizedCaseInsensitiveContains(query)
+                }
+                if let onAdaptive, !adaptive.isEmpty {
+                    Section("Adaptive") {
+                        ForEach(adaptive, id: \.title) { a in
+                            Button { onAdaptive(a.what, a.values) } label: { Text(a.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .help("Finds the \(a.what) in this photo and adjusts only that; change it in Masks")
+                        }
+                    }
+                }
                 let mine = shown.filter { !$0.isBuiltIn }
                 if !mine.isEmpty {
                     Section("My presets") { ForEach(mine) { row($0) } }

@@ -41,6 +41,11 @@ def mask_model(models):
     return next((m for m in ours if m.get("default")), ours[0] if ours else None)
 
 
+# presets that act on a part of the picture the AI finds: (title, what to find, slider values)
+ADAPTIVE = (("Deeper sky", "sky", {"exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20}),
+            ("Brighter subject", "subject", {"exposure.exposure": 0.35, "contrastntexture.gain_coarse": 10}),
+            ("Soft background", "background", {"contrastntexture.gain_coarse": -40, "contrastntexture.gain_fine": -40}),
+            ("Darker background", "background", {"exposure.exposure": -0.6, "colorbalancergb.saturation_global": -20}))
 RANGE_KINDS = ("luminance", "color")
 # masks a brush can take away from. a painted mask erases with its own strokes, until other shapes are combined with it
 ERASABLE = ("gradient", "ellipse", "path", "raster")

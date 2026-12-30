@@ -839,9 +839,10 @@ final class EditorModel {
     /// "subject", "sky" (found from the picture, no click) or "background" (the subject's outline, inverted)
     var subjectMode = "subject"
 
-    func startSubject(_ mode: String = "subject") {
+    func startSubject(_ mode: String = "subject", values: [String: Double] = [:]) {
         guard !busyWithSubject else { return }
         subjectMode = mode
+        subjectValues = values
         combineInto = nil
         busyWithSubject = true
         Task {
@@ -855,6 +856,7 @@ final class EditorModel {
         }
     }
     private var busyWithSubject = false
+    @ObservationIgnored private var subjectValues: [String: Double] = [:]     // what an adaptive preset gives the new mask
 
     var pickRange: ((Double, Double, Double) -> Void)?     // the next click on the photo gives a range its color
 
@@ -942,6 +944,7 @@ final class EditorModel {
             }
             guard var a = LocalAdjustment.subject(shape, among: locals) else { status = "All six local adjustments are used; remove one first"; return }
             a.invert = mode == "background"
+            for (key, v) in subjectValues { a.set(key, to: v) }
             checkpointExtras()
             locals.removeAll { $0.removed && $0.k == a.k }
             locals.append(a)
