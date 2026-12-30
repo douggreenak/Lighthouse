@@ -89,6 +89,18 @@ class SpotSet:
         if part == "target":
             self.spots[i].target = by(start.target)
 
+    def nudge(self, dx, dy, resize=False, fine=False):
+        """Move the selected spot by an arrow key, or with `resize` make it larger (right, up) or smaller."""
+        s = self.current()
+        if s is None:
+            return False
+        if resize:
+            s.radius = self.radius = min(max(s.radius * (1 + (0.03 if fine else 0.1) * (dx - dy)), 0.005), 0.2)
+        else:
+            step = 0.002 if fine else 0.01
+            s.target = [min(max(s.target[0] + dx * step, 0.0), 1.0), min(max(s.target[1] + dy * step, 0.0), 1.0)]
+        return True
+
     def current(self):
         """The selected spot, or None."""
         return self.spots[self.selected] if self.selected is not None and self.selected < len(self.spots) else None

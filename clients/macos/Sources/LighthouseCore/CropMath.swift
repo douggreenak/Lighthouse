@@ -88,6 +88,20 @@ public enum CropMath {
     }
 
     /// The largest frame of this shape that fits the picture, centered where the old frame was (as far as it can be).
+    /// The frame after an arrow key: moved, or with `resize` grown (right, up) or shrunk about its center, shape kept.
+    public static func nudge(_ c: CropRect, dx: Int, dy: Int, resize: Bool, fine: Bool) -> CropRect {
+        let step = fine ? 0.002 : 0.01
+        var w = c.width, h = c.height, l = c.l + Double(dx) * step, t = c.t + Double(dy) * step
+        if resize {
+            var k = 1 + 2 * step * Double(dx - dy)
+            k = max(min(k, 1 / w, 1 / h), 0.03 / min(w, h))
+            w *= k; h *= k
+            l = c.midX - w / 2; t = c.midY - h / 2
+        }
+        l = min(max(l, 0), 1 - w); t = min(max(t, 0), 1 - h)
+        return CropRect(l: l, t: t, r: l + w, b: t + h)
+    }
+
     public static func fit(aspect a: Double, around old: CropRect) -> CropRect {
         guard a > 0 else { return old }
         var w = 1.0, h = 1.0 / a

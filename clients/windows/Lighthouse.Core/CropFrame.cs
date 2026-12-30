@@ -93,6 +93,25 @@ public static class CropFrames
     }
 
     /// <summary>The largest frame of this shape that fits the picture, centered where the old frame was, as far as it can be.</summary>
+    /// <summary>The frame after an arrow key: moved, or with `resize` grown (right, up) or shrunk about its center, shape
+    /// kept.</summary>
+    public static CropFrame Nudge(CropFrame c, int dx, int dy, bool resize, bool fine)
+    {
+        var step = fine ? 0.002 : 0.01;
+        double w = c.Width, h = c.Height, l = c.L + dx * step, t = c.T + dy * step;
+        if (resize)
+        {
+            var k = Math.Max(Math.Min(1 + 2 * step * (dx - dy), Math.Min(1 / w, 1 / h)), MinSide / Math.Min(w, h));
+            w *= k;
+            h *= k;
+            l = (c.L + c.R) / 2 - w / 2;
+            t = (c.T + c.B) / 2 - h / 2;
+        }
+        l = Clamp(l, 0, 1 - w);
+        t = Clamp(t, 0, 1 - h);
+        return new CropFrame(l, t, l + w, t + h);
+    }
+
     public static CropFrame Fit(double aspect, CropFrame old)
     {
         if (aspect <= 0) return old;

@@ -101,6 +101,24 @@ public struct SpotSet: Equatable {
         if let algo { spots[i].algo = algo }
     }
 
+    /// Move the selected spot by an arrow key, or with `resize` make it larger (right, up) or smaller.
+    public mutating func nudge(dx: Int, dy: Int, resize: Bool, fine: Bool) {
+        guard let i = selected, spots.indices.contains(i) else { return }
+        if resize {
+            spots[i].radius = min(max(spots[i].radius * (1 + (fine ? 0.03 : 0.1) * Double(dx - dy)), 0.005), 0.2)
+            radius = spots[i].radius
+        } else {
+            let step = fine ? 0.002 : 0.01
+            spots[i].tx = min(max(spots[i].tx + Double(dx) * step, 0), 1)
+            spots[i].ty = min(max(spots[i].ty + Double(dy) * step, 0), 1)
+        }
+    }
+
+    /// A spot in the middle of the picture, for work without a pointer. The picture's size only places its source.
+    public mutating func addInMiddle(of size: CGSize) {
+        add(at: CGPoint(x: size.width / 2, y: size.height / 2), in: CGRect(origin: .zero, size: size))
+    }
+
     public mutating func removeSelected() {
         guard let i = selected, spots.indices.contains(i) else { return }
         spots.remove(at: i)

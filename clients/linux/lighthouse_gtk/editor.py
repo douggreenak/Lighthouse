@@ -21,7 +21,7 @@ from .history_view import HistoryButton  # noqa: E402
 from .app_text import info_lines, shot_line, rating_text  # noqa: E402
 from .culling import action_for  # noqa: E402
 from .denoise_run import is_raw  # noqa: E402
-from .cropmath import ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
+from .cropmath import crop_nudge, ASPECTS, clip_paint, crop_for_aspect, crop_fit  # noqa: E402
 from .crop_overlay import CropOverlay  # noqa: E402
 gi.require_version("Graphene", "1.0")
 from gi.repository import Graphene  # noqa: E402
@@ -2584,9 +2584,29 @@ class EditorPage(Gtk.Box):
                 self.window.cull([self.photo], action)
                 self.window.advance_after([self.photo], caps=bool(state & Gdk.ModifierType.LOCK_MASK))
                 return True
-        # Alt and the arrows move the selected local mask; with Shift they turn and size it (Ctrl for fine steps)
+        # Alt and the arrows move what the open tool has selected (crop frame, spot or mask); with Shift they size it
+        # (Ctrl for fine steps). Alt+Enter places a spot in the middle, for work without a pointer
         arrows = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
+        if state & Gdk.ModifierType.ALT_MASK and self.spot_panel.placing and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            rect = self.spot_view._rect()
+            if self.spot_panel.spots.add(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, rect) is not None:
+                self.spot_panel.refresh()
+                self.spot_view.queue_draw()
+                self._spots_changed()
+            return True
         if state & Gdk.ModifierType.ALT_MASK and keyval in arrows:
+            move = dict(resize=bool(state & Gdk.ModifierType.SHIFT_MASK), fine=bool(state & Gdk.ModifierType.CONTROL_MASK))
+            if self.cropping:
+                self._checkpoint()
+                self._crop_set(crop_nudge(self._crop_get(), *arrows[keyval], **move))
+                self._crop_released()
+                return True
+            if self.spot_panel.placing:
+                if self.spot_panel.spots.nudge(*arrows[keyval], **move):
+                    self.spot_panel.refresh()
+                    self.spot_view.queue_draw()
+                    self._spots_changed()
+                return True
             return self.mask_view.nudge(*arrows[keyval], resize=bool(state & Gdk.ModifierType.SHIFT_MASK),
                                         fine=bool(state & Gdk.ModifierType.CONTROL_MASK))
         if state & Gdk.ModifierType.CONTROL_MASK and keyval in (Gdk.KEY_u, Gdk.KEY_U):

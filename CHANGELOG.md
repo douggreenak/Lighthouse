@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.89
 
+- Crop, spot and mask tools work from the keyboard (Alt and the arrow keys).
 - "Keep on this computer": edit and export photos while their drive or network share is away.
 - A second-screen window, one edit section at a time, and hiding sections you do not use (right-click a header).
 - Print layouts (contact sheets, picture packages and more, as a PDF) and web galleries.

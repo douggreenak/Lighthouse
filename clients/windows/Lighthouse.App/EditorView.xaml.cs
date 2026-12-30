@@ -2994,12 +2994,32 @@ public sealed partial class EditorView : UserControl
         if (focus is TextBox) return;
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        // Alt and the arrows move the selected local mask; with Shift they turn and size it (Ctrl for fine steps)
+        // Alt and the arrows move what the open tool has selected (crop frame, spot or mask); with Shift they size it
+        // (Ctrl for fine steps). Alt+Enter places a spot in the middle, for work without a pointer
         var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        if (alt && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down && ShownMask is { } mask)
+        if (alt && e.Key is VirtualKey.Enter && PlacingSpots && _pixelWidth > 0)
+        {
+            e.Handled = true;
+            var rect = MaskRect();
+            if (_session.Spots.Add(rect.X + rect.W / 2, rect.Y + rect.H / 2, rect) is not null) { DrawMask(); _session.LocalsChanged(); }
+            return;
+        }
+        if (alt && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
         {
             var (dx, dy) = e.Key switch { VirtualKey.Left => (-1, 0), VirtualKey.Right => (1, 0), VirtualKey.Up => (0, -1), _ => (0, 1) };
-            if (MaskGeometry.Nudge(mask, dx, dy, shift, ctrl)) { e.Handled = true; DrawMask(); _session.LocalsChanged(); RebuildLocals(); }
+            if (CropButton.IsChecked == true)
+            {
+                e.Handled = true;
+                _session.SetCropFrame(CropFrames.Nudge(_session.CropFrameNow, dx, dy, shift, ctrl));
+                _session.CropEditEnded();
+                DrawMask();
+            }
+            else if (PlacingSpots)
+            {
+                e.Handled = true;
+                if (_session.Spots.Nudge(dx, dy, shift, ctrl)) { DrawMask(); _session.LocalsChanged(); }
+            }
+            else if (ShownMask is { } mask && MaskGeometry.Nudge(mask, dx, dy, shift, ctrl)) { e.Handled = true; DrawMask(); _session.LocalsChanged(); RebuildLocals(); }
             return;
         }
         var chord = (ctrl, alt, shift, e.Key) switch

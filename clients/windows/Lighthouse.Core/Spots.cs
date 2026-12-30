@@ -52,6 +52,20 @@ public sealed class SpotSet
     /// <summary>The selected spot, or null.</summary>
     public Spot? Current => Selected >= 0 && Selected < Spots.Count ? Spots[Selected] : null;
 
+    /// <summary>Move the selected spot by an arrow key, or with `resize` make it larger (right, up) or smaller.</summary>
+    public bool Nudge(int dx, int dy, bool resize, bool fine)
+    {
+        if (Current is not { } s) return false;
+        if (resize) s.Radius = Radius = Math.Clamp(s.Radius * (1 + (fine ? 0.03 : 0.1) * (dx - dy)), 0.005, 0.2);
+        else
+        {
+            var step = fine ? 0.002 : 0.01;
+            s.TX = Math.Clamp(s.TX + dx * step, 0, 1);
+            s.TY = Math.Clamp(s.TY + dy * step, 0, 1);
+        }
+        return true;
+    }
+
     /// <summary>Where to copy from when a spot is placed: beside it, on the side with more room.</summary>
     public static (double X, double Y) AutoSource(double tx, double ty, double radius, MaskGeometry.Rect r)
     {

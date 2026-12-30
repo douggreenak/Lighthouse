@@ -140,14 +140,29 @@ struct EditorView: View {
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        // Option and the arrows move the selected local mask; with Shift they turn and size it (Command for fine steps)
+        // Option and the arrows move what the open tool has selected (crop frame, spot or mask); with Shift they size it
+        // (Command for fine steps). Option-Return places a spot in the middle, for work without a pointer
         if press.modifiers.contains(.option) {
+            if press.key == .return && model.placingSpots {
+                model.editSpots { $0.addInMiddle(of: model.displayedAspect) }
+                return .handled
+            }
             let step: (Int, Int)? = switch press.key {
             case .leftArrow: (-1, 0)
             case .rightArrow: (1, 0)
             case .upArrow: (0, -1)
             case .downArrow: (0, 1)
             default: nil
+            }
+            let resize = press.modifiers.contains(.shift), fine = press.modifiers.contains(.command)
+            if let (dx, dy) = step, model.cropping {
+                model.checkpoint()
+                model.setCrop(CropMath.nudge(model.cropRect, dx: dx, dy: dy, resize: resize, fine: fine))
+                return .handled
+            }
+            if let (dx, dy) = step, model.placingSpots {
+                model.editSpots { $0.nudge(dx: dx, dy: dy, resize: resize, fine: fine) }
+                return .handled
             }
             if let (dx, dy) = step, let cur = model.shownMask {
                 let moved = MaskGeometry.nudge(cur, dx: dx, dy: dy, resize: press.modifiers.contains(.shift), fine: press.modifiers.contains(.command))

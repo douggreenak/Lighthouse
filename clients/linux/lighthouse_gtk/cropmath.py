@@ -93,6 +93,22 @@ def crop_drag(start, handle, frm, to, aspect=None):
     return _keep_shape((nl, nt, nr, nb), start, handle, aspect)
 
 
+def crop_nudge(rect, dx, dy, resize=False, fine=False):
+    """The frame after an arrow key: moved, or with `resize` grown (right, up) or shrunk about its center, shape kept."""
+    step = 0.002 if fine else 0.01
+    l, t, r, b = rect
+    if not resize:
+        return crop_drag(rect, "move", (0.0, 0.0), (dx * step, dy * step))
+    w, h = r - l, b - t
+    k = 1 + 2 * step * (dx - dy)
+    k = min(k, 1 / w, 1 / h)                  # no larger than the picture
+    k = max(k, MIN_SIDE / min(w, h))
+    w, h = w * k, h * k
+    l = _clamp((l + r) / 2 - w / 2, 0, 1 - w)
+    t = _clamp((t + b) / 2 - h / 2, 0, 1 - h)
+    return (l, t, l + w, t + h)
+
+
 def _keep_shape(f, start, handle, a):
     l, t, r, b = start
     if handle in ("topleft", "topright", "bottomleft", "bottomright"):

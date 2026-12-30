@@ -55,6 +55,12 @@ photos on pages: one, two, four or nine a page, a contact sheet, or a picture pa
 saves a PDF and opens it, so you can look before you print. **Web gallery…** writes a web page with your photos into an
 empty folder; upload the folder to any web host. The gallery's pictures carry no camera or location data.
 
+## Without a mouse
+
+While the crop, spot or mask tool is open, **Alt** and the arrow keys (**Option** on a Mac) move the crop frame, the
+selected spot or the selected mask, and with **Shift** they change its size. Add **Ctrl** (**Command**) for fine steps.
+**Alt+Enter** places a new spot in the middle of the photo, ready to be moved.
+
 ## Screen space and a second screen
 
 Right-click the header of a section in the edit panel to show **one section at a time**, or to **hide** a section you
