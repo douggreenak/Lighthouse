@@ -159,7 +159,8 @@ struct PresetsView: View {
                         ForEach(adaptive, id: \.title) { a in
                             Button { onAdaptive(a.what, a.values) } label: { Text(a.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                                 .buttonStyle(.plain)
-                                .help("Finds the \(a.what) in this photo and adjusts only that; change it in Masks")
+                                .help(a.what == "depth" ? "Blurs more the farther from what you click; change it in Masks"
+                                                      : "Finds the \(a.what) in this photo and adjusts only that; change it in Masks")
                         }
                     }
                 }

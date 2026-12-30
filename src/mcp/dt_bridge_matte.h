@@ -20,6 +20,8 @@ float *dt_matte_salient(const float *rgb, const int w, const int h);
 /** `salient` is that answer (may be NULL, is not changed). `pointed` (w x h, may be NULL) is what the click model saw at seed_x, seed_y */
 float *dt_matte_subject(const float *rgb, const int w, const int h, const float *salient, const float *pointed,
                         const int seed_x, const int seed_y, char **err);
+/** how near each pixel is, 0 (farthest) to 1, w x h; NULL with `err` set */
+float *dt_matte_depth(const float *rgb, const int w, const int h, char **err);
 void dt_matte_resize(const float *in, const int iw, const int ih, float *out, const int ow, const int oh, const int ch);
 
 char *dt_matte_path(const char *file);

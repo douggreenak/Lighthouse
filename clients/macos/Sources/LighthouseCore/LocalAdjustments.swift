@@ -4,9 +4,12 @@ import Foundation
 /// own instance (multi_priority 1, 2, ...) of the modules its sliders belong to, all sharing one mask. The same
 /// model as `clients/linux/lighthouse_gtk/local.py`; coordinates are fractions of the image.
 public struct LocalAdjustment: Identifiable, Equatable {
+    /// Depth blur's second mask, on what is farther still, blurs this much.
+    public static let depthFarRadius = 30.0
     /// Presets that act on a part of the picture the AI finds: title, what to find, slider values.
     public static let adaptive: [(title: String, what: String, values: [String: Double])] = [
         ("Blur background", "background", ["blurs.radius": 30]),
+        ("Depth blur", "depth", ["blurs.radius": 10]),
         ("Deeper sky", "sky", ["exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20]),
         ("Brighter subject", "subject", ["exposure.exposure": 0.35, "contrastntexture.gain_coarse": 10]),
         ("Soft background", "background", ["contrastntexture.gain_coarse": -40, "contrastntexture.gain_fine": -40]),

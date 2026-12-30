@@ -82,12 +82,14 @@ struct EditorView: View {
             DevelopPanel(model: model, tool: $tool).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
         .toolbar { toolbar }
-        .alert("Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
+        .alert(model.subjectOffer == "lighthouse-depth" ? "Download the depth model?" : "Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
                                                                               set: { if !$0 { model.subjectOffer = nil } })) {
             Button("Download") { model.downloadSubjectModel() }
             Button("Not now", role: .cancel) { model.subjectOffer = nil }
         } message: {
-            Text("Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
+            Text(model.subjectOffer == "lighthouse-depth"
+                 ? "Lighthouse works out how far away things are on this computer; nothing about your photos is sent anywhere. It needs a model (99 MB) downloaded once, from Hugging Face."
+                 : "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
         }
         // The viewer stays on screen while the photos change under it: building its panels and sliders again for each
         // photo cost about half a second of main-thread layout. A new photo gets a new model, the views stay.

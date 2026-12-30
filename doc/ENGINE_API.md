@@ -249,7 +249,7 @@ Select the sky, or a subject by clicking on it (label 0 clicks say what to leave
 | `imgid` | integer | yes | the photo |
 | `points` | array of object | no | what you clicked: x and y as fractions of the image (0..1, y down); label 1 for the subject (default), 0 for what to leave out |
 | `model` | string | no | a mask model id; the active one when omitted |
-| `target` | string | no | subject (default) selects what the points mark and needs points; sky needs no points and errors when the photo has none; outline traces what the points mark without making a matte |
+| `target` | string | no | subject (default) selects what the points mark and needs points; sky needs no points and errors when the photo has none; outline traces what the points mark without making a matte; depth, for a blur that grows with distance, needs one point on what stays sharp and answers {matte, far (when something is farther still), area}: give a mild blur to `matte` and a strong one to `far`. It needs download_ai_model lighthouse-depth; with prepare it only answers {ready: whether that model is here} |
 | `prepare` | boolean | no | do the slow part now, in the background, and answer at once: a click is coming. The next `segment` of this photo needs a fraction of the time. No points are needed (default false) |
 
 ### `list_film_rolls`

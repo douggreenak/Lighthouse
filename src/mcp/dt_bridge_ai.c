@@ -115,6 +115,18 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err)
     _err(err, "give a model id (see list_ai_models)");
     return NULL;
   }
+  // the depth model is our own, not one of the registry's
+  if(!strcmp(model_id, "lighthouse-depth"))
+  {
+    char *why = NULL;
+    if(!dt_matte_download(model_id, _download_progress, &why))
+    {
+      _err(err, "%s", why);
+      g_free(why);
+      return NULL;
+    }
+    return g_strdup_printf("{\"ok\":true,\"id\":\"%s\",\"downloaded\":true}", model_id);
+  }
   dt_ai_models_refresh_status();
   dt_ai_model_t *m = dt_ai_models_get_by_id(model_id);
   if(!m) { _err(err, "no such model: %s", model_id); return NULL; }
@@ -261,6 +273,12 @@ static gboolean _mask_box(const float *mask, const int mw, const int mh, int *x0
 
 #define MATTE_TARGET 2048
 
+static int _by_value(gconstpointer a, gconstpointer b)
+{
+  const float d = *(const float *)a - *(const float *)b;
+  return (d > 0) - (d < 0);
+}
+
 // the whole picture (upright, uncropped), as floats 0..1
 static float *_matte_render(const int imgid, int *w, int *h)
 {
@@ -336,6 +354,65 @@ static char *_matte_answer(const int imgid, float *mask, const int w, const int 
                               shape ? ",\"shape\":" : "", shape ? shape : "");
   g_free(shape);
   g_free(name);
+  return out;
+}
+
+// how far in depth something is from what stays sharp before it starts to blur, and where each strength is full
+#define DEPTH_SHARP 0.08f
+#define DEPTH_MID 0.2f
+#define DEPTH_FAR 0.3f
+
+// two mattes for a blur that grows with the distance from what was pointed at: `matte` takes the milder blur and
+// `far`, which starts where `matte` is full, the stronger one on top
+static char *_depth_answer(const int imgid, const double x, const double y, char **err)
+{
+  int w = 0, h = 0;
+  float *rgbf = _matte_render(imgid, &w, &h);
+  if(!rgbf) { _err(err, "could not render image %d", imgid); return NULL; }
+  char *why = NULL;
+  float *near = dt_matte_depth(rgbf, w, h, &why);
+  g_free(rgbf);
+  if(!near) { _err(err, "%s", why); g_free(why); return NULL; }
+  // the middle value around the point: one stray pixel does not decide what is in focus
+  const int r = MAX(2, MAX(w, h) / 150), cx = (int)(x * (w - 1)), cy = (int)(y * (h - 1));
+  GArray *around = g_array_new(FALSE, FALSE, sizeof(float));
+  for(int j = MAX(0, cy - r); j <= MIN(h - 1, cy + r); j++)
+    for(int i = MAX(0, cx - r); i <= MIN(w - 1, cx + r); i++) g_array_append_val(around, near[(size_t)j * w + i]);
+  g_array_sort(around, _by_value);
+  const float focus = g_array_index(around, float, around->len / 2);
+  g_array_free(around, TRUE);
+
+  const size_t n = (size_t)w * h;
+  float *mid = g_try_malloc(sizeof(float) * n), *far = g_try_malloc(sizeof(float) * n);
+  char *mid_name = NULL, *far_name = NULL;
+  size_t blurred = 0, farther = 0;
+  if(mid && far)
+  {
+    for(size_t k = 0; k < n; k++)
+    {
+      const float off = fabsf(near[k] - focus) - DEPTH_SHARP;
+      mid[k] = CLIP(off / DEPTH_MID);
+      far[k] = CLIP((off - DEPTH_MID) / DEPTH_FAR);
+      blurred += mid[k] > 0.5f;
+      farther += far[k] > 0.5f;
+    }
+    if(blurred > n / 200) mid_name = _matte_save(imgid, mid, w, h);
+    if(farther > n / 200) far_name = _matte_save(imgid, far, w, h);
+  }
+  g_free(near);
+  g_free(mid);
+  g_free(far);
+  if(!mid_name)
+  {
+    g_free(far_name);
+    _err(err, blurred > n / 200 ? "could not save the selection" : "everything here is at about the same distance");
+    return NULL;
+  }
+  char *out = far_name ? g_strdup_printf("{\"matte\":\"%s\",\"far\":\"%s\",\"area\":%.4f}", mid_name, far_name,
+                                         (double)blurred / n)
+                       : g_strdup_printf("{\"matte\":\"%s\",\"area\":%.4f}", mid_name, (double)blurred / n);
+  g_free(mid_name);
+  g_free(far_name);
   return out;
 }
 
@@ -463,6 +540,27 @@ char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *mode
   const gboolean sky = target && !g_strcmp0(target, "sky");
   JsonArray *pts = points_jsonarray;
   const guint np = pts ? json_array_get_length(pts) : 0;
+  if(target && !strcmp(target, "depth"))
+  {
+    if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
+    const gboolean have = dt_matte_have_model("lighthouse-depth");
+    if(prepare) return g_strdup_printf("{\"ready\":%s}", have ? "true" : "false");
+    JsonObject *o = np ? json_array_get_object_element(pts, 0) : NULL;
+    if(!o || !json_object_has_member(o, "x") || !json_object_has_member(o, "y"))
+    {
+      _err(err, "depth needs a point {x, y} on what should stay sharp");
+      return NULL;
+    }
+    if(!have)
+    {
+      _err(err, "the depth model is not downloaded: call download_ai_model with lighthouse-depth first");
+      return NULL;
+    }
+    double px = CLAMP(json_object_get_double_member(o, "x"), 0.0, 1.0);
+    double py = CLAMP(json_object_get_double_member(o, "y"), 0.0, 1.0);
+    _to_upright(imgid, &px, &py);
+    return _depth_answer(imgid, px, py, err);
+  }
   if(!sky && !prepare && (np < 1 || np > 32)) { _err(err, "give 1 to 32 `points`, each {x, y, label} with x and y as fractions of the image"); return NULL; }
   if(!_ensure_ai()) { _err(err, "AI is not available in this build"); return NULL; }
 

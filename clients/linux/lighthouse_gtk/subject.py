@@ -6,6 +6,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from . import local  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .local import mask_model  # noqa: E402
 
@@ -28,6 +29,10 @@ class SubjectFlow:
         self.mode = mode
         self.values = values          # the sliders an adaptive preset gives the new mask
         self.busy = True
+        if mode == "depth":           # a model of its own: nothing else needs to be there
+            self.editor.engine.call("segment", imgid=self.editor.photo.imgid, target="depth", prepare=True
+                                    ).add_done_callback(lambda f: GLib.idle_add(self._depth_ready, f))
+            return
         self.editor.engine.call("list_ai_models").add_done_callback(lambda f: GLib.idle_add(self._models, f))
 
     def _models(self, fut):
@@ -48,11 +53,28 @@ class SubjectFlow:
         else:
             self._ask(model)
 
-    def _ask(self, model):
-        dlg = Adw.AlertDialog(
-            heading="Download the subject selection model?",
-            body="Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. "
-                 "It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
+    def _depth_ready(self, fut):
+        try:
+            res = fut.result()
+            if res.is_error:
+                raise EngineError(res.text)
+            ready = res.json["ready"]
+        except (EngineError, ValueError, KeyError) as e:
+            self.busy = False
+            self.toast("Depth blur is not available: %s" % e)
+            return
+        if ready:
+            self._arm()
+        else:
+            self._ask({"id": "lighthouse-depth", "name": "Depth Anything V2 Small"},
+                      "Download the depth model?",
+                      "Lighthouse works out how far away things are on this computer; nothing about your photos is sent "
+                      "anywhere. It needs a model (99 MB) downloaded once, from Hugging Face.")
+
+    def _ask(self, model, heading="Download the subject selection model?",
+             body="Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. "
+                  "It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face."):
+        dlg = Adw.AlertDialog(heading=heading, body=body)
         dlg.add_response("cancel", "Not now")
         dlg.add_response("download", "Download")
         dlg.set_response_appearance("download", Adw.ResponseAppearance.SUGGESTED)
@@ -108,11 +130,13 @@ class SubjectFlow:
             self._clicked(0.5, 0.0)       # the engine finds the sky itself
             return
         # the slow part looks at the whole photo: it starts now, not with the click
-        self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True)
+        if self.mode != "depth":
+            self.editor.engine.call("segment", imgid=self.editor.photo.imgid, prepare=True)
         self.editor.mask_view.pick = self._clicked
         # stays until the click: gone after a few seconds, nothing would say what the next click does
-        self.hint = Adw.Toast(title="Click the subject" if self.mode == "subject" else
-                              "Click the subject to keep out of the selection", button_label="Cancel", timeout=0)
+        words = {"subject": "Click the subject", "depth": "Click what should stay sharp"}
+        self.hint = Adw.Toast(title=words.get(self.mode, "Click the subject to keep out of the selection"),
+                              button_label="Cancel", timeout=0)
         self.hint.connect("button-clicked", lambda *_a: self.cancel())
         self.editor.window._show_toast(self.hint)
 
@@ -128,10 +152,13 @@ class SubjectFlow:
 
     def _clicked(self, fx, fy):
         self.hint = None              # the next message takes its place
-        self.finding = Adw.Toast(title="Finding the sky…" if self.mode == "sky" else "Finding the subject…", timeout=0)
+        words = {"sky": "Finding the sky…", "depth": "Measuring the depth…"}
+        self.finding = Adw.Toast(title=words.get(self.mode, "Finding the subject…"), timeout=0)
         self.editor.window._show_toast(self.finding)
         win = self.editor.get_root()
         args = {"target": "sky"} if self.mode == "sky" else {"points": [{"x": fx, "y": fy}]}
+        if self.mode == "depth":
+            args["target"] = "depth"
         fut = self.editor.engine.call("segment", imgid=self.editor.photo.imgid, **args)
         if hasattr(win, "busy_for"):
             win.busy_for(fut)
@@ -146,8 +173,12 @@ class SubjectFlow:
                 raise EngineError(res.text)
             matte = res.json.get("matte")
             shape = {"type": "raster", "matte": matte} if matte else res.json["shape"]
+            far = res.json.get("far")
         except (EngineError, ValueError, KeyError) as e:
-            self.toast("Could not select the %s: %s" % (self.mode, e))
+            self.toast("Could not blur by depth: %s" % e if self.mode == "depth" else
+                       "Could not select the %s: %s" % (self.mode, e))
             return
         if not self.editor.local_panel.add_subject(shape, invert=self.mode == "background", values=self.values):
             self.toast("All six local adjustments are used; remove one first")
+        elif far:
+            self.editor.local_panel.add_subject({"type": "raster", "matte": far}, values=local.DEPTH_FAR)

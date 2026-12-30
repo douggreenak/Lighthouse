@@ -82,8 +82,13 @@ or its color.
 ## Blur
 
 The **Blur** slider in a mask throws what is under it out of focus, like a wide lens opening. To blur a background,
-choose **Blur background** under Presets, then set the strength in **Masks**. The blur is the same everywhere under the
-mask; it does not grow with distance.
+choose **Blur background** under Presets, then set the strength in **Masks**. That blur is the same everywhere under the
+mask.
+
+**Depth blur**, also under Presets, grows with distance, as a wide lens opening does: click what should stay sharp, and
+what is nearer or farther than that blurs more the farther off it is. It makes two masks, one for what is a little off
+and one for what is far off, so each has its own strength in **Masks**. The first use asks to download a depth model
+(99 MB); it runs on your computer.
 
 ## Glow
 

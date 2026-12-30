@@ -10,9 +10,12 @@ namespace Lighthouse.Core;
 public sealed class LocalAdjustment
 {
     /// <summary>Presets that act on a part of the picture the AI finds: title, what to find, slider values.</summary>
+    /// <summary>Depth blur's second mask, on what is farther still, blurs this much.</summary>
+    public const double DepthFarRadius = 30;
     public static readonly (string Title, string What, Dictionary<string, double> Values)[] Adaptive =
     [
         ("Blur background", "background", new() { ["blurs.radius"] = 30 }),
+        ("Depth blur", "depth", new() { ["blurs.radius"] = 10 }),
         ("Deeper sky", "sky", new() { ["exposure.exposure"] = -0.4, ["colorbalancergb.saturation_global"] = 15, ["hazeremoval.strength"] = 20 }),
         ("Brighter subject", "subject", new() { ["exposure.exposure"] = 0.35, ["contrastntexture.gain_coarse"] = 10 }),
         ("Soft background", "background", new() { ["contrastntexture.gain_coarse"] = -40, ["contrastntexture.gain_fine"] = -40 }),

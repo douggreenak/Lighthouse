@@ -38,6 +38,11 @@ static const _matte_model_t _models[] = {
     "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
     "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
     1024, { 0.5f, 0.5f, 0.5f }, { 1.0f, 1.0f, 1.0f }, "matte" },
+  // for Depth blur: how far off each part of a picture is
+  { "lighthouse-depth", "depth (Depth Anything V2 Small, Apache-2.0, Yang et al.)",
+    "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx",
+    "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+    518, { 0.485f, 0.456f, 0.406f }, { 0.229f, 0.224f, 0.225f }, "depth" },
   // for People (dt_bridge_faces.c): where the faces are, and whose they look like
   { "lighthouse-face-detect", "face detection (YuNet, MIT, Wu et al.)",
     "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
@@ -270,6 +275,59 @@ static float *_sky_probability(const float *rgb, const int w, const int h, char 
   g_free(lit);
   if(!p) *err = g_strdup("the sky model failed");
   return p;
+}
+
+float *dt_matte_depth(const float *rgb, const int w, const int h, char **err)
+{
+  const _matte_model_t *m = _model("lighthouse-depth");
+  dt_ai_context_t *ctx = _load(m->id);
+  if(!ctx) { *err = g_strdup("could not load the depth model"); return NULL; }
+  // the picture keeps its shape, and the model wants both sides in steps of 14
+  const float k = (float)m->size / MAX(w, h);
+  const int sw = MAX(14, (int)lroundf(w * k / 14) * 14), sh = MAX(14, (int)lroundf(h * k / 14) * 14);
+  const size_t n = (size_t)sw * sh;
+  float *small = g_try_malloc(sizeof(float) * 3 * n);
+  float *input = g_try_malloc(sizeof(float) * 3 * n);
+  float *near = g_try_malloc(sizeof(float) * n);
+  float *out = g_try_malloc(sizeof(float) * w * h);
+  gboolean ok = small && input && near && out && dt_ai_get_output_count(ctx) == 1;
+  if(ok)
+  {
+    _resize(rgb, w, h, small, sw, sh, 3);
+    for(int c = 0; c < 3; c++)
+      for(size_t i = 0; i < n; i++) input[c * n + i] = (small[3 * i + c] - m->mean[c]) / m->std[c];
+    int64_t in_shape[4] = { 1, 3, sh, sw }, out_shape[3] = { 1, sh, sw };
+    dt_ai_tensor_t in = { input, DT_AI_FLOAT, in_shape, 4 };
+    dt_ai_tensor_t answer = { near, DT_AI_FLOAT, out_shape, 3 };
+    ok = dt_ai_run(ctx, &in, 1, &answer, 1) == 0;
+  }
+  dt_ai_unload_model(ctx);
+  if(ok)
+  {
+    // the answer is larger for what is nearer, on no particular scale: 0 is the farthest here, 1 the nearest
+    float lo = near[0], hi = near[0];
+    for(size_t i = 1; i < n; i++) lo = MIN(lo, near[i]), hi = MAX(hi, near[i]);
+    for(size_t i = 0; i < n; i++) near[i] = (near[i] - lo) / MAX(hi - lo, 1e-6f);
+    float *big = g_try_malloc(sizeof(float) * w * h);
+    ok = big != NULL;
+    if(ok)
+    {
+      _resize(near, sw, sh, big, w, h, 1);
+      // so that a near thing's blur stops at its edge and not beside it
+      guided_filter(rgb, big, out, w, h, 3, MAX(3, w / 200), 0.01f, 1.0f, 0.0f, 1.0f);
+    }
+    g_free(big);
+  }
+  g_free(small);
+  g_free(input);
+  g_free(near);
+  if(!ok)
+  {
+    g_free(out);
+    *err = g_strdup("the depth model failed");
+    return NULL;
+  }
+  return out;
 }
 
 // solve the small system of the color fit (Gauss-Jordan, 6 unknowns, 3 right-hand sides)

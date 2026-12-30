@@ -865,6 +865,11 @@ public sealed partial class EditorView : UserControl
         _subjectBusy = true;
         try
         {
+            if (mode == "depth")        // a model of its own: nothing else needs to be there
+            {
+                if (await DepthModelReady()) ArmSubject();
+                return;
+            }
             var r = await _engine.CallAsync("list_ai_models");
             if (r.IsError) { StatusText.Text = "Subject selection is not available in this engine"; return; }
             if (LocalAdjustment.MaskModel(JsonNode.Parse(r.Text)) is not { } m) { StatusText.Text = "This engine has no subject selection model"; return; }
@@ -886,15 +891,47 @@ public sealed partial class EditorView : UserControl
                 if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
             }
             if (mode == "sky") { _subjectBusy = false; await PickSubject(0.5, 0); return; }     // the engine finds the sky itself
-            // the slow part looks at the whole photo: it starts now, not with the click
-            var ready = new JsonObject { ["imgid"] = Photo.ImgId, ["prepare"] = true };
-            _ = _engine.CallAsync("segment", ready);
-            WbButton.IsChecked = false;
-            _pickRange = null;
-            _pickingSubject = true;
-            StatusText.Text = mode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection";
+            ArmSubject();
         }
         finally { _subjectBusy = false; }
+    }
+
+    private void ArmSubject()
+    {
+        // the slow part looks at the whole photo: it starts now, not with the click
+        if (_subjectMode != "depth") _ = _engine.CallAsync("segment", new JsonObject { ["imgid"] = Photo.ImgId, ["prepare"] = true });
+        WbButton.IsChecked = false;
+        _pickRange = null;
+        _pickingSubject = true;
+        StatusText.Text = _subjectMode switch
+        {
+            "subject" => "Click the subject",
+            "depth" => "Click what should stay sharp",
+            _ => "Click the subject to keep out of the selection",
+        };
+    }
+
+    /// <summary>Whether the depth model is here, offering to download it when it is not.</summary>
+    private async Task<bool> DepthModelReady()
+    {
+        var r = await _engine.CallAsync("segment", new JsonObject { ["imgid"] = Photo.ImgId, ["target"] = "depth", ["prepare"] = true });
+        if (r.IsError) { StatusText.Text = "Depth blur is not available in this engine"; return false; }
+        if (JsonNode.Parse(r.Text)?["ready"]?.GetValue<bool>() == true) return true;
+        var ask = new ContentDialog
+        {
+            Title = "Download the depth model?", XamlRoot = XamlRoot, PrimaryButtonText = "Download", CloseButtonText = "Not now",
+            DefaultButton = ContentDialogButton.Primary,
+            Content = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = "Lighthouse works out how far away things are on this computer; nothing about your photos is sent anywhere. It needs a model (99 MB) downloaded once, from Hugging Face.",
+            },
+        };
+        if (await ask.ShowInTurnAsync() != ContentDialogResult.Primary) return false;
+        StatusText.Text = "Downloading the model\u2026 this takes a minute";
+        var d = await Working(() => _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = "lighthouse-depth" }));
+        if (d.IsError) StatusText.Text = "Could not download the model: " + d.Text;
+        return !d.IsError;
     }
 
     private Dictionary<string, double>? _subjectValues;      // what an adaptive preset gives the new mask
@@ -903,12 +940,13 @@ public sealed partial class EditorView : UserControl
     {
         _pickingSubject = false;
         var mode = _subjectMode;
-        StatusText.Text = mode == "sky" ? "Finding the sky\u2026" : "Finding the subject\u2026";
+        StatusText.Text = mode switch { "sky" => "Finding the sky\u2026", "depth" => "Measuring the depth\u2026", _ => "Finding the subject\u2026" };
         var args = new JsonObject { ["imgid"] = Photo.ImgId };
         if (mode == "sky") args["target"] = "sky";
         else args["points"] = new JsonArray(new JsonObject { ["x"] = fx, ["y"] = fy });
+        if (mode == "depth") args["target"] = "depth";
         var r = await Working(() => _engine.CallAsync("segment", args));
-        if (r.IsError) { StatusText.Text = $"Could not select the {mode}: " + r.Text; return; }
+        if (r.IsError) { StatusText.Text = (mode == "depth" ? "Could not blur by depth: " : $"Could not select the {mode}: ") + r.Text; return; }
         var found = JsonNode.Parse(r.Text);
         var shape = found?["matte"]?.GetValue<string>() is { } matte ? new JsonObject { ["type"] = "raster", ["matte"] = matte } : found?["shape"];
         if (_combineInto is { } target && _session.Locals.Contains(target.Mask) && !target.Mask.Removed)
@@ -924,6 +962,14 @@ public sealed partial class EditorView : UserControl
         foreach (var (key, v) in _subjectValues ?? []) a.Set(key, v);
         _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
         _session.Locals.Add(a);
+        // depth blur: what is farther still gets a stronger blur of its own
+        if (found?["far"]?.GetValue<string>() is { } far
+            && LocalAdjustment.Subject(new JsonObject { ["type"] = "raster", ["matte"] = far }, _session.Locals) is { } b)
+        {
+            b.Set("blurs.radius", LocalAdjustment.DepthFarRadius);
+            _session.Locals.RemoveAll(x => x.Removed && x.K == b.K);
+            _session.Locals.Add(b);
+        }
         ShowMask(a);
         StatusText.Text = "";
         RebuildLocals();
@@ -1739,7 +1785,8 @@ public sealed partial class EditorView : UserControl
         {
             var b = new Button { Content = title, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
-            ToolTipService.SetToolTip(b, $"Finds the {what} in this photo and adjusts only that; change it in Masks");
+            ToolTipService.SetToolTip(b, what == "depth" ? "Blurs more the farther from what you click; change it in Masks"
+                : $"Finds the {what} in this photo and adjusts only that; change it in Masks");
             b.Click += (_, _) =>
             {
                 PresetsButton.Flyout.Hide();

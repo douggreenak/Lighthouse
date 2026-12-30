@@ -847,6 +847,15 @@ final class EditorModel {
         busyWithSubject = true
         Task {
             defer { busyWithSubject = false }
+            if mode == "depth" {      // a model of its own: nothing else needs to be there
+                let ask: [String: Any] = ["imgid": photo.id, "target": "depth", "prepare": true]
+                guard let r = try? await engine.call("segment", ask), !r.isError,
+                      let obj = (try? r.decodeJSON()) as? [String: Any], let ready = obj["ready"] as? Bool else {
+                    status = "Depth blur is not available in this engine"; return
+                }
+                if ready { armSubject() } else { subjectOffer = "lighthouse-depth" }
+                return
+            }
             guard let r = try? await engine.call("list_ai_models"), !r.isError,
                   let list = (try? r.decodeJSON()) as? [[String: Any]] else {
                 status = "Subject selection is not available in this engine"; return
@@ -915,26 +924,30 @@ final class EditorModel {
     private func armSubject() {
         if subjectMode == "sky" { pickSubject(0.5, 0); return }       // the engine finds the sky itself
         // the slow part looks at the whole photo: it starts now, not with the click
-        var ready: [String: Any] = ["imgid": photo.id, "prepare": true]
-        Task { [engine] in _ = try? await engine.call("segment", ready) }
+        if subjectMode != "depth" {
+            let ready: [String: Any] = ["imgid": photo.id, "prepare": true]
+            Task { [engine] in _ = try? await engine.call("segment", ready) }
+        }
         pickingSubject = true
-        status = subjectMode == "subject" ? "Click the subject" : "Click the subject to keep out of the selection"
+        status = subjectMode == "subject" ? "Click the subject"
+            : subjectMode == "depth" ? "Click what should stay sharp" : "Click the subject to keep out of the selection"
     }
 
     /// The user clicked at (`fx`, `fy`), fractions of the image: outline what is there.
     func pickSubject(_ fx: Double, _ fy: Double) {
         pickingSubject = false
         let mode = subjectMode
-        status = mode == "sky" ? "Finding the sky\u{2026}" : "Finding the subject\u{2026}"
+        status = mode == "sky" ? "Finding the sky\u{2026}" : mode == "depth" ? "Measuring the depth\u{2026}" : "Finding the subject\u{2026}"
         working += 1
         Task {
             defer { working -= 1 }
             var args: [String: Any] = mode == "sky" ? ["imgid": photo.id, "target": "sky"]
                                                     : ["imgid": photo.id, "points": [["x": fx, "y": fy]]]
+            if mode == "depth" { args["target"] = "depth" }
             let r = try? await engine.call("segment", args)
             guard let r, !r.isError, let obj = (try? r.decodeJSON()) as? [String: Any],
                   let shape = (obj["matte"] as? String).map({ ["type": "raster", "matte": $0] }) ?? (obj["shape"] as? [String: Any]) else {
-                status = "Could not select the \(mode): \(r?.text ?? "the engine stopped")"; return
+                status = (mode == "depth" ? "Could not blur by depth: " : "Could not select the \(mode): ") + (r?.text ?? "the engine stopped"); return
             }
             if let into = combineInto, locals.contains(where: { $0.k == into.k && !$0.removed }) {
                 combineInto = nil
@@ -948,6 +961,12 @@ final class EditorModel {
             checkpointExtras()
             locals.removeAll { $0.removed && $0.k == a.k }
             locals.append(a)
+            // depth blur: what is farther still gets a stronger blur of its own
+            if let far = obj["far"] as? String, var b = LocalAdjustment.subject(["type": "raster", "matte": far], among: locals) {
+                b.set("blurs.radius", to: LocalAdjustment.depthFarRadius)
+                locals.removeAll { $0.removed && $0.k == b.k }
+                locals.append(b)
+            }
             show(a.k)
             status = ""
             changed()

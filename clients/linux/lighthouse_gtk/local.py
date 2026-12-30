@@ -43,10 +43,13 @@ def mask_model(models):
 
 # presets that act on a part of the picture the AI finds: (title, what to find, slider values)
 ADAPTIVE = (("Blur background", "background", {"blurs.radius": 30}),
+            ("Depth blur", "depth", {"blurs.radius": 10}),
             ("Deeper sky", "sky", {"exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20}),
             ("Brighter subject", "subject", {"exposure.exposure": 0.35, "contrastntexture.gain_coarse": 10}),
             ("Soft background", "background", {"contrastntexture.gain_coarse": -40, "contrastntexture.gain_fine": -40}),
             ("Darker background", "background", {"exposure.exposure": -0.6, "colorbalancergb.saturation_global": -20}))
+# Depth blur's second mask, on what is farther still, blurs this much
+DEPTH_FAR = {"blurs.radius": 30}
 RANGE_KINDS = ("luminance", "color")
 # masks a brush can take away from. a painted mask erases with its own strokes, until other shapes are combined with it
 ERASABLE = ("gradient", "ellipse", "path", "raster")

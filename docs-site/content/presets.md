@@ -10,7 +10,8 @@ ordinary sliders, so the **Amount** slider blends it in and you can adjust anyth
 
 *Blur background*, *Deeper sky*, *Brighter subject*, *Soft background* and *Darker background* find that part of the photo and adjust only
 it. Each one becomes an ordinary mask, so its sliders and outline can be changed in **Masks**. The first use asks to
-download the selection model.
+download the selection model. **Depth blur** asks what should stay sharp and blurs more the farther from it; see
+[Blur](local.md#blur).
 
 ## Presets
 

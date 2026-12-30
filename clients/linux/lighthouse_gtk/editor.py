@@ -1129,7 +1129,8 @@ class EditorPage(Gtk.Box):
         group.append(Gtk.Label(label="Adaptive", xalign=0, css_classes=["heading"], margin_top=4, margin_start=8))
         for title, what, values in found:
             b = Gtk.Button(child=Gtk.Label(label=title, xalign=0), css_classes=["flat"],
-                           tooltip_text="Finds the %s in this photo and adjusts only that; change it in Masks" % what)
+                           tooltip_text="Blurs more the farther from what you click; change it in Masks" if what == "depth"
+                           else "Finds the %s in this photo and adjusts only that; change it in Masks" % what)
             b.connect("clicked", lambda _b, what=what, values=values: self._apply_adaptive(what, values))
             group.append(b)
         self.preset_box.prepend(group)
