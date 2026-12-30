@@ -447,6 +447,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                                                ("Stitch selected into a panorama", "merge-pano"),
                                                ("Merge settings\u2026", "merge-settings")))
         changing.append_submenu("Files", group(("Rename files…", "rename-photos"), ("Move to another folder…", "move-photos"),
+                                               ("Keep on this computer", "keep-here"),
+                                               ("Remove the kept copy", "drop-copy"),
                                                ("Change capture time…", "capture-time"),
                                                ("Write XMP files for selected photos", "write-xmp"),
                                                ("Copy originals with edits…", "copy-with-edits"),

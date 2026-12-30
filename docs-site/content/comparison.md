@@ -87,7 +87,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 |---|---|---|
 | Keyboard shortcuts | Yes; they cannot be changed |  |
 | Customize panels, second window | Yes: hide sections, one at a time, and a second-screen window; sections cannot be reordered |  |
-| Smart previews (edit with the drive unplugged) | No | [#77](https://github.com/douggreenak/Lighthouse/issues/77) |
+| Smart previews (edit with the drive unplugged) | Yes: "Keep on this computer" keeps whole copies, so results are identical; they take more space than smart previews |  |
 | Tethered capture | Not planned |  |
 | Cloud sync and Lightroom mobile | Not planned; a [web page on your own network](tablet.html) controls the sliders |  |
 

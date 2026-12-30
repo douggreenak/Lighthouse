@@ -83,6 +83,14 @@ Press {mac: `Delete` (`Cmd+Delete` from the menu) // else: `Delete`} or choose *
 
 `Ctrl+[` and `Ctrl+]` turn the selected photos left and right. The menu also flips them. Original files are not rewritten.
 
+## Working away from your drive or share
+
+Select photos and choose **Keep on this computer** (Photo menu, under Files). Lighthouse copies the whole files here,
+so you can still view, edit and export them when the drive is unplugged or the share is gone, with exactly the same
+result. Your edits are written back to the photos' side files when the originals return. **Remove the kept copy** frees
+the space; your originals are never touched. A copy takes as much room as the photo, and it does not notice if another
+program changes the original later.
+
 ## Missing photos and XMP
 
 - *Photos not found* asks where each missing folder went, or one folder that holds them all. Folders that moved together

@@ -624,6 +624,21 @@ final class LibraryModel {
         SlideshowLauncher.start(photos: chosen, engine: engine, shuffle: shuffle, fullScreen: fullScreen)
     }
 
+    /// Whole copies of the selected photos on this Mac, for when their drive or share is away.
+    func offlineCopies(keep: Bool) async {
+        let ids = contextPhotos.map(\.id)
+        guard let engine, !ids.isEmpty else { message = "Select photos first"; return }
+        message = keep ? "Copying to this Mac…" : "Removing the kept copies…"
+        do {
+            let r = try await engine.call("offline_copies", ["imgids": ids, "keep": keep])
+            guard !r.isError, let d = try r.decodeJSON() as? [String: Any] else { message = "Could not do that: \(r.text)"; return }
+            let done = d["done"] as? Int ?? 0, failed = d["failed"] as? Int ?? 0
+            message = (keep ? "\(done) kept on this Mac" : "\(done) kept copies removed") + (failed > 0 ? ", \(failed) could not be reached" : "")
+        } catch {
+            message = "Could not do that: \(error.localizedDescription)"
+        }
+    }
+
     func askLayout(web: Bool) {
         let ids = exportTargets.map(\.id)
         if !ids.isEmpty { layoutRequest = LayoutSheet.Request(web: web, imgids: ids) }

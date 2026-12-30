@@ -443,6 +443,25 @@ public sealed partial class MainWindow
 
     private async void OnMoveFilesMenu(object sender, RoutedEventArgs e) => await MoveFilesAsync();
 
+    private async void OnKeepHere(object sender, RoutedEventArgs e) => await OfflineCopiesAsync(true);
+    private async void OnDropCopy(object sender, RoutedEventArgs e) => await OfflineCopiesAsync(false);
+
+    /// <summary>Whole copies of the selected photos on this computer, for when their drive or share is away.</summary>
+    private async Task OfflineCopiesAsync(bool keep)
+    {
+        var photos = Targets();
+        if (_engine is null || photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
+        ShowToast(keep ? "Copying to this computer\u2026" : "Removing the kept copies\u2026", InfoBarSeverity.Informational);
+        var r = await _engine.CallAsync("offline_copies", new JsonObject
+        {
+            ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)JsonValue.Create(p.ImgId)!).ToArray()), ["keep"] = keep,
+        });
+        if (r.IsError || r.Json is not JsonObject d) { ShowToast("Could not do that: " + r.Text, InfoBarSeverity.Error); return; }
+        var (done, failed) = (d["done"]!.GetValue<int>(), d["failed"]!.GetValue<int>());
+        ShowToast((keep ? $"{done} kept on this computer" : $"{done} kept copies removed") + (failed > 0 ? $", {failed} could not be reached" : ""),
+                  InfoBarSeverity.Success);
+    }
+
     private async Task ChangeCaptureTimeAsync(IReadOnlyList<PhotoItem>? photos = null)
     {
         photos ??= Targets();

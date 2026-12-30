@@ -342,6 +342,15 @@ Write a web gallery into a folder: index.html, photos/ (2048 pixels) and thumbs/
 | `title` | string | no |  |
 | `captions` | boolean | no | show file names |
 
+### `offline_copies`
+
+Keep whole copies of photos on this computer (keep: true), so they can be viewed, edited and exported while their drive or share is away, with the same result; edits reach the XMP files once it is back. keep: false removes the copies (the originals must be reachable). The originals are never touched. Returns {done, failed}.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes |  |
+| `keep` | boolean | no |  |
+
 ### `list_videos`
 
 The video files in the folders of the library's photos, and in folders videos were copied into with ingest_images: [{path, size, modified}]. Videos are not developed; open them with a player.

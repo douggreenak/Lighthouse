@@ -3011,8 +3011,41 @@ static char *_original_path(const int imgid)
   return path;
 }
 
+// whether a whole copy of the photo is kept on this computer; darktable reads it when the original is away
+static gboolean _kept_here(const int imgid)
+{
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = TRUE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  return from_cache;
+}
+
+char *dt_bridge_offline_copies_json(void *imgids_jsonarray, const gboolean keep, char **err)
+{
+  JsonArray *ids = imgids_jsonarray;
+  if(_read_only || !ids || !json_array_get_length(ids))
+  {
+    _seterr(err, _read_only ? "server is --read-only: cannot keep copies" : "offline_copies: need 'imgids'");
+    return NULL;
+  }
+  int done = 0, failed = 0;
+  for(guint i = 0; i < json_array_get_length(ids); i++)
+  {
+    const dt_imgid_t imgid = json_array_get_int_element(ids, i);
+    // a share that does not answer would hang the copy
+    char *path = _original_path(imgid);
+    const gboolean there = path && mcp_reach_path(path) == MCP_REACH_OK;
+    g_free(path);
+    // TRUE from darktable means it could not
+    const gboolean ok = keep ? there && !dt_image_local_copy_set(imgid) : there && !dt_image_local_copy_reset(imgid);
+    if(ok) done++; else failed++;
+  }
+  return g_strdup_printf("{\"done\":%d,\"failed\":%d}", done, failed);
+}
+
 gboolean dt_bridge_original_readable(const int imgid, char **err)
 {
+  if(_kept_here(imgid)) return TRUE;
   char *path = _original_path(imgid);
   if(!path) return TRUE;  // no such photo: the tool says so in its own words
   const mcp_reach_t state = mcp_reach_path(path);

@@ -180,6 +180,8 @@
                                 <MenuFlyoutItem Text="Add to collection…" Click="OnAddToCollection" />
                                 <MenuFlyoutItem Text="Rename files…" Click="OnRenameFilesMenu" />
                                 <MenuFlyoutItem Text="Move to another folder…" Click="OnMoveFilesMenu" />
+                                <MenuFlyoutItem Text="Keep on this computer" Click="OnKeepHere" />
+                                <MenuFlyoutItem Text="Remove the kept copy" Click="OnDropCopy" />
                                 <MenuFlyoutItem Text="Change capture time…" Click="OnCaptureTimeMenu" />
                                 <MenuFlyoutItem Text="Write XMP files for selected photos…" Click="OnWriteXmp" />
                                 <MenuFlyoutItem Text="Copy originals with edits…" Click="OnCopyWithEdits" />

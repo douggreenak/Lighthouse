@@ -325,6 +325,9 @@ char *dt_bridge_make_pages_json(void *imgids_jsonarray, const char *path, const 
 char *dt_bridge_make_gallery_json(void *imgids_jsonarray, const char *folder, const char *title, gboolean captions,
                                   char **err);
 
+/** keep (or drop) whole copies of photos on this computer; JSON {done, failed}, or NULL with `err` set */
+char *dt_bridge_offline_copies_json(void *imgids_jsonarray, gboolean keep, char **err);
+
 /** the videos beside the library's photos: [{path, size, modified}] */
 char *dt_bridge_list_videos_json(void);
 

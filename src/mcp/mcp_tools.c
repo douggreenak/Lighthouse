@@ -703,6 +703,14 @@ static JsonNode *_tool_make_gallery(JsonObject *args)
   return _json_text_or_err(json, err);
 }
 
+static JsonNode *_tool_offline_copies(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_offline_copies_json(_arg_array(args, "imgids"),
+                                             json_object_get_boolean_member_with_default(args, "keep", TRUE), &err);
+  return _json_text_or_err(json, err);
+}
+
 static JsonNode *_tool_list_videos(JsonObject *args)
 {
   return _json_text_or_err(dt_bridge_list_videos_json(), NULL);
@@ -1317,6 +1325,7 @@ static const mcp_handler_t _handlers[] = {
   { "find_dust",        _tool_find_dust },
   { "faces",            _tool_faces },
   { "list_videos",      _tool_list_videos },
+  { "offline_copies",   _tool_offline_copies },
   { "make_pages",       _tool_make_pages },
   { "make_gallery",     _tool_make_gallery },
   { "list_proof_profiles", _tool_list_proof_profiles },

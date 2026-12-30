@@ -44,7 +44,7 @@ class MoreActions:
         for name, handler in (("export-again", self.export_again), ("previous-settings", self.apply_previous),
                               ("sync-settings", self.sync_settings), ("match-exposure", self.match_exposure),
                               ("apply-preset", self.apply_preset), ("lights-out", self.lights_out),
-                              ("virtual-copy", self.make_virtual_copy), ("ai-denoise", self.ask_denoise), ("ai-enlarge", self.ask_enlarge), ("people", self.show_people), ("second-screen", self.second_screen), ("print-layouts", self.print_layouts), ("web-gallery", self.web_gallery), ("videos", self.show_videos), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
+                              ("virtual-copy", self.make_virtual_copy), ("ai-denoise", self.ask_denoise), ("ai-enlarge", self.ask_enlarge), ("people", self.show_people), ("keep-here", lambda: self.offline_copies(True)), ("drop-copy", lambda: self.offline_copies(False)), ("second-screen", self.second_screen), ("print-layouts", self.print_layouts), ("web-gallery", self.web_gallery), ("videos", self.show_videos), ("edit-external", self.edit_in_another_app), ("info", self.edit_info), ("rename-photos", self.ask_rename), ("move-photos", self.ask_move), ("capture-time", self.ask_capture_time)):
             act = Gio.SimpleAction.new(name, None)
             act.connect("activate", lambda _a, _p, h=handler: h())
             self.add_action(act)
@@ -407,6 +407,31 @@ class MoreActions:
         if window is None or not window.timer:
             self._second = SecondScreen(self.engine, current, self.get_application())
         self._second.present()
+
+    def offline_copies(self, keep):
+        """Whole copies of the selected photos on this computer, for when their drive or share is away."""
+        ids = [p.imgid for p in self.picked_photos()]
+        if not ids:
+            self.toast("Select photos first")
+            return
+        self.toast("Copying to this computer\u2026" if keep else "Removing the kept copies\u2026")
+        self.busy_begin()
+        future = self.engine.call("offline_copies", imgids=ids, keep=keep)
+
+        def done(f):
+            def say():
+                self.busy_end()
+                try:
+                    res = f.result()
+                    if res.is_error:
+                        raise ValueError(res.text)
+                    done, failed = res.json["done"], res.json["failed"]
+                    text = ("%d kept on this computer" if keep else "%d kept copies removed") % done
+                    self.toast(text + (", %d could not be reached" % failed if failed else ""))
+                except Exception as e:
+                    self.toast("Could not do that: %s" % e)
+            GLib.idle_add(say)
+        future.add_done_callback(done)
 
     def make_virtual_copy(self):
         """Another version of each selected photo, with its own edits, starting from the same ones."""

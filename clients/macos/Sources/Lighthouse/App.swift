@@ -207,6 +207,8 @@ struct LighthouseApp: App {
                 Menu("Files") {
                     Button("Rename Files…") { lib.askRename() }
                     Button("Move to Another Folder…") { lib.askMove() }
+                    Button("Keep on This Computer") { Task { await lib.offlineCopies(keep: true) } }
+                    Button("Remove the Kept Copy") { Task { await lib.offlineCopies(keep: false) } }
                     Button("Change Capture Time…") { Task { await lib.askCaptureTime() } }
                     Button("Write XMP Files for Selected Photos…") { Task { await lib.writeXmpForSelected() } }
                     Button("Copy Originals with Edits…") { Task { await lib.copyWithEdits() } }
