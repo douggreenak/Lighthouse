@@ -14,9 +14,6 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Super Resolution: a copy of a photo twice as wide and twice as high, made by a local model (Photo menu).
 - Blur: a new mask slider throws what is under it out of focus, and **Blur background** under Presets does it for the
   background in one click.
-
-## 1.0.88
-
 - Windows: the mask sliders work again. Since 1.0.85 every one of them except Saturation was ignored.
 - Adaptive presets: Deeper sky, Brighter subject, Soft background and Darker background find that part of the photo
   and adjust only it. Change any of it afterwards in Masks.
