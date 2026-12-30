@@ -310,7 +310,7 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 
 ### `auto_perspective`
 
-The perspective correction that makes a photo's lines upright, fitted as darktable's perspective module does. Answers {found, rotation, lensshift_v, lensshift_h}: parameters for the ashift module. With full, horizontal lines are made level too. The engine crops the empty corners itself when these are applied.
+The perspective correction that makes a photo's lines upright, fitted as darktable's perspective module does. Answers {found, rotation, lensshift_v, lensshift_h}: parameters for the ashift module, where (here, in stacks and in get_history) vertical and horizontal mean the photo as shown, also when it is turned on its side. With full, horizontal lines are made level too. The engine crops the empty corners itself when these are applied.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

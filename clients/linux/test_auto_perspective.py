@@ -141,6 +141,8 @@ def main():
             before = picture(img["imgid"], [])
             r = json.loads(tool("auto_perspective", imgid=img["imgid"])["content"][0]["text"])
             assert r["found"], (img.get("filename", img.get("name", img["imgid"])), r)
+            # vertical means vertical as shown, whichever way the file is stored
+            assert r["lensshift_v"] > 0.2 and abs(r["lensshift_h"]) < 0.05, r
             stack = [{"operation": "ashift", "params": {k: r[k] for k in ("rotation", "lensshift_v", "lensshift_h")}}]
             after = picture(img["imgid"], stack)
             out, w, h = gray(after)
@@ -151,6 +153,14 @@ def main():
                 corner = sum(out[y][x] for y in range(y0, y0 + 6) for x in range(x0, x0 + 6)) / 36
                 assert corner > 25, (img.get("filename", img.get("name", img["imgid"])), "empty corner", x0, y0, corner)
             assert w > h, "shown the right way up"
+        # and a sideways photo reports back what was sent: the same names in and out
+        img = max(images, key=lambda i: i["imgid"])
+        for i in images:
+            tool("render", input={"imgid": i["imgid"]}, width=64, height=64,
+                 stack=[{"operation": "ashift", "params": {"lensshift_v": 0.3}}])
+            fields = [e for e in json.loads(tool("get_history", imgid=i["imgid"])["content"][0]["text"])
+                      if e["operation"] == "ashift"][-1]["fields"]
+            assert abs(fields["lensshift_v"] - 0.3) < 1e-4 and fields["lensshift_h"] == 0, fields
         p.stdin.close()
         p.wait(timeout=30)
     print("auto perspective ok")

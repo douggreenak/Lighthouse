@@ -485,6 +485,7 @@ typedef struct
   float exposure_default;       // _default_exposure of the first instance
   int multi_priority;
   gboolean valid;
+  gboolean sideways;     // the photo is shown turned a quarter: see _sideways()
 } _slider_ctx_t;
 
 // the pipeline's own white: what a second white balance instance (a mask's) counts from, since the first one has
@@ -564,6 +565,38 @@ static gboolean _tint_of_white(const float t, const float x, const float y, doub
 }
 
 // with `as_shot` (> 0, see _as_shot_cct), a color calibration set to a daylight temperature also reports that temperature as "rel_temperature"
+// whether the photo is shown turned a quarter from how the sensor holds it. the perspective module works on the
+// latter, so its vertical and horizontal lens shift change places for the clients, who mean what they see
+static gboolean _turned_sideways(int orientation, const int exif)
+{
+  if(orientation < 0) orientation = exif;       // the flip module's "as the file says"
+  return orientation >= 0 && (orientation & ORIENTATION_SWAP_XY) != 0;
+}
+
+static gboolean _sideways(const dt_imgid_t imgid)
+{
+  int exif = 0, chosen = -1;
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(img)
+  {
+    exif = img->orientation;
+    dt_image_cache_read_release(img);
+  }
+  sqlite3_stmt *st = NULL;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT op_params, enabled FROM main.history WHERE imgid = ?1 AND operation = 'flip'"
+                        " AND num < IFNULL((SELECT history_end FROM main.images WHERE id = ?1), 2147483647)"
+                        " ORDER BY num DESC LIMIT 1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 1)
+       && sqlite3_column_bytes(st, 0) >= (int)sizeof(int32_t))
+      memcpy(&chosen, sqlite3_column_blob(st, 0), sizeof(int32_t));
+    sqlite3_finalize(st);
+  }
+  return _turned_sideways(chosen, exif);
+}
+
 static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
                                  JsonBuilder *b, const _slider_ctx_t *ctx)
 {
@@ -575,7 +608,10 @@ static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
     if(!_is_scalar(f->header.type)) continue;
     void *p = so->get_p((void *)blob, f->header.name);
     if(!p) continue;
-    json_builder_set_member_name(b, f->header.field_name);
+    const char *name = f->header.field_name;
+    if(ctx && ctx->sideways && !g_strcmp0(so->op, "ashift"))
+      name = !strcmp(name, "lensshift_v") ? "lensshift_h" : !strcmp(name, "lensshift_h") ? "lensshift_v" : name;
+    json_builder_set_member_name(b, name);
     _add_value(b, f, p);
   }
   if(ctx && ctx->valid && !g_strcmp0(so->op, "exposure"))
@@ -2254,14 +2290,39 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
       json_object_set_double_member(fields, "exposure",
                                     json_object_get_double_member(fields, "exposure")
                                     + _default_exposure(&dev->image_storage, mod->multi_priority));
+    JsonObject *turned = NULL;
+    if(fields && !g_strcmp0(op, "ashift"))
+    {
+      const dt_iop_module_t *flip = dt_iop_get_module_by_op_priority(dev->iop, "flip", 0);
+      const int *o = flip && flip->enabled ? flip->so->get_p(flip->params, "orientation") : NULL;
+      if(_turned_sideways(o ? *o : -1, dev->image_storage.orientation))
+      {
+        turned = json_object_new();
+        GList *names = json_object_get_members(fields);
+        for(const GList *l = names; l; l = g_list_next(l))
+        {
+          const char *k = l->data;
+          json_object_set_member(turned, !strcmp(k, "lensshift_v") ? "lensshift_h"
+                                         : !strcmp(k, "lensshift_h") ? "lensshift_v" : k,
+                                 json_node_copy(json_object_get_member(fields, k)));
+        }
+        g_list_free(names);
+        fields = turned;
+      }
+    }
     // the live block, so setting one field layers onto the image's current
     // values instead of resetting the rest to defaults
     const void *defaults = (mod->params_size == (int32_t)mod->so->get_introspection()->size)
       ? mod->params : NULL;
     blob = _seed_and_apply(mod->so, defaults, fields, &size, err);
-    if(!blob) return FALSE;
+    if(!blob)
+    {
+      if(turned) json_object_unref(turned);
+      return FALSE;
+    }
     // as the desktop module does whenever its sliders move: crop away the empty corners perspective leaves
     if(!g_strcmp0(op, "ashift") && fields) _ashift_fill_frame(mod, blob, fields, &dev->image_storage);
+    if(turned) json_object_unref(turned);
   }
 
   if(json_object_has_member(entry, "curve"))
@@ -4206,13 +4267,8 @@ char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean
 
   // the module works on the picture as the sensor holds it, so it is measured that way: no turning, and
   // none of the framing or correction that is being replaced
-  int orientation = 0;
-  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
-  if(img)
-  {
-    orientation = img->orientation;
-    dt_image_cache_read_release(img);
-  }
+  // a picture turned on its side has its verticals lying along the sensor's rows
+  const gboolean sideways = _sideways(imgid);
   JsonNode *copy = json_node_new(JSON_NODE_ARRAY);
   JsonArray *stack = json_array_new();
   JsonArray *given = (JsonArray *)stack_jsonarray;
@@ -4234,14 +4290,17 @@ char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean
   g_free(png);
   json_node_unref(copy);
   float rotation = 0.0f, v = 0.0f, h = 0.0f;
-  // a picture turned on its side has its verticals lying along the sensor's rows
-  const gboolean sideways = (orientation & ORIENTATION_SWAP_XY) != 0;
   const gboolean found = ok && _kept && fit(_kept, _kept_width, _kept_height, full || sideways, &rotation, &v, &h);
   dt_free_align(_kept);
   _kept = NULL;
   if(!ok) return NULL;
   if(!found) return g_strdup("{\"found\":false}");
-  if(sideways && !full) v = 0.0f;
+  if(sideways)
+  {
+    const float along = v;
+    v = h;
+    h = full ? along : 0.0f;
+  }
 
   JsonBuilder *b = json_builder_new();
   json_builder_begin_object(b);
@@ -7586,6 +7645,7 @@ char *dt_bridge_get_history_json(int imgid, char **err)
 
   // the picture's own white, for the temperature as the clients show it
   _slider_ctx_t ctx = { 0.f, 0.f, 0, FALSE };
+  ctx.sideways = _sideways((dt_imgid_t)imgid);
   float own_white = 0.f;
   const dt_image_t *imgs = dt_image_cache_get((dt_imgid_t)imgid, 'r');
   if(imgs)
