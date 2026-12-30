@@ -15,7 +15,7 @@ import shutil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.develop import (ALL, neutral_values, stack_for,  # noqa: E402
-                                    values_from_history)
+                                    values_from_history, LOCAL_ONLY)
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 
@@ -61,6 +61,8 @@ def main(binary, image):
             by_key = {s.key: s for s in ALL}
             dead = []
             for s in ALL:
+                if s in LOCAL_ONLY:     # only a mask offers it: test_blur_mask.py
+                    continue
                 size = 1600 if s.op in BIG else 256
                 base = neutral_values()
                 if s.key in DRIVER:
@@ -74,7 +76,7 @@ def main(binary, image):
 
             # what is committed must read back as the same slider positions,
             # or reopening a photo would show different values than were set
-            want = {s.key: far_value(s) for s in ALL}
+            want = {s.key: far_value(s) for s in ALL if s not in LOCAL_ONLY}
             r = eng.call("render", input={"imgid": imgid}, width=64, height=64,
                          stack=stack_for(want)).result(120)
             assert not r.is_error, r.text
