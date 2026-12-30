@@ -10,7 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import prefs  # noqa: E402
-from .denoise_run import MODEL, DenoiseRun, is_raw  # noqa: E402
+from .denoise_run import ENLARGE_MODEL, MODEL, DenoiseRun, is_raw  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 
@@ -20,7 +20,7 @@ class DenoiseActions:
     def denoise_bar(self):
         self.denoise_label = Gtk.Label(xalign=0, css_classes=["numeric"])
         self.denoise_progress = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER)
-        self.denoise_stop = Gtk.Button(label="Stop", tooltip_text="Stop denoising. The photos already done stay.")
+        self.denoise_stop = Gtk.Button(label="Stop", tooltip_text="Stop. The photos already done stay.")
         self.denoise_stop.connect("clicked", lambda _b: self._stop_denoise())
         bar = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
         for w in (self.denoise_label, self.denoise_progress, self.denoise_stop):
@@ -50,6 +50,48 @@ class DenoiseActions:
                 return
             self._show_denoise(raws, len(photos) - len(raws), have)
         self.engine.call("list_ai_models").add_done_callback(lambda f: GLib.idle_add(models, f))
+
+    def ask_enlarge(self):
+        """Super Resolution for the photo in the editor, or the picked ones."""
+        if self._denoising:
+            self.toast("Photos are already being worked on")
+            return
+        photos = [self.editor.photo] if self.editor is not None else self.picked_photos()
+        if not photos:
+            self.toast("Select the photos to enlarge")
+            return
+
+        def models(fut):
+            try:
+                res = fut.result()
+                if res.is_error:
+                    raise EngineError(res.text)
+                have = any(m["id"] == ENLARGE_MODEL and m["status"] == "downloaded" for m in res.json)
+            except (EngineError, ValueError, KeyError) as e:
+                self.toast("Super Resolution is not available: %s" % e)
+                return
+            self._show_enlarge(photos, have)
+        self.engine.call("list_ai_models").add_done_callback(lambda f: GLib.idle_add(models, f))
+
+    def _show_enlarge(self, photos, have):
+        n = len(photos)
+        body = ("Makes a copy of %s twice as wide and twice as high, edits included, and stacks it with the original. "
+                "This can take several minutes for each photo; you can go on working."
+                % ("this photo" if n == 1 else "each of the %d photos" % n))
+        if not have:
+            body += ("\n\nThe first time, a 55 MB model is downloaded from GitHub. It runs on this computer: your photos "
+                     "are not sent anywhere.")
+        dlg = Adw.AlertDialog(heading="Super Resolution", body=body)
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("go", "Enlarge" if have else "Download and enlarge")
+        dlg.set_response_appearance("go", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("go")
+
+        def answered(_d, response):
+            if response == "go" and not self._denoising:
+                self._start_denoise([p.imgid for p in photos], None, have)
+        dlg.connect("response", answered)
+        dlg.present(self)
 
     def _show_denoise(self, raws, skipped, have):
         n = len(raws)
@@ -85,7 +127,10 @@ class DenoiseActions:
         dlg.present(self)
 
     def _start_denoise(self, ids, amount, have):
-        run = self._denoising = DenoiseRun(len(ids))
+        """`amount` None enlarges instead of denoising."""
+        enlarge = amount is None
+        tool, model = ("enlarge_photo", ENLARGE_MODEL) if enlarge else ("denoise_photo", MODEL)
+        run = self._denoising = DenoiseRun(len(ids), enlarge)
         self.denoise_stop.set_sensitive(have)
         self.denoise_reveal.set_reveal_child(True)
         self._show_denoise_progress(run)
@@ -96,7 +141,7 @@ class DenoiseActions:
                                    self.denoise_progress.set_fraction(fraction), False)[-1])
 
         def ask(**args):
-            res = engine.call("denoise_photo", **args).result(300)
+            res = engine.call(tool, **args).result(300)
             if res.is_error:
                 raise EngineError(res.text)
             return res.json
@@ -105,7 +150,7 @@ class DenoiseActions:
             try:
                 if not have:
                     engine.progress["download_ai_model"] = downloading
-                    res = engine.call("download_ai_model", model=MODEL).result(3600)
+                    res = engine.call("download_ai_model", model=model).result(3600)
                     if res.is_error:
                         raise EngineError(res.text)
                     GLib.idle_add(self.denoise_stop.set_sensitive, True)
@@ -119,7 +164,7 @@ class DenoiseActions:
                     break
                 try:
                     GLib.idle_add(self._show_denoise_progress, run)
-                    now = ask(imgid=imgid, amount=amount)
+                    now = ask(imgid=imgid) if enlarge else ask(imgid=imgid, amount=amount)
                     while now["state"] == "running":
                         time.sleep(0.5)
                         now = ask(action="stop" if run.cancelled else "status")

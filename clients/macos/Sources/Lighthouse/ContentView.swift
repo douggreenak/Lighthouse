@@ -446,6 +446,7 @@ struct ContentView: View {
         }
         Button("Make Virtual Copy") { pick(photo); Task { await library.makeVirtualCopy() } }
         Button("AI Denoise…") { pick(photo); Task { await library.askDenoise() } }
+        Button("Super Resolution…") { pick(photo); Task { await library.askEnlarge() } }
         Button("Title, Caption and Keywords…") { pick(photo); library.askInfo() }
     }
 

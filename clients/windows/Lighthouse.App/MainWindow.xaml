@@ -171,6 +171,7 @@
                                 <MenuFlyoutItem Text="Title, caption and keywords…" Click="OnEditInfoMenu" />
                                 <MenuFlyoutItem Text="Make virtual copy" Click="OnVirtualCopyMenu" />
                                 <MenuFlyoutItem Text="AI Denoise…" Click="OnDenoiseMenu" />
+                                <MenuFlyoutItem Text="Super Resolution…" Click="OnEnlargeMenu" />
                                 <MenuFlyoutSubItem Text="Stacks">
                                     <MenuFlyoutItem Text="Stack the selected photos" Tag="stack" Click="OnStackMenu" />
                                     <MenuFlyoutItem Text="Unstack" Tag="unstack" Click="OnStackMenu" />

@@ -51,16 +51,50 @@ public sealed partial class MainWindow
         await DenoiseAsync(raws.Select(p => p.ImgId).ToList(), amount.Value, have);
     }
 
-    private async Task DenoiseAsync(IReadOnlyList<int> ids, double amount, bool have)
+    private async void OnEnlargeMenu(object sender, RoutedEventArgs e) =>
+        await (_editor is not null ? AskEnlargeAsync([_editor.Photo]) : WithSelection(AskEnlargeAsync));
+
+    /// <summary>Super Resolution: a copy twice as wide and twice as high.</summary>
+    public async Task AskEnlargeAsync(IReadOnlyList<PhotoItem> photos)
+    {
+        if (_engine is null || photos.Count == 0) return;
+        if (_denoising is not null) { ShowToast("Photos are already being worked on.", InfoBarSeverity.Informational); return; }
+        bool have;
+        try
+        {
+            var r = await _engine.CallAsync("list_ai_models");
+            if (r.IsError || r.Json is not JsonArray models) { ShowToast("Super Resolution is not available: " + r.Text, InfoBarSeverity.Warning); return; }
+            have = models.Any(m => m?["id"]?.GetValue<string>() == DenoiseRun.EnlargeModel && m["status"]?.GetValue<string>() == "downloaded");
+        }
+        catch (EngineException e) { ShowToast("Super Resolution is not available: " + e.Message, InfoBarSeverity.Warning); return; }
+
+        var body = new StackPanel { Spacing = 12, Width = 420 };
+        void Say(string text) => body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
+        Say($"Makes a copy of {(photos.Count == 1 ? "this photo" : $"each of the {photos.Count} photos")} twice as wide and twice as high, edits included, and stacks it with the original. "
+            + "This can take several minutes for each photo; you can go on working.");
+        if (!have) Say("The first time, a 55 MB model is downloaded from GitHub. It runs on this computer: your photos are not sent anywhere.");
+        var dialog = new ContentDialog
+        {
+            Title = "Super Resolution", Content = body, XamlRoot = Content.XamlRoot, DefaultButton = ContentDialogButton.Primary,
+            PrimaryButtonText = have ? "Enlarge" : "Download and enlarge", CloseButtonText = "Cancel",
+        };
+        if (await dialog.ShowInTurnAsync() != ContentDialogResult.Primary || _denoising is not null) return;
+        await DenoiseAsync(photos.Select(p => p.ImgId).ToList(), null, have);
+    }
+
+    /// <summary>A null amount enlarges instead of denoising.</summary>
+    private async Task DenoiseAsync(IReadOnlyList<int> ids, double? amount, bool have)
     {
         if (_engine is not { } engine) return;
-        var run = _denoising = new DenoiseRun(ids.Count);
+        var enlarge = amount is null;
+        var (tool, model) = enlarge ? ("enlarge_photo", DenoiseRun.EnlargeModel) : ("denoise_photo", DenoiseRun.Model);
+        var run = _denoising = new DenoiseRun(ids.Count, enlarge);
         DenoiseBar.Visibility = Visibility.Visible;
         ShowDenoise();
 
         async Task<JsonNode> Ask(JsonObject args)
         {
-            var r = await engine.CallAsync("denoise_photo", args);
+            var r = await engine.CallAsync(tool, args);
             return !r.IsError && r.Json is { } now ? now : throw new EngineException(r.Text);
         }
 
@@ -71,7 +105,7 @@ public sealed partial class MainWindow
                 _denoiseDownload = true;
                 DenoiseStop.IsEnabled = false;
                 DenoiseDownloading(0);
-                var d = await engine.CallAsync("download_ai_model", new JsonObject { ["model"] = DenoiseRun.Model });
+                var d = await engine.CallAsync("download_ai_model", new JsonObject { ["model"] = model });
                 _denoiseDownload = false;
                 if (d.IsError) { ShowToast("Could not download the model: " + d.Text, InfoBarSeverity.Error); return; }
                 ShowDenoise();
@@ -81,7 +115,9 @@ public sealed partial class MainWindow
                 if (run.Over) break;
                 try
                 {
-                    var now = await Ask(new JsonObject { ["imgid"] = id, ["amount"] = amount });
+                    var args = new JsonObject { ["imgid"] = id };
+                    if (amount is { } how) args["amount"] = how;
+                    var now = await Ask(args);
                     while (now["state"]?.GetValue<string>() == "running")
                     {
                         await Task.Delay(500);

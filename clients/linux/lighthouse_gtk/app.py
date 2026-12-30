@@ -436,7 +436,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                               ("Apply a Lightroom preset…", "lr-preset"), ("Reset edits", "reset-edits")):
             settings.append(label, "win." + action)
         marking = group(("Compare side by side", "survey"), ("Title, caption and keywords… (Ctrl+K)", "info"),
-                        ("Make virtual copy (Ctrl+')", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"),
+                        ("Make virtual copy (Ctrl+')", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"), ("Super Resolution\u2026", "ai-enlarge"),
                         ("Edit in another app…", "edit-external"),
                         ("Add to collection\u2026", "add-to-collection"), ("Auto advance after marking", "auto-advance"))
         changing = Gio.Menu()
@@ -1837,7 +1837,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                      group(("Copy settings", "copy-settings"), ("Paste settings", "paste-settings"),
                            ("Apply a preset…", "apply-preset"), ("Reset edits", "reset-edits")),
                      group(("Rotate and flip", more.transform_menu()), ("Stacks", stack_menu()), ("Collections", collections),
-                           ("Make virtual copy", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"),
+                           ("Make virtual copy", "virtual-copy"), ("AI Denoise\u2026", "ai-denoise"), ("Super Resolution\u2026", "ai-enlarge"),
                            ("Title, caption and keywords…", "info")),
                      group(("Export…", "export-selected"), ("Edit in another app…", "edit-external"),
                            ("Show in folder", "show-in-folder"), ("Files", files)),

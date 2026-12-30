@@ -62,7 +62,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Presets, copy, paste, sync, auto sync, previous | Yes, with a preset Amount slider |  |
 | Soft proofing | Yes: printer, paper and screen profiles, with a warning for colors that cannot be printed; proofs an sRGB export |  |
 | AI Denoise | Yes | [#152](https://github.com/douggreenak/Lighthouse/issues/152) |
-| Super Resolution | No | [#288](https://github.com/douggreenak/Lighthouse/issues/288) |
+| Super Resolution | Yes: twice the width and height, with a model that runs on your computer |  |
 | Histogram and clipping | Yes |  |
 | Navigator, color readout under the pointer, loupe grid | Not planned: rarely used (the crop tool has its own grids) |  |
 

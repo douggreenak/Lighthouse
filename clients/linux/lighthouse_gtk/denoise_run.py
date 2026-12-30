@@ -2,6 +2,7 @@
 import os
 
 MODEL = "rawdenoise-nind"
+ENLARGE_MODEL = "upscale-realplksr"     # Super Resolution runs the same way, one bar for both
 RAW_EXTENSIONS = {
     ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".raf", ".orf", ".rw2", ".pef",
     ".srw", ".x3f", ".3fr", ".erf", ".kdc", ".mrw", ".raw", ".iiq", ".rwl",
@@ -13,8 +14,9 @@ def is_raw(name):
 
 
 class DenoiseRun:
-    def __init__(self, total):
+    def __init__(self, total, enlarge=False):
         self.total = total
+        self.enlarge = enlarge
         self.made = []              # the new photos
         self.failed = 0
         self.fraction = 0.0         # of the photo being worked on
@@ -41,16 +43,18 @@ class DenoiseRun:
     def progress(self):
         """(text, fraction) for the bar"""
         part = min(self.tried + self.fraction, self.total) / self.total if self.total else 0.0
+        doing = "Enlarging" if self.enlarge else "Denoising"
         if self.total == 1:
-            return "Denoising, %d%%" % (part * 100), part
-        return "Denoising %d of %d" % (min(self.tried + 1, self.total), self.total), part
+            return "%s, %d%%" % (doing, part * 100), part
+        return "%s %d of %d" % (doing, min(self.tried + 1, self.total), self.total), part
 
     def summary(self):
         n = len(self.made)
+        verb, done, noun = ("enlarge", "enlarged", "Enlarging") if self.enlarge else ("denoise", "denoised", "Denoise")
         if not n and self.failed:
-            return "Could not denoise: %s" % self.reason
+            return "Could not %s: %s" % (verb, self.reason)
         if self.cancelled and self.tried < self.total:
-            return "Denoise stopped" if self.total == 1 else "Denoise stopped after %d of %d photos" % (n, self.total)
+            return "%s stopped" % noun if self.total == 1 else "%s stopped after %d of %d photos" % (noun, n, self.total)
         if self.failed:
-            return "Denoised %d of %d photos. The first problem: %s" % (n, self.total, self.reason)
-        return "The denoised photo is ready" if n == 1 else "%d denoised photos are ready" % n
+            return "%s %d of %d photos. The first problem: %s" % (done.capitalize(), n, self.total, self.reason)
+        return "The %s photo is ready" % done if n == 1 else "%d %s photos are ready" % (n, done)

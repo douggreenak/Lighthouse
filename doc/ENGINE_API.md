@@ -219,6 +219,15 @@ Clean a raw photo of noise with a local AI model, on the sensor data. The result
 | `amount` | number | no | how much of the noise to take away, in percent |
 | `action` | string | no |  |
 
+### `enlarge_photo`
+
+Super Resolution: make a photo twice as wide and twice as high with a local AI model, from the picture as edited. The result is a new 16-bit TIFF kept inside the project, stacked with the original, which is not changed. Runs like denoise_photo: `start`, then `status` until {state: done, imgid}. One at a time, shared with denoise_photo. Needs download_ai_model upscale-realplksr first.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | no | only needed to start |
+| `action` | string | no |  |
+
 ### `matte_preview`
 
 A precise selection (the `matte` that segment returns, used by a mask shape {type: raster, matte}) as it lies on the picture as edited: a see-through PNG to draw over a view, red where selected.

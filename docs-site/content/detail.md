@@ -21,6 +21,12 @@ For a photo so grainy that the sliders smear it. AI Denoise cleans the raw itsel
 
 The clean copy has the same edits as the original and is stacked with it. The original is not changed. The copy is a DNG file kept inside the project, about as big as an uncompressed raw.
 
+## Super Resolution
+
+Makes a photo twice as wide and twice as high, for a large print or a tight crop. Choose **Super Resolution…** in the
+Photo menu or from a photo's right-click menu. The new copy is made from the picture as you edited it, so finish the
+edits first. It is a 16-bit TIFF kept inside the project and stacked with the original.
+
 - It works on raw photos in color. JPEGs and black and white sensors have to make do with the sliders.
 - It takes from half a minute to a few minutes for each photo, depending on the computer and on how many megapixels there are.
 - The first time, it downloads a 55 MB model. After that it needs no internet, and your photos never leave the computer.

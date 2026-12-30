@@ -201,7 +201,7 @@ char *dt_bridge_merged_dir(void);
 char *dt_bridge_project_picture(int imgid, const char *suffix, const char *ext);
 int dt_bridge_add_project_picture(const char *path, const char *roll_name, char **err);
 /** Clean a raw photo of noise with a local model, in the background: action "start", "status" or "stop". */
-char *dt_bridge_denoise_json(int imgid, double strength, const char *action, char **err);
+char *dt_bridge_denoise_json(int imgid, double strength, gboolean enlarge, const char *action, char **err);
 void dt_bridge_denoise_shutdown(void);
 
 /** the library's film rolls (folders) with their image counts */

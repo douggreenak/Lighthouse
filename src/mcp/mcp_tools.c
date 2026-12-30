@@ -755,7 +755,14 @@ static JsonNode *_tool_denoise_photo(JsonObject *args)
 {
   char *err = NULL;
   const double amount = args && json_object_has_member(args, "amount") ? json_object_get_double_member(args, "amount") : 100.0;
-  char *json = dt_bridge_denoise_json(_arg_int(args, "imgid", 0), amount / 100.0, _arg_string(args, "action"), &err);
+  char *json = dt_bridge_denoise_json(_arg_int(args, "imgid", 0), amount / 100.0, FALSE, _arg_string(args, "action"), &err);
+  return _json_text_or_err(json, err);
+}
+
+static JsonNode *_tool_enlarge_photo(JsonObject *args)
+{
+  char *err = NULL;
+  char *json = dt_bridge_denoise_json(_arg_int(args, "imgid", 0), 1.0, TRUE, _arg_string(args, "action"), &err);
   return _json_text_or_err(json, err);
 }
 
@@ -1269,6 +1276,7 @@ static const mcp_handler_t _handlers[] = {
   { "download_ai_model", _tool_download_ai_model },
   { "segment",          _tool_segment },
   { "denoise_photo",    _tool_denoise_photo },
+  { "enlarge_photo",    _tool_enlarge_photo },
   { "set_location",     _tool_set_location },
   { "stack_images",     _tool_stack_images },
   { "change_tag",       _tool_change_tag },
@@ -1450,7 +1458,7 @@ static gboolean _writes_library(const char *name, JsonObject *args)
 // reason, where trying would hang or fail with something about pipelines
 static const char *const _need_originals[] = {
   "preview", "render", "matte_preview", "image_stats", "pick_white_balance", "auto_settings", "export_images",
-  "denoise_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "score_sharpness", "match_exposures",
+  "denoise_photo", "enlarge_photo", "segment", "merge_images", "remerge", "detect_level", "auto_perspective", "find_dust", "score_sharpness", "match_exposures",
   "edit_copy", "copy_with_edits", "rename_images", "move_images", "duplicate_image", "set_capture_time",
   "write_sidecars", "reset_history", "apply_style", "change_history", "transform_images", NULL };
 

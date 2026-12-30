@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.89
 
+- Super Resolution: a copy of a photo twice as wide and twice as high, made by a local model (Photo menu).
 - Blur: a new mask slider throws what is under it out of focus, and **Blur background** under Presets does it for the
   background in one click.
 

@@ -159,6 +159,7 @@ struct LighthouseApp: App {
                     .keyboardShortcut("k", modifiers: .command)
                 Button("Make Virtual Copy") { Task { await lib.makeVirtualCopy() } }
                 Button("AI Denoise…") { Task { await lib.askDenoise() } }
+                Button("Super Resolution…") { Task { await lib.askEnlarge() } }
                 Button("Edit in Another App…") { Task { await lib.editInAnotherApp() } }
                     .keyboardShortcut("'", modifiers: .command)
                 Button("Add to Collection…") { Task { await lib.askCollection(for: lib.contextPhotos) } }

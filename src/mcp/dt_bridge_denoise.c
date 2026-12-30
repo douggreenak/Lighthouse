@@ -37,6 +37,12 @@ static void _err(char **err, const char *fmt, ...)
 #include "common/ai/restore.h"
 #include "common/ai/restore_raw_bayer.h"
 #include "common/ai/restore_raw_linear.h"
+#include "common/ai/restore_rgb.h"
+#include "common/colorspaces.h"
+#include "imageio/imageio_common.h"
+#include "imageio/imageio_module.h"
+#include <lcms2.h>
+#include <tiffio.h>
 #include "common/ai_models.h"
 #include "common/colorlabels.h"
 #include "common/exif.h"
@@ -66,6 +72,12 @@ typedef struct _denoise_t
   GThread *thread;
   gint finished;
   int res;
+  // to enlarge instead: the developed picture (float RGBA, linear Rec2020) and what is written along with it
+  gboolean enlarge;
+  float *pixels;
+  int width, height;
+  uint8_t *exif;
+  int exif_len;
 } _denoise_t;
 
 static _denoise_t *_run = NULL;
@@ -76,6 +88,8 @@ static void _free_run(void)
   if(_run->thread) g_thread_join(_run->thread);
   dt_control_job_dispose(_run->job);
   dt_free_align(_run->cfa);
+  g_free(_run->pixels);
+  g_free(_run->exif);
   g_free(_run->source);
   g_free(_run->out);
   g_free(_run);
@@ -148,15 +162,118 @@ static int _denoise(_denoise_t *r)
   return res;
 }
 
+// -- enlarging --------------------------------------------------------------------------------
+// the model works on the developed picture, so the edits are part of the new photo
+
+#define _ENLARGE_MODEL "upscale-realplksr"
+#define _ENLARGE_MAX_MP 200
+
+typedef struct _capture_t
+{
+  dt_imageio_module_data_t parent;
+  _denoise_t *run;
+} _capture_t;
+
+static int _capture_write(dt_imageio_module_data_t *data, const char *filename, const void *in,
+                          dt_colorspaces_color_profile_type_t over_type, const char *over_filename, void *exif,
+                          int exif_len, dt_imgid_t imgid, int num, int total, dt_dev_pixelpipe_t *pipe,
+                          const gboolean export_masks)
+{
+  _denoise_t *r = ((_capture_t *)data)->run;
+  r->width = data->width;
+  r->height = data->height;
+  const size_t bytes = sizeof(float) * 4 * r->width * r->height;
+  r->pixels = g_try_malloc(bytes);
+  if(!r->pixels) return 1;
+  memcpy(r->pixels, in, bytes);
+  if(exif && exif_len > 0)
+  {
+    r->exif = g_malloc(exif_len);
+    memcpy(r->exif, exif, exif_len);
+    r->exif_len = exif_len;
+  }
+  return 0;
+}
+
+static int _capture_bpp(dt_imageio_module_data_t *data) { return 32; }
+static int _capture_levels(dt_imageio_module_data_t *data) { return IMAGEIO_RGB | IMAGEIO_FLOAT; }
+static const char *_capture_mime(dt_imageio_module_data_t *data) { return "memory"; }
+
+typedef struct _rows_t
+{
+  TIFF *tif;
+  cmsHTRANSFORM xform;
+  uint16_t *row;
+} _rows_t;
+
+static int _write_row(const float *scanline, int width, int y, void *user)
+{
+  _rows_t *w = user;
+  cmsDoTransform(w->xform, scanline, w->row, width);
+  return TIFFWriteScanline(w->tif, w->row, y, 0) < 0;
+}
+
+static int _enlarge(_denoise_t *r)
+{
+  static dt_restore_env_t *env = NULL;
+  if(!env) env = dt_restore_env_init();
+  dt_restore_context_t *ctx = env ? dt_restore_load_upscale_x2(env) : NULL;
+  if(!ctx) return 1;
+
+  // a wide profile, so that no color of the original is lost on the way out
+  const dt_colorspaces_color_profile_t *from =
+    dt_colorspaces_get_profile(DT_COLORSPACE_LIN_REC2020, "", DT_PROFILE_DIRECTION_OUT);
+  const dt_colorspaces_color_profile_t *to =
+    dt_colorspaces_get_profile(DT_COLORSPACE_PROPHOTO_RGB, "", DT_PROFILE_DIRECTION_OUT);
+  int res = 1;
+  _rows_t w = { 0 };
+  if(from && to)
+    w.xform = cmsCreateTransform(from->profile, TYPE_RGB_FLT, to->profile, TYPE_RGB_16, INTENT_RELATIVE_COLORIMETRIC, 0);
+  w.row = g_try_malloc(sizeof(uint16_t) * 3 * 2 * r->width);
+#ifdef _WIN32
+  wchar_t *wide = g_utf8_to_utf16(r->out, -1, NULL, NULL, NULL);
+  w.tif = TIFFOpenW(wide, "w");
+  g_free(wide);
+#else
+  w.tif = TIFFOpen(r->out, "w");
+#endif
+  if(w.xform && w.row && w.tif)
+  {
+    dt_restore_set_profile(ctx, from->profile);
+    TIFFSetField(w.tif, TIFFTAG_IMAGEWIDTH, 2 * r->width);
+    TIFFSetField(w.tif, TIFFTAG_IMAGELENGTH, 2 * r->height);
+    TIFFSetField(w.tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(w.tif, TIFFTAG_BITSPERSAMPLE, 16);
+    TIFFSetField(w.tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(w.tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(w.tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+    TIFFSetField(w.tif, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+    TIFFSetField(w.tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(w.tif, 0));
+    uint32_t len = 0;
+    cmsSaveProfileToMem(to->profile, NULL, &len);
+    uint8_t *icc = len ? g_malloc(len) : NULL;
+    if(icc && cmsSaveProfileToMem(to->profile, icc, &len)) TIFFSetField(w.tif, TIFFTAG_ICCPROFILE, len, icc);
+    g_free(icc);
+    res = dt_restore_process_tiled(ctx, r->pixels, r->width, r->height, 2, _write_row, &w, r->job);
+  }
+  if(w.tif) TIFFClose(w.tif);
+  if(w.xform) cmsDeleteTransform(w.xform);
+  g_free(w.row);
+  dt_restore_unref(ctx);
+  if(!res && r->exif) dt_exif_write_blob(r->exif, r->exif_len, r->out, 0);
+  if(res) g_unlink(r->out);
+  return res;
+}
+
 static gpointer _denoise_thread(gpointer data)
 {
   _denoise_t *r = data;
-  r->res = _denoise(r);
+  r->res = r->enlarge ? _enlarge(r) : _denoise(r);
   g_atomic_int_set(&r->finished, 1);
   return NULL;
 }
 
-static gboolean _have_model(char **err)
+static gboolean _have_model(const char *id, const char *what, char **err)
 {
   if(!darktable.ai_registry)
   {
@@ -168,10 +285,10 @@ static gboolean _have_model(char **err)
   dt_ai_models_init_lazy();
   if(dt_ai_models_get_count() == 0) dt_ai_models_load_registry();
   dt_ai_models_refresh_status();
-  dt_ai_model_t *m = dt_ai_models_get_by_id("rawdenoise-nind");
+  dt_ai_model_t *m = dt_ai_models_get_by_id(id);
   const gboolean have = m && m->status == DT_AI_MODEL_DOWNLOADED;
   if(m) dt_ai_model_free(m);
-  if(!have) _err(err, "the denoise model is not downloaded: call download_ai_model with rawdenoise-nind first");
+  if(!have) _err(err, "the %s model is not downloaded: call download_ai_model with %s first", what, id);
   return have;
 }
 
@@ -182,7 +299,7 @@ static char *_start(const int imgid, const double strength, char **err)
     _err(err, "a photo is already being denoised");
     return NULL;
   }
-  if(!_have_model(err)) return NULL;
+  if(!_have_model("rawdenoise-nind", "denoise", err)) return NULL;
 
   // the kind of sensor is only known once the raw has been read
   dt_mipmap_buffer_t buf;
@@ -243,6 +360,62 @@ static char *_start(const int imgid, const double strength, char **err)
     return NULL;
   }
   r->thread = g_thread_new("denoise", _denoise_thread, r);
+  return g_strdup_printf("{\"state\":\"running\",\"imgid\":%d,\"progress\":0}", imgid);
+}
+
+static char *_start_enlarge(const int imgid, char **err)
+{
+  if(_run)
+  {
+    _err(err, "a photo is already being worked on");
+    return NULL;
+  }
+  if(!_have_model(_ENLARGE_MODEL, "enlarging", err)) return NULL;
+
+  int w = 0, h = 0;
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(img)
+  {
+    w = img->width;
+    h = img->height;
+    dt_image_cache_read_release(img);
+  }
+  if(!img)
+  {
+    _err(err, "no photo %d", imgid);
+    return NULL;
+  }
+  if(4.0 * w * h > _ENLARGE_MAX_MP * 1e6)
+  {
+    _err(err, "this photo is too large to enlarge: the result would be over %d megapixels", _ENLARGE_MAX_MP);
+    return NULL;
+  }
+
+  _denoise_t *r = g_new0(_denoise_t, 1);
+  r->imgid = imgid;
+  r->enlarge = TRUE;
+  _run = r;
+
+  // developing is quick and is done here, on the thread every other picture is developed on
+  dt_imageio_module_format_t fmt = { .mime = _capture_mime, .levels = _capture_levels, .bpp = _capture_bpp,
+                                     .write_image = _capture_write };
+  _capture_t capture = { .run = r };
+  const gboolean failed = dt_imageio_export_with_flags(
+    imgid, "unused", &fmt, &capture.parent, FALSE /*ignore_exif*/, FALSE, TRUE /*high_quality*/, FALSE, FALSE, 1.0,
+    FALSE, NULL, FALSE, FALSE, DT_COLORSPACE_LIN_REC2020, NULL, DT_INTENT_PERCEPTUAL, NULL, NULL, 1, 1, NULL, -1);
+  if(!failed && r->pixels)
+  {
+    r->out = dt_bridge_project_picture(imgid, "Enlarged", "tif");
+    r->job = dt_control_job_create_unqueued("enlarge");
+    if(r->job) dt_control_job_add_progress(r->job, "enlarge", FALSE);
+  }
+  if(!r->out || !r->job)
+  {
+    _err(err, "could not prepare photo %d", imgid);
+    _free_run();
+    return NULL;
+  }
+  r->thread = g_thread_new("enlarge", _denoise_thread, r);
   return g_strdup_printf("{\"state\":\"running\",\"imgid\":%d,\"progress\":0}", imgid);
 }
 
@@ -336,6 +509,8 @@ static char *_finish(char **err)
   const dt_imgid_t from = _run->imgid;
   const gboolean stopped = dt_control_job_get_state(_run->job) == DT_JOB_STATE_CANCELLED;
   const gboolean mosaic = _run->kind == DT_RESTORE_SENSOR_CLASS_BAYER;
+  const gboolean enlarged = _run->enlarge;
+  const char *roll = enlarged ? "Enlarged photos" : "Denoised photos";
   const int res = _run->res;
   char *out = g_strdup(_run->out);
   _free_run();
@@ -348,10 +523,11 @@ static char *_finish(char **err)
   if(res)
   {
     g_free(out);
-    _err(err, "the photo could not be denoised (not enough memory, or the model could not be read)");
+    _err(err, "the photo could not be %s (not enough memory, or the model could not be read)",
+         enlarged ? "enlarged" : "denoised");
     return NULL;
   }
-  const int id = dt_bridge_add_project_picture(out, "Denoised photos", err);
+  const int id = dt_bridge_add_project_picture(out, roll, err);
   if(id <= 0)
   {
     g_free(out);
@@ -361,7 +537,7 @@ static char *_finish(char **err)
   dt_mipmap_buffer_t buf;
   dt_mipmap_cache_get(&buf, id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
   dt_mipmap_cache_release(&buf);
-  _copy_edits(from, id, mosaic);
+  if(!enlarged) _copy_edits(from, id, mosaic);     // an enlarged photo has them in its pixels
   _copy_marks(from, id);
 
   JsonArray *both = json_array_new();
@@ -383,9 +559,11 @@ static char *_finish(char **err)
   return text;
 }
 
-char *dt_bridge_denoise_json(const int imgid, const double strength, const char *action, char **err)
+char *dt_bridge_denoise_json(const int imgid, const double strength, const gboolean enlarge, const char *action,
+                             char **err)
 {
-  if(!action || !*action || !g_strcmp0(action, "start")) return _start(imgid, strength, err);
+  if(!action || !*action || !g_strcmp0(action, "start"))
+    return enlarge ? _start_enlarge(imgid, err) : _start(imgid, strength, err);
   if(!_run) return g_strdup("{\"state\":\"idle\"}");
   if(!g_strcmp0(action, "stop")) dt_control_job_cancel(_run->job);
   if(g_atomic_int_get(&_run->finished)) return _finish(err);
@@ -407,7 +585,7 @@ void dt_bridge_denoise_shutdown(void)
 
 #else  // no AI in this build
 
-char *dt_bridge_denoise_json(const int imgid, const double strength, const char *action, char **err)
+char *dt_bridge_denoise_json(const int imgid, const double strength, const gboolean enlarge, const char *action, char **err)
 {
   _err(err, "this build of the engine has no AI support (it was built without USE_AI)");
   return NULL;

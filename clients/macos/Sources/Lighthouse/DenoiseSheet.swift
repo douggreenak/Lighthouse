@@ -7,6 +7,7 @@ struct DenoiseRequest: Identifiable {
     var ids: [Int]
     var skipped: Int         // picked photos that are not raw
     var haveModel: Bool
+    var enlarge = false      // Super Resolution, in the same sheet
 }
 
 struct DenoiseSheet: View {
@@ -16,9 +17,13 @@ struct DenoiseSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("AI Denoise").font(.title2.weight(.semibold))
+            Text(request.enlarge ? "Super Resolution" : "AI Denoise").font(.title2.weight(.semibold))
             Group {
-                Text("Makes a clean copy of \(request.ids.count == 1 ? "this photo" : "each of the \(request.ids.count) photos"), with the same edits, and stacks it with the original. This takes from half a minute to a few minutes for each photo; you can go on working.")
+                if request.enlarge {
+                    Text("Makes a copy of \(request.ids.count == 1 ? "this photo" : "each of the \(request.ids.count) photos") twice as wide and twice as high, edits included, and stacks it with the original. This can take several minutes for each photo; you can go on working.")
+                } else {
+                    Text("Makes a clean copy of \(request.ids.count == 1 ? "this photo" : "each of the \(request.ids.count) photos"), with the same edits, and stacks it with the original. This takes from half a minute to a few minutes for each photo; you can go on working.")
+                }
                 if request.skipped > 0 {
                     Text("\(request.skipped) of the photos you picked \(request.skipped == 1 ? "is" : "are") not raw and will be left out.")
                 }
@@ -27,15 +32,17 @@ struct DenoiseSheet: View {
                 }
             }
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Text("Amount")
-                Slider(value: $amount, in: 10...100).accessibilityLabel("Amount")
-                Text("\(Int(amount))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+            if !request.enlarge {
+                HStack(spacing: 12) {
+                    Text("Amount")
+                    Slider(value: $amount, in: 10...100).accessibilityLabel("Amount")
+                    Text("\(Int(amount))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+                }
             }
             HStack {
                 Spacer()
                 Button("Cancel") { library.denoiseRequest = nil }.keyboardShortcut(.cancelAction)
-                Button(request.haveModel ? "Denoise" : "Download and Denoise") {
+                Button(request.haveModel ? (request.enlarge ? "Enlarge" : "Denoise") : (request.enlarge ? "Download and Enlarge" : "Download and Denoise")) {
                     library.denoiseRequest = nil
                     Task { await library.denoise(request, amount: amount) }
                 }.keyboardShortcut(.defaultAction)
@@ -58,7 +65,7 @@ struct DenoiseBar: View {
                 ProgressView(value: now.fraction)
                 Button("Stop") { library.denoising?.cancelled = true }
                     .disabled(run.cancelled || run.downloading != nil)
-                    .help("Stop denoising. The photos already done stay.")
+                    .help("Stop. The photos already done stay.")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.bar)
@@ -85,20 +92,36 @@ extension LibraryModel {
         denoiseRequest = DenoiseRequest(ids: raws.map(\.id), skipped: photos.count - raws.count, haveModel: have)
     }
 
+    /// Super Resolution for the photo in the editor, or the picked ones.
+    func askEnlarge() async {
+        guard denoising == nil else { message = "Photos are already being worked on"; return }
+        let photos = opened.map { [$0] } ?? selectedPhotos
+        guard !photos.isEmpty else { message = "Select the photos to enlarge"; return }
+        guard let engine, let r = try? await engine.call("list_ai_models"), !r.isError,
+              let models = (try? r.decodeJSON()) as? [[String: Any]] else {
+            message = "Super Resolution is not available in this engine"
+            return
+        }
+        let have = models.contains { $0["id"] as? String == DenoiseRun.enlargeModel && $0["status"] as? String == "downloaded" }
+        denoiseRequest = DenoiseRequest(ids: photos.map(\.id), skipped: 0, haveModel: have, enlarge: true)
+    }
+
     func denoise(_ request: DenoiseRequest, amount: Double) async {
         guard let engine, denoising == nil else { return }
-        denoising = DenoiseRun(total: request.ids.count)
+        denoising = DenoiseRun(total: request.ids.count, enlarge: request.enlarge)
+        let tool = request.enlarge ? "enlarge_photo" : "denoise_photo"
+        let model = request.enlarge ? DenoiseRun.enlargeModel : DenoiseRun.model
         defer { denoising = nil }
 
         func ask(_ args: [String: Any]) async throws -> [String: Any] {
-            let r = try await engine.call("denoise_photo", args)
+            let r = try await engine.call(tool, args)
             guard !r.isError, let now = try r.decodeJSON() as? [String: Any] else { throw DenoiseProblem(text: r.text) }
             return now
         }
 
         if !request.haveModel {
             denoising?.downloading = 0
-            let r = try? await engine.call("download_ai_model", ["model": DenoiseRun.model])
+            let r = try? await engine.call("download_ai_model", ["model": model])
             denoising?.downloading = nil
             guard let r, !r.isError else {
                 message = "Could not download the model: \(r?.text ?? "the engine stopped")"
@@ -108,7 +131,7 @@ extension LibraryModel {
         for id in request.ids {
             guard denoising?.isOver == false else { break }
             do {
-                var now = try await ask(["imgid": id, "amount": amount])
+                var now = try await ask(request.enlarge ? ["imgid": id] : ["imgid": id, "amount": amount])
                 while now["state"] as? String == "running" {
                     try? await Task.sleep(for: .milliseconds(500))
                     now = try await ask(["action": denoising?.cancelled == true ? "stop" : "status"])
