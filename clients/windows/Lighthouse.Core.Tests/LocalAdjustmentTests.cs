@@ -43,6 +43,17 @@ public class BrushTests
 public class LocalAdjustmentTests
 {
     [Fact]
+    public void EveryMaskSliderKeepsWhatItIsSetTo()
+    {
+        foreach (var slider in LocalAdjustment.Sliders)
+        {
+            var a = new LocalAdjustment(1, false);
+            a.Set(slider.Key, slider.Hi);
+            Assert.Equal(slider.Hi, a.Value(slider.Key));
+        }
+    }
+
+    [Fact]
     public void EntriesRoundTripThroughHistory()
     {
         var a = LocalAdjustment.New(false, [])!;

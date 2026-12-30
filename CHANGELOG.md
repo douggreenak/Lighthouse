@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.88
 
+- Windows: the mask sliders work again. Since 1.0.85 every one of them except Saturation was ignored.
 - Adaptive presets: Deeper sky, Brighter subject, Soft background and Darker background find that part of the photo
   and adjust only it. Change any of it afterwards in Masks.
 - Find dust: one button in Spot removal looks for sensor specks on skies and other smooth areas and heals them.

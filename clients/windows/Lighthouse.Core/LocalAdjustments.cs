@@ -89,12 +89,14 @@ public sealed class LocalAdjustment
     {
         var old = Value(key);
         if (old == value) return;
-        if (!CombinedRows.TryGetValue(key, out var pair)) return;
-        var mine = DevelopTable.All.First(p => p.Key == key);
-        var other = DevelopTable.All.First(p => p.Key == pair.Partner);
-        var have = Values.TryGetValue(pair.Partner, out var v) ? v : other.Neutral;
-        Values[pair.Partner] = mine.IsNeutral(value) ? other.Neutral : Math.Clamp(have + (value - old) * pair.Share, other.Lo, other.Hi);
-        Values[key] = value;
+        if (CombinedRows.TryGetValue(key, out var pair))
+        {
+            var mine = DevelopTable.All.First(p => p.Key == key);
+            var other = DevelopTable.All.First(p => p.Key == pair.Partner);
+            var have = Values.TryGetValue(pair.Partner, out var v) ? v : other.Neutral;
+            Values[pair.Partner] = mine.IsNeutral(value) ? other.Neutral : Math.Clamp(have + (value - old) * pair.Share, other.Lo, other.Hi);
+        }
+        Values[key] = value;        // every slider, not only the one that has a partner
     }
     public static readonly Dictionary<string, string> Labels = new()
     {
