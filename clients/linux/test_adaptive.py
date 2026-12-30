@@ -70,9 +70,9 @@ class App(Adw.Application):
         pump(1000)
         ed.preset_btn.popup()
         pump(10000, lambda: "Deeper sky" in list(labels(ed.preset_box)))
-        assert list(labels(ed.preset_box))[:2] == ["Adaptive", "Deeper sky"], list(labels(ed.preset_box))[:6]
+        assert list(labels(ed.preset_box))[:2] == ["Adaptive", "Blur background"], list(labels(ed.preset_box))[:6]
         from lighthouse_gtk import local
-        sky = local.ADAPTIVE[0]
+        sky = next(a for a in local.ADAPTIVE if a[0] == "Deeper sky")
         said = []
         ed.subject.toast = lambda m: said.append(m)
         ed._apply_adaptive(sky[1], sky[2])

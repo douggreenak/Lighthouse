@@ -8,7 +8,7 @@ ordinary sliders, so the **Amount** slider blends it in and you can adjust anyth
 
 ## Adaptive presets
 
-*Deeper sky*, *Brighter subject*, *Soft background* and *Darker background* find that part of the photo and adjust only
+*Blur background*, *Deeper sky*, *Brighter subject*, *Soft background* and *Darker background* find that part of the photo and adjust only
 it. Each one becomes an ordinary mask, so its sliders and outline can be changed in **Masks**. The first use asks to
 download the selection model.
 

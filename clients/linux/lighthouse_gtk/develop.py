@@ -210,12 +210,14 @@ EXTRA = {"vignette": {"saturation": 0.0}, "toneequal": {"smoothing": 0.6}}
 WB_PRESETS = (("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0), ("Shade", 7500, 0),
               ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0))
 
-ALL = tuple(s for sec in SECTIONS for s in sec.sliders)
+# sliders only masks offer: blurring the whole photo is of no use
+LOCAL_ONLY = (S("Blur", "blurs", "radius", 0, 100, factor=0.64, signed=False),)
+ALL = tuple(s for sec in SECTIONS for s in sec.sliders) + LOCAL_ONLY
 
 # Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like the Temp
 # slider: an import carries it under this key (no slider has it) and `stack_for` sets the daylight temperature as given
 ABS_TEMPERATURE = "channelmixerrgb.temperature"
-_OPS = tuple(dict.fromkeys(s.op for s in ALL))
+_OPS = tuple(dict.fromkeys(s.op for sec in SECTIONS for s in sec.sliders))      # what the whole photo can be given
 
 
 # the masking panel has one row for saturation and vibrance: moving saturation carries vibrance along by this share of
@@ -320,6 +322,7 @@ HINTS = {
     "shadhi.shadows": "The dark parts: positive opens them up, negative deepens them",
     "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
     "exposure.black": "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
+    "blurs.radius": "Blurs the masked area like an out-of-focus lens: for a background behind a subject",
     "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
     "contrastntexture.gain_coarse": "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
     "hazeremoval.strength": "Positive cuts through haze and fog, negative adds a soft haze",

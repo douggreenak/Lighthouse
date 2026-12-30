@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.89
+
+- Blur: a new mask slider throws what is under it out of focus, and **Blur background** under Presets does it for the
+  background in one click.
+
 ## 1.0.88
 
 - Windows: the mask sliders work again. Since 1.0.85 every one of them except Saturation was ignored.

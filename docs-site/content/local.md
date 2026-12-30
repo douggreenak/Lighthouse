@@ -79,6 +79,12 @@ with `Alt`, and you can go back and forth between painting and erasing as often 
 For a luminance or color range, **Pick from the photo** and then click a spot: the range is set around its brightness
 or its color.
 
+## Blur
+
+The **Blur** slider in a mask throws what is under it out of focus, like a wide lens opening. To blur a background,
+choose **Blur background** under Presets, then set the strength in **Masks**. The blur is the same everywhere under the
+mask; it does not grow with distance.
+
 ## Glow
 
 The **Glow** slider in a mask softens and blooms only what is under it: a window, a lamp, a sunset sky.

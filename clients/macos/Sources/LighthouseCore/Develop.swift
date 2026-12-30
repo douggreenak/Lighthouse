@@ -102,6 +102,7 @@ public enum Develop {
         "toneequal.whites": "The very brightest tones: positive lifts them toward white, negative pulls them down",
         "exposure.black": "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
         "contrastntexture.gain_fine": "Fine detail and surface texture: positive sharpens it, negative smooths it",
+        "blurs.radius": "Blurs the masked area like an out-of-focus lens: for a background behind a subject",
         "contrastntexture.gain_coarse": "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
         "hazeremoval.strength": "Positive cuts through haze and fog, negative adds a soft haze",
         "colorbalancergb.vibrance": "Saturation that favors dull colors and leaves strong ones alone, so skin stays natural",
@@ -280,10 +281,13 @@ public enum Develop {
         "toneequal": ["smoothing": 0.6],
     ]
 
-    public static let allParams: [DevParam] = sections.flatMap(\.params)
+    /// Sliders only masks offer: blurring the whole photo is of no use.
+    public static let localOnly: [DevParam] = [P("Blur", "blurs", "radius", 0, 100, factor: 0.64, signed: false)]
+
+    public static let allParams: [DevParam] = sections.flatMap(\.params) + localOnly
     private static let byKey: [String: DevParam] = Dictionary(uniqueKeysWithValues: allParams.map { ($0.key, $0) })
     private static let ops: [String] = {
-        var seen = Set<String>(); return allParams.compactMap { seen.insert($0.op).inserted ? $0.op : nil }
+        var seen = Set<String>(); return sections.flatMap(\.params).compactMap { seen.insert($0.op).inserted ? $0.op : nil }
     }()
 
     public static func param(_ key: String) -> DevParam? { byKey[key] }

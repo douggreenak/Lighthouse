@@ -43,9 +43,9 @@ public static partial class DevelopTable
     private static DevParam[]? _all;
     private static string[]? _ops;
 
-    public static DevParam[] All => _all ??= Sections.SelectMany(s => s.Params).ToArray();
+    public static DevParam[] All => _all ??= Sections.SelectMany(s => s.Params).Concat(LocalOnly).ToArray();
 
-    private static string[] Ops => _ops ??= All.Select(p => p.Op).Distinct().ToArray();
+    private static string[] Ops => _ops ??= Sections.SelectMany(s => s.Params).Select(p => p.Op).Distinct().ToArray();     // what the whole photo can be given
 
     public static Dictionary<string, double> NeutralValues() => All.ToDictionary(p => p.Key, p => p.Neutral);
 

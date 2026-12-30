@@ -192,6 +192,12 @@ public static partial class DevelopTable
         }),
     };
 
+    // sliders only masks offer
+    public static readonly DevParam[] LocalOnly =
+    {
+        new("Blur", "blurs", "radius", 0.0, 100.0, 1.0, 0.0, 0.64, "", 0, false, 0.0),
+    };
+
     // fields the engine needs besides the sliders; they also mark a module as ours
     // when reading history back
     public static readonly Dictionary<string, Dictionary<string, string>> Fixed = new()
@@ -227,6 +233,7 @@ public static partial class DevelopTable
         ["shadhi.shadows"] = "The dark parts: positive opens them up, negative deepens them",
         ["toneequal.whites"] = "The very brightest tones: positive lifts them toward white, negative pulls them down",
         ["exposure.black"] = "The darkest tones: positive lifts them and fades the black, negative deepens the black point",
+        ["blurs.radius"] = "Blurs the masked area like an out-of-focus lens: for a background behind a subject",
         ["contrastntexture.gain_fine"] = "Fine detail and surface texture: positive sharpens it, negative smooths it",
         ["contrastntexture.gain_coarse"] = "Mid-size local contrast, the punch of an edge or a cloud: negative softens it",
         ["hazeremoval.strength"] = "Positive cuts through haze and fog, negative adds a soft haze",

@@ -57,6 +57,14 @@ def generate():
             out.append("            }),")
         out.append("        }),")
     out += ["    };", "",
+            "    // sliders only masks offer",
+            "    public static readonly DevParam[] LocalOnly =",
+            "    {"]
+    for s in d.LOCAL_ONLY:
+        out.append("        new(%s, %s, %s, %s, %s, %s, %s, %s, %s, %d, %s, %s)," % (
+            string(s.label), string(s.op), string(s.field), num(s.lo), num(s.hi), num(s.step), num(s.neutral),
+            num(s.factor), string(s.unit), s.decimals, "true" if s.signed else "false", num(s.offset)))
+    out += ["    };", "",
             "    // fields the engine needs besides the sliders; they also mark a module as ours",
             "    // when reading history back",
             "    public static readonly Dictionary<string, Dictionary<string, string>> Fixed = new()",

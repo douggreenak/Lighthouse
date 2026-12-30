@@ -15,7 +15,7 @@ KINDS = (("gradient", "Linear gradient"), ("ellipse", "Radial"), ("brush", "Brus
 KEYS = ("channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "toneequal.whites", "shadhi.shadows",
         "exposure.black", "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
         "hazeremoval.strength", "soften.amount", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
-        "colorbalancergb.vibrance")
+        "colorbalancergb.vibrance", "blurs.radius")
 PARTNERS = frozenset(partner for partner, _share in LOCAL_COMBINED.values())    # set through another's row
 _BY_KEY = {s.key: s for s in ALL}
 SLIDERS = tuple(_BY_KEY[k] for k in KEYS)
@@ -25,7 +25,7 @@ LABELS = {"exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast
           "colorbalancergb.saturation_global": "Saturation / Vibrance",
           "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture",
           "channelmixerrgb.rel_temperature": "Temp", "channelmixerrgb.rel_tint": "Tint", "hazeremoval.strength": "Dehaze", "soften.amount": "Glow",
-          "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction"}
+          "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction", "blurs.radius": "Blur"}
 _OPS = tuple(dict.fromkeys(s.op for s in SLIDERS))
 
 
@@ -42,7 +42,8 @@ def mask_model(models):
 
 
 # presets that act on a part of the picture the AI finds: (title, what to find, slider values)
-ADAPTIVE = (("Deeper sky", "sky", {"exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20}),
+ADAPTIVE = (("Blur background", "background", {"blurs.radius": 30}),
+            ("Deeper sky", "sky", {"exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20}),
             ("Brighter subject", "subject", {"exposure.exposure": 0.35, "contrastntexture.gain_coarse": 10}),
             ("Soft background", "background", {"contrastntexture.gain_coarse": -40, "contrastntexture.gain_fine": -40}),
             ("Darker background", "background", {"exposure.exposure": -0.6, "colorbalancergb.saturation_global": -20}))

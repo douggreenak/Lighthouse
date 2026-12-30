@@ -6,6 +6,7 @@ import Foundation
 public struct LocalAdjustment: Identifiable, Equatable {
     /// Presets that act on a part of the picture the AI finds: title, what to find, slider values.
     public static let adaptive: [(title: String, what: String, values: [String: Double])] = [
+        ("Blur background", "background", ["blurs.radius": 30]),
         ("Deeper sky", "sky", ["exposure.exposure": -0.4, "colorbalancergb.saturation_global": 15, "hazeremoval.strength": 20]),
         ("Brighter subject", "subject", ["exposure.exposure": 0.35, "contrastntexture.gain_coarse": 10]),
         ("Soft background", "background", ["contrastntexture.gain_coarse": -40, "contrastntexture.gain_fine": -40]),
@@ -105,14 +106,14 @@ public struct LocalAdjustment: Identifiable, Equatable {
     public static let keys = ["channelmixerrgb.rel_temperature", "channelmixerrgb.rel_tint", "exposure.exposure", "colorbalancergb.contrast", "shadhi.highlights", "toneequal.whites", "shadhi.shadows",
                               "exposure.black", "colorbalancergb.saturation_global", "contrastntexture.gain_coarse", "contrastntexture.gain_fine",
                               "hazeremoval.strength", "soften.amount", "sharpen.amount", "nlmeans.luma", "nlmeans.chroma",
-                              "colorbalancergb.vibrance"]
+                              "colorbalancergb.vibrance", "blurs.radius"]
     /// Set through another's row (see `Develop.localCombined`).
     public static let partners = Set(Develop.localCombined.values.map(\.partner))
     public static let labels = ["exposure.exposure": "Exposure", "colorbalancergb.contrast": "Contrast", "shadhi.highlights": "Highlights", "toneequal.whites": "Whites",
                                 "shadhi.shadows": "Shadows", "exposure.black": "Blacks", "colorbalancergb.saturation_global": "Saturation / Vibrance",
                                 "contrastntexture.gain_coarse": "Clarity", "contrastntexture.gain_fine": "Texture",
                                 "channelmixerrgb.rel_temperature": "Temp", "channelmixerrgb.rel_tint": "Tint", "hazeremoval.strength": "Dehaze", "soften.amount": "Glow",
-                                "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction"]
+                                "sharpen.amount": "Sharpness", "nlmeans.luma": "Noise reduction", "nlmeans.chroma": "Color noise reduction", "blurs.radius": "Blur"]
     public static var sliders: [DevParam] { keys.compactMap(Develop.param) }
     private static var ops: [String] { var seen = Set<String>(); return sliders.compactMap { seen.insert($0.op).inserted ? $0.op : nil } }
 

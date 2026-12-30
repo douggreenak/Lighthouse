@@ -23,7 +23,7 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
 
-from lighthouse_gtk.develop import (ALL, EXTRA, FIXED, _OPS, neutral_values, stack_for,  # noqa: E402
+from lighthouse_gtk.develop import (SECTIONS, EXTRA, FIXED, _OPS, neutral_values, stack_for,  # noqa: E402
                                     values_from_history)
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
@@ -53,6 +53,7 @@ WRAPS = {"colorbalancergb.global_H", "colorbalancergb.shadows_H", "colorbalancer
          "colorbalancergb.hue_angle", "graduatednd.rotation", "splittoning.shadow_hue", "splittoning.highlight_hue"}
 # Brilliance at -100 is no brilliance at all: black by definition, and it falls smoothly towards it
 BLACK_AT_END = {"colorbalancergb.brilliance_global"}
+ALL = tuple(s for sec in SECTIONS for s in sec.sliders)      # the ones on the whole photo; masks have their own audit
 ONE_SIDED = {s.key for s in ALL if s.neutral in (s.lo, s.hi)}
 
 
