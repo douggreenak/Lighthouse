@@ -187,6 +187,21 @@ public sealed partial class EditorView : UserControl
         catch (EngineException ex) { StatusText.Text = ex.Message; }
     }
 
+    private async void OnPerspective(object sender, RoutedEventArgs e)
+    {
+        var how = (string)((FrameworkElement)sender).Tag;
+        try
+        {
+            var found = how == "none" ? (0.0, 0.0, 0.0) : await _session.AutoPerspectiveAsync(how == "full");
+            if (!_session.CropActive) return;
+            if (found is not var (rotation, vertical, horizontal)) { StatusText.Text = "Not enough straight lines to correct the perspective"; return; }
+            StatusText.Text = "";
+            _session.SetGeometry(rotation, vertical, horizontal);
+            CropAngle.Value = Math.Clamp(rotation, -45, 45);
+        }
+        catch (EngineException ex) { StatusText.Text = ex.Message; }
+    }
+
     private void OnNextGuide(object sender, RoutedEventArgs e) => NextGuide();
 
     private void TurnCrop()

@@ -305,6 +305,9 @@ char *dt_bridge_rename_folder_json(int film_roll, const char *name, char **err);
 /** move a film roll's photos to the system trash and take them out of the library; an emptied folder goes too */
 char *dt_bridge_delete_folder_json(int film_roll, char **err);
 
+/** the rotation and lens shift that make the lines of a photo upright (`full`: level too), or found false */
+char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean full, char **err);
+
 /** write .xmp sidecars beside the originals of these photos (never done otherwise); JSON {"written":[paths]} */
 char *dt_bridge_write_sidecars_json(void *imgids_jsonarray, char **err);
 

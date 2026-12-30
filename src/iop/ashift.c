@@ -6348,6 +6348,124 @@ GSList *mouse_actions(dt_iop_module_t *self)
 
   return lm;
 }
+// the engine (src/mcp) has no module gui but wants the automatic fit and the crop the gui would
+// make. it looks these two up in the loaded module by name
+#pragma GCC visibility push(default)
+
+// fit rotation and lens shift to the straight lines of a picture as it is displayed (4 floats a
+// pixel, 0..1). `full` corrects horizontal convergence as well as vertical. the buffer is changed
+gboolean lighthouse_ashift_fit(float *rgba,
+                               const int width,
+                               const int height,
+                               const gboolean full,
+                               float *rotation,
+                               float *lensshift_v,
+                               float *lensshift_h)
+{
+  dt_iop_ashift_gui_data_t *g = calloc(1, sizeof(dt_iop_ashift_gui_data_t));
+  dt_iop_module_t *self = calloc(1, sizeof(dt_iop_module_t));
+  if(!g || !self)
+  {
+    free(g);
+    free(self);
+    return FALSE;
+  }
+  self->gui_data = (void *)g;
+  dt_pthread_mutex_init(&self->gui_lock);
+  g->rotation_range = ROTATION_RANGE;
+  g->lensshift_v_range = LENSSHIFT_RANGE;
+  g->lensshift_h_range = LENSSHIFT_RANGE;
+  g->shear_range = SHEAR_RANGE;
+  g->lines_in_width = width;
+  g->lines_in_height = height;
+
+  dt_iop_ashift_params_t p = { 0 };
+  p.mode = ASHIFT_MODE_GENERIC;
+  p.aspect = 1.0f;
+  p.f_length = DEFAULT_F_LENGTH;
+  p.crop_factor = 1.0f;
+
+  const gboolean ok = line_detect(rgba, width, height, 0, 0, 1.0f, &g->lines, &g->lines_count,
+                                  &g->vertical_count, &g->horizontal_count, &g->vertical_weight,
+                                  &g->horizontal_weight, ASHIFT_ENHANCE_NONE, FALSE)
+                      && _remove_outliers(self)
+                      && nmsfit(self, &p, full ? ASHIFT_FIT_BOTH : ASHIFT_FIT_VERTICALLY) == NMS_SUCCESS;
+  if(ok)
+  {
+    *rotation = p.rotation;
+    *lensshift_v = p.lensshift_v;
+    *lensshift_h = p.lensshift_h;
+  }
+  free(g->lines);
+  dt_pthread_mutex_destroy(&self->gui_lock);
+  free(self);
+  free(g);
+  return ok;
+}
+
+// the largest crop of the picture's own shape that has no empty corners, as cl, cr, ct, cb
+void lighthouse_ashift_crop(const int width,
+                            const int height,
+                            const float rotation,
+                            const float lensshift_v,
+                            const float lensshift_h,
+                            float crop[4])
+{
+  crop[0] = crop[2] = 0.0f;
+  crop[1] = crop[3] = 1.0f;
+  if(width < 2 || height < 2) return;
+
+  dt_iop_ashift_cropfit_params_t DT_ALIGNED_ARRAY cropfit;
+  cropfit.width = width;
+  cropfit.height = height;
+  _homography((float *)cropfit.homograph, rotation, lensshift_v, lensshift_h, 0.0f,
+              DEFAULT_F_LENGTH, 0.0f, 1.0f, width, height, ASHIFT_HOMOGRAPH_FORWARD);
+
+  const float Vc[4][3] = { { 0.0f, 0.0f, 1.0f },
+                           { 0.0f, height, 1.0f },
+                           { width, height, 1.0f },
+                           { width, 0.0f, 1.0f } };
+  float V[4][3];
+  float xmin = FLT_MAX, ymin = FLT_MAX, xmax = -FLT_MAX, ymax = -FLT_MAX;
+  for(int n = 0; n < 4; n++)
+  {
+    mat3mulv(V[n], (float *)cropfit.homograph, Vc[n]);
+    V[n][0] /= V[n][2];
+    V[n][1] /= V[n][2];
+    V[n][2] = 1.0f;
+    xmin = MIN(xmin, V[n][0]);
+    xmax = MAX(xmax, V[n][0]);
+    ymin = MIN(ymin, V[n][1]);
+    ymax = MAX(ymax, V[n][1]);
+  }
+  for(int n = 0; n < 4; n++)
+    vec3prodn(cropfit.edges[n], V[n], V[(n + 1) % 4]);
+
+  // search for the center; the shape stays that of the picture
+  double params[2] = { 0.5, 0.5 };
+  cropfit.x = NAN;
+  cropfit.y = NAN;
+  cropfit.alpha = atan2f((float)height, (float)width);
+  if(simplex(crop_fitness, params, 2, NMS_CROP_EPSILON, NMS_CROP_SCALE,
+             NMS_CROP_ITERATIONS, crop_constraint, (void *)&cropfit) >= NMS_CROP_ITERATIONS)
+    return;
+
+  float DT_ALIGNED_PIXEL P[3];
+  const float DT_ALIGNED_PIXEL Pc[3] = { params[0] * width, params[1] * height, 1.0f };
+  mat3mulv(P, (float *)cropfit.homograph, Pc);
+  P[0] /= P[2];
+  P[1] /= P[2];
+  // half the diagonal of the rectangle with that center and shape
+  const float d = sqrtf(-crop_fitness(params, (void *)&cropfit) / (2.0f * sinf(2.0f * cropfit.alpha)));
+  const float owd = xmax - xmin, oht = ymax - ymin;
+  crop[0] = CLAMP((P[0] - d * cosf(cropfit.alpha) - xmin) / owd, 0.0f, 1.0f);
+  crop[1] = CLAMP((P[0] + d * cosf(cropfit.alpha) - xmin) / owd, 0.0f, 1.0f);
+  crop[2] = CLAMP((P[1] - d * sinf(cropfit.alpha) - ymin) / oht, 0.0f, 1.0f);
+  crop[3] = CLAMP((P[1] + d * sinf(cropfit.alpha) - ymin) / oht, 0.0f, 1.0f);
+}
+
+#pragma GCC visibility pop
+
 // clang-format off
 // modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py
 // vim: shiftwidth=2 expandtab tabstop=2 cindent

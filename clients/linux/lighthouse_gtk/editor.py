@@ -2081,7 +2081,18 @@ class EditorPage(Gtk.Box):
         self.level_btn.connect("toggled", self._set_leveling)
         auto_level = Gtk.Button(label="Auto level", tooltip_text="Straighten the photo from the lines in it")
         auto_level.connect("clicked", lambda _b: self._auto_level())
-        for w in (self.crop_shape_btn, swap, guide, self.level_btn, auto_level, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
+        self.perspective_btn = Gtk.MenuButton(label="Perspective", tooltip_text="Make converging lines straight again")
+        pop = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.perspective_items = []
+        for label, how in (("Straighten verticals", False), ("Verticals and horizontals", True), ("Remove the correction", None)):
+            item = Gtk.Button(child=Gtk.Label(label=label, xalign=0), css_classes=["flat"])
+            item.connect("clicked", lambda _b, how=how: (pop.popdown(), self._auto_perspective(how)))
+            box.append(item)
+            self.perspective_items.append(item)
+        pop.set_child(box)
+        self.perspective_btn.set_popover(pop)
+        for w in (self.crop_shape_btn, swap, guide, self.level_btn, auto_level, self.perspective_btn, Gtk.Label(label="Angle"), self.crop_angle, self.crop_size, reset, done):
             self.crop_bar.append(w)
         return self.crop_bar
 
@@ -2113,6 +2124,44 @@ class EditorPage(Gtk.Box):
             except EngineError as e:
                 GLib.idle_add(self.status.set_text, str(e))
         fut.add_done_callback(heard)
+
+    def _auto_perspective(self, full):
+        """Fit the perspective to the photo's lines; `full` levels the horizontals too, None takes it off."""
+        if full is None:
+            self._set_geometry(0.0, 0.0, 0.0)
+            return
+        photo = self.photo
+        fut = self.engine.call("auto_perspective", imgid=photo.imgid, stack=self._shown_stack(), full=full)
+
+        def done(res):
+            if self.photo is not photo or not self.cropping:
+                return False
+            if res.is_error or not res.json.get("found"):
+                self.status.set_text(res.text if res.is_error else "Not enough straight lines to correct the perspective")
+            else:
+                self.status.set_text("")
+                self._set_geometry(res.json["rotation"], res.json["lensshift_v"], res.json["lensshift_h"])
+            return False
+
+        def heard(f):
+            try:
+                GLib.idle_add(done, f.result())
+            except EngineError as e:
+                GLib.idle_add(self.status.set_text, str(e))
+        fut.add_done_callback(heard)
+
+    def _set_geometry(self, rotation, vertical, horizontal):
+        """Angle and both perspective sliders at once, as one undo step; the numbers are the module's own."""
+        self._checkpoint()
+        values = dict(self.values)
+        for key, param in (("ashift.rotation", rotation), ("ashift.lensshift_v", vertical), ("ashift.lensshift_h", horizontal)):
+            s = self._scales[key][2]
+            values[key] = max(s.lo, min(s.hi, param / s.factor))
+        self._dirty_ops.add("ashift")
+        self._restore(values)
+        self._syncing = True
+        self.crop_angle.set_value(self.values["ashift.rotation"])
+        self._syncing = False
 
     def _set_cropping(self, on):
         if not on:

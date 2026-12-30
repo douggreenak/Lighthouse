@@ -117,6 +117,12 @@ struct CropBar: View {
             Toggle("Level", isOn: $model.leveling).toggleStyle(.button).fixedSize()
                 .help("Draw a line along the horizon or an upright edge and the photo is straightened to it")
             Button("Auto Level") { Task { await model.autoLevel() } }.fixedSize().help("Straighten the photo from the lines in it")
+            Menu("Perspective") {
+                Button("Straighten Verticals") { Task { await model.autoPerspective(full: false) } }
+                Button("Verticals and Horizontals") { Task { await model.autoPerspective(full: true) } }
+                Button("Remove the Correction") { model.setGeometry(rotation: 0, vertical: 0, horizontal: 0) }
+            }
+            .fixedSize().help("Make converging lines straight again")
         }
     }
 

@@ -308,6 +308,16 @@ Rename a keyword or collection, with everything below it in its hierarchy; a nam
 | `name` | string | yes |  |
 | `to` | string | no | the new name; leave out to delete |
 
+### `auto_perspective`
+
+The perspective correction that makes a photo's lines upright, fitted as darktable's perspective module does. Answers {found, rotation, lensshift_v, lensshift_h}: parameters for the ashift module. With full, horizontal lines are made level too. The engine crops the empty corners itself when these are applied.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `stack` | array of object | no | as for preview |
+| `full` | boolean | no | correct horizontal convergence as well |
+
 ### `detect_level`
 
 How far the picture, with the stack applied, is from level, judged by its near-level and near-upright edges. Answers {found, tilt}: tilt in degrees to add to the straightening angle.

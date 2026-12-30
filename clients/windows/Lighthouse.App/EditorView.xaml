@@ -130,6 +130,15 @@
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                         <ToggleButton x:Name="LevelButton" Content="Level" ToolTipService.ToolTip="Draw a line along the horizon or an upright edge and the photo is straightened to it" />
                         <Button Content="Auto level" Click="OnAutoLevel" ToolTipService.ToolTip="Straighten the photo from the lines in it" />
+                        <DropDownButton Content="Perspective" ToolTipService.ToolTip="Make converging lines straight again">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="Straighten verticals" Tag="vertical" Click="OnPerspective" />
+                                    <MenuFlyoutItem Text="Verticals and horizontals" Tag="full" Click="OnPerspective" />
+                                    <MenuFlyoutItem Text="Remove the correction" Tag="none" Click="OnPerspective" />
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
                         <Button Content="Guides" Click="OnNextGuide" ToolTipService.ToolTip="Thirds, golden ratio, diagonals, grid or nothing (O)" />
                         <TextBlock x:Name="CropSizeText" VerticalAlignment="Center" ToolTipService.ToolTip="The size of the cropped photo in pixels" />
                     </StackPanel>

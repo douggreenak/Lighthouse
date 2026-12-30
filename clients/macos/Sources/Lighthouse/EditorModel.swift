@@ -1234,6 +1234,30 @@ final class EditorModel {
         }
     }
 
+    /// Fit the perspective to the photo's lines; `full` levels the horizontals too.
+    func autoPerspective(full: Bool) async {
+        let stack = curveEntries() + Develop.stack(for: renderValues, activeOps: activeOps) + LocalAdjustment.stack(locals) + spotSet.entries()
+        let id = photo.id
+        guard let r = try? await engine.call("auto_perspective", ["imgid": id, "stack": stack, "full": full]), photo.id == id, cropping else { return }
+        if !r.isError, let found = (try? r.decodeJSON()) as? [String: Any], found["found"] as? Bool == true {
+            status = ""
+            setGeometry(rotation: (found["rotation"] as? NSNumber)?.doubleValue ?? 0,
+                        vertical: (found["lensshift_v"] as? NSNumber)?.doubleValue ?? 0,
+                        horizontal: (found["lensshift_h"] as? NSNumber)?.doubleValue ?? 0)
+        } else {
+            status = r.isError ? r.text : "Not enough straight lines to correct the perspective"
+        }
+    }
+
+    /// Angle and both perspective sliders at once, as one undo step; the numbers are the module's own.
+    func setGeometry(rotation: Double, vertical: Double, horizontal: Double) {
+        checkpoint()
+        for (key, param) in [("ashift.rotation", rotation), ("ashift.lensshift_v", vertical), ("ashift.lensshift_h", horizontal)] {
+            guard let p = Develop.param(key) else { continue }
+            set(key, to: min(max(param / p.factor, p.lo), p.hi))
+        }
+    }
+
     var cropping = false {
         didSet {
             guard cropping != oldValue else { return }

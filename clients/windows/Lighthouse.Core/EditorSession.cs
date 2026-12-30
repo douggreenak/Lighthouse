@@ -492,6 +492,27 @@ public sealed class EditorSession
         return r.Json["tilt"]!.GetValue<double>();
     }
 
+    /// <summary>The perspective that fits the photo's lines, in the module's own numbers, or null when it has no
+    /// clear ones. <paramref name="full"/> levels the horizontals too.</summary>
+    public async Task<(double Rotation, double Vertical, double Horizontal)?> AutoPerspectiveAsync(bool full)
+    {
+        var r = await _engine.CallAsync("auto_perspective", new JsonObject { ["imgid"] = ImgId, ["stack"] = FullStack(), ["full"] = full });
+        if (r.IsError || r.Json?["found"]?.GetValue<bool>() != true) return null;
+        return (r.Json["rotation"]!.GetValue<double>(), r.Json["lensshift_v"]!.GetValue<double>(), r.Json["lensshift_h"]!.GetValue<double>());
+    }
+
+    /// <summary>Angle and both perspective sliders at once, as one undo step.</summary>
+    public void SetGeometry(double rotation, double vertical, double horizontal)
+    {
+        var values = new Dictionary<string, double>();
+        foreach (var (key, param) in new[] { ("ashift.rotation", rotation), ("ashift.lensshift_v", vertical), ("ashift.lensshift_h", horizontal) })
+        {
+            var p = Develop.All.First(d => d.Key == key);
+            values[key] = Math.Clamp(param / p.Factor, p.Lo, p.Hi);
+        }
+        ApplyValues(values);
+    }
+
     public void ApplyValues(IReadOnlyDictionary<string, double> values)
     {
         Checkpoint();

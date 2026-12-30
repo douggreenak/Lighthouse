@@ -721,6 +721,19 @@
     }
   },
   {
+    "name": "auto_perspective",
+    "description": "The perspective correction that makes a photo's lines upright, fitted as darktable's perspective module does. Answers {found, rotation, lensshift_v, lensshift_h}: parameters for the ashift module. With full, horizontal lines are made level too. The engine crops the empty corners itself when these are applied.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": { "type": "integer" },
+        "stack": { "type": "array", "items": { "type": "object" }, "description": "as for preview" },
+        "full": { "type": "boolean", "description": "correct horizontal convergence as well" }
+      },
+      "required": ["imgid"]
+    }
+  },
+  {
     "name": "detect_level",
     "description": "How far the picture, with the stack applied, is from level, judged by its near-level and near-upright edges. Answers {found, tilt}: tilt in degrees to add to the straightening angle.",
     "inputSchema": {

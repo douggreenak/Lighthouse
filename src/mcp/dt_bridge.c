@@ -2091,6 +2091,29 @@ static gboolean _apply_spots(dt_develop_t *dev, dt_iop_module_t *mod, JsonArray 
   return TRUE;
 }
 
+static gpointer _ashift_symbol(const char *name);
+
+static void _ashift_fill_frame(const dt_iop_module_t *mod, uint8_t *blob, JsonObject *fields, const dt_image_t *img)
+{
+  const float *v = mod->so->get_p(blob, "lensshift_v"), *h = mod->so->get_p(blob, "lensshift_h");
+  const float *rotation = mod->so->get_p(blob, "rotation");
+  float *cl = mod->so->get_p(blob, "cl"), *cr = mod->so->get_p(blob, "cr");
+  float *ct = mod->so->get_p(blob, "ct"), *cb = mod->so->get_p(blob, "cb");
+  void (*largest)(int, int, float, float, float, float *) = _ashift_symbol("lighthouse_ashift_crop");
+  if(!v || !h || !rotation || !cl || !cr || !ct || !cb || !largest) return;
+  const gboolean bent = *v != 0.0f || *h != 0.0f;
+  // straightening alone is trimmed by the crop module; only take back a crop this made
+  if(!bent && !json_object_has_member(fields, "lensshift_v") && !json_object_has_member(fields, "lensshift_h")) return;
+  float crop[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+  if(bent)
+    largest(img->p_width > 0 ? img->p_width : img->width, img->p_height > 0 ? img->p_height : img->height,
+            *rotation, *v, *h, crop);
+  *cl = crop[0];
+  *cr = crop[1];
+  *ct = crop[2];
+  *cb = crop[3];
+}
+
 static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
 {
   const char *op = json_object_has_member(entry, "operation")
@@ -2237,6 +2260,8 @@ static gboolean _apply_entry(dt_develop_t *dev, JsonObject *entry, char **err)
       ? mod->params : NULL;
     blob = _seed_and_apply(mod->so, defaults, fields, &size, err);
     if(!blob) return FALSE;
+    // as the desktop module does whenever its sliders move: crop away the empty corners perspective leaves
+    if(!g_strcmp0(op, "ashift") && fields) _ashift_fill_frame(mod, blob, fields, &dev->image_storage);
   }
 
   if(json_object_has_member(entry, "curve"))
@@ -4035,6 +4060,34 @@ static void _dust_view(cairo_surface_t *surf)
 static gboolean _preview_level = FALSE;
 static double _preview_tilt = NAN;
 
+// likewise: keep the next preview's picture, as floats, for the perspective fit
+static gboolean _preview_keep = FALSE;
+static float *_kept = NULL;
+static int _kept_width = 0, _kept_height = 0;
+
+static void _keep_picture(cairo_surface_t *surf)
+{
+  cairo_surface_flush(surf);
+  const uint8_t *data = cairo_image_surface_get_data(surf);
+  const int w = cairo_image_surface_get_width(surf), h = cairo_image_surface_get_height(surf);
+  const int stride = cairo_image_surface_get_stride(surf);
+  dt_free_align(_kept);
+  _kept = dt_alloc_align_float((size_t)4 * w * h);
+  if(!_kept) return;
+  _kept_width = w;
+  _kept_height = h;
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const uint8_t *p = data + (size_t)y * stride + 4 * x;
+      float *out = _kept + 4 * ((size_t)y * w + x);
+      out[0] = p[2] / 255.0f;       // cairo holds blue, green, red
+      out[1] = p[1] / 255.0f;
+      out[2] = p[0] / 255.0f;
+      out[3] = 1.0f;
+    }
+}
+
 #define LEVEL_SPAN 10.0      // degrees either way that count as meant to be level or upright
 #define LEVEL_BINS 201       // one per tenth of a degree
 
@@ -4132,6 +4185,74 @@ char *dt_bridge_detect_level_json(int imgid, void *stack_jsonarray, char **err)
   char deg[G_ASCII_DTOSTR_BUF_SIZE];
   g_ascii_formatd(deg, sizeof(deg), "%.2f", _preview_tilt);
   return g_strdup_printf("{\"found\":true,\"tilt\":%s}", deg);
+}
+
+// one of the two functions ashift.c offers beside the module interface
+static gpointer _ashift_symbol(const char *name)
+{
+  const dt_iop_module_so_t *so = NULL;
+  for(const GList *l = darktable.iop; l; l = g_list_next(l))
+    if(!strcmp(((dt_iop_module_so_t *)l->data)->op, "ashift")) so = l->data;
+  gpointer fn = NULL;
+  if(so && so->module) g_module_symbol(so->module, name, &fn);
+  return fn;
+}
+
+char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean full, char **err)
+{
+  if(!_require_image(imgid, "auto_perspective", err)) return NULL;
+  gboolean (*fit)(float *, int, int, gboolean, float *, float *, float *) = _ashift_symbol("lighthouse_ashift_fit");
+  if(!fit) { _seterr(err, "auto_perspective: the geometry module is not available"); return NULL; }
+
+  // the module works on the picture as the sensor holds it, so it is measured that way: no turning, and
+  // none of the framing or correction that is being replaced
+  int orientation = 0;
+  const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+  if(img)
+  {
+    orientation = img->orientation;
+    dt_image_cache_read_release(img);
+  }
+  JsonNode *copy = json_node_new(JSON_NODE_ARRAY);
+  JsonArray *stack = json_array_new();
+  JsonArray *given = (JsonArray *)stack_jsonarray;
+  for(guint i = 0; given && i < json_array_get_length(given); i++)
+    json_array_add_element(stack, json_node_copy(json_array_get_element(given, i)));
+  static const char *const flat[] = {
+    "{\"operation\":\"flip\",\"enabled\":false}",
+    "{\"operation\":\"crop\",\"params\":{\"cx\":0,\"cy\":0,\"cw\":1,\"ch\":1}}",
+    "{\"operation\":\"ashift\",\"params\":{\"rotation\":0,\"lensshift_v\":0,\"lensshift_h\":0}}" };
+  for(int i = 0; i < 3; i++)
+    json_array_add_element(stack, json_from_string(flat[i], NULL));
+  json_node_take_array(copy, stack);
+
+  uint8_t *png = NULL;
+  size_t len = 0;
+  _preview_keep = TRUE;
+  const gboolean ok = dt_bridge_preview_png(imgid, 1200, stack, TRUE, &png, &len, err);
+  _preview_keep = FALSE;
+  g_free(png);
+  json_node_unref(copy);
+  float rotation = 0.0f, v = 0.0f, h = 0.0f;
+  // a picture turned on its side has its verticals lying along the sensor's rows
+  const gboolean sideways = (orientation & ORIENTATION_SWAP_XY) != 0;
+  const gboolean found = ok && _kept && fit(_kept, _kept_width, _kept_height, full || sideways, &rotation, &v, &h);
+  dt_free_align(_kept);
+  _kept = NULL;
+  if(!ok) return NULL;
+  if(!found) return g_strdup("{\"found\":false}");
+  if(sideways && !full) v = 0.0f;
+
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_object(b);
+  json_builder_set_member_name(b, "found"); json_builder_add_boolean_value(b, TRUE);
+  json_builder_set_member_name(b, "rotation"); json_builder_add_double_value(b, rotation);
+  json_builder_set_member_name(b, "lensshift_v"); json_builder_add_double_value(b, v);
+  json_builder_set_member_name(b, "lensshift_h"); json_builder_add_double_value(b, h);
+  json_builder_end_object(b);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
 }
 
 // the first load of a photo gives it its automatic modules, and what it loads with is not yet what every later load has.
@@ -4281,6 +4402,7 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
     return FALSE;
   }
   if(_preview_level) _preview_tilt = _tilt_of(surf);
+  if(_preview_keep) _keep_picture(surf);
   if(_preview_dust) _dust_view(surf);
   gboolean ok = FALSE;
   if(jpeg)
