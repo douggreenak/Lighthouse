@@ -4,6 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.88
 
+- Import with options can move instead of copy. An original is only removed once its copy is checked.
 - Folders: a folder inside another is indented under it, can be renamed on the disk, and can be deleted (its photos go
   to the trash; anything else in it stays).
 

@@ -3,7 +3,7 @@
 DEFAULT_RENAME = "{date}/{date}_{seq}_{name}.{ext}"
 
 
-def ingest_args(source, destination, rename, backup, style, keywords, paths=None):
+def ingest_args(source, destination, rename, backup, style, keywords, paths=None, move=False):
     """The ingest_images arguments for what the dialog holds; keywords are comma separated."""
     args = {"paths": list(paths)} if paths else {"folder": source, "recursive": True}
     args["destination"] = destination
@@ -13,6 +13,8 @@ def ingest_args(source, destination, rename, backup, style, keywords, paths=None
         args["backup"] = backup
     if style:
         args["style"] = style
+    if move:
+        args["move"] = True
     words = [w.strip() for w in keywords.split(",") if w.strip()]
     if words:
         args["keywords"] = words
@@ -29,6 +31,8 @@ def summary(result):
         text += ", %d already there" % result["already_in_destination"]
     if result.get("backed_up"):
         text += ", %d backed up" % result["backed_up"]
+    if "moved" in result:
+        text += ", %d original%s removed" % (result["moved"], "" if result["moved"] == 1 else "s")
     return text
 
 

@@ -764,7 +764,7 @@ static JsonNode *_tool_ingest_images(JsonObject *args)
                                             _arg_bool(args, "recursive", FALSE),
                                             _arg_string(args, "destination"), _arg_string(args, "rename"),
                                             _arg_string(args, "backup"), _arg_string(args, "style"),
-                                            _arg_array(args, "keywords"), &err);
+                                            _arg_array(args, "keywords"), _arg_bool(args, "move", FALSE), &err);
   return _json_text_or_err(json, err);
 }
 

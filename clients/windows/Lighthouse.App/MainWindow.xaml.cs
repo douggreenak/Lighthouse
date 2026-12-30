@@ -1581,7 +1581,9 @@ public sealed partial class MainWindow : Window
         var rename = new TextBox { Header = "Rename as ({name} {ext} {seq} {date} {year} {month} {day})", Text = Ingest.DefaultRename };
         var keywords = new TextBox { Header = "Keywords (comma separated)" };
         var style = new ComboBox { Header = "Develop preset", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = presets, SelectedIndex = 0 };
-        foreach (var c in new UIElement[] { rename, keywords, style }) panel.Children.Add(c);
+        // never part of a preset: removing originals is asked for each time
+        var move = new CheckBox { Content = "Move instead of copy (each original is removed once its copy is checked)" };
+        foreach (var c in new UIElement[] { move, rename, keywords, style }) panel.Children.Add(c);
         string StyleName() => style.SelectedIndex > 0 ? presets[style.SelectedIndex] : "";
         void ApplyPreset(IngestPreset p)
         {
@@ -1632,7 +1634,7 @@ public sealed partial class MainWindow : Window
         if (picked is { Count: 0 }) { ShowToast("No photos were ticked.", InfoBarSeverity.Informational); return; }
         if (source.Length == 0 || destination.Length == 0) { ShowToast("Choose where to copy from and to.", InfoBarSeverity.Informational); return; }
         saved.Remember(presetBox.SelectedIndex > 0 ? presetNames[presetBox.SelectedIndex] : "");
-        var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text, picked);
+        var args = Ingest.Arguments(source, destination, rename.Text, backup, StyleName(), keywords.Text, picked, move.IsChecked == true);
         BusyBegin();
         try
         {

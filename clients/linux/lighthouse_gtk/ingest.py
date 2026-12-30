@@ -55,6 +55,9 @@ class IngestDialog(Adw.Dialog):
         self.rename = Adw.EntryRow(title="Rename as ({name} {ext} {seq} {date} {year} {month} {day})", text=DEFAULT_RENAME)
         self.keywords = Adw.EntryRow(title="Keywords (comma separated)")
         self.style = Adw.ComboRow(title="Develop preset", model=Gtk.StringList.new(["None"]))
+        # never remembered or part of a preset: removing originals is asked for each time
+        self.move = Adw.SwitchRow(title="Move instead of copy", subtitle="Each original is removed once its copy is checked")
+        group.add(self.move)
         group.add(self.rename)
         group.add(self.keywords)
         group.add(self.style)
@@ -182,7 +185,8 @@ class IngestDialog(Adw.Dialog):
         sel = self.style.get_selected()
         style = self.styles[sel - 1] if sel > 0 and sel - 1 < len(self.styles) else ""
         return ingest_args(self.paths["source"], self.paths["destination"], self.rename.get_text(),
-                           self.paths["backup"], style, self.keywords.get_text(), self.chosen)
+                           self.paths["backup"], style, self.keywords.get_text(), self.chosen,
+                           self.move.get_active())
 
     def _go(self, _btn):
         if not self.paths["source"] or not self.paths["destination"]:

@@ -670,6 +670,10 @@
           "type": "string",
           "description": "a second folder that gets the same copies"
         },
+        "move": {
+          "type": "boolean",
+          "description": "remove each original (with its .xmp) after its copy is made, checked byte for byte and imported. originals that were skipped or already at the destination stay. the result's `moved` counts those removed"
+        },
         "style": {
           "type": "string",
           "description": "a saved style (develop preset) to apply to new photos"

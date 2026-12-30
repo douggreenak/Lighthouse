@@ -215,7 +215,7 @@ char *dt_bridge_backup_library_json(double if_older_than_hours, int keep, char *
     import the copies, then apply a style and add keywords to the newly imported photos */
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
                                    const char *destination, const char *pattern, const char *backup,
-                                   const char *style, void *keywords_jsonarray, char **err);
+                                   const char *style, void *keywords_jsonarray, gboolean move, char **err);
 /** the user's tags with how many photos carry each */
 char *dt_bridge_list_tags_json(void);
 /** title, caption, creator, copyright and keywords the photos share */

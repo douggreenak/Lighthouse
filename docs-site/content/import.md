@@ -15,6 +15,7 @@ Choose *Import*{windows: , then *Import a folder*, // else: } and pick a folder,
 | Copy from | The folder or card to read. |
 | Copy to | Where the photos are copied before they are added. |
 | Second copy | A backup copy on another drive, made at the same time. |
+| Move instead of copy | Removes each original (and its .xmp) once its copy is checked byte for byte. Anything skipped, or already at the destination, stays. It is off every time. |
 | Rename as | A pattern using `{name}`, `{ext}`, `{seq}`, `{date}`, `{year}`, `{month}`, `{day}`. |
 | Keywords | Added to every imported photo, separated by commas. |
 | Develop preset | Applied to every imported photo. |

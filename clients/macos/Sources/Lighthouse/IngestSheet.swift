@@ -83,6 +83,11 @@ struct IngestSheet: View {
             if !card.isEmpty { cardGrid }
             folderRow("Copy to", \.destination)
             folderRow("Second copy (optional)", \.backup)
+            // never part of a preset: removing originals is asked for each time
+            Toggle(isOn: $options.move) {
+                Text("Move instead of copy")
+                Text("Each original is removed once its copy is checked")
+            }
             TextField("Rename as", text: $options.rename, prompt: Text(IngestOptions.defaultRename))
             Text("{name} {ext} {seq} {date} {year} {month} {day}; folders are allowed").font(.caption).foregroundStyle(.secondary)
             TextField("Keywords", text: $options.keywords, prompt: Text("comma separated"))

@@ -5565,9 +5565,44 @@ char *dt_bridge_sharpness_json(void *imgids_jsonarray, char **err)
   return out;
 }
 
+// whether two files hold the same bytes
+static gboolean _same_bytes(const char *a, const char *b)
+{
+  GMappedFile *ma = g_mapped_file_new(a, FALSE, NULL), *mb = g_mapped_file_new(b, FALSE, NULL);
+  const gboolean same = ma && mb && g_mapped_file_get_length(ma) == g_mapped_file_get_length(mb)
+                        && (!g_mapped_file_get_length(ma)
+                            || !memcmp(g_mapped_file_get_contents(ma), g_mapped_file_get_contents(mb), g_mapped_file_get_length(ma)));
+  if(ma) g_mapped_file_unref(ma);
+  if(mb) g_mapped_file_unref(mb);
+  return same;
+}
+
+// for a move: take the sidecar along, then remove an original whose copy is certain
+static gboolean _remove_original(const char *src, const char *to)
+{
+  if(!_same_bytes(src, to)) return FALSE;
+  gchar *xmp = g_strconcat(src, ".xmp", NULL), *to_xmp = g_strconcat(to, ".xmp", NULL);
+  gboolean copied = FALSE, ok = TRUE;
+  if(g_file_test(xmp, G_FILE_TEST_EXISTS))
+  {
+    gchar *dir = g_path_get_dirname(to_xmp), *name = g_path_get_basename(to_xmp);
+    char *why = NULL;
+    gchar *made = _ingest_copy(xmp, dir, name, &copied, &why);
+    ok = made && _same_bytes(xmp, made);
+    if(ok) g_unlink(xmp);
+    g_free(made);
+    g_free(why);
+    g_free(dir);
+    g_free(name);
+  }
+  g_free(xmp);
+  g_free(to_xmp);
+  return ok && !g_unlink(src);
+}
+
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
                                    const char *destination, const char *pattern, const char *backup,
-                                   const char *style, void *keywords_jsonarray, char **err)
+                                   const char *style, void *keywords_jsonarray, gboolean move, char **err)
 {
   if(_read_only) { _seterr(err, "server is --read-only: cannot ingest"); return NULL; }
   JsonArray *paths = (JsonArray *)paths_jsonarray;
@@ -5595,7 +5630,9 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   g_ptr_array_sort(files, (GCompareFunc)_cmp_strp);
 
   JsonArray *copies = json_array_new();
-  int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0;
+  int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0, n_moved = 0;
+  // originals a move may remove: only those this run made the copy of, which cannot then be the same file
+  GPtrArray *from = g_ptr_array_new_with_free_func(g_free), *made = g_ptr_array_new_with_free_func(g_free);
   for(guint i = 0; i < files->len; i++)
   {
     const char *src = g_ptr_array_index(files, i);
@@ -5612,15 +5649,20 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     }
     gboolean copied = FALSE;
     gchar *to = _ingest_copy(src, destination, name, &copied, err);
-    if(!to) { g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); return NULL; }
+    if(!to) { g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); g_ptr_array_free(from, TRUE); g_ptr_array_free(made, TRUE); return NULL; }
     if(copied) n_copied++; else n_have++;
     if(backup && *backup)
     {
       gboolean bc = FALSE;
       gchar *bt = _ingest_copy(src, backup, name, &bc, err);
-      if(!bt) { g_free(to); g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); return NULL; }
+      if(!bt) { g_free(to); g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); g_ptr_array_free(from, TRUE); g_ptr_array_free(made, TRUE); return NULL; }
       if(bc) n_backup++;
       g_free(bt);
+    }
+    if(move && copied)
+    {
+      g_ptr_array_add(from, g_strdup(src));
+      g_ptr_array_add(made, g_strdup(to));
     }
     json_array_add_string_element(copies, to);
     g_free(to);
@@ -5633,6 +5675,11 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     ? dt_bridge_import_images_json(copies, NULL, FALSE, err)
     : g_strdup("{\"imported\":0,\"images\":[]}");
   json_array_unref(copies);
+  if(imported)
+    for(guint i = 0; i < from->len; i++)
+      if(_remove_original(g_ptr_array_index(from, i), g_ptr_array_index(made, i))) n_moved++;
+  g_ptr_array_free(from, TRUE);
+  g_ptr_array_free(made, TRUE);
   if(!imported) return NULL;
 
   JsonParser *parser = json_parser_new();
@@ -5675,6 +5722,10 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   json_builder_set_member_name(b, "already_in_destination"); json_builder_add_int_value(b, n_have);
   json_builder_set_member_name(b, "backed_up"); json_builder_add_int_value(b, n_backup);
   json_builder_set_member_name(b, "already_in_library"); json_builder_add_int_value(b, n_known);
+  if(move)
+  {
+    json_builder_set_member_name(b, "moved"); json_builder_add_int_value(b, n_moved);
+  }
   json_builder_set_member_name(b, "style_applied"); json_builder_add_boolean_value(b, styled);
   json_builder_set_member_name(b, "tags_attached"); json_builder_add_int_value(b, n_tagged);
   json_builder_set_member_name(b, "import");

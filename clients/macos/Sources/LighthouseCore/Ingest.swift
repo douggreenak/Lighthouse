@@ -11,6 +11,7 @@ public struct IngestOptions: Equatable {
     public var style = ""
     public var keywords = ""
     public var paths: [String]?      // photos picked by hand; nil takes everything in the folder
+    public var move = false          // remove each original once its copy is checked
 
     public init() {}
 
@@ -22,6 +23,7 @@ public struct IngestOptions: Equatable {
         if !r.isEmpty { args["rename"] = r }
         if !backup.isEmpty { args["backup"] = backup }
         if !style.isEmpty { args["style"] = style }
+        if move { args["move"] = true }
         let words = keywords.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !words.isEmpty { args["keywords"] = words }
         return args
@@ -34,6 +36,7 @@ public struct IngestOptions: Equatable {
         if let n = result["already_in_library"] as? Int, n > 0 { text += ", \(n) skipped as already in the library" }
         if let n = result["already_in_destination"] as? Int, n > 0 { text += ", \(n) already there" }
         if let n = result["backed_up"] as? Int, n > 0 { text += ", \(n) backed up" }
+        if let n = result["moved"] as? Int { text += ", \(n) original\(n == 1 ? "" : "s") removed" }
         return text
     }
 

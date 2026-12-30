@@ -289,6 +289,7 @@ Copy photos from a card or folder into a destination folder, then import the cop
 | `destination` | string | yes | the folder to copy into |
 | `rename` | string | no | rename pattern, default {name}.{ext} |
 | `backup` | string | no | a second folder that gets the same copies |
+| `move` | boolean | no | remove each original (with its .xmp) after its copy is made, checked byte for byte and imported. originals that were skipped or already at the destination stay. the result's `moved` counts those removed |
 | `style` | string | no | a saved style (develop preset) to apply to new photos |
 | `keywords` | array of string | no | tags to attach to new photos |
 
