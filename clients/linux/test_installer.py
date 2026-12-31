@@ -5,6 +5,7 @@ again over it (an update), then remove it. No window and no network; needs tar a
 usage: test_installer.py
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -91,6 +92,18 @@ def main():
         sleeper.wait()
         assert time.monotonic() - t0 >= 1.5, "the installer did not wait for the process"
 
+        # the work copy of a project on a network share may hold edits found nowhere else: it outlives an uninstall
+        work = os.path.join(share, "network-libraries", "trip-0123.library")
+        os.makedirs(work)
+        open(os.path.join(work, "library.db"), "w").write("edits")
+        sh("python3", os.path.join(share, "uninstall.py"), "--uninstall", "--silent", env=env)
+        assert open(os.path.join(work, "library.db")).read() == "edits"
+        assert os.listdir(share) == ["network-libraries"], os.listdir(share)
+        assert not os.path.lexists(cmd)
+
+        # with nothing of the user's in it, the folder goes too
+        shutil.rmtree(share)
+        sh(run, "--silent", env=env)
         sh("python3", os.path.join(share, "uninstall.py"), "--uninstall", "--silent", env=env)
         assert not os.path.exists(share) and not os.path.lexists(cmd)
         assert not os.path.exists(os.path.join(home, ".local/share/applications/io.github.douggreenak.Lighthouse.desktop"))

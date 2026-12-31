@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.91
+
+- Linux: uninstalling no longer deletes the local copy of projects on a network share, which could hold the only copy of
+  an edit.
+
 ## 1.0.90
 
 - Linux: a start from the applications menu is recorded in `~/.local/state/lighthouse/start.log`, so one that fails

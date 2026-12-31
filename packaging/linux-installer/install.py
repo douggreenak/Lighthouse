@@ -193,7 +193,14 @@ def uninstall(p, progress=lambda frac, text: None):
             if name.startswith(APP_ID + "."):
                 os.remove(os.path.join(root, name))
     progress(0.5, "Removing the program")
-    _rm(p.share)
+    # only what the installer and its updates put there: the folder also holds the work copies of projects that are on
+    # a network share (network-libraries), which can be the only copy of an edit
+    for name in ("app", "app.new", "app.old", "updates", "uninstall.py", "version", "update.log"):
+        _rm(os.path.join(p.share, name))
+    try:
+        os.rmdir(p.share)
+    except OSError:
+        pass                                    # something of the user's is still in it
     refresh_caches(p)
     progress(1.0, "Done")
 
