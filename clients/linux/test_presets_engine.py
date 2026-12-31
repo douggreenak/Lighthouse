@@ -68,6 +68,25 @@ def main(binary, image):
             got = values_from_history(eng.call("get_history", imgid=b).result(30).json)
             assert abs(got["exposure.exposure"] - 1.0) < 0.01, got["exposure.exposure"]
 
+            # adjusted, undone and adjusted again, a preset holds what the photo looks like now, once (issue 324)
+            eng.call("reset_history", imgid=a).result(60)
+            for ev, contrast in ((0.3, 0), (0.3, 0.2), (0.5, 0.2), (0.5, -0.1), (0.6, -0.1)):
+                v = neutral_values()
+                v["exposure.exposure"], v["colorbalancergb.contrast"] = ev, contrast * 100
+                assert not eng.call("commit_edit", imgid=a, stack=stack_for(v, set())).result(60).is_error
+            assert not eng.call("save_style", name="Lighthouse once", description="", imgid=a).result(30).is_error
+            eng.call("reset_history", imgid=b).result(60)
+            assert not eng.call("apply_style", name="Lighthouse once", imgids=[b]).result(60).is_error
+            history = eng.call("get_history", imgid=b).result(30).json
+            instances = [(m["operation"], m.get("multi_priority", 0)) for m in history]
+            assert {i for i in instances if i[0] in ("exposure", "colorbalancergb")} \
+                == {("exposure", 0), ("colorbalancergb", 0)}, instances
+            got = values_from_history(history)
+            assert abs(got["exposure.exposure"] - 0.6) < 0.01 and abs(got["colorbalancergb.contrast"] + 10) < 0.5, got
+            eng.call("reset_history", imgid=b).result(60)
+            assert not eng.call("apply_style", name="Lighthouse test look", imgids=[b]).result(60).is_error
+            got = values_from_history(eng.call("get_history", imgid=b).result(30).json)
+
             # a built-in style adds modules that have no slider; reverting must remove them
             n = len(eng.call("get_history", imgid=b).result(30).json)
             built = next(p for p in presets if p.built_in)

@@ -5,6 +5,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 ## 1.0.91
 
 - Import with options no longer skips a different photo that happens to have the same name: it is copied as name_2.
+- A preset saved from an edited photo holds what the photo looks like, not every step that led there. Presets saved
+  before need saving again.
 - Linux: the AppImage opens Lighthouse, not the classic editor (where libadwaita 1.6 or newer is installed).
 - Linux: on systems that fall back to the classic editor, starting it again while it runs no longer does nothing.
 - A mask's Blur below 7, or a calibration saturation at -100, no longer stops the photo's edits from being saved, and

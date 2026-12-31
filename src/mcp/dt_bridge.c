@@ -9823,8 +9823,25 @@ gboolean dt_bridge_save_style(const char *name, const char *description,
     return FALSE;
   }
   if(!_require_image(imgid, "save_style", err)) return FALSE;
-  if(!dt_styles_create_from_image(name, description ? description : "",
-                                  (dt_imgid_t)imgid, NULL, TRUE))
+  // only what the photo looks like now: the latest step of each module below history_end. left to itself the style
+  // would take every step ever made, each repeat as one more instance of its module
+  GList *now = NULL;
+  sqlite3_stmt *st = NULL;
+  if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                        "SELECT MAX(num) FROM main.history WHERE imgid = ?1"
+                        " AND num < (SELECT history_end FROM main.images WHERE id = ?1)"
+                        " GROUP BY operation, multi_priority", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    while(sqlite3_step(st) == SQLITE_ROW) now = g_list_prepend(now, GINT_TO_POINTER(sqlite3_column_int(st, 0)));
+    sqlite3_finalize(st);
+  }
+  // an empty filter would mean every step: name one that is not there
+  if(!now) now = g_list_prepend(now, GINT_TO_POINTER(G_MAXINT));
+  const gboolean made = dt_styles_create_from_image(name, description ? description : "",
+                                                    (dt_imgid_t)imgid, now, TRUE);
+  g_list_free(now);
+  if(!made)
   {
     _seterr(err, "could not create style '%s' (already exists?)", name);
     return FALSE;
