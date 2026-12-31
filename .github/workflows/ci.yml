@@ -61,85 +61,19 @@ jobs:
           set -xe
           rm -rf /var/lib/apt/lists/*
           apt-get --yes update
-          apt-get --yes install eatmydata
+          apt-get --yes install eatmydata git
           eatmydata apt-get --yes upgrade
       - name: Install compiler ${{ matrix.compiler.compiler }}
         run: |
           eatmydata apt-get --yes install ${{ matrix.compiler.packages }}
-      - name: Install Base Dependencies
-        run: |
-          eatmydata apt-get --yes install \
-            build-essential \
-            cmake \
-            appstream-util \
-            desktop-file-utils \
-            gettext \
-            git \
-            gdb \
-            intltool \
-            libarchive-dev \
-            libatk1.0-dev \
-            libavif-dev \
-            libcairo2-dev \
-            libcmocka-dev \
-            libcolord-dev \
-            libcolord-gtk-dev \
-            libcups2-dev \
-            libcurl4-gnutls-dev \
-            libexiv2-dev \
-            libgdk-pixbuf-2.0-dev \
-            libglib2.0-dev \
-            libgmic-dev \
-            libgphoto2-dev \
-            libgraphicsmagick1-dev \
-            libgtk-3-dev \
-            libheif-dev \
-            libjpeg-dev \
-            libjson-glib-dev \
-            liblcms2-dev \
-            liblensfun-dev \
-            liblua5.4-dev \
-            libonnxruntime-dev \
-            libopencv-calib3d-dev \
-            libopencv-core-dev \
-            libopencv-features2d-dev \
-            libopencv-flann-dev \
-            libopencv-imgcodecs-dev \
-            libopencv-imgproc-dev \
-            libopencv-photo-dev \
-            libopencv-stitching-dev \
-            libopenexr-dev \
-            libopenjp2-7-dev \
-            libosmgpsmap-1.0-dev \
-            libpango1.0-dev \
-            libpng-dev \
-            libportmidi-dev \
-            libpotrace-dev \
-            libpugixml-dev \
-            libraw-dev \
-            librsvg2-dev \
-            libsaxon-java \
-            libsdl2-dev \
-            libsecret-1-dev \
-            libsqlite3-dev \
-            libtiff5-dev \
-            libwayland-bin \
-            libwayland-dev \
-            libwebp-dev \
-            libx11-dev \
-            libxml2-dev \
-            libxml2-utils \
-            ninja-build \
-            perl \
-            po4a \
-            python3-jsonschema \
-            xsltproc \
-            zlib1g-dev;
       - uses: actions/checkout@v7
         with:
           submodules: false
           path: src
           fetch-depth: 1
+      - name: Install Base Dependencies
+        run: |
+          eatmydata apt-get --yes install $(grep -v '^#' src/.ci/linux-packages.txt)
       - name: Get only those submodules that are needed for build
         run: |
           cd src
@@ -187,107 +121,97 @@ jobs:
                  --conf worker_threads=4 -t 4 \
                  --conf plugins/lighttable/export/force_lcms2=FALSE \
                  --conf plugins/lighttable/export/iccintent=0
-      - name: Engine thumbnail test
+      - name: Engine tests
         run: |
           python3 "${SRC_DIR}/tools/gen_engine_api.py" --check
           python3 "${SRC_DIR}/src/tests/mcp/thumbnail_cache.py" \
                   "${INSTALL_PREFIX}/bin/darktable-mcp" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
           python3 "${SRC_DIR}/src/tests/golden/golden.py" "${INSTALL_PREFIX}/bin/lighthouse-engine"
-          python3 "${SRC_DIR}/clients/linux/test_develop.py"
-          python3 "${SRC_DIR}/clients/linux/test_histogram.py"
-          python3 "${SRC_DIR}/clients/linux/test_filters.py"
-          python3 "${SRC_DIR}/clients/linux/test_cropmath.py"
-          python3 "${SRC_DIR}/clients/linux/test_spots.py"
-          python3 "${SRC_DIR}/clients/linux/test_remove_shift.py"
-          python3 "${SRC_DIR}/clients/linux/test_presets.py"
-          python3 "${SRC_DIR}/clients/linux/test_settings.py"
-          python3 "${SRC_DIR}/clients/linux/test_restore.py"
-          python3 "${SRC_DIR}/clients/linux/test_ingest.py"
-          python3 "${SRC_DIR}/clients/linux/test_ingest_presets.py"
-          python3 "${SRC_DIR}/clients/linux/test_slideshow.py"
-          python3 "${SRC_DIR}/clients/linux/test_mapmath.py"
-          python3 "${SRC_DIR}/clients/linux/test_subject.py"
-          python3 "${SRC_DIR}/clients/linux/test_printing.py"
-          python3 "${SRC_DIR}/clients/linux/test_curve.py"
-          python3 "${SRC_DIR}/clients/linux/test_updater.py"
-          python3 "${SRC_DIR}/clients/linux/test_prefs.py"
-          python3 "${SRC_DIR}/clients/linux/test_info_text.py"
-          python3 "${SRC_DIR}/clients/linux/test_cull_undo.py"
-          python3 "${SRC_DIR}/clients/linux/test_ingest_rename.py"
-          python3 "${SRC_DIR}/clients/linux/test_cards.py"
-          python3 "${SRC_DIR}/clients/linux/test_installer.py"
-          python3 "${SRC_DIR}/clients/linux/test_local_overlay.py"
-          python3 "${SRC_DIR}/clients/linux/test_projects.py"
-          python3 "${SRC_DIR}/clients/linux/test_lr_presets.py"
-          python3 "${SRC_DIR}/clients/linux/test_lightroom.py"
-          python3 "${SRC_DIR}/clients/linux/test_export.py"
-          python3 "${SRC_DIR}/clients/linux/test_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
-          python3 "${SRC_DIR}/clients/linux/test_engine_exit.py" "${INSTALL_PREFIX}/bin/lighthouse-engine"
-          python3 "${SRC_DIR}/clients/linux/test_import_guard.py" "${INSTALL_PREFIX}/bin/lighthouse-engine" "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           python3 "${SRC_DIR}/src/tests/mcp/preview.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" \
                   "${SRC_DIR}/data/pixmaps/256x256/darktable.png"
-          python3 "${SRC_DIR}/clients/linux/test_culling.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_lightroom_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_presets_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_settings_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_library_health.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_ingest_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_tags_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_masks_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_brush_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_retouch_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_preview_format.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_notifications.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_locations.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_flag.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_local_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_priority_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
-          python3 "${SRC_DIR}/clients/linux/test_curve_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
           # speed is guarded like correctness: fails when a preview or an import gets several times slower
           python3 "${SRC_DIR}/src/tests/bench/bench.py" \
                   "${INSTALL_PREFIX}/bin/lighthouse-engine" "${SRC_DIR}/doc/sample-photos"
-          # every develop slider through the engine; needs a real photo
-          python3 "${SRC_DIR}/clients/linux/test_develop_engine.py" \
-                  "${INSTALL_PREFIX}/bin/lighthouse-engine" \
-                  "${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+      - name: Pack the installed build for the test jobs
+        run: tar -C "$GITHUB_WORKSPACE" -czf "$GITHUB_WORKSPACE/lighthouse-install.tar.gz" install
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-install
+          path: lighthouse-install.tar.gz
+          retention-days: 1
+
+  Linux_client_tests:
+    name: Linux_client_tests_${{ matrix.shard }}
+    needs: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    container:
+      image: ubuntu:26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Update base packages
+        timeout-minutes: 15
+        run: |
+          rm -rf /var/lib/apt/lists/*
+          apt-get --yes update
+          apt-get --yes install eatmydata git
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          path: src
+          fetch-depth: 1
+      - name: Install what the engine and the tests need
+        run: |
+          eatmydata apt-get --yes install gcc-16 g++-16 \
+            $(grep -hv '^#' src/.ci/linux-packages.txt src/.ci/linux-test-packages.txt)
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-install
+      - name: Unpack the build
+        run: tar -C "$GITHUB_WORKSPACE" -xzf "$GITHUB_WORKSPACE/lighthouse-install.tar.gz"
+      # not as root: tests that take away permissions would pass for the wrong reason
+      - name: Client tests
+        run: |
+          useradd --create-home tester
+          mkdir -p "$GITHUB_WORKSPACE/test-results"
+          chown -R tester "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE/test-results"
+          runuser -u tester -- env HOME=/home/tester LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+              ENGINE="$GITHUB_WORKSPACE/install/bin/lighthouse-engine" OUT="$GITHUB_WORKSPACE/test-results" \
+              SHARD=${{ matrix.shard }}/4 TEST_TIMEOUT=600 bash "$GITHUB_WORKSPACE/src/tools/run-linux-tests.sh"
+      - name: Show what failed
+        if: failure()
+        run: |
+          for f in "$GITHUB_WORKSPACE"/test-results/fail-*.log; do
+            [ -e "$f" ] || continue
+            echo "===== ${f##*/}"; tail -n 40 "$f"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: client-test-results-${{ matrix.shard }}
+          path: |
+            test-results/run.out
+            test-results/fail-*.log
+          retention-days: 14
+      - uses: actions/setup-dotnet@v4
+        if: matrix.shard == 1 && !cancelled()
+        with:
+          dotnet-version: 8.0.x
+      - name: C# client against the real engine
+        if: matrix.shard == 1 && !cancelled()
+        run: |
+          export LIGHTHOUSE_ENGINE="$GITHUB_WORKSPACE/install/bin/lighthouse-engine"
+          export LIGHTHOUSE_PHOTO="$GITHUB_WORKSPACE/src/doc/sample-photos/Peak_aerial.jpg"
+          # the tests return at once when either is missing, so make sure they are there
+          test -x "$LIGHTHOUSE_ENGINE" && test -f "$LIGHTHOUSE_PHOTO"
+          dotnet test src/clients/windows/Lighthouse.Core.Tests
 
   macOS_client:
     name: macOS_client_swift
@@ -320,6 +244,10 @@ jobs:
           dotnet-version: 8.0.x
       - name: The slider table matches the Python client's
         run: python3 tools/gen_develop_cs.py --check
+      - name: The tablet page's and the Mac's slider tables are up to date
+        run: |
+          python3 tools/gen_remote_sliders.py --check
+          python3 tools/gen_tracks_swift.py --check
       - name: Test the C# core (a stand-in engine, no Windows needed)
         run: |
           dotnet --version
@@ -338,6 +266,8 @@ jobs:
           dotnet-version: 8.0.x
       - name: Build the WinUI 3 app
         run: dotnet build clients/windows/Lighthouse.App/Lighthouse.App.csproj -c Release -r win-x64 -p:Platform=x64
+      - name: Test the C# core on Windows
+        run: dotnet test clients/windows/Lighthouse.Core.Tests
 
   Windows:
     name: Windows_${{ matrix.msystem }}_${{ matrix.btype }}
@@ -368,6 +298,7 @@ jobs:
       GENERATOR: ${{ matrix.generator }}
     steps:
       - uses: msys2/setup-msys2@v2
+        id: msys2
         with:
           msystem: ${{ matrix.msystem }}
           install: >-
@@ -416,6 +347,7 @@ jobs:
             portmidi:p
             potrace:p
             pugixml:p
+            python:p
             SDL2:p
             sqlite3:p
             zlib:p
@@ -453,6 +385,24 @@ jobs:
                  --conf worker_threads=4 -t 4 \
                  --conf plugins/lighttable/export/force_lcms2=FALSE \
                  --conf plugins/lighttable/export/iccintent=0
+      - name: Engine tests
+        run: |
+          python "$(cygpath -m ${SRC_DIR})/tools/run-engine-tests.py" \
+                 "$(cygpath -m ${INSTALL_PREFIX})/bin/lighthouse-engine.exe"
+      - uses: actions/setup-dotnet@v4
+        if: ${{ !cancelled() }}
+        with:
+          dotnet-version: 8.0.x
+      - name: C# client against the real engine
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
+          $env:LIGHTHOUSE_ENGINE = "$env:INSTALL_PREFIX\bin\lighthouse-engine.exe"
+          $env:LIGHTHOUSE_PHOTO = "$env:SRC_DIR\doc\sample-photos\Peak_aerial.jpg"
+          if (-not ((Test-Path $env:LIGHTHOUSE_ENGINE) -and (Test-Path $env:LIGHTHOUSE_PHOTO))) { throw "no engine or photo" }
+          dotnet test "$env:SRC_DIR\clients\windows\Lighthouse.Core.Tests"
+
 
   macOS:
     name: macOS_${{ matrix.build.os }}_${{ matrix.compiler.compiler }}_${{ matrix.build.xcode }}_${{ matrix.btype }}${{ matrix.name_suffix }}
@@ -549,3 +499,14 @@ jobs:
                  --conf worker_threads=4 -t 4 \
                  --conf plugins/lighttable/export/force_lcms2=FALSE \
                  --conf plugins/lighttable/export/iccintent=0
+      - name: Engine tests
+        run: python3 "${SRC_DIR}/tools/run-engine-tests.py" "${INSTALL_PREFIX}/bin/lighthouse-engine"
+      - name: Swift client against the real engine
+        if: ${{ !cancelled() }}
+        working-directory: src/clients/macos
+        run: |
+          export LIGHTHOUSE_ENGINE="${INSTALL_PREFIX}/bin/lighthouse-engine"
+          export LIGHTHOUSE_TEST_IMAGE="${SRC_DIR}/doc/sample-photos/Peak_aerial.jpg"
+          test -x "$LIGHTHOUSE_ENGINE" && test -f "$LIGHTHOUSE_TEST_IMAGE"
+          swift test --filter EngineTests
+

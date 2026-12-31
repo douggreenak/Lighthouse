@@ -1,0 +1,16 @@
+# What the Linux client tests need on top of linux-packages.txt; read by ci.yml and tools/run-linux-tests.sh users
+curl
+gir1.2-adw-1
+gir1.2-gtk-4.0
+libimage-exiftool-perl
+libicu-dev
+nodejs
+python3-cairo
+python3-gi
+python3-gi-cairo
+python3-numpy
+python3-opencv
+python3-websocket
+xauth
+xdotool
+xvfb

@@ -7,6 +7,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Also build for Intel Macs (does not finish within GitHub's six hours)
+        type: boolean
+        default: false
 
 concurrency:
   group: packages-${{ github.ref }}
@@ -186,7 +191,8 @@ jobs:
           grep __version__ src/clients/linux/lighthouse_gtk/__init__.py
       - name: Update Lensfun data
         run: |
-          sudo lensfun-update-data
+          # an outside server: one timeout here has failed a release
+          for i in 1 2 3; do sudo lensfun-update-data && exit 0; sleep 60; done; exit 1
       - name: Disable AppImage self-update info
         run: echo "DARKTABLE_APPIMAGE_UPDATE=no" >> $GITHUB_ENV
       - name: Build AppImage
@@ -362,7 +368,7 @@ jobs:
           popd
       - name: Update Lensfun data
         run: |
-          lensfun-update-data
+          for i in 1 2 3; do lensfun-update-data && exit 0; sleep 60; done; exit 1
       - name: Build and Install
         run: |
           cmake -E make_directory "${BUILD_DIR}"
@@ -488,7 +494,7 @@ jobs:
   macOSIntel:
     # Homebrew has no Intel bottles any more, so this builds every library from source and hits the 6 hour limit.
     # It only runs when started by hand; the Intel disk image is made with packaging/macosx/6_make_lighthouse_app_from_install.sh
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.intel
     name: Lighthouse macOS (Intel)
     runs-on: ${{ matrix.build.os }}
     strategy:

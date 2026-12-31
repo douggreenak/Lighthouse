@@ -7,8 +7,10 @@
 # WRAP     a command to run each test under, such as a memory-capped scope
 # OUT      where results and logs go (default: a new folder under ~/.cache)
 # MODELS   a folder of downloaded AI models; with an AI engine the tests that need one run instead of skipping
+# SHARD    I/N: run only every Nth test, starting at the Ith, so that CI can share them among N machines
+# TEST_TIMEOUT  seconds each test may take (default 180)
 #
-# Needs Xvfb, python3-gi, gir1.2-gtk-4.0 and gir1.2-adw-1. Tests work on copies of doc/sample-photos, in a throwaway
+# Needs the packages in .ci/linux-test-packages.txt (Xvfb, GTK 4, libadwaita and the Python modules). Tests work on copies of doc/sample-photos, in a throwaway
 # home folder, so nobody's library, settings or photos are touched.
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,8 +39,16 @@ display=:$(cat "$out/display")
 cd "$repo/clients/linux"
 tests=("$@")
 [ $# -eq 0 ] && tests=($(ls test_*.py | grep -v slider_audit))
+if [ -n "${SHARD:-}" ]; then
+  mine=()
+  for i in "${!tests[@]}"; do
+    [ $((i % ${SHARD#*/})) -eq $((${SHARD%/*} - 1)) ] && mine+=("${tests[$i]}")
+  done
+  tests=("${mine[@]}")
+fi
 : > "$out/run.out"
 failed=0
+skipped=()
 for t in "${tests[@]}"; do
   p=$out/photos
   case $t in
@@ -53,10 +63,16 @@ for t in "${tests[@]}"; do
   result=$(${WRAP:-} env -u DBUS_SESSION_BUS_ADDRESS HOME="$out/home" XDG_CONFIG_HOME="$out/home/.config" \
       XDG_DATA_HOME="$out/home/.local/share" XDG_CACHE_HOME="$out/home/.cache" XDG_RUNTIME_DIR="$out/xrt" \
       XDG_CURRENT_DESKTOP=XFCE GDK_DEBUG=no-portals GTK_A11Y=none LIGHTHOUSE_NO_UPDATE_CHECK=1 DISPLAY="$display" \
-      TMPDIR="$out/tmp" timeout 180 python3 "$t" "$engine" "${args[@]}" 2>&1)
+      TMPDIR="$out/tmp" timeout "${TEST_TIMEOUT:-180}" python3 "$t" "$engine" "${args[@]}" 2>&1)
   rc=$?
   echo "$t rc=$rc :: $(echo "$result" | grep -v -i 'vulkan\|libEGL\|portal\|Warning\|^$\|from gi' | tail -2 | tr '\n' ' ' | cut -c1-200)" >> "$out/run.out"
-  [ $rc -ne 0 ] && { echo "$result" > "$out/fail-$t.log"; failed=$((failed + 1)); echo "FAILED $t"; }
+  if [ $rc -ne 0 ]; then
+    echo "$result" > "$out/fail-$t.log"; failed=$((failed + 1)); echo "FAILED $t"
+  elif echo "$result" | grep -qiw 'skip\|skipped'; then
+    # a test that could not run some or all of itself exits 0; it must not read as tested
+    skipped+=("$t")
+  fi
 done
-echo "$((${#tests[@]} - failed)) of ${#tests[@]} passed; results in $out/run.out"
+echo "$((${#tests[@]} - failed - ${#skipped[@]})) passed, ${#skipped[@]} skipped something, $failed failed, of ${#tests[@]}; results in $out/run.out"
+[ ${#skipped[@]} -eq 0 ] || printf '  skipped: %s\n' "${skipped[@]}"
 [ $failed -eq 0 ]
