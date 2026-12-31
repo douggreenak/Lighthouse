@@ -12,6 +12,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.engine import Engine  # noqa: E402
 
 
+def without_exif(jpeg):
+    """The picture without what says when it was taken: with the same name and moment it would be the same shot."""
+    out, i = jpeg[:2], 2
+    while i + 4 <= len(jpeg) and jpeg[i] == 0xFF and jpeg[i + 1] != 0xDA:
+        end = i + 2 + int.from_bytes(jpeg[i + 2:i + 4], "big")
+        if jpeg[i + 1] != 0xE1:
+            out += jpeg[i:end]
+        i = end
+    return out + jpeg[i:]
+
+
 def main(binary, image):
     with tempfile.TemporaryDirectory() as tmp:
         card = os.path.join(tmp, "card", "DCIM", "100")
@@ -54,7 +65,7 @@ def main(binary, image):
             other = os.path.join(tmp, "card2")
             os.makedirs(other)
             with open(os.path.join(other, "IMG_0001.jpg"), "wb") as f:
-                f.write(open(image, "rb").read() + b"another picture")
+                f.write(without_exif(open(image, "rb").read()) + b"another picture")
             twin = dict(args, folder=other, rename="{name}.{ext}")
             res = eng.call("ingest_images", **twin).result(120)
             assert not res.is_error, res.text

@@ -198,9 +198,10 @@ def main(binary, image):
             eng.close()
 
         # --read-only goes before --core, so it takes a wrapper
-        wrapper = os.path.join(tmp, "read-only-engine")
+        windows = os.name == "nt"
+        wrapper = os.path.join(tmp, "read-only-engine" + (".bat" if windows else ""))
         with open(wrapper, "w") as f:
-            f.write('#!/bin/sh\nexec "%s" --read-only "$@"\n' % os.path.abspath(binary))
+            f.write(('@"%s" --read-only %%*\n' if windows else '#!/bin/sh\nexec "%s" --read-only "$@"\n') % os.path.abspath(binary))
         os.chmod(wrapper, 0o755)
         eng = Engine(cfg, wrapper)
         try:
