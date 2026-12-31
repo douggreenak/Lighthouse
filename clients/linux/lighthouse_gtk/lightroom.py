@@ -8,7 +8,7 @@ masks, calibration) is returned by name instead of being dropped silently.
 """
 import re
 
-from .develop import ABS_TEMPERATURE
+from .develop import ABS_TEMPERATURE, stack_for, values_from_history
 
 # Lightroom setting -> (slider key, scale). Same units on both sides unless scaled.
 MAP = {
@@ -197,12 +197,13 @@ def to_curves(crs):
 GRAY_MIXER = tuple("GrayMixer" + c for c in ("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"))
 
 
-def to_values(crs, table):
+def to_values(crs, table, keep_neutral=False):
     """(values, unmapped) for a settings dict.
 
     `table` maps slider keys to objects with lo, hi and neutral (the develop
     table). Values are clamped to the slider's range; `unmapped` lists the
     settings that change the picture in Lightroom and have no slider here.
+    A preset keeps a setting at its neutral (`keep_neutral`): there it says to put that slider back.
     """
     values, unmapped = {}, []
     if str(crs.get("HasCrop", "")).lower() == "true":
@@ -237,7 +238,7 @@ def to_values(crs, table):
                 unmapped.append(name)
                 continue
             v = max(s.lo, min(s.hi, n * scale))
-            if v != s.neutral:
+            if v != s.neutral or keep_neutral:
                 values[key] = v
         elif raw == "false" or (n is not None and n == _number(DEFAULTS.get(name, "0"))):
             continue                          # an off switch or an untouched setting
@@ -251,6 +252,16 @@ def to_values(crs, table):
         if any((_number(crs.get(n)) or 0) != 0 for n in GRAY_MIXER):
             unmapped.append("GrayMixer")
     return values, sorted(set(unmapped))
+
+
+def preset_stack(history, values):
+    """The stack that lays a preset's `values` over a photo with this `history`. Only the modules the preset sets
+    are written, with their other sliders as they are; the rest of the edit is left alone."""
+    now = values_from_history(history)
+    now.update(values)
+    ops = {key.split(".")[0] for key in values}
+    on = {h["operation"] for h in history if h.get("enabled") and h.get("multi_priority", 0) == 0}
+    return [e for e in stack_for(now, on) if e["operation"] in ops]
 
 
 def parse_preset(text, filename=""):

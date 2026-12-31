@@ -4,6 +4,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Lightroom: a preset changes only the settings it mentions, brings its tone curve on Linux too, and sidecars
+  rewritten by other tools are read on Mac and Windows. Mask settings from a catalog now have their full strength.
+- Fixed a memory fault when applying a preset.
 - Tablet: a save the connection lost is sent again, and Undo reaches photos the filter or folder hides.
 - A change made on the tablet can be taken back on the computer.
 - A mask added right after deleting another no longer keeps the deleted one's effect.

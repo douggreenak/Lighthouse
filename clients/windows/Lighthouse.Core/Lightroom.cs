@@ -107,7 +107,7 @@ public static partial class Lightroom
         "HDRMaxValue", "HDREditMode", "UprightTransformCount", "EnableDistractionRemoval", "EnhanceDetailsVersion",
     ];
 
-    [GeneratedRegex(@"\bcrs:([A-Za-z0-9]+)=""([^""]*)""")]
+    [GeneratedRegex(@"\bcrs:([A-Za-z0-9]+)\s*=\s*(?:""([^""]*)""|'([^']*)')")]
     private static partial Regex XmpAttribute();
 
     public static readonly string[] CurveNames = ["ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue"];
@@ -117,7 +117,11 @@ public static partial class Lightroom
     public static Dictionary<string, string> ParseXmp(string text)
     {
         var d = new Dictionary<string, string>();
-        foreach (Match m in XmpAttribute().Matches(text)) d[m.Groups[1].Value] = m.Groups[2].Value;
+        // attributes in either kind of quote (single quotes are valid XML), and plain elements, which some tools write
+        foreach (Match m in XmpAttribute().Matches(text))
+            d[m.Groups[1].Value] = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+        foreach (Match m in Regex.Matches(text, @"<crs:([A-Za-z0-9]+)>\s*([^<>\s][^<>]*?)\s*</crs:\1>"))
+            d.TryAdd(m.Groups[1].Value, m.Groups[2].Value);
         foreach (Match m in Regex.Matches(text, @"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>", RegexOptions.Singleline))
         {
             var pts = Regex.Matches(m.Groups[2].Value, @"<rdf:li>\s*([-\d.]+)\s*,\s*([-\d.]+)\s*</rdf:li>")
@@ -125,6 +129,20 @@ public static partial class Lightroom
             if (pts.Count > 0) d[m.Groups[1].Value] = string.Join(";", pts);
         }
         return d;
+    }
+
+    /// <summary>The stack that lays a preset's values over a photo with this history. Only the modules the preset sets
+    /// are written, with their other sliders as they are; the rest of the edit is left alone.</summary>
+    public static JsonArray PresetStack(JsonArray history, IReadOnlyDictionary<string, double> values)
+    {
+        var now = DevelopTable.ValuesFromHistory(history);
+        foreach (var (k, v) in values) now[k] = v;
+        var ops = values.Keys.Select(k => k.Split('.')[0]).ToHashSet();
+        var on = history.Select(e => e!)
+            .Where(e => (e["enabled"]?.GetValue<bool>() ?? false) && (e["multi_priority"]?.GetValue<int>() ?? 0) == 0)
+            .Select(e => e["operation"]!.GetValue<string>()).ToHashSet();
+        return new JsonArray(DevelopTable.StackFor(now, on)
+            .Where(e => ops.Contains(e!["operation"]!.GetValue<string>())).Select(e => e!.DeepClone()).ToArray());
     }
 
     /// <summary>Nodes in 0..1 from a "x,y;x,y" string (Lightroom's 0-255), or null when it is not a usable curve.</summary>
@@ -255,7 +273,7 @@ public static partial class Lightroom
     /// </summary>
     static readonly string[] GrayMixer = new[] { "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }.Select(c => "GrayMixer" + c).ToArray();
 
-    public static (Dictionary<string, double> Values, List<string> Unmapped) ToValues(IReadOnlyDictionary<string, string> crs)
+    public static (Dictionary<string, double> Values, List<string> Unmapped) ToValues(IReadOnlyDictionary<string, string> crs, bool keepNeutral = false)
     {
         var table = DevelopTable.All.ToDictionary(p => p.Key);
         var values = new Dictionary<string, double>();
@@ -292,7 +310,7 @@ public static partial class Lightroom
             {
                 if (!table.TryGetValue(target.Key, out var slider)) { unmapped.Add(name); continue; }
                 var v = Math.Max(slider.Lo, Math.Min(slider.Hi, num * target.Scale));
-                if (v != slider.Neutral) values[target.Key] = v;
+                if (v != slider.Neutral || keepNeutral) values[target.Key] = v;   // a preset sets a slider back with it
             }
             else if (raw is "false" || (n is { } nn && nn == (Untouched.TryGetValue(name, out var d) ? d : 0))) { }   // an off switch or an untouched setting
             else if (raw is not ("0" or "0.0" or "+0" or "")) unmapped.Add(name);

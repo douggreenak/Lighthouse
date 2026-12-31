@@ -104,10 +104,18 @@ public enum Lightroom {
     /// as "x,y;x,y" with Lightroom's 0-255 values.
     public static func parseXMP(_ text: String) -> [String: String] {
         var out: [String: String] = [:]
-        guard let re = try? NSRegularExpression(pattern: #"\bcrs:([A-Za-z0-9]+)="([^"]*)""#) else { return out }
+        // attributes in either kind of quote (single quotes are valid XML), and plain elements, which some tools write
+        guard let re = try? NSRegularExpression(pattern: #"\bcrs:([A-Za-z0-9]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#),
+              let element = try? NSRegularExpression(pattern: #"<crs:([A-Za-z0-9]+)>\s*([^<>\s][^<>]*?)\s*</crs:\1>"#)
+        else { return out }
         let ns = text as NSString
         for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            out[ns.substring(with: m.range(at: 1))] = ns.substring(with: m.range(at: 2))
+            let value = m.range(at: 2).location != NSNotFound ? m.range(at: 2) : m.range(at: 3)
+            out[ns.substring(with: m.range(at: 1))] = ns.substring(with: value)
+        }
+        for m in element.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let name = ns.substring(with: m.range(at: 1))
+            if out[name] == nil { out[name] = ns.substring(with: m.range(at: 2)) }
         }
         if let seq = try? NSRegularExpression(pattern: #"<crs:(ToneCurvePV2012(?:Red|Green|Blue)?)>\s*<rdf:Seq>(.*?)</rdf:Seq>"#,
                                               options: [.dotMatchesLineSeparators]),
@@ -121,6 +129,17 @@ public enum Lightroom {
             }
         }
         return out
+    }
+
+    /// The stack that lays a preset's `values` over a photo with this history. Only the modules the preset sets are
+    /// written, with their other sliders as they are; the rest of the edit is left alone.
+    public static func presetStack(history: [[String: Any]], values: [String: Double]) -> [[String: Any]] {
+        var now = Develop.values(fromHistory: history)
+        now.merge(values) { _, new in new }
+        let ops = Set(values.keys.map { String($0.prefix { $0 != "." }) })
+        let on = Set(history.compactMap {
+            ($0["enabled"] as? Bool == true && ($0["multi_priority"] as? Int ?? 0) == 0) ? $0["operation"] as? String : nil })
+        return Develop.stack(for: now, activeOps: on).filter { ops.contains($0["operation"] as? String ?? "") }
     }
 
     /// Nodes in 0..1 from a "x,y;x,y" string (Lightroom's 0-255), or nil when it is not a usable curve.
@@ -253,7 +272,8 @@ public enum Lightroom {
 
     /// Slider values (only those that differ from neutral) and the settings with no slider here.
     /// Values are clamped to each slider's range.
-    public static func toValues(_ crs: [String: String]) -> (values: [String: Double], unmapped: [String]) {
+    /// A preset keeps a setting at its neutral (`keepNeutral`): there it says to put that slider back.
+    public static func toValues(_ crs: [String: String], keepNeutral: Bool = false) -> (values: [String: Double], unmapped: [String]) {
         var values: [String: Double] = [:]
         var unmapped = Set<String>()
         if crs["HasCrop"]?.lowercased() == "true" {
@@ -282,7 +302,7 @@ public enum Lightroom {
             if let target = map[name], let num = n {
                 guard let slider = Develop.param(target.key) else { unmapped.insert(name); continue }
                 let v = max(slider.lo, min(slider.hi, num * target.scale))
-                if v != slider.neutral { values[target.key] = v }
+                if v != slider.neutral || keepNeutral { values[target.key] = v }
             } else if raw == "false" || (n != nil && n == (untouched[name] ?? 0)) {
                 continue   // an off switch or an untouched setting
             } else if !["0", "0.0", "+0", ""].contains(raw) {

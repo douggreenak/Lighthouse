@@ -27,13 +27,13 @@ from .engine import Engine, EngineError  # noqa: E402
 from .export import ExportDialog  # noqa: E402
 from .survey import SurveyPage  # noqa: E402
 from .settings import describe, only_sections, section_ops, stack_from_history  # noqa: E402
-from .develop import SECTIONS, TRACKS, neutral_values, stack_for, track_class  # noqa: E402
-from .lightroom import parse_preset, to_values  # noqa: E402
+from .develop import SECTIONS, TRACKS, stack_for, track_class  # noqa: E402
+from .lightroom import parse_preset, preset_stack, to_values  # noqa: E402
 from . import denoise, folders, more  # noqa: E402
 from . import prefs, projects, tool_strip, updater  # noqa: E402
 from .welcome import WelcomeWindow  # noqa: E402
 from .restore import RestoreError, check_backup, restore  # noqa: E402
-from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections,  # noqa: E402
+from .lr_import import (TABLE as LR_TABLE, apply as apply_lightroom, apply_collections, curve_stack as lr_curve_stack,  # noqa: E402
                         collections_from_catalog, from_catalog, from_folder)
 
 APP_ID = "io.github.douggreenak.Lighthouse"
@@ -1124,22 +1124,35 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             except OSError as e:
                 self.toast("Could not read that: %s" % e)
                 return
-            values, unmapped = to_values(crs, LR_TABLE)
-            if not values:
+            values, unmapped = to_values(crs, LR_TABLE, keep_neutral=True)
+            curves = lr_curve_stack(crs)
+            if not values and not curves:
                 self.toast("That preset changes nothing Lighthouse has a slider for")
                 return
-            merged = neutral_values()
-            merged.update(values)
-            stack = stack_for(merged, set())
-            self.clipboard_apply(photos, stack, "Applied %s to" % (name or os.path.basename(path)),
-                                 " (%d setting%s have no slider here)" % (len(unmapped), "" if len(unmapped) == 1 else "s")
-                                 if unmapped else "")
+            what = "Applied %s to" % (name or os.path.basename(path))
+            note = (" (%d setting%s have no slider here)" % (len(unmapped), "" if len(unmapped) == 1 else "s")
+                    if unmapped else "")
+            # each photo keeps what the preset does not mention, so each is read first
+            histories = [self.busy_for(self.engine.call("get_history", imgid=p.imgid)) for p in photos]
+
+            def apply():
+                try:
+                    stacks_ = {p.imgid: curves + preset_stack(f.result().json, values) for p, f in zip(photos, histories)}
+                except (EngineError, ValueError, TypeError, KeyError) as e:
+                    self.toast("Could not apply: %s" % e)
+                    return GLib.SOURCE_REMOVE
+                self.clipboard_apply(photos, stacks_, what, note)
+                return GLib.SOURCE_REMOVE
+
+            histories[-1].add_done_callback(lambda _f: GLib.idle_add(apply))
 
         dlg.open(self, None, chosen)
 
     def clipboard_apply(self, photos, stack, what, note=""):
+        """Apply `stack` to the photos; a dict gives each its own, by image id."""
         kept = self.keep_edits(photos)
-        futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
+        futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64,
+                                              stack=stack[p.imgid] if isinstance(stack, dict) else stack))
                    for p in photos]
 
         def done(_f):

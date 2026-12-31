@@ -73,6 +73,9 @@ public enum LightroomLocal {
         return out
     }()
 
+    /// A mask's settings are stored as fractions: -1..1 for -100..100, and exposure in quarters of its -4..4 stops.
+    static func localScale(_ name: String) -> Double { name.hasPrefix("LocalExposure") ? 4 : 100 }
+
     /// Adjustments from a settings text: one per mask shape, from instance 1, and the mask kinds that were not read.
     /// `aspect` is the picture's width over its height.
     public static func adjustments(_ lua: String, aspect: Double) -> (found: [LocalAdjustment], unread: [String]) {
@@ -82,7 +85,7 @@ public enum LightroomLocal {
             var values: [String: Double] = [:]
             for key in c.named.keys {
                 guard let target = local[key], let n = c.number(key), n != 0, let slider = Develop.param(target.key) else { continue }
-                values[target.key] = max(slider.lo, min(slider.hi, n * target.scale * (c.number("CorrectionAmount") ?? 1)))
+                values[target.key] = max(slider.lo, min(slider.hi, n * target.scale * localScale(key) * (c.number("CorrectionAmount") ?? 1)))
             }
             var shapes: [LocalAdjustment] = []
             var invert = false

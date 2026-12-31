@@ -1887,20 +1887,21 @@ public sealed partial class MainWindow : Window
         try
         {
             var (name, crs) = Lightroom.ParsePreset(await File.ReadAllTextAsync(path), path);
-            var (values, unmapped) = Lightroom.ToValues(crs);
+            var (values, unmapped) = Lightroom.ToValues(crs, keepNeutral: true);
             var curves = Lightroom.CurveStack(crs);
             if (values.Count == 0 && curves.Count == 0) { ShowToast("That preset changes nothing Lighthouse has a slider for.", InfoBarSeverity.Informational); return; }
-            var merged = DevelopTable.NeutralValues();
-            foreach (var (k, v) in values) merged[k] = v;
-            var stack = new JsonArray();
-            foreach (var c in curves) stack.Add(c.DeepClone());
-            foreach (var step in DevelopTable.StackFor(merged)) stack.Add(step!.DeepClone());
             var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
             {
+                // each photo keeps what the preset does not mention, so each is read first
+                var h = await _engine.CallAsync("get_history", new JsonObject { ["imgid"] = p.ImgId });
+                if (h.IsError || h.Json is not JsonArray history) throw new EngineException(h.Text);
+                var stack = new JsonArray();
+                foreach (var c in curves) stack.Add(c.DeepClone());
+                foreach (var step in Lightroom.PresetStack(history, values)) stack.Add(step!.DeepClone());
                 var r = await _engine.CallAsync("render", new JsonObject
                 {
-                    ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack.DeepClone(),
+                    ["input"] = new JsonObject { ["imgid"] = p.ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = stack,
                 });
                 if (r.IsError) throw new EngineException(r.Text);
                 PhotoEdited(p);

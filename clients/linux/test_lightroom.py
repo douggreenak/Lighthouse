@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lighthouse_gtk.develop import ALL  # noqa: E402
 from lighthouse_gtk.lr_import import smart_members  # noqa: E402
-from lighthouse_gtk.lightroom import parse_curve, parse_lua, parse_xmp, to_curves, to_values  # noqa: E402
+from lighthouse_gtk.lightroom import parse_curve, parse_lua, parse_xmp, to_curves, to_values, preset_stack  # noqa: E402
 
 TABLE = {s.key: s for s in ALL}
 
@@ -130,7 +130,7 @@ MaskInverted = false,
 Right = 0.75,
 Top = 0.25,
 What = "Mask/CircularGradient" } },
-LocalContrast2012 = 20,
+LocalContrast2012 = 0.2,
 What = "Correction" },
 { CorrectionActive = true,
 CorrectionMasks = { { What = "Mask/Image" } },
@@ -141,7 +141,7 @@ What = "Correction" } } }"""
     assert len(found) == 2, found
     shapes, invert, vals = found[0]
     assert shapes[0]["type"] == "brush" and shapes[0]["points"][0] == [0.475595, 0.143125] and not invert
-    assert abs(shapes[0]["size"] - 0.098521) < 1e-9 and vals == {"exposure.exposure": 0.25}, found[0]
+    assert abs(shapes[0]["size"] - 0.098521) < 1e-9 and vals == {"exposure.exposure": 1.0}, found[0]
     shapes, invert, vals = found[1]
     r = shapes[0]
     assert r["type"] == "ellipse" and r["center"] == [0.5, 0.5] and not invert, r
@@ -150,6 +150,17 @@ What = "Correction" } } }"""
     entries = lr_local.stack(found)
     assert [(e["operation"], e["multi_priority"]) for e in entries] == [("exposure", 1), ("colorbalancergb", 2)], entries
     assert "mask" in entries[0] and entries[1]["mask"]["invert"] is False
+    assert found[1][2] == {"colorbalancergb.contrast": 20}, found[1]
+
+    # a preset changes what it mentions, a slider it sets to neutral included, and nothing else (issue 370)
+    history = [{"operation": "colorbalancergb", "enabled": True, "multi_priority": 0,
+                "fields": {"contrast": 0.3, "vibrance": 0.0, "saturation_global": -0.2}},
+               {"operation": "exposure", "enabled": True, "multi_priority": 0, "fields": {"exposure": 0.5, "black": 0.0}}]
+    v, _ = to_values({"Vibrance": "+25", "Exposure2012": "0"}, TABLE, keep_neutral=True)
+    made = {e["operation"]: e for e in preset_stack(history, v)}
+    assert sorted(made) == ["colorbalancergb", "exposure"], made
+    assert made["colorbalancergb"]["params"]["contrast"] != 0 and made["colorbalancergb"]["params"]["saturation_global"] != 0
+    assert made["exposure"].get("enabled") is False or made["exposure"]["params"]["exposure"] == 0, made["exposure"]
     print("lightroom test ok")
 
 

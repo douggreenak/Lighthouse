@@ -486,7 +486,7 @@ public class LightroomCollectionTests
             Right = 0.75,
             Top = 0.25,
             What = "Mask/CircularGradient" } },
-            LocalContrast2012 = 20,
+            LocalContrast2012 = 0.2,
             What = "Correction" },
             { CorrectionActive = true,
             CorrectionMasks = { { What = "Mask/Image" } },
@@ -499,7 +499,7 @@ public class LightroomCollectionTests
         Assert.True(found[0].Brush);
         Assert.Equal((0.475595, 0.143125), found[0].Points[0]);
         Assert.Equal(0.098521, found[0].BrushSize, 9);
-        Assert.Equal(0.25, found[0].Values["exposure.exposure"]);
+        Assert.Equal(1.0, found[0].Values["exposure.exposure"]);
         Assert.True(found[1].Ellipse);
         Assert.Equal(0.5, found[1].X, 9);
         Assert.Equal(0.25 * 16 / 9, found[1].RadiusX, 9);

@@ -1154,21 +1154,22 @@ final class LibraryModel {
         guard panel.runModal() == .OK, let url = panel.url,
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         let (name, crs) = Lightroom.parsePreset(text, filename: url.lastPathComponent)
-        let (values, unmapped) = Lightroom.toValues(crs)
+        let (values, unmapped) = Lightroom.toValues(crs, keepNeutral: true)
         let curves = Lightroom.curveStack(crs)
         guard !values.isEmpty || !curves.isEmpty else { message = "That preset changes nothing Lighthouse has a slider for"; return }
-        var merged = Develop.neutralValues()
-        merged.merge(values) { _, new in new }
-        let stack = curves + Develop.stack(for: merged)
         await activeEditor?.commit()      // before, or its old values are saved over the preset
         let kept = await keepEdits(photos)
         var refused: String?
         for p in photos {
+            // each photo keeps what the preset does not mention, so each is read first
+            guard let h = try? await engine.call("get_history", ["imgid": p.id]),
+                  let history = try? h.decodeJSON() as? [[String: Any]] else { refused = "a photo's edit could not be read"; continue }
+            let stack = curves + Lightroom.presetStack(history: history, values: values)
             let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             if r == nil || r!.isError { refused = r?.text ?? "the engine did not answer" }
             await editsChanged([p])
         }
-        if let refused { message = "Could not paste: \(refused)"; return }
+        if let refused { message = "Could not apply the preset: \(refused)"; return }
         sayUndoable("Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
             + (unmapped.isEmpty ? "" : " (\(unmapped.count) setting\(unmapped.count == 1 ? " has" : "s have") no slider here)"), kept)
     }

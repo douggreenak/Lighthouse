@@ -89,6 +89,9 @@ public static class LightroomLocal
     private static readonly Dictionary<string, (string Key, double Scale)> Local =
         Lightroom.Map.ToDictionary(kv => "Local" + kv.Key, kv => kv.Value);
 
+    // a mask's settings are stored as fractions: -1..1 for -100..100, and exposure in quarters of its -4..4 stops
+    private static double LocalScale(string name) => name.StartsWith("LocalExposure", StringComparison.Ordinal) ? 4 : 100;
+
     /// <summary>Adjustments from a settings text: one per mask shape, from instance 1, and the mask kinds that were
     /// not read. aspect is the picture's width over its height.</summary>
     public static (List<LocalAdjustment> Found, List<string> Unread) Adjustments(string lua, double aspect)
@@ -104,7 +107,7 @@ public static class LightroomLocal
                 if (!Local.TryGetValue(key, out var target) || c.Number(key) is not { } n || n == 0) continue;
                 var slider = DevelopTable.All.FirstOrDefault(p => p.Key == target.Key);
                 if (slider is null) continue;
-                values[target.Key] = Math.Max(slider.Lo, Math.Min(slider.Hi, n * target.Scale * (c.Number("CorrectionAmount") ?? 1)));
+                values[target.Key] = Math.Max(slider.Lo, Math.Min(slider.Hi, n * target.Scale * LocalScale(key) * (c.Number("CorrectionAmount") ?? 1)));
             }
             var shapes = new List<LocalAdjustment>();
             var invert = false;

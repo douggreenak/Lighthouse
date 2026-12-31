@@ -258,7 +258,7 @@ final class LightroomCollectionTests: XCTestCase {
         Right = 0.75,
         Top = 0.25,
         What = "Mask/CircularGradient" } },
-        LocalContrast2012 = 20,
+        LocalContrast2012 = 0.2,
         What = "Correction" },
         { CorrectionActive = true,
         CorrectionMasks = { { What = "Mask/Image" } },
@@ -271,7 +271,7 @@ final class LightroomCollectionTests: XCTestCase {
         XCTAssertEqual(found[0].kind, .brush)
         XCTAssertEqual(found[0].points.first ?? [], [0.475595, 0.143125])
         XCTAssertEqual(found[0].brushSize, 0.098521, accuracy: 1e-9)
-        XCTAssertEqual(found[0].values, ["exposure.exposure": 0.25])
+        XCTAssertEqual(found[0].values, ["exposure.exposure": 1.0])
         XCTAssertEqual(found[1].kind, .ellipse)
         XCTAssertEqual(found[1].x, 0.5, accuracy: 1e-9)
         XCTAssertEqual(found[1].radiusX, 0.25 * 16 / 9, accuracy: 1e-9)

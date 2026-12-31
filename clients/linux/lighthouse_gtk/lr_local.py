@@ -113,6 +113,11 @@ def _shapes(correction, aspect, out_unsupported):
     return shapes, invert
 
 
+def _local_scale(name):
+    """A mask's settings are stored as fractions: -1..1 for -100..100, and exposure in quarters of its -4..4 stops."""
+    return 4 if name.startswith("LocalExposure") else 100
+
+
 def adjustments(lua, aspect, table):
     """(adjustments, unsupported) from a settings text: Adjustment objects with their masks and slider values,
     and the names of mask kinds that were not read. `table` is the develop slider table, for ranges."""
@@ -127,7 +132,8 @@ def adjustments(lua, aspect, table):
                 key, scale = LOCAL[name]
                 s = table.get(key)
                 if s is not None and n != 0:
-                    values[key] = max(s.lo, min(s.hi, n * scale * (_number(c.get("CorrectionAmount")) or 1)))
+                    values[key] = max(s.lo, min(s.hi, n * scale * _local_scale(name)
+                                                * (_number(c.get("CorrectionAmount")) or 1)))
         shapes, invert = _shapes(c, aspect, unsupported)
         if not shapes or not any(k in values for k in (s.key for s in SLIDERS)):
             continue
