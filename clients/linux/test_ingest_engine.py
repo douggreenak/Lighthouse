@@ -66,6 +66,8 @@ def main(binary, image):
             os.makedirs(other)
             with open(os.path.join(other, "IMG_0001.jpg"), "wb") as f:
                 f.write(without_exif(open(image, "rb").read()) + b"another picture")
+            # without a capture time the file's own stands for it: two written in the same second would be one shot
+            os.utime(os.path.join(other, "IMG_0001.jpg"), (1_000_000_000, 1_000_000_000))
             twin = dict(args, folder=other, rename="{name}.{ext}")
             res = eng.call("ingest_images", **twin).result(120)
             assert not res.is_error, res.text

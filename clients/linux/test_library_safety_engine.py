@@ -8,6 +8,7 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -122,15 +123,20 @@ def tablet(binary, image, tmp):
             finally:
                 c.close()
 
-        took = []
-        for n in range(23):         # a new address each time, so none of them locks
+        if _can_be(("127.0.1.1", 0)):
+            took = []
+            for n in range(23):         # a new address each time, so none of them locks
+                t = time.time()
+                assert guess("127.0.1.%d" % (n + 1), "0000")[0] == 401
+                took.append(time.time() - t)
+            assert max(took[:20]) < 0.9 and min(took[20:]) > 0.9, took
             t = time.time()
-            assert guess("127.0.1.%d" % (n + 1), "0000")[0] == 401
-            took.append(time.time() - t)
-        assert max(took[:20]) < 0.9 and min(took[20:]) > 0.9, took
-        t = time.time()
-        code, body = guess("127.0.2.1", "4242")
-        assert code == 200 and time.time() - t < 0.9, ("the owner is neither refused nor slowed", code)
+            code, body = guess("127.0.2.1", "4242")
+            assert code == 200 and time.time() - t < 0.9, ("the owner is neither refused nor slowed", code)
+        else:           # macOS has only the one loopback address, and one address is locked long before the slowing
+            print("no other loopback addresses: the slowing of wrong PINs was not checked")
+            code, body = guess("127.0.0.1", "4242")
+            assert code == 200, code
         token = json.loads(body)["token"]
         busy = [threading.Thread(target=lambda i=i: _quietly(
             post, port, "/api/call", {"name": "commit_edit", "arguments": {"imgid": i, "stack": [
@@ -141,6 +147,15 @@ def tablet(binary, image, tmp):
     finally:
         eng.close()
     assert eng._proc.wait(timeout=60) == 0, ("the engine ended badly", eng._proc.returncode)
+
+
+def _can_be(address):
+    with socket.socket() as s:
+        try:
+            s.bind(address)
+        except OSError:
+            return False
+    return True
 
 
 def _quietly(fn, *args):

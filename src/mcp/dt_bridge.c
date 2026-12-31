@@ -5801,7 +5801,7 @@ static gchar *_ingest_copy(const char *src, const char *dest, const char *name, 
 }
 
 // the same shot imported before, from another card or folder: a photo in the library with this file name, taken
-// at the same moment. a file that does not say when it was taken is never taken for one
+// at the same moment. for a file that does not say when it was taken, the time it was last written stands for that
 static gboolean _already_in_library(const char *path)
 {
   dt_image_t probe;
