@@ -1,2 +1,3 @@
-# Tests that fail because of an open bug: file name, then the issue. tools/run-linux-tests.sh reads it.
-test_sorting.py #382
+# Tests that fail because of an open bug, read by tools/run-linux-tests.sh. One per line: file name, issue, and text the
+# failure prints. No comment may start with a test's file name.
+test_sorting.py #382 AssertionError: ('no edit time'

@@ -38,7 +38,16 @@ def pump(ms):
 
 
 class App(Adw.Application):
+    passed = False
+
     def do_activate(self):
+        try:
+            self.scenario()
+            self.passed = True
+        finally:        # a failed assertion must end the app and fail the test, not leave it running or exit 0
+            self.quit()
+
+    def scenario(self):
         from gi.repository import Gdk
         from lighthouse_gtk.slideshow import SlideshowPage
         w = A.LibraryWindow(self, eng)
@@ -72,7 +81,8 @@ class App(Adw.Application):
         assert not isinstance(w.nav.get_visible_page(), SlideshowPage), "Escape leaves"
         assert not w.is_fullscreen()
         print("slideshow page ok")
-        self.quit()
 
 
-App().run([])
+app = App()
+app.run([])
+sys.exit(0 if app.passed else 1)

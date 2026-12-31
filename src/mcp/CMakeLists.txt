@@ -49,14 +49,13 @@ add_custom_command(TARGET darktable-mcp POST_BUILD
   COMMENT "lighthouse-engine (copy of darktable-mcp)")
 # copied from the installed darktable-mcp, not from the build tree: installing a target rewrites its run path, and a
 # plain file copy of the built program would keep looking for libraries in the build folder and the current one
-set(_engine_dir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}")
-install(CODE "execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy
-    \"${_engine_dir}/darktable-mcp${CMAKE_EXECUTABLE_SUFFIX}\"
-    \"${_engine_dir}/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}\"
-    RESULT_VARIABLE _copied)
-  if(NOT _copied EQUAL 0)
-    message(FATAL_ERROR \"could not install lighthouse-engine\")
-  endif()"
+set(_engine_dir "${CMAKE_INSTALL_BINDIR}")
+if(NOT IS_ABSOLUTE "${_engine_dir}")
+  set(_engine_dir "\${CMAKE_INSTALL_PREFIX}/${_engine_dir}")
+endif()
+# file(INSTALL) adds DESTDIR to the destination itself and lists the copy in install_manifest.txt, so uninstall finds it
+install(CODE "file(INSTALL DESTINATION \"${_engine_dir}\" TYPE PROGRAM RENAME lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}
+     FILES \"\$ENV{DESTDIR}${_engine_dir}/darktable-mcp${CMAKE_EXECUTABLE_SUFFIX}\")"
   COMPONENT DTApplication)
 
 # lighthouse-merge: HDR exposure fusion and panorama stitching for the engine's merge_images tool. It is its own program

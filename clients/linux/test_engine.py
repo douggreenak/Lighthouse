@@ -44,14 +44,20 @@ def main():
         bare = os.path.join(tmp, "bare", "bin")
         os.makedirs(bare)
         shutil.copy(binary, bare)
+        # an installed engine looks for its libraries next to itself, so the copy is told where they are
+        libs = os.environ.get("LD_LIBRARY_PATH")
+        prefix = os.path.dirname(os.path.dirname(os.path.realpath(binary)))
+        os.environ["LD_LIBRARY_PATH"] = ":".join(os.path.join(prefix, d, "darktable") for d in ("lib", "lib64"))
         try:
             Engine(os.path.join(tmp, "cfg_bare"), os.path.join(bare, os.path.basename(binary)))
             raise AssertionError("an engine with no data folder started")
         except EngineError as e:
-            if "shared libraries" in str(e):
-                print("bare-engine check skipped: the copy cannot load its libraries")
+            assert "cannot find its" in str(e) and "--datadir" in str(e), e
+        finally:
+            if libs is None:
+                del os.environ["LD_LIBRARY_PATH"]
             else:
-                assert "cannot find its" in str(e) and "--datadir" in str(e), e
+                os.environ["LD_LIBRARY_PATH"] = libs
 
         # a second engine on the same library must be refused, not run beside the first
         try:

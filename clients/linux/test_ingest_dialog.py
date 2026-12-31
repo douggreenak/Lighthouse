@@ -36,7 +36,16 @@ def pump(ms):
 
 
 class App(Adw.Application):
+    passed = False
+
     def do_activate(self):
+        try:
+            self.scenario()
+            self.passed = True
+        finally:        # a failed assertion must end the app and fail the test, not leave it running or exit 0
+            self.quit()
+
+    def scenario(self):
         import tempfile
         from lighthouse_gtk.ingest import IngestDialog
         from lighthouse_gtk.ingest_presets import IngestPresets
@@ -71,7 +80,8 @@ class App(Adw.Application):
         dlg2.set_source("/run/media/x/EOS/DCIM")
         assert dlg2.paths["source"] == "/run/media/x/EOS/DCIM" and dlg2.rows["source"].get_subtitle() == "/run/media/x/EOS/DCIM"
         print("ingest dialog presets ok")
-        self.quit()
 
 
-App().run([])
+app = App()
+app.run([])
+sys.exit(0 if app.passed else 1)

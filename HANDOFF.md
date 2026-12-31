@@ -96,7 +96,8 @@ ENGINE=../build-ai/bin/lighthouse-engine MODELS=$HOME/.local/share/darktable/mod
 
 - CI runs every one of these too, in four shares (`Linux_client_tests_1` to `4`), against the build of the same run. Try
   a branch with `gh workflow run ci.yml -R douggreenak/Lighthouse --ref BRANCH`. Tests that skip themselves are listed
-  as skipped, not passed: AI tests always are there, as no models are downloaded.
+  as skipped, not passed: AI tests always are there, as no models are downloaded, and so is the browser half of
+  `test_remote.py`. A test that fails for an open bug goes in `.ci/known-test-failures.txt` with its issue.
 - Engine, a large raw file or an AI model can take several GB. On a shared machine run them in a memory-capped scope
   (`systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0`, or set `WRAP=` for the test script), and no more than
   two engines at once. Uncapped runs have taken down the whole session before.

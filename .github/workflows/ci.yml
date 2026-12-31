@@ -201,6 +201,7 @@ jobs:
           path: |
             test-results/run.out
             test-results/fail-*.log
+            test-results/traceback-*.log
           retention-days: 14
       - uses: actions/setup-dotnet@v4
         if: matrix.shard == 1 && !cancelled()

@@ -33,10 +33,13 @@ for name in ("b.jpg", "c.jpg"):
                    stack=[{"operation": "exposure", "params": {"exposure": 0.5}}]).result(120)
     assert not res.is_error, res.text
     time.sleep(1.2)
-names = [os.path.basename(im["path"]) for im in LibraryFilter(sort="edited").order(listing())]
-assert names == ["c.jpg", "b.jpg", "a.jpg"], (names, listing())
 assert len(LibraryFilter(sort="taken").order(listing())) == 3
 assert [os.path.basename(im["path"]) for im in LibraryFilter(sort="type").order(listing())] == ["a.jpg", "b.jpg", "c.jpg"]
+# the times first: without any, the list keeps the order the folder was read in, which on some disks looks sorted
+changed = {os.path.basename(im["path"]): im.get("changed", 0) for im in listing()}
+assert changed["a.jpg"] == 0 < changed["b.jpg"] < changed["c.jpg"], ("no edit time", changed)
+names = [os.path.basename(im["path"]) for im in LibraryFilter(sort="edited").order(listing())]
+assert names == ["c.jpg", "b.jpg", "a.jpg"], (names, listing())
 eng.close()
 shutil.rmtree(tmp, ignore_errors=True)
 print("sorting ok")

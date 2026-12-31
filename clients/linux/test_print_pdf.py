@@ -36,7 +36,16 @@ def pump(ms):
 
 
 class App(Adw.Application):
+    passed = False
+
     def do_activate(self):
+        try:
+            self.scenario()
+            self.passed = True
+        finally:        # a failed assertion must end the app and fail the test, not leave it running or exit 0
+            self.quit()
+
+    def scenario(self):
         from lighthouse_gtk.print_photo import print_photo
         w = A.LibraryWindow(self, eng)
         w.present()
@@ -49,7 +58,8 @@ class App(Adw.Application):
         assert os.path.getsize(out) > 20000, "the photo is on the page: %d bytes" % os.path.getsize(out)
         assert not [f for f in os.listdir(__import__("tempfile").gettempdir()) if f.startswith("lighthouse-print-")], "the temporary file is removed"
         print("print ok", os.path.getsize(out), msgs)
-        self.quit()
 
 
-App().run([])
+app = App()
+app.run([])
+sys.exit(0 if app.passed else 1)

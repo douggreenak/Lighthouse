@@ -255,7 +255,7 @@ try:
 except ImportError:
     exe = None
 if not exe:
-    print("no browser (chromium and python websocket-client): the page was not driven")
+    print("skipped: no browser (chromium and python websocket-client), so the page was not driven")
 else:
     from remote_browser import Browser
     eng.call("remote_stop").result(10)

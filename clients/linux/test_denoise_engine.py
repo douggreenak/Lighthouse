@@ -59,6 +59,8 @@ try:
             call("denoise_photo", imgid=1)
             engine.close()
             assert made() == before, made()
+        else:
+            print("denoise model part skipped: no downloaded model, or no DENOISE_RAW")
         print("denoise engine ok")
 finally:
     engine.close()

@@ -34,7 +34,16 @@ def pump(ms):
 
 
 class App(A.LighthouseApp):
+    passed = False
+
     def do_activate(self):
+        try:
+            self.scenario()
+            self.passed = True
+        finally:        # a failed assertion must end the app and fail the test, not leave it running or exit 0
+            self.quit()
+
+    def scenario(self):
         A.LighthouseApp._on_activate(self, self)
         pump(800)
         w = self.welcome
@@ -56,9 +65,9 @@ class App(A.LighthouseApp):
         for x in self.get_windows():
             x.close()
         print("welcome ok")
-        self.quit()
 
 
 A.LighthouseApp = App
 app = App(recents=recents)
 app.run([])
+sys.exit(0 if app.passed else 1)
