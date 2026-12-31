@@ -23,7 +23,8 @@ def edits(eng, imgid):
 
 
 def main(binary, image):
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows will not delete a catalog the reader still has open
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         photos = os.path.join(tmp, "p") + os.sep
         os.makedirs(photos)
         for n in ("a.jpg", "b.jpg", "c.jpg"):

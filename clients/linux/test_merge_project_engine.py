@@ -19,6 +19,7 @@ def snapshot(folder):
 
 
 with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+    tmp = os.path.realpath(tmp)   # macOS reaches its temporary folder through a link, and the engine says where it leads
     photos = os.path.join(tmp, "photos")
     os.makedirs(photos)
     shutil.copy(sys.argv[2], os.path.join(photos, "a.jpg"))
@@ -31,7 +32,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     res = eng.call("merge_images", imgids=ids, mode="hdr", settings={"exposure": 0.5, "quality": 80}, hide_sources=True).result(300)
     assert not res.is_error, res.text
     new = res.json["imgid"]
-    assert res.json["path"].startswith(os.path.join(cfg, "merged")), res.json
+    assert os.path.normpath(res.json["path"]).startswith(os.path.join(cfg, "merged")), res.json
     assert snapshot(photos) == before, "nothing was written beside the photos"
     shown = [i["imgid"] for i in eng.call("list_images").result(30).json]
     assert shown == [new], ("the sources are hidden", shown)
@@ -69,7 +70,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     eng = Engine(moved, sys.argv[1])
     rolls = eng.call("list_film_rolls").result(30).json
     inproj = [r for r in rolls if r.get("in_project")][0]
-    assert inproj["folder"] == os.path.join(moved, "merged"), inproj
+    assert os.path.normpath(inproj["folder"]) == os.path.join(moved, "merged"), inproj
     assert [r["name"] for r in rolls if not r.get("in_project")] == ["Iceland trip"], rolls
     pic = eng.call("render", input={"imgid": new}, width=200, height=200).result(60)
     assert not pic.is_error and len(pic.image_bytes) > 1000

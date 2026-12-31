@@ -1,5 +1,6 @@
 # What the Linux client tests need on top of linux-packages.txt; read by ci.yml and tools/run-linux-tests.sh users
 curl
+imagemagick
 gir1.2-adw-1
 gir1.2-gtk-4.0
 libimage-exiftool-perl

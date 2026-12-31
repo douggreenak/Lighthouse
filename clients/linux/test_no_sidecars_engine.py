@@ -19,6 +19,7 @@ def snapshot(folder):
 
 
 with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+    tmp = os.path.realpath(tmp)   # macOS reaches its temporary folder through a link, and the engine says where it leads
     photos = os.path.join(tmp, "photos")
     os.makedirs(photos)
     shutil.copy(sys.argv[2], os.path.join(photos, "a.jpg"))
@@ -46,7 +47,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     # on request: a sidecar for the one photo
     out = eng.call("write_sidecars", imgids=[ids[0]]).result(60)
     assert not out.is_error, out.text
-    assert out.json["written"] == [os.path.join(photos, "a.jpg.xmp")], out.json
+    assert [os.path.normpath(p) for p in out.json["written"]] == [os.path.join(photos, "a.jpg.xmp")], out.json
     assert sorted(set(snapshot(photos)) - set(before)) == ["a.jpg.xmp"]
     assert snapshot(photos)["b.jpg"] == before["b.jpg"] and snapshot(photos)["a.jpg"] == before["a.jpg"], "the originals themselves are never written"
     eng.close()

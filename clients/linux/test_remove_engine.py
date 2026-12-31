@@ -43,7 +43,8 @@ trashed = []
 for top, _dirs, files in os.walk(base):
     if os.path.basename(top) == "files":
         trashed += files
-assert "b.jpg" in trashed, "in the trash, not deleted: %r" % trashed
+if sys.platform.startswith("linux"):   # the other systems keep their trash elsewhere
+    assert "b.jpg" in trashed, "in the trash, not deleted: %r" % trashed
 
 r = eng.call("remove_images", imgids=[ids["c.jpg:0"]], trash=True).result(30).json
 assert r["removed"] == [ids["c.jpg:0"]], r
