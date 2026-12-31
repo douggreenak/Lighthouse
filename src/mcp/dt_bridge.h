@@ -249,6 +249,7 @@ char *dt_bridge_list_conf_json(const char *prefix);
 /** refuse every tool that edits the library, and roll back the history
     darktable auto-applies the first time it renders an undeveloped image */
 void dt_bridge_set_read_only(const gboolean on);
+gboolean dt_bridge_read_only(void);
 
 /** a 16-bit TIFF of the photo as edited, beside the original and added to the library, for another app */
 char *dt_bridge_edit_copy_json(int imgid, char **err);

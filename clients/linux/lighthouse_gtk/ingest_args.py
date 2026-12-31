@@ -25,6 +25,8 @@ def summary(result):
     """One line for the toast after an ingest."""
     imp = result.get("import", {})
     text = "Imported %d new photo%s" % (imp.get("imported", 0), "" if imp.get("imported", 0) == 1 else "s")
+    if imp.get("failed"):
+        text += ", %d could not be imported" % imp["failed"]
     if result.get("already_in_library"):
         text += ", %d skipped as already in the library" % result["already_in_library"]
     if result.get("already_in_destination"):

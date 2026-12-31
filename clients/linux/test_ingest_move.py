@@ -45,8 +45,11 @@ def main():
         call("initialize")
         r = tool("ingest_images", paths=[os.path.join(card, x) for x in ("a.jpg", "b.jpg", "c.jpg")],
                  destination=dest, rename="{name}.{ext}", move=True)
-        assert r["moved"] == 2, r
-        assert os.listdir(card) == ["b.jpg"], os.listdir(card)          # its copy was not made: it stays
+        assert r["moved"] == 3 and os.listdir(card) == [], r
+        # the other file of that name is left as it was, and b is copied beside it
+        with open(os.path.join(dest, "b.jpg"), "rb") as f:
+            assert f.read() == b"something else"
+        assert os.path.isfile(os.path.join(dest, "b_2.jpg")), os.listdir(dest)
         assert os.path.isfile(os.path.join(dest, "a.jpg.xmp")) and os.path.isfile(os.path.join(dest, "c.jpg")), r
         # copying over itself: nothing may be removed, whatever was asked
         same = os.path.join(tmp, "same")

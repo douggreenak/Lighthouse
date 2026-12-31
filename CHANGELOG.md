@@ -4,6 +4,12 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Sorting by Last edited works for photos edited from now on.
+- Renaming a photo keeps its saved versions.
+- Import with options keeps the file's extension whatever the rename pattern says, says how many could not be
+  imported, and with Move keeps those originals.
+- Move to trash leaves alone photos whose files cannot be reached, instead of dropping them from the library.
+- A read-only engine now refuses every tool that changes the library.
 - Windows and macOS: opening another project no longer lets undo, Auto Sync, "previous photo" or a watched folder from
   the last one change photos in it.
 - macOS: Paste Only and Lightroom settings applied to the open photo are no longer thrown away.

@@ -1555,6 +1555,24 @@ static JsonNode *_originals_away(const char *name, JsonObject *args)
   return answer;
 }
 
+// all that --read-only allows: what is not listed here is refused, so that a new tool is covered until someone says
+// otherwise. a render with a stack refuses for itself
+static const char *const _read_only_ok[] = {
+  "list_modules", "module_schema", "decode_params", "encode_params", "render", "thumbnail", "matte_preview", "view",
+  "preview", "pick_white_balance", "image_stats", "auto_settings", "list_images", "get_history", "history_marks",
+  "list_history", "list_styles", "list_film_rolls", "folder_status", "check_library", "list_library_backups",
+  "backup_library", "list_tags", "get_info", "list_locations", "list_ai_models", "download_ai_model", "segment",
+  "detect_level", "auto_perspective", "find_dust", "get_merge", "list_videos", "source_files", "source_thumbnail",
+  "get_metadata", "get_conf", "list_conf", "export_images", "list_proof_profiles", "make_pages", "make_gallery",
+  "score_sharpness", "remote_start", "remote_stop", "remote_status", NULL };
+
+static gboolean _refused_read_only(const char *name, JsonObject *args)
+{
+  if(!dt_bridge_read_only() || g_strv_contains(_read_only_ok, name)) return FALSE;
+  const char *action = args && json_object_has_member(args, "action") ? json_object_get_string_member(args, "action") : "";
+  return g_strcmp0(name, "faces") || g_strcmp0(action, "status");
+}
+
 JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean *found)
 {
   for(size_t i = 0; i < _n_handlers; i++)
@@ -1562,6 +1580,13 @@ JsonNode *mcp_tools_call_node(const char *name, JsonObject *arguments, gboolean 
     if(!g_strcmp0(name, _handlers[i].name))
     {
       if(found) *found = TRUE;
+      if(_refused_read_only(name, arguments))
+      {
+        gchar *text = g_strdup_printf("server is --read-only: %s would change the library", name);
+        JsonNode *refused = _text_result(text, TRUE);
+        g_free(text);
+        return refused;
+      }
       JsonNode *away = _originals_away(name, arguments);
       if(away) return away;
       // previews keep a hidden duplicate row between calls; anything else

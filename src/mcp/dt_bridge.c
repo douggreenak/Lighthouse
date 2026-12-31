@@ -96,6 +96,11 @@ guint64 dt_bridge_db_version(void)
   return v;
 }
 
+gboolean dt_bridge_read_only(void)
+{
+  return _read_only;
+}
+
 void dt_bridge_set_read_only(const gboolean on)
 {
   _read_only = on;
@@ -2758,6 +2763,8 @@ static void _live_adopt(const dt_imgid_t src, const char *pre_key, JsonArray *st
 
 // commit the requested edits to the image's history. the stack goes to the
 // image itself, not a throwaway copy, so it persists
+static gchar *_edits_mark(const dt_imgid_t imgid);
+
 static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
                               gboolean disable_tone_mappers, int *history_end,
                               gboolean scratch, char **err)
@@ -2780,6 +2787,7 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
       return FALSE;
     }
 
+    gchar *before = scratch ? NULL : _edits_mark(work);
     dt_develop_t dev;
     dt_dev_init(&dev, FALSE);
     dt_dev_load_image(&dev, work);
@@ -2830,6 +2838,7 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
             _seterr(err, "stack[%u] is not an object", i);
           _frame_close();
           dt_dev_cleanup(&dev);
+          g_free(before);
           return FALSE;
         }
       }
@@ -2845,6 +2854,11 @@ static gboolean _commit_stack(dt_imgid_t work, JsonArray *stack,
     // background job that a request-scoped server outlives
     if(!scratch)
     {
+      // what "sort by last edited" goes by; a save that changes nothing is not an edit
+      gchar *after = _edits_mark(work);
+      if(g_strcmp0(before, after)) dt_image_cache_set_change_timestamp(work);
+      g_free(after);
+      g_free(before);
       dt_image_write_sidecar_file(work);
       _live_adopt(work, pre_key, stack, asked_end);
     }
@@ -5543,37 +5557,52 @@ char *dt_bridge_remove_images_json(JsonArray *ids, gboolean trash, char **err)
   GList *imgs = _imgids_from_json(ids, err);
   if(!imgs) return NULL;
   JsonArray *removed = json_array_new(), *failed = json_array_new();
-  GList *going = g_list_copy(imgs);
+  // files first, all of them, so that one that cannot go keeps every version of itself in the library
+  GHashTable *stays = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);   // path -> why
+  for(const GList *l = imgs; trash && l; l = g_list_next(l))
+  {
+    const dt_imgid_t id = GPOINTER_TO_INT(l->data);
+    char path[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(id, path, sizeof(path), &from_cache);
+    if(g_hash_table_contains(stays, path)) continue;
+    gchar *why = NULL;
+    // a file that cannot be seen is most often on a drive or share that is away, not one already gone
+    if(!g_file_test(path, G_FILE_TEST_EXISTS))
+      why = g_strdup("the file cannot be found; if its drive or share is connected, use Remove from library");
+    // the file itself only goes when no version of it stays in the library
+    else if(!_file_shared(id, imgs))
+      _trash(path, &why);
+    if(why) g_hash_table_insert(stays, g_strdup(path), why);
+  }
   for(const GList *l = imgs; l; l = g_list_next(l))
   {
     const dt_imgid_t id = GPOINTER_TO_INT(l->data);
     char path[PATH_MAX] = { 0 };
     gboolean from_cache = FALSE;
     dt_image_full_path(id, path, sizeof(path), &from_cache);
-    gchar *why = NULL;
     if(trash)
     {
-      // the file itself only goes when no version of it stays in the library; the sidecar is this version's own
+      const char *why = g_hash_table_lookup(stays, path);
+      if(why)
+      {
+        JsonObject *o = json_object_new();
+        json_object_set_int_member(o, "imgid", id);
+        json_object_set_string_member(o, "error", why);
+        json_array_add_object_element(failed, o);
+        continue;
+      }
+      // the sidecar is this version's own
       char xmp[PATH_MAX] = { 0 };
       g_strlcpy(xmp, path, sizeof(xmp));
       dt_image_path_append_version(id, xmp, sizeof(xmp));
       g_strlcat(xmp, ".xmp", sizeof(xmp));
-      if(_file_shared(id, going) || _trash(path, &why)) _trash(xmp, NULL);
-    }
-    if(why)
-    {
-      JsonObject *o = json_object_new();
-      json_object_set_int_member(o, "imgid", id);
-      json_object_set_string_member(o, "error", why);
-      json_array_add_object_element(failed, o);
-      going = g_list_remove(going, l->data);
-      g_free(why);
-      continue;
+      _trash(xmp, NULL);
     }
     dt_image_remove(id);
     json_array_add_int_element(removed, id);
   }
-  g_list_free(going);
+  g_hash_table_destroy(stays);
   g_list_free(imgs);
   dt_film_remove_empty();
   JsonObject *o = json_object_new();
@@ -5621,6 +5650,14 @@ static gchar *_ingest_name(const char *pattern, const char *src, int seq)
       if(!strncmp(p, keys[k], n)) { g_string_append(out, vals[k]); p += n; hit = TRUE; }
     }
     if(!hit) g_string_append_c(out, *p++);
+  }
+  // without the extension the copy cannot be imported: a pattern that leaves it off gets it anyway
+  if(dot)
+  {
+    gchar *lower = g_ascii_strdown(out->str, -1), *want = g_strconcat(".", ext, NULL);
+    if(!g_str_has_suffix(lower, want)) g_string_append(out, dot);
+    g_free(lower);
+    g_free(want);
   }
   g_free(base); g_free(stem); g_free(ext); g_free(seqs); g_free(year); g_free(mon); g_free(day); g_free(date);
   return g_string_free(out, FALSE);
@@ -6121,8 +6158,29 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     : g_strdup("{\"imported\":0,\"images\":[]}");
   json_array_unref(copies);
   if(imported)
+  {
+    // the copies that did not import keep their originals
+    GHashTable *bad = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    JsonParser *told = json_parser_new();
+    if(json_parser_load_from_data(told, imported, -1, NULL))
+    {
+      JsonObject *o = json_node_get_object(json_parser_get_root(told));
+      JsonArray *imgs = json_object_has_member(o, "images") ? json_object_get_array_member(o, "images") : NULL;
+      for(guint i = 0; imgs && i < json_array_get_length(imgs); i++)
+      {
+        JsonObject *e = json_array_get_object_element(imgs, i);
+        if(g_strcmp0(json_object_get_string_member(e, "status"), "failed")) continue;
+        const char *member = json_object_has_member(e, "requested") ? "requested" : "path";
+        g_hash_table_add(bad, g_strdup(json_object_get_string_member(e, member)));
+      }
+    }
+    g_object_unref(told);
     for(guint i = 0; i < from->len; i++)
-      if(_remove_original(g_ptr_array_index(from, i), g_ptr_array_index(made, i))) n_moved++;
+      if(!g_hash_table_contains(bad, g_ptr_array_index(made, i))
+         && _remove_original(g_ptr_array_index(from, i), g_ptr_array_index(made, i)))
+        n_moved++;
+    g_hash_table_destroy(bad);
+  }
   g_ptr_array_free(from, TRUE);
   g_ptr_array_free(made, TRUE);
   if(!imported) return NULL;
@@ -8700,6 +8758,8 @@ static char *_ids_reply(const char *key, JsonArray *ids)
   return out;
 }
 
+static char *_versions_dir(const int imgid);
+
 char *dt_bridge_rename_images_json(JsonArray *ids, const char *pattern, char **err)
 {
   if(_read_only)
@@ -8754,6 +8814,31 @@ char *dt_bridge_rename_images_json(JsonArray *ids, const char *pattern, char **e
     g_ptr_array_add(names, name);
   }
 
+  // saved versions are kept in a folder named after the photo, for every version of a file
+  GArray *vers = g_array_new(FALSE, FALSE, sizeof(int));
+  GPtrArray *vdirs = g_ptr_array_new_with_free_func(g_free);
+  for(const GList *l = imgs; l && !bad; l = g_list_next(l))
+  {
+    sqlite3_stmt *st = NULL;
+    if(sqlite3_prepare_v2(dt_database_get(darktable.db),
+                          "SELECT o.id FROM main.images AS o, main.images AS i"
+                          " WHERE i.id = ?1 AND o.film_id = i.film_id AND o.filename = i.filename", -1, &st, NULL) != SQLITE_OK)
+      continue;
+    sqlite3_bind_int(st, 1, GPOINTER_TO_INT(l->data));
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const int v = sqlite3_column_int(st, 0);
+      char *dir = _versions_dir(v);
+      if(dir && g_file_test(dir, G_FILE_TEST_IS_DIR))
+      {
+        g_array_append_val(vers, v);
+        g_ptr_array_add(vdirs, g_steal_pointer(&dir));
+      }
+      g_free(dir);
+    }
+    sqlite3_finalize(st);
+  }
+
   JsonArray *renamed = json_array_new();
   int i = 0;
   for(const GList *l = imgs; l && !bad; l = g_list_next(l), i++)
@@ -8770,6 +8855,16 @@ char *dt_bridge_rename_images_json(JsonArray *ids, const char *pattern, char **e
     else
       json_array_add_int_element(renamed, id);
   }
+  // also after a failure part way: those renamed before it keep their versions
+  for(guint v = 0; v < vers->len; v++)
+  {
+    char *now = _versions_dir(g_array_index(vers, int, v));
+    const char *was = g_ptr_array_index(vdirs, v);
+    if(now && strcmp(now, was) && g_rename(was, now)) dt_print(DT_DEBUG_ALWAYS, "[lighthouse] could not move %s", was);
+    g_free(now);
+  }
+  g_array_free(vers, TRUE);
+  g_ptr_array_free(vdirs, TRUE);
   g_list_free(imgs);
   g_ptr_array_free(names, TRUE);
   g_hash_table_destroy(files);
