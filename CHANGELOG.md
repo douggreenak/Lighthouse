@@ -4,6 +4,10 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Windows and macOS: opening another project no longer lets undo, Auto Sync, "previous photo" or a watched folder from
+  the last one change photos in it.
+- macOS: Paste Only and Lightroom settings applied to the open photo are no longer thrown away.
+- macOS: Export Again keeps Remove location.
 - A project on a network share now takes its merged photos, saved versions and AI masks along.
 - Reopening such a project while, or after, its catalog was only partly copied back no longer opens the share's older
   catalog over your work.

@@ -188,12 +188,21 @@ public sealed partial class MainWindow
     {
         if (!_projectOpen) return;
         if (_editor is not null) { await _editor.FlushAsync(); CloseEditor(); }
+        foreach (var run in _exports) run.Cancelled = true;       // before their engine goes
+        _watchTimer?.Stop();
+        _watched = null;
+        WatchItem.IsChecked = false;
         if (_engine is { } engine) { _engine = null; await engine.DisposeAsync(); }
         ForgetFolders();
         await PushToShareAsync();
         _photos.Clear();
         _seenThumbs.Clear(); _seenPictures.Clear();      // another project numbers its photos from 1 too
         _thumbTodo.Clear(); _thumbsDone.Clear();
+        // all that names photos by id would act on the next project's photos
+        _cullUndo.Clear();
+        _syncGroup = [];
+        AutoSyncItem.IsChecked = false;
+        _lastOpened = _previousPhoto = null;
         Nav.MenuItems.Clear();
         _projectOpen = false;
         _roll = null; _tag = null;
