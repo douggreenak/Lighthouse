@@ -48,6 +48,23 @@ def main(binary, image):
             assert three.json["style_applied"] is True and three.json["import"]["imported"] == 3, three.json
             missing = eng.call("ingest_images", **dict(args, style="no-such-style")).result(30)
             assert missing.is_error or missing.json["style_applied"] is False
+
+            # another camera's photo under a name already used is copied beside it, not taken for the same one, and
+            # reading that card again still finds it there (issue 328)
+            other = os.path.join(tmp, "card2")
+            os.makedirs(other)
+            with open(os.path.join(other, "IMG_0001.jpg"), "wb") as f:
+                f.write(open(image, "rb").read() + b"another picture")
+            twin = dict(args, folder=other, rename="{name}.{ext}")
+            res = eng.call("ingest_images", **twin).result(120)
+            assert not res.is_error, res.text
+            assert res.json["copied"] == 1 and res.json["backed_up"] == 1, res.json
+            assert res.json["already_in_destination"] == 0, res.json
+            for folder in (dest, bak):
+                assert open(os.path.join(folder, "IMG_0001_2.jpg"), "rb").read().endswith(b"another picture"), folder
+                assert not open(os.path.join(folder, "IMG_0001.jpg"), "rb").read().endswith(b"another picture")
+            again = eng.call("ingest_images", **twin).result(60).json
+            assert again["copied"] == 0 and again["already_in_destination"] == 1, again
         finally:
             eng.close()
     print("ingest ok")

@@ -5626,6 +5626,38 @@ static gchar *_ingest_name(const char *pattern, const char *src, int seq)
   return g_string_free(out, FALSE);
 }
 
+// whether two files hold the same bytes
+static gboolean _same_bytes(const char *a, const char *b)
+{
+  GMappedFile *ma = g_mapped_file_new(a, FALSE, NULL), *mb = g_mapped_file_new(b, FALSE, NULL);
+  const gboolean same = ma && mb && g_mapped_file_get_length(ma) == g_mapped_file_get_length(mb)
+                        && (!g_mapped_file_get_length(ma)
+                            || !memcmp(g_mapped_file_get_contents(ma), g_mapped_file_get_contents(mb), g_mapped_file_get_length(ma)));
+  if(ma) g_mapped_file_unref(ma);
+  if(mb) g_mapped_file_unref(mb);
+  return same;
+}
+
+// the name `src` gets in `dest`: the wanted one if nothing is there or it is this very file (the card read again),
+// else the next of name_2, name_3 ... that is. two cameras, or a card numbered afresh, repeat names, and a photo
+// skipped for that would be lost when the card is wiped
+static gchar *_ingest_free_name(const char *src, const char *dest, const char *name)
+{
+  const char *dot = strrchr(name, '.'), *slash = strrchr(name, '/');
+  if(dot && slash && dot < slash) dot = NULL;
+  const int stem = dot ? (int)(dot - name) : (int)strlen(name);
+  gchar *tried = g_strdup(name);
+  for(int n = 2;; n++)
+  {
+    gchar *to = g_build_filename(dest, tried, NULL);
+    const gboolean taken = g_file_test(to, G_FILE_TEST_EXISTS) && !_same_bytes(src, to);
+    g_free(to);
+    if(!taken) return tried;
+    g_free(tried);
+    tried = g_strdup_printf("%.*s_%d%s", stem, name, n, name + stem);
+  }
+}
+
 // copy `src` to <dest>/<name>, keeping the modification time; an existing file is left alone
 static gchar *_ingest_copy(const char *src, const char *dest, const char *name, gboolean *copied, char **err)
 {
@@ -5975,18 +6007,6 @@ char *dt_bridge_sharpness_json(void *imgids_jsonarray, char **err)
   return out;
 }
 
-// whether two files hold the same bytes
-static gboolean _same_bytes(const char *a, const char *b)
-{
-  GMappedFile *ma = g_mapped_file_new(a, FALSE, NULL), *mb = g_mapped_file_new(b, FALSE, NULL);
-  const gboolean same = ma && mb && g_mapped_file_get_length(ma) == g_mapped_file_get_length(mb)
-                        && (!g_mapped_file_get_length(ma)
-                            || !memcmp(g_mapped_file_get_contents(ma), g_mapped_file_get_contents(mb), g_mapped_file_get_length(ma)));
-  if(ma) g_mapped_file_unref(ma);
-  if(mb) g_mapped_file_unref(mb);
-  return same;
-}
-
 // for a move: take the sidecar along, then remove an original whose copy is certain
 static gboolean _remove_original(const char *src, const char *to)
 {
@@ -6049,7 +6069,9 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   for(guint i = 0; i < files->len; i++)
   {
     const char *src = g_ptr_array_index(files, i);
-    gchar *name = _ingest_name(pattern, src, (int)i + 1);
+    gchar *wanted = _ingest_name(pattern, src, (int)i + 1);
+    gchar *name = _ingest_free_name(src, destination, wanted);
+    g_free(wanted);
     gchar *target = g_build_filename(destination, name, NULL);
     // a file already at the destination is the same card being read again: that is counted below
     const gboolean video = i >= n_photos;
@@ -6068,7 +6090,10 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     if(backup && *backup)
     {
       gboolean bc = FALSE;
-      gchar *bt = _ingest_copy(src, backup, name, &bc, err);
+      // the second copy may hold other files than the first, so it finds its own free name
+      gchar *bname = _ingest_free_name(src, backup, name);
+      gchar *bt = _ingest_copy(src, backup, bname, &bc, err);
+      g_free(bname);
       if(!bt) { g_free(to); g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); g_ptr_array_free(from, TRUE); g_ptr_array_free(made, TRUE); return NULL; }
       if(bc) n_backup++;
       g_free(bt);
