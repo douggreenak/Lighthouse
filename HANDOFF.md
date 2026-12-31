@@ -94,6 +94,9 @@ ENGINE=../build-ai/bin/lighthouse-engine MODELS=$HOME/.local/share/darktable/mod
   tools/run-linux-tests.sh test_depth_blur.py  # an AI test
 ```
 
+- CI runs every one of these too, in four shares (`Linux_client_tests_1` to `4`), against the build of the same run. Try
+  a branch with `gh workflow run ci.yml -R douggreenak/Lighthouse --ref BRANCH`. Tests that skip themselves are listed
+  as skipped, not passed: AI tests always are there, as no models are downloaded.
 - Engine, a large raw file or an AI model can take several GB. On a shared machine run them in a memory-capped scope
   (`systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0`, or set `WRAP=` for the test script), and no more than
   two engines at once. Uncapped runs have taken down the whole session before.
@@ -105,7 +108,8 @@ ENGINE=../build-ai/bin/lighthouse-engine MODELS=$HOME/.local/share/darktable/mod
 
 ## macOS and Windows
 
-- CI builds and unit tests both clients; `swift test` needs Xcode, which CI has.
+- CI builds and unit tests both clients; `swift test` needs Xcode, which CI has. It also builds the engine on both
+  systems, runs `tools/run-engine-tests.py` against it, and runs the Swift and C# engine tests. No screen is looked at.
 - **Windows C traps:** `near`, `far` and `small` are macros in Windows headers; do not use them as names in `src/mcp`.
 - The C# client has no local toolchain on Linux, so read the CI result after every push that touches it, job by job.
 - GitHub often has no free Apple Silicon runner: a macOS job shown as cancelled with no steps is not a failure;
@@ -116,7 +120,8 @@ ENGINE=../build-ai/bin/lighthouse-engine MODELS=$HOME/.local/share/darktable/mod
 1. Notes under `## X.Y.Z` in `CHANGELOG.md`; full Linux tests pass; CI jobs on `main` read one by one, never summarized
    by a script before tagging.
 2. `git tag vX.Y.Z && git push origin vX.Y.Z`. CI builds and attaches the Linux and Windows downloads.
-3. Every push to `main` also starts a "Release packages" run that only duplicates CI: cancel it (`gh run cancel`).
+3. Every push to `main` also starts a "Release packages" run. It is not a copy of CI: it builds the packages, on an
+   older Linux with an older compiler than CI's. Let it finish before tagging when C code or packaging changed.
 4. Check what is attached: `gh release view vX.Y.Z --json assets`.
 
 **The Mac disk image.** It holds Apple Silicon and Intel in one app. CI builds only the Apple Silicon half: Homebrew no

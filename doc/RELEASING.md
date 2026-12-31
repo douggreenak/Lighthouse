@@ -15,7 +15,8 @@
 On a slow or metered connection use `tools/release-mac-dmg.sh --low-data`: only the Intel programs are uploaded and
 GitHub merges them with its arm64 build.
 
-A push to `main` also starts "Release packages"; it is only a second CI run and can be cancelled. A macOS job cancelled
+A push to `main` also starts "Release packages". It builds the packages, on an older Linux and compiler than CI's, so
+let it finish before tagging when C code or packaging changed. A macOS job cancelled
 with no steps means GitHub had no runner: `gh run rerun RUN_ID --failed`.
 
 ## How the in-app update works, and what protects it
