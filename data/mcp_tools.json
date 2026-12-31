@@ -1482,6 +1482,25 @@
     }
   },
   {
+    "name": "history_marks",
+    "description": "a mark for each image's edits as they are now: a JSON array of {imgid, mark}. The mark changes when the edits do, so an undo of a change to several images can leave out those edited since",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgids": {
+          "description": "images to look at",
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "imgids"
+      ]
+    }
+  },
+  {
     "name": "keep_history",
     "description": "remember the edits of some images before changing them, so the change can be undone: a JSON array of {imgid, snapshot, history_end}. Pass one image's three values to reset_history to put its edits back (for as long as this engine runs). refused when the server runs with --read-only",
     "inputSchema": {

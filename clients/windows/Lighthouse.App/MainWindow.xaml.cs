@@ -1074,7 +1074,20 @@ public sealed partial class MainWindow : Window
     private readonly List<object> _cullUndo = [];
 
     /// <summary>What several photos' edits were before a change to all of them.</summary>
-    private sealed record KeptEdits(IReadOnlyList<PhotoItem> Photos, JsonArray Edits);
+    private sealed record KeptEdits(IReadOnlyList<PhotoItem> Photos, JsonArray Edits)
+    {
+        /// <summary>What the change left, so that taking it back does not also take back what was done afterwards.</summary>
+        public Task<Dictionary<int, string>>? Marks { get; set; }
+    }
+
+    private async Task<Dictionary<int, string>> HistoryMarksAsync(IReadOnlyList<PhotoItem> photos)
+    {
+        var r = await _engine!.CallAsync("history_marks",
+            new JsonObject { ["imgids"] = new JsonArray(photos.Select(p => (JsonNode)p.ImgId).ToArray()) });
+        return !r.IsError && r.Json is JsonArray marks
+            ? marks.ToDictionary(m => m!["imgid"]!.GetValue<int>(), m => m!["mark"]!.GetValue<string>())
+            : [];
+    }
 
     /// <summary>Ask the engine to remember the edits of photos about to be changed. For ToastUndo, once they are.</summary>
     private async Task<KeptEdits?> KeepEditsAsync(IReadOnlyList<PhotoItem> photos)
@@ -1089,6 +1102,7 @@ public sealed partial class MainWindow : Window
     {
         ShowToast(message, InfoBarSeverity.Success);
         if (kept is null) return;
+        kept.Marks = HistoryMarksAsync(kept.Photos);
         _cullUndo.Add(kept);
         if (_cullUndo.Count > 50) _cullUndo.RemoveAt(0);
         var undo = new Button { Content = "Undo" };
@@ -1111,17 +1125,24 @@ public sealed partial class MainWindow : Window
         if (_engine is null || !_cullUndo.Remove(kept)) return;         // Ctrl+Z was quicker
         if (_editor is not null) await _editor.SaveNowAsync();
         BusyBegin();
+        var photos = kept.Photos;
         try
         {
-            foreach (var edits in kept.Edits)
+            var then = kept.Marks is null ? [] : await kept.Marks;
+            var now = await HistoryMarksAsync(kept.Photos);
+            var since = now.Where(m => then.TryGetValue(m.Key, out var was) && was != m.Value).Select(m => m.Key).ToHashSet();
+            photos = kept.Photos.Where(p => !since.Contains(p.ImgId)).ToList();
+            var left = since.Count == 0 ? "" : $"{since.Count} edited since {(since.Count == 1 ? "was left as it is" : "were left as they are")}";
+            foreach (var edits in kept.Edits.Where(e => !since.Contains(e!["imgid"]!.GetValue<int>())))
                 if ((await _engine.CallAsync("reset_history", (JsonObject)edits!.DeepClone())) is { IsError: true } r) throw new EngineException(r.Text);
-            ShowToast($"Undid the change to {kept.Photos.Count} photo{(kept.Photos.Count == 1 ? "" : "s")}.", InfoBarSeverity.Success);
+            ShowToast(photos.Count == 0 ? $"Nothing undone: {left}."
+                : $"Undid the change to {photos.Count} photo{(photos.Count == 1 ? "" : "s")}{(left == "" ? "" : "; " + left)}.", InfoBarSeverity.Success);
         }
         catch (EngineException e) { ShowToast("Could not undo: " + e.Message, InfoBarSeverity.Error); }
         finally { BusyEnd(); }
         // the list may hold other objects for the same photos since a reload
         var shown = _photos.GroupBy(p => p.ImgId).ToDictionary(g => g.Key, g => g.First());
-        AfterEdit(kept.Photos.Select(p => shown.GetValueOrDefault(p.ImgId, p)).ToList());
+        AfterEdit(photos.Select(p => shown.GetValueOrDefault(p.ImgId, p)).ToList());
     }
 
     /// <summary>Ctrl+Z in the grid: put back the stars, flag, reject and labels the last change replaced.</summary>

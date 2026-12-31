@@ -9184,6 +9184,62 @@ char *dt_bridge_keep_history_json(void *imgids_jsonarray, char **err)
   return out;
 }
 
+// a checksum of what an image's history develops to now: the last step of each module instance and of each mask shape.
+// reads only: darktable's stored history hash is not refreshed by every way of saving, and drives the "edited" filter
+static gchar *_edits_mark(const dt_imgid_t imgid)
+{
+  static const char *const queries[] = {
+    "SELECT operation, multi_priority, enabled, op_params, blendop_params, MAX(num) FROM main.history"
+    " WHERE imgid = ?1 AND num < (SELECT history_end FROM main.images WHERE id = ?1)"
+    " GROUP BY operation, multi_priority ORDER BY operation, multi_priority",
+    "SELECT formid, form, points_count, points, source, MAX(num) FROM main.masks_history"
+    " WHERE imgid = ?1 AND num < (SELECT history_end FROM main.images WHERE id = ?1)"
+    " GROUP BY formid ORDER BY formid" };
+  GChecksum *sum = g_checksum_new(G_CHECKSUM_MD5);
+  for(int q = 0; q < 2; q++)
+  {
+    sqlite3_stmt *st = NULL;
+    if(sqlite3_prepare_v2(dt_database_get(darktable.db), queries[q], -1, &st, NULL) != SQLITE_OK) continue;
+    sqlite3_bind_int(st, 1, imgid);
+    while(sqlite3_step(st) == SQLITE_ROW)
+      for(int c = 0; c < 5; c++)        // not the step's number, which only says when it was made
+      {
+        const guchar *data = sqlite3_column_blob(st, c);
+        const int len = sqlite3_column_bytes(st, c);
+        g_checksum_update(sum, (const guchar *)&len, sizeof(len));
+        if(data && len) g_checksum_update(sum, data, len);
+      }
+    sqlite3_finalize(st);
+  }
+  gchar *mark = g_strdup(g_checksum_get_string(sum));
+  g_checksum_free(sum);
+  return mark;
+}
+
+char *dt_bridge_history_marks_json(void *imgids_jsonarray, char **err)
+{
+  GList *l = _imgids_from_json((JsonArray *)imgids_jsonarray, err);
+  if(!l) return NULL;
+  JsonBuilder *b = json_builder_new();
+  json_builder_begin_array(b);
+  for(GList *i = l; i; i = g_list_next(i))
+  {
+    gchar *mark = _edits_mark(GPOINTER_TO_INT(i->data));
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "imgid");
+    json_builder_add_int_value(b, GPOINTER_TO_INT(i->data));
+    json_builder_set_member_name(b, "mark");
+    json_builder_add_string_value(b, mark);
+    json_builder_end_object(b);
+    g_free(mark);
+  }
+  json_builder_end_array(b);
+  g_list_free(l);
+  char *out = _builder_to_string(b);
+  g_object_unref(b);
+  return out;
+}
+
 gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err)
 {
   if(_read_only)

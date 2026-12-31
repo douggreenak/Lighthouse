@@ -1236,7 +1236,11 @@ final class LibraryModel {
     private var undoSteps: [UndoStep] = []
 
     /// What several photos' edits were before a change to all of them.
-    struct KeptEdits { let id = UUID(); let photos: [Photo]; let edits: [[String: Any]] }
+    struct KeptEdits {
+        let id = UUID(); let photos: [Photo]; let edits: [[String: Any]]
+        /// What the change left, so that taking it back does not also take back what was done afterwards.
+        var marks: Task<[Int: String], Never>? = nil
+    }
     /// The change the message on screen offers to take back.
     private(set) var undoable: (message: String, kept: KeptEdits)?
 
@@ -1261,7 +1265,9 @@ final class LibraryModel {
 
     /// Say what was done to several photos at once, with a button that takes it back; ⌘Z in the grid does too.
     func sayUndoable(_ text: String, _ kept: KeptEdits?) {
-        if let kept {
+        if var kept {
+            let photos = kept.photos
+            kept.marks = Task { await historyMarks(photos) }
             remember(.edits(kept))
             undoable = (text, kept)
         }
@@ -1278,13 +1284,26 @@ final class LibraryModel {
         busyCount += 1
         defer { busyCount -= 1 }
         var failed = false
-        for e in kept.edits {
+        let then = await kept.marks?.value ?? [:]
+        let now = await historyMarks(kept.photos)
+        let since = Set(now.filter { then[$0.key] != nil && then[$0.key] != $0.value }.keys)
+        let photos = kept.photos.filter { !since.contains($0.id) }
+        let left = since.isEmpty ? "" : "\(since.count) edited since \(since.count == 1 ? "was left as it is" : "were left as they are")"
+        for e in kept.edits where !since.contains(e["imgid"] as? Int ?? -1) {
             let r = try? await engine.call("reset_history", e)
             if r == nil || r!.isError { failed = true }
         }
-        await editsChanged(kept.photos)
+        await editsChanged(photos)
         message = failed ? "Could not undo: the edits from before are gone"
-            : "Undid the change to \(kept.photos.count) photo\(kept.photos.count == 1 ? "" : "s")"
+            : photos.isEmpty ? "Nothing undone: \(left)"
+            : "Undid the change to \(photos.count) photo\(photos.count == 1 ? "" : "s")\(left.isEmpty ? "" : "; \(left)")"
+    }
+
+    private func historyMarks(_ photos: [Photo]) async -> [Int: String] {
+        guard let engine, let r = try? await engine.call("history_marks", ["imgids": photos.map(\.id)]), !r.isError,
+              let marks = try? r.decodeJSON() as? [[String: Any]] else { return [:] }
+        return Dictionary(marks.compactMap { m in (m["imgid"] as? Int).map { ($0, m["mark"] as? String ?? "") } },
+                          uniquingKeysWith: { a, _ in a })
     }
 
     /// ⌘Z in the grid: put back the stars, flag, reject and labels the last change replaced.

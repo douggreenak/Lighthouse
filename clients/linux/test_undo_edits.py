@@ -102,6 +102,21 @@ class App(Adw.Application):
             assert dlg.get_title() == "Apply a preset to 3 photos", dlg.get_title()
             next(x for x in walk(dlg) if isinstance(x, Gtk.Button) and x.get_label() == "Mine").emit("clicked")
             undone("preset")
+            # a photo edited after the change keeps that work: Ctrl+Z takes the others back and says so (issue 332)
+            w.clipboard = stack_for(dict(neutral_values(), **{"exposure.exposure": 2.0}), set())
+            w.paste_settings()
+            wait(lambda: len(toasts) > seen[0] and toasts[-1].get_button_label() == "Undo")
+            pump(500)
+            expose(a, 0.25)
+            later = edits(a)
+            w.undo_cull()
+            wait(lambda: [edits(p) for p in (b, c)] == before[1:])
+            wait(lambda: "left as it is" in (toasts[-1].get_title() or ""))
+            pump(1500)
+            seen[0] = len(toasts)
+            assert edits(a) == later, "the later edit stays"
+            assert [edits(p) for p in (b, c)] == before[1:], "the others are taken back"
+            assert toasts[-1].get_title() == "Undid the change to 2 photos; 1 edited since was left as it is", toasts[-1].get_title()
             # the photo menu: every entry does something, and the ones for marks do what they say
             def entries(menu):
                 for i in range(menu.get_n_items()):

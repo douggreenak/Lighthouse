@@ -53,6 +53,22 @@ call("change_history", action="go", end=log["steps"][0]["end"])
 call("reset_history", snapshot=back["snapshot"], history_end=back["history_end"])
 assert look()["shadhi.shadows"] == 60, look()
 
+# a mark follows the edits, so that undoing a change to many photos can tell which were edited since (issue 332)
+def mark():
+    res = eng.call("history_marks", imgids=[imgid]).result(60)
+    assert not res.is_error, res.text
+    return res.json[0]["mark"]
+
+
+was = mark()
+assert was and mark() == was
+kept = eng.call("keep_history", imgids=[imgid]).result(60).json[0]
+values["shadhi.shadows"] = 30
+call("commit_edit", stack=develop.stack_for(values, ()))
+assert mark() != was, "an edit changes the mark"
+eng.call("reset_history", **kept).result(60)
+assert mark() == was, "putting the edits back puts the mark back, so the change before can be undone too"
+
 call("reset_history")
 assert look()["shadhi.shadows"] == 0
 call("change_history", action="restore", name="all three")

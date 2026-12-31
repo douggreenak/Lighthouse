@@ -285,6 +285,15 @@ class KeptEdits(list):
     """A step for Ctrl+Z in the grid: (photo, what reset_history takes to put its edits back) for each photo changed."""
 
 
+def edited_since(then, now):
+    """The photos whose history mark is not what it was. Both are futures of history_marks; one that failed says nothing."""
+    try:
+        before = {m["imgid"]: m["mark"] for m in then.result().json}
+        return {m["imgid"] for m in now.result().json if before.get(m["imgid"], m["mark"]) != m["mark"]}
+    except (EngineError, ValueError, TypeError, KeyError):
+        return set()
+
+
 class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWindow):
     def __init__(self, app, engine, project=None):
         win = prefs.get("window") or {}
@@ -1743,6 +1752,8 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
             self.toast(message)
             return GLib.SOURCE_REMOVE
         step = KeptEdits((p, edits[p.imgid]) for p in photos if p.imgid in edits)
+        # what the change left, so that taking it back does not also take back what is done to a photo afterwards
+        step.marks = self.engine.call("history_marks", imgids=[p.imgid for p, _edits in step])
         self._cull_undo.append(step)
         del self._cull_undo[:-50]
         toast = Adw.Toast(title=message, button_label="Undo", timeout=10)
@@ -1762,14 +1773,27 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         self._cull_undo = [u for u in self._cull_undo if u is not step]
         if self.editor is not None:
             self.editor.save_now()
-        futures = [self.busy_for(self.engine.call("reset_history", **edits)) for _p, edits in step]
+        now = self.busy_for(self.engine.call("history_marks", imgids=[p.imgid for p, _edits in step]))
+        now.add_done_callback(lambda _f: GLib.idle_add(self._put_back_unless_edited, step, now))
+
+    def _put_back_unless_edited(self, step, now):
+        since = edited_since(step.marks, now)
+        todo = [(p, edits) for p, edits in step if p.imgid not in since]
+        left = "" if not since else "%d edited since %s left as %s" % (
+            len(since), "was" if len(since) == 1 else "were", "it is" if len(since) == 1 else "they are")
+        if not todo:
+            self.toast("Nothing undone: " + left)
+            return GLib.SOURCE_REMOVE
+        futures = [self.busy_for(self.engine.call("reset_history", **edits)) for _p, edits in todo]
 
         def done(_f):
             bad = [f for f in futures if f.exception() is not None or f.result().is_error]
-            GLib.idle_add(self.toast, "Could not undo: the edits from before are gone" if bad else
-                          "Undid the change to %d photo%s" % (len(step), "" if len(step) == 1 else "s"))
-            GLib.idle_add(lambda: self._after_edit(self._now([p for p, _edits in step])))
+            message = "Could not undo: the edits from before are gone" if bad else \
+                "Undid the change to %d photo%s" % (len(todo), "" if len(todo) == 1 else "s") + (left and "; " + left)
+            GLib.idle_add(self.toast, message)
+            GLib.idle_add(lambda: self._after_edit(self._now([p for p, _edits in todo])))
         futures[-1].add_done_callback(done)
+        return GLib.SOURCE_REMOVE
 
     def _on_drop(self, _target, files, _x, _y):
         """A dropped folder is imported whole, dropped pictures by themselves."""

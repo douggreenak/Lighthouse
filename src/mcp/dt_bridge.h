@@ -265,6 +265,8 @@ gboolean dt_bridge_reset_history(int imgid, int *snapshot, int *history_end, cha
 // remember the edits of each photo as a reset would, without changing them: [{"imgid","snapshot","history_end"}] for
 // dt_bridge_restore_history
 char *dt_bridge_keep_history_json(void *imgids_jsonarray, char **err);
+// [{imgid, mark}]: the mark of a photo changes when its edits do
+char *dt_bridge_history_marks_json(void *imgids_jsonarray, char **err);
 
 /** put back the edits a reset took away */
 gboolean dt_bridge_restore_history(int imgid, int snapshot, int history_end, char **err);

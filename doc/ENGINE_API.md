@@ -705,6 +705,14 @@ Create a new saved style from a library image's current history.
 | `description` | string | no |  |
 | `imgid` | integer | yes |  |
 
+### `history_marks`
+
+a mark for each image's edits as they are now: a JSON array of {imgid, mark}. The mark changes when the edits do, so an undo of a change to several images can leave out those edited since
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgids` | array of integer | yes | images to look at |
+
 ### `keep_history`
 
 remember the edits of some images before changing them, so the change can be undone: a JSON array of {imgid, snapshot, history_end}. Pass one image's three values to reset_history to put its edits back (for as long as this engine runs). refused when the server runs with --read-only
