@@ -1,0 +1,5 @@
+#!/bin/sh
+# The engine runs with the libraries that come with the app; the client (Python and the system's GTK 4) must not.
+here=$(dirname "$(readlink -f "$0")")/..
+export LD_LIBRARY_PATH="$here/lib:$here/lib/$(uname -m)-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/bin/lighthouse-engine" "$@"

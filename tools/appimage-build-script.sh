@@ -90,6 +90,9 @@ fetch "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/mast
 
 chmod +x linuxdeploy-$ARCH.AppImage linuxdeploy-plugin-gtk.sh
 
+# how the GTK 4 app, which AppRun starts, runs the engine
+install -m 755 ../packaging/AppImage/lighthouse-engine-run ../AppDir/usr/bin/lighthouse-engine-run
+
 export DEPLOY_GTK_VERSION=3
 export LINUXDEPLOY_OUTPUT_VERSION=$(sh ../tools/get_git_version_string.sh)
 export DISABLE_COPYRIGHT_FILES_DEPLOYMENT=1

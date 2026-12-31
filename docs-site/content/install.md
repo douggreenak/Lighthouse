@@ -14,7 +14,7 @@ chmod +x Lighthouse-*.run
 
 A setup window opens; press **Install**, then **Open Lighthouse**. It installs for your account only (no password), adds Lighthouse to your applications menu, and the menu entry has an **Uninstall Lighthouse** action. Without a desktop, or with `--silent`, it installs from the terminal.
 
-If you would rather not install anything, `Lighthouse-X.Y.Z-x86_64.AppImage` runs from wherever you put it on any distribution (`chmod +x`, then run it).
+If you would rather not install anything, `Lighthouse-X.Y.Z-x86_64.AppImage` runs from wherever you put it on any distribution (`chmod +x`, then run it). It needs libadwaita 1.6 or newer (with `python3-gi` and `gir1.2-adw-1`) for the Lighthouse interface; on an older system it opens the classic editor.
 :::
 
 ::: mac

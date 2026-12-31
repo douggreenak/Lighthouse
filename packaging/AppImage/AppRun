@@ -12,6 +12,24 @@
 
 HERE="$(dirname "$(readlink -f "${0}")")"
 
+# Started as the AppImage with no tool named, this is Lighthouse: the GTK 4 app, on the system's own Python and
+# libadwaita, before any of the bundled GTK 3 settings below can reach it. Without libadwaita 1.6 or newer, or with
+# "darktable" as the first argument, the classic editor starts.
+if [[ -n $APPIMAGE && -f "$HERE/usr/bin/lighthouse-gtk" ]] ; then
+  CALLED=$(basename "${ARGV0:-}")
+  WANTED=
+  if [[ -n "${1:-}" && -e "$HERE/usr/bin/$1" ]] ; then
+    WANTED=$1
+  elif [[ -n "$CALLED" && -e "$HERE/usr/bin/$CALLED" ]] ; then
+    WANTED=$CALLED
+  fi
+  if [[ -z $WANTED || $WANTED == lighthouse-gtk ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("Adw","1"); from gi.repository import Adw; import sys; sys.exit(0 if Adw.get_major_version()==1 and Adw.get_minor_version()>=6 else 1)' 2>/dev/null ; then
+    [[ "${1:-}" == lighthouse-gtk ]] && shift
+    export LIGHTHOUSE_ENGINE="$HERE/usr/bin/lighthouse-engine-run"
+    exec python3 "$HERE/usr/bin/lighthouse-gtk" "$@"
+  fi
+fi
+
 source "$HERE"/apprun-hooks/"linuxdeploy-plugin-gtk.sh"
 
 # The GTK linuxdeploy plugin forces GDK_BACKEND=x11 as a workaround for

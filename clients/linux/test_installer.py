@@ -60,6 +60,31 @@ def main():
         # the stand-in client is no Python (an error on stderr), and the stand-in classic editor writes to stderr too
         assert "starting:" in started and ("SyntaxError" in started or "said-on-stderr" in started), started
 
+        # the AppImage starts the GTK 4 app where the system can run it, else the classic editor, and the installed
+        # copy's fallback hands the classic editor nothing but what it was given (issues 345, 375)
+        image = os.path.join(tmp, "image")
+        for d in ("usr/bin", "apprun-hooks", "usr/lib/libgphoto2/1", "usr/lib/libgphoto2_port/1", "fake"):
+            os.makedirs(os.path.join(image, d))
+        shutil.copy(os.path.join(ROOT, "packaging/AppImage/AppRun"), image)
+        os.chmod(os.path.join(image, "AppRun"), 0o755)          # linuxdeploy does this when it builds the image
+        open(os.path.join(image, "apprun-hooks/linuxdeploy-plugin-gtk.sh"), "w").write("export HOOKED=1\n")
+        open(os.path.join(image, "usr/bin/lighthouse-gtk"), "w").write("")
+        for name, body in (("usr/bin/darktable", 'echo classic "$@"'),
+                           # stands in for python3: the version check answers as HAVE_ADW says, the app just says so
+                           ("fake/python3", 'if [ "$1" = -c ]; then exit ${HAVE_ADW:-0}; fi\necho gtk "${HOOKED:-clean}" "$LIGHTHOUSE_ENGINE"; shift; echo "$@"')):
+            open(os.path.join(image, name), "w").write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(image, name), 0o755)
+        aenv = dict(env, APPIMAGE="/x.AppImage", ARGV0="Lighthouse-1.0-x86_64.AppImage",
+                    PATH=os.path.join(image, "fake") + ":" + env["PATH"])
+        aenv.pop("HOOKED", None)
+        apprun = os.path.join(image, "AppRun")
+        said = sh(apprun, "a.jpg", env=aenv).split("\n")
+        assert said[0] == "gtk clean %s/usr/bin/lighthouse-engine-run" % image and said[1] == "a.jpg", said
+        assert sh(apprun, "darktable", "a.jpg", env=aenv).strip() == "classic a.jpg"
+        assert sh(apprun, "a.jpg", env=dict(aenv, HAVE_ADW="1")).strip() == "classic a.jpg"
+        del aenv["APPIMAGE"]
+        assert sh(apprun, "a.jpg", env=aenv).strip() == "classic a.jpg", "as the installed launchers call it"
+
         # a second run is an update: the app is replaced whole, a leftover from the first is gone
         open(os.path.join(share, "app/stale-file"), "w").write("x")
         sh(run, "--silent", env=env)

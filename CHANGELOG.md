@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Linux: the AppImage opens Lighthouse, not the classic editor (where libadwaita 1.6 or newer is installed).
+- Linux: on systems that fall back to the classic editor, starting it again while it runs no longer does nothing.
 - A mask's Blur below 7, or a calibration saturation at -100, no longer stops the photo's edits from being saved, and
   a save that fails now says so.
 - Paste and Sync work again when the source photo has a vignette, spot removal or a tone curve. The tone curve is

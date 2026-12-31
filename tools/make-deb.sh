@@ -48,11 +48,11 @@ if python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("A
   exec python3 "$root/usr/bin/lighthouse-gtk" "$@"
 fi
 echo "libadwaita 1.6 or newer was not found: starting the classic editor"
-exec "$root/AppRun" darktable "$@"
+exec "$root/AppRun" "$@"
 EOS
 chmod 755 "$root/usr/bin/lighthouse"
 ln -s /opt/lighthouse/usr/bin/lighthouse-engine-run "$root/usr/bin/lighthouse-engine"
-printf '#!/bin/sh\nexec /opt/lighthouse/AppRun darktable "$@"\n' > "$root/usr/bin/lighthouse-classic"
+printf '#!/bin/sh\nexec /opt/lighthouse/AppRun "$@"\n' > "$root/usr/bin/lighthouse-classic"
 chmod 755 "$root/usr/bin/lighthouse-classic"
 
 cat > "$root/usr/share/applications/io.github.douggreenak.Lighthouse.desktop" <<'EOS'
