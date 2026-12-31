@@ -1273,9 +1273,13 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
 
         def done(_f):
             try:
-                [f.result() for f in futures]
+                refused = [r.text for r in [f.result() for f in futures] if r.is_error]
             except EngineError as e:
-                GLib.idle_add(self.toast, "Could not paste: %s" % e)
+                refused = [str(e)]
+            if refused:
+                GLib.idle_add(self.toast, "Could not paste: %s" % refused[0])
+                for p in photos:                # some may have taken it
+                    GLib.idle_add(self.photo_edited, p)
                 return
             for p in photos:
                 GLib.idle_add(self.photo_edited, p)
@@ -1313,6 +1317,9 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         def done(_f):
             for p in photos:
                 GLib.idle_add(self.photo_edited, p)
+            if any(f.exception() is not None or f.result().is_error for f in futures):
+                GLib.idle_add(self.toast, "Could not reset every photo")
+                return
             GLib.idle_add(self.toast_undo, "Reset the edits of %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"), kept)
 
         futures[-1].add_done_callback(done)

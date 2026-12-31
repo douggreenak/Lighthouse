@@ -91,8 +91,13 @@ extension LibraryModel {
         busyCount += 1
         defer { busyCount -= 1 }
         let before = await keepEdits(targets)
-        for p in targets { _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack]) }
+        var refused = 0
+        for p in targets {
+            let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
+            if r == nil || r!.isError { refused += 1 }
+        }
         await editsChanged(targets)
+        if refused > 0 { message = "Could not change \(refused) of \(targets.count) photos"; return }
         sayUndoable("\(done) onto \(targets.count) photo\(targets.count == 1 ? "" : "s")", before)
     }
 

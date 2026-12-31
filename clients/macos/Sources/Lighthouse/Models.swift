@@ -1153,10 +1153,13 @@ final class LibraryModel {
         merged.merge(values) { _, new in new }
         let stack = curves + Develop.stack(for: merged)
         let kept = await keepEdits(photos)
+        var refused: String?
         for p in photos {
-            _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
+            let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
+            if r == nil || r!.isError { refused = r?.text ?? "the engine did not answer" }
             photoEdited(p)
         }
+        if let refused { message = "Could not paste: \(refused)"; return }
         sayUndoable("Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
             + (unmapped.isEmpty ? "" : " (\(unmapped.count) setting\(unmapped.count == 1 ? " has" : "s have") no slider here)"), kept)
     }
@@ -1445,17 +1448,35 @@ final class LibraryModel {
     func copySettings(from photo: Photo) async {
         guard let engine, let r = try? await engine.call("get_history", ["imgid": photo.id]),
               let history = try? r.decodeJSON() as? [[String: Any]] else { return }
+        // the red, green and blue tone curves live in an instance of their own (7)
         var last: [String: [String: Any]] = [:]
-        for item in history where (item["multi_priority"] as? Int ?? 0) == 0 {
-            guard let op = item["operation"] as? String, !Self.notCopied.contains(op) else { continue }
+        for item in history {
+            let instance = item["multi_priority"] as? Int ?? 0
+            guard let op = item["operation"] as? String, !Self.notCopied.contains(op),
+                  instance == 0 || (op == "rgbcurve" && instance == 7) else { continue }
             if (item["multi_name"] as? String)?.hasPrefix("_builtin") == true { continue }
-            last[op] = item
+            last["\(op) \(instance)"] = item
         }
         var stack: [[String: Any]] = []
-        for (op, item) in last.sorted(by: { $0.key < $1.key }) {
-            guard let fields = item["fields"] as? [String: Any],
-                  fields.values.allSatisfy({ $0 is NSNumber || $0 is String }) else { continue }
-            stack.append(["operation": op, "params": fields, "enabled": item["enabled"] as? Bool ?? true])
+        for (_, item) in last.sorted(by: { $0.key < $1.key }) {
+            guard let op = item["operation"] as? String else { continue }
+            var entry: [String: Any] = ["operation": op, "enabled": item["enabled"] as? Bool ?? true]
+            // "partial": the module also holds points or shapes the fields do not carry. tone curves come as curves;
+            // anything else of the sort (spot removal) is left out
+            if item["partial"] as? Bool == true {
+                guard let curves = item["curves"] as? [[String: Any]], !curves.isEmpty else { continue }
+                entry["params"] = [String: Any]()
+                entry["curve"] = curves
+            } else {
+                guard let fields = item["fields"] as? [String: Any],
+                      fields.values.allSatisfy({ $0 is NSNumber || $0 is String }) else { continue }
+                entry["params"] = fields
+            }
+            if let instance = item["multi_priority"] as? Int, instance != 0 {
+                entry["multi_priority"] = instance
+                entry["create"] = true
+            }
+            stack.append(entry)
         }
         clipboard = stack
         clipboardSource = photo.name
@@ -1474,10 +1495,13 @@ final class LibraryModel {
             if stack.isEmpty { message = "The copied settings have nothing in \(section.title)"; return }
         }
         let kept = await keepEdits(photos)
+        var refused: String?
         for p in photos {
-            _ = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
+            let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
+            if r == nil || r!.isError { refused = r?.text ?? "the engine did not answer" }
             photoEdited(p)
         }
+        if let refused { message = "Could not paste: \(refused)"; return }
         sayUndoable("Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")", kept)
     }
 

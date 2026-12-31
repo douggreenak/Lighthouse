@@ -285,7 +285,11 @@ static gboolean _num_in_range(dt_introspection_field_t *f, const double num,
   *hi = 0.0;
   switch(f->header.type)
   {
-    case DT_INTROSPECTION_TYPE_FLOAT:  *lo = f->Float.Min;  *hi = f->Float.Max;  break;
+    case DT_INTROSPECTION_TYPE_FLOAT:
+      // a module's own default may lie outside what its slider offers (borders: -1 for the photo's own shape)
+      *lo = f->Float.Min;  *hi = f->Float.Max;
+      if((float)num == f->Float.Default) return TRUE;
+      break;
     case DT_INTROSPECTION_TYPE_DOUBLE: *lo = f->Double.Min; *hi = f->Double.Max; break;
     case DT_INTROSPECTION_TYPE_INT:    *lo = f->Int.Min;    *hi = f->Int.Max;    break;
     case DT_INTROSPECTION_TYPE_UINT:   *lo = f->UInt.Min;   *hi = f->UInt.Max;   break;
@@ -599,9 +603,11 @@ static gboolean _sideways(const dt_imgid_t imgid)
   return _turned_sideways(chosen, exif);
 }
 
-static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
-                                 JsonBuilder *b, const _slider_ctx_t *ctx)
+// returns TRUE when the module holds settings the fields cannot carry (a list of points or of shapes)
+static gboolean _write_fields_object(dt_iop_module_so_t *so, const void *blob,
+                                     JsonBuilder *b, const _slider_ctx_t *ctx)
 {
+  gboolean partial = FALSE;
   dt_introspection_field_t *lin = so->get_introspection_linear();
   json_builder_begin_object(b);
   for(dt_introspection_field_t *f = lin;
@@ -610,7 +616,19 @@ static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
     if(!_is_scalar(f->header.type)) continue;
     void *p = so->get_p((void *)blob, f->header.name);
     if(!p) continue;
+    // every name must be one commit_edit takes back: a member of a struct goes by its path, and one inside a list
+    // of structs, of which only the first would show, not at all
     const char *name = f->header.field_name;
+    dt_introspection_field_t *g = so->get_f(name);
+    if(!g || so->get_p((void *)blob, name) != p)
+    {
+      if(strchr(f->header.name, '['))
+      {
+        partial = TRUE;
+        continue;
+      }
+      name = f->header.name;
+    }
     if(ctx && ctx->sideways && !g_strcmp0(so->op, "ashift"))
       name = !strcmp(name, "lensshift_v") ? "lensshift_h" : !strcmp(name, "lensshift_h") ? "lensshift_v" : name;
     json_builder_set_member_name(b, name);
@@ -650,6 +668,7 @@ static void _write_fields_object(dt_iop_module_so_t *so, const void *blob,
     }
   }
   json_builder_end_object(b);
+  return partial;
 }
 
 char *dt_bridge_decode_params_json(const char *op, const char *blob_hex, char **err)
@@ -7947,7 +7966,11 @@ char *dt_bridge_get_history_json(int imgid, char **err)
         json_builder_set_member_name(b, "fields");
         ctx.multi_priority = mp;
         ctx.as_shot = mp > 0 ? PIPE_WHITE_CCT : own_white;
-        _write_fields_object(so, blob, b, &ctx);
+        if(_write_fields_object(so, blob, b, &ctx))
+        {
+          json_builder_set_member_name(b, "partial");
+          json_builder_add_boolean_value(b, TRUE);
+        }
       }
     }
     if(op && !g_strcmp0(op, "rgbcurve") && blob && (size_t)blen >= sizeof(_rgbcurve_head_t))

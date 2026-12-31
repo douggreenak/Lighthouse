@@ -376,6 +376,15 @@ public class SettingsTests
         Assert.Equal(["colorbalancergb", "exposure"], s.Select(e => e!["operation"]!.GetValue<string>()).ToArray());
         Assert.Equal(0.5, s[1]!["params"]!["exposure"]!.GetValue<double>());
         Assert.False(s[0]!["enabled"]!.GetValue<bool>());
+        // tone curves travel as curves; anything else that holds points or shapes stays with its photo
+        var p = Settings.StackFromHistory(JsonNode.Parse("""
+        [ {"operation":"rgbcurve","multi_priority":7,"partial":true,"fields":{},"curves":[{"channel":0,"nodes":[[0,0],[1,1]]}]},
+          {"operation":"retouch","partial":true,"fields":{"formid":0}},
+          {"operation":"vignette","fields":{"center.x":0.2}} ]
+        """));
+        Assert.Equal(["rgbcurve", "vignette"], p.Select(e => e!["operation"]!.GetValue<string>()).ToArray());
+        Assert.Equal(7, p[0]!["multi_priority"]!.GetValue<int>());
+        Assert.NotNull(p[0]!["curve"]);
         Assert.Equal("a.jpg has no edits to copy", Settings.Describe(0, "a.jpg"));
         Assert.Equal("Copied 1 edit from a.jpg", Settings.Describe(1, "a.jpg"));
     }

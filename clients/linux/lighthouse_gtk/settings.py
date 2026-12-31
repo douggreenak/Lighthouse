@@ -8,26 +8,40 @@ NOT_COPIED = frozenset(["colorin", "colorout", "gamma", "flip", "rawprepare", "d
                         "finalscale", "dither", "temperature", "lens", "mask_manager"])
 
 
+# the red, green and blue tone curves live in an instance of their own (curve.CHANNEL_INSTANCE)
+CHANNEL_CURVES = ("rgbcurve", 7)
+
+
 def stack_from_history(history):
     """The latest settings of each module in an engine `get_history` result, as a stack.
 
-    Only plain number and text settings travel; a module with anything else (curves,
-    masks) is left out, and a preset carries it instead.
+    Plain number and text settings travel, and the tone curves. A module that also holds a list of points or shapes
+    the engine does not report (`partial`: spot removal, the darktable curves) is left out.
     """
     last = {}
     for item in history:
         op = item.get("operation")
-        if not op or op in NOT_COPIED or item.get("multi_priority", 0) != 0:
+        instance = item.get("multi_priority", 0)
+        if not op or op in NOT_COPIED or (instance != 0 and (op, instance) != CHANNEL_CURVES):
             continue
         if str(item.get("multi_name") or "").startswith("_builtin"):
             continue
-        last[op] = item
+        last[op, instance] = item
     stack = []
-    for op in sorted(last):
-        fields = last[op].get("fields")
-        if not isinstance(fields, dict) or not all(isinstance(v, (int, float, str)) for v in fields.values()):
-            continue
-        stack.append({"operation": op, "params": fields, "enabled": bool(last[op].get("enabled", True))})
+    for (op, instance), item in sorted(last.items()):
+        enabled = bool(item.get("enabled", True))
+        if item.get("partial"):
+            if not item.get("curves"):
+                continue
+            entry = {"operation": op, "params": {}, "curve": item["curves"], "enabled": enabled}
+        else:
+            fields = item.get("fields")
+            if not isinstance(fields, dict) or not all(isinstance(v, (int, float, str)) for v in fields.values()):
+                continue
+            entry = {"operation": op, "params": fields, "enabled": enabled}
+        if instance:
+            entry.update(multi_priority=instance, create=True)
+        stack.append(entry)
     return stack
 
 

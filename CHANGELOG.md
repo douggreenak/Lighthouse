@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Paste and Sync work again when the source photo has a vignette, spot removal or a tone curve. The tone curve is
+  copied; spots stay with their own photo.
 - Undo after a paste, sync, preset or reset no longer removes work done on a photo afterwards; that photo is left as
   it is, and you are told.
 - Removing a merged picture brings back the source photos it had hidden.
