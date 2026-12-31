@@ -47,8 +47,17 @@ add_custom_command(TARGET darktable-mcp POST_BUILD
           $<TARGET_FILE:darktable-mcp>
           $<TARGET_FILE_DIR:darktable-mcp>/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}
   COMMENT "lighthouse-engine (copy of darktable-mcp)")
-install(PROGRAMS $<TARGET_FILE_DIR:darktable-mcp>/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}
-        DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT DTApplication)
+# copied from the installed darktable-mcp, not from the build tree: installing a target rewrites its run path, and a
+# plain file copy of the built program would keep looking for libraries in the build folder and the current one
+set(_engine_dir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}")
+install(CODE "execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy
+    \"${_engine_dir}/darktable-mcp${CMAKE_EXECUTABLE_SUFFIX}\"
+    \"${_engine_dir}/lighthouse-engine${CMAKE_EXECUTABLE_SUFFIX}\"
+    RESULT_VARIABLE _copied)
+  if(NOT _copied EQUAL 0)
+    message(FATAL_ERROR \"could not install lighthouse-engine\")
+  endif()"
+  COMPONENT DTApplication)
 
 # lighthouse-merge: HDR exposure fusion and panorama stitching for the engine's merge_images tool. It is its own program
 # so the engine does not depend on OpenCV; without these OpenCV modules it is simply not built and merge_images answers
