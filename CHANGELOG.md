@@ -4,6 +4,11 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Import with options brings along the ratings, labels, keywords and edits in XMP files, and Copy with edits takes AI
+  selection masks with it.
+- Rotating after going back in History turns the photo once, not twice.
+- Closing Lighthouse while a tablet is saving no longer crashes the engine.
+- Guessing the tablet PIN from many addresses is slowed to one try a second; the right PIN is never locked out by it.
 - Sorting by Last edited works for photos edited from now on.
 - Renaming a photo keeps its saved versions.
 - Import with options keeps the file's extension whatever the rename pattern says, says how many could not be

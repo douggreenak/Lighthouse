@@ -1428,6 +1428,7 @@ dt_image_orientation_t dt_image_get_orientation(const dt_imgid_t imgid)
       "SELECT op_params, enabled"
       " FROM main.history"
       " WHERE imgid=?1 AND operation='flip'"
+      "       AND num < (SELECT history_end FROM main.images WHERE id=?1)"
       " ORDER BY num DESC LIMIT 1", -1,
       &stmt, NULL);
     // clang-format on

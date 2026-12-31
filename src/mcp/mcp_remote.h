@@ -29,6 +29,8 @@ JsonObject *mcp_remote_start(int port, const char *pin, char **err);
 
 /** stop it: the port is closed and every browser has to sign in again */
 void mcp_remote_stop(void);
+/** after stop, before the engine is torn down: wait for the requests still being answered */
+void mcp_remote_drain(void);
 
 /** the app says what its open photo's sliders are at: { imgid, values: { key: number }, open } */
 void mcp_remote_live_from_app(JsonObject *params);

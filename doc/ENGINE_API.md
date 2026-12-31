@@ -127,6 +127,33 @@ The white balance that turns one point of a photo gray (an eyedropper): returns 
 | `y` | number | no |  |
 | `stack` | array of object | no |  |
 
+### `view`
+
+A library photo as it looks with its saved edits, as a JPEG, from the engine's cache when it has one (much faster than preview after the first time). `no_image` only builds the cache.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `size` | integer | no | longest side in pixels, 16 to 8192; default 1600 |
+| `no_image` | boolean | no | answer {ok} with no picture |
+
+### `commit_edit`
+
+Save a module stack onto a library photo's history without rendering it; entries as for render. While the photo's drive is away the edit is kept and applied when it is back.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+| `stack` | array of object | yes | {operation, params{} or blob_hex, multi_priority?, enabled?} entries |
+
+### `auto_settings`
+
+Suggest exposure, contrast and color settings for a photo from what it holds, as the Auto button does. Changes nothing.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes |  |
+
 ### `preview`
 
 Render a library image with a stack of edits applied on top of its current history, without keeping anything: the stack goes to a throwaway duplicate, so the image, its history and its sidecar are untouched. Built for slider dragging. If newer preview requests for the same image are already queued, this one is skipped and answered with `cancelled: true`, so a client can send every slider tick and only the newest is rendered. Use render to commit an edit.

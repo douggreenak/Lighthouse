@@ -272,6 +272,70 @@
     }
   },
   {
+    "name": "view",
+    "description": "A library photo as it looks with its saved edits, as a JPEG, from the engine's cache when it has one (much faster than preview after the first time). `no_image` only builds the cache.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {
+          "type": "integer"
+        },
+        "size": {
+          "type": "integer",
+          "description": "longest side in pixels, 16 to 8192; default 1600"
+        },
+        "no_image": {
+          "type": "boolean",
+          "description": "answer {ok} with no picture"
+        }
+      },
+      "required": [
+        "imgid"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "commit_edit",
+    "description": "Save a module stack onto a library photo's history without rendering it; entries as for render. While the photo's drive is away the edit is kept and applied when it is back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {
+          "type": "integer"
+        },
+        "stack": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "{operation, params{} or blob_hex, multi_priority?, enabled?} entries"
+        }
+      },
+      "required": [
+        "imgid",
+        "stack"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "auto_settings",
+    "description": "Suggest exposure, contrast and color settings for a photo from what it holds, as the Auto button does. Changes nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "imgid": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "imgid"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "preview",
     "description": "Render a library image with a stack of edits applied on top of its current history, without keeping anything: the stack goes to a throwaway duplicate, so the image, its history and its sidecar are untouched. Built for slider dragging. If newer preview requests for the same image are already queued, this one is skipped and answered with `cancelled: true`, so a client can send every slider tick and only the newest is rendered. Use render to commit an edit.",
     "inputSchema": {

@@ -6,6 +6,7 @@ usage: gen_engine_api.py            write doc/ENGINE_API.md
 """
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -98,7 +99,18 @@ def render():
     return "".join(out)
 
 
+def unlisted():
+    """Tools the engine answers to but does not list: a handler with no entry in the data file."""
+    code = open(os.path.join(ROOT, "src", "mcp", "mcp_tools.c")).read()
+    handled = re.findall(r'\{\s*"([a-z0-9_]+)",\s*_tool_[a-z0-9_]+\s*\}', code)
+    listed = {t["name"] for t in json.load(open(os.path.join(ROOT, "data", "mcp_tools.json")))}
+    assert handled, "the handler table was not found"
+    return [n for n in handled if n not in listed]
+
+
 def main():
+    if unlisted():
+        sys.exit("no entry in data/mcp_tools.json for: %s" % ", ".join(unlisted()))
     text = render()
     if "--check" in sys.argv:
         if not os.path.exists(OUT) or open(OUT).read() != text:

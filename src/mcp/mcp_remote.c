@@ -101,6 +101,13 @@ static JsonNode *_live_state = NULL;
 static guint64 _live_state_serial = 0;
 static int _live_waiting = 0;
 static gboolean _live_quit = FALSE;
+static int _serving = 0;                  // requests being answered, under _live_lock
+// wrong PINs from all addresses together: an address of its own for each guess gets round the lock on one
+#define PIN_FREE_WRONG 20
+#define PIN_WINDOW_SECONDS 600
+static GMutex _guess_lock;
+static int _wrong = 0;
+static gint64 _wrong_since = 0;
 
 void mcp_remote_live_from_app(JsonObject *params)
 {
@@ -602,6 +609,24 @@ static void _api_thumb(GOutputStream *out, const request_t *r)
   g_free(size);
 }
 
+// past a few wrong PINs, wrong answers are given one a second, whoever asks. the right PIN never waits for its own
+// sake, so nobody can be locked out this way
+static void _slow_wrong_answers(void)
+{
+  g_mutex_lock(&_guess_lock);
+  const gint64 now = g_get_monotonic_time();
+  if(now - _wrong_since > (gint64)PIN_WINDOW_SECONDS * G_USEC_PER_SEC)
+  {
+    _wrong = 0;
+    _wrong_since = now;
+  }
+  g_mutex_lock(&_live_lock);
+  const gboolean quit = _live_quit;
+  g_mutex_unlock(&_live_lock);
+  if(++_wrong > PIN_FREE_WRONG && !quit) g_usleep(G_USEC_PER_SEC);
+  g_mutex_unlock(&_guess_lock);
+}
+
 static void _api_login(GOutputStream *out, const request_t *r, const char *from)
 {
   JsonObject *body = _parse_body(r);
@@ -612,7 +637,16 @@ static void _api_login(GOutputStream *out, const request_t *r, const char *from)
   tries_t *t = g_hash_table_lookup(_tries, from);
   if(!t)
   {
-    if(g_hash_table_size(_tries) >= 1024) g_hash_table_remove_all(_tries);
+    // only what has run out goes: emptying the table would lift the locks in it. full of live locks, a new address
+    // goes uncounted, and the slowing of all wrong answers holds it back instead
+    if(g_hash_table_size(_tries) >= 1024)
+    {
+      GHashTableIter it;
+      gpointer value;
+      g_hash_table_iter_init(&it, _tries);
+      while(g_hash_table_iter_next(&it, NULL, &value))
+        if(((tries_t *)value)->locked_until <= now) g_hash_table_iter_remove(&it);
+    }
     t = g_new0(tries_t, 1);
     g_hash_table_insert(_tries, g_strdup(from), t);
   }
@@ -641,6 +675,7 @@ static void _api_login(GOutputStream *out, const request_t *r, const char *from)
   {
     if(++t->fails >= PIN_TRIES) { t->fails = 0; t->locked_until = now + (gint64)PIN_LOCK_SECONDS * G_USEC_PER_SEC; }
     g_mutex_unlock(&_lock);
+    _slow_wrong_answers();
     _send_text(out, 401, "wrong PIN");
   }
   if(body) json_object_unref(body);
@@ -760,6 +795,17 @@ static gboolean _serve(GSocketConnection *conn, const gboolean again)
     return FALSE;
   }
 
+  // none is taken up once the server is stopping, and those in hand are waited for before the engine is torn down
+  g_mutex_lock(&_live_lock);
+  const gboolean stopping = _live_quit;
+  if(!stopping) _serving++;
+  g_mutex_unlock(&_live_lock);
+  if(stopping)
+  {
+    _request_clear(&r);
+    return FALSE;
+  }
+
   const gboolean get = !g_strcmp0(r.method, "GET"), post = !g_strcmp0(r.method, "POST");
   if(get && !g_strcmp0(r.path, "/")) _serve_file(out, "index.html");
   // at the root, so that the service worker's scope is the whole page
@@ -795,6 +841,10 @@ static gboolean _serve(GSocketConnection *conn, const gboolean again)
   }
   else _send_text(out, 404, "not found");
   _request_clear(&r);
+  g_mutex_lock(&_live_lock);
+  _serving--;
+  g_cond_broadcast(&_live_cond);
+  g_mutex_unlock(&_live_lock);
   return _keep_alive;
 }
 
@@ -923,6 +973,13 @@ JsonObject *mcp_remote_start(int port, const char *pin, char **err)
   _thread = t;
   g_mutex_unlock(&_lock);
   return mcp_remote_status();
+}
+
+void mcp_remote_drain(void)
+{
+  g_mutex_lock(&_live_lock);
+  while(_serving) g_cond_wait(&_live_cond, &_live_lock);
+  g_mutex_unlock(&_live_lock);
 }
 
 void mcp_remote_stop(void)

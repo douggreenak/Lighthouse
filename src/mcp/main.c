@@ -236,6 +236,9 @@ int main(int argc, char **argv)
 
   dt_bridge_preview_sweep();
   mcp_jsonrpc_loop(stdin, proto_out ? proto_out : stdout);
+  // a tablet's save or thumbnail may still be running: nothing is torn down under it
+  mcp_remote_stop();
+  mcp_remote_drain();
   dt_bridge_denoise_shutdown();
   dt_bridge_ai_release();
   dt_bridge_preview_release();
