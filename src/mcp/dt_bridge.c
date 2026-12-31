@@ -6473,7 +6473,12 @@ void dt_bridge_lh_tables(void)
     "  result_id INTEGER NOT NULL, pos INTEGER NOT NULL, source_id INTEGER NOT NULL,"
     "  PRIMARY KEY (result_id, pos));"
     "CREATE TABLE IF NOT EXISTS main.lighthouse_pending_edits ("
-    "  seq INTEGER PRIMARY KEY AUTOINCREMENT, imgid INTEGER NOT NULL, stack TEXT NOT NULL);",
+    "  seq INTEGER PRIMARY KEY AUTOINCREMENT, imgid INTEGER NOT NULL, stack TEXT NOT NULL);"
+    // a removed folder's id is given to the next one imported, which must not take over its name or its being part of
+    // the project; a trigger covers every way a folder goes, the classic editor's included
+    "CREATE TRIGGER IF NOT EXISTS main.lighthouse_roll_gone AFTER DELETE ON film_rolls"
+    "  BEGIN DELETE FROM lighthouse_roll_info WHERE film_id = old.id; END;"
+    "DELETE FROM main.lighthouse_roll_info WHERE film_id NOT IN (SELECT id FROM main.film_rolls);",
     NULL, NULL, NULL);
 }
 
@@ -6632,6 +6637,15 @@ char *dt_bridge_merged_dir(void)
   return dir;
 }
 
+// whether a stored folder is a project's "merged" one, wherever the project was then and on whichever system
+static gboolean _is_merged_folder(const char *folder)
+{
+  if(!folder) return FALSE;
+  size_t n = strlen(folder);
+  while(n && (folder[n - 1] == '/' || folder[n - 1] == '\\')) n--;
+  return n > 7 && !strncmp(folder + n - 6, "merged", 6) && (folder[n - 7] == '/' || folder[n - 7] == '\\');
+}
+
 // a library opened on another computer: the folder of the pictures kept inside the project moves with the project
 void dt_bridge_project_fixup(void)
 {
@@ -6640,11 +6654,23 @@ void dt_bridge_project_fixup(void)
   dt_bridge_lh_tables();
   sqlite3_stmt *st = NULL;
   char *dir = NULL;
-  if(sqlite3_prepare_v2(db, "SELECT film_id FROM main.lighthouse_roll_info WHERE internal = 1", -1, &st, NULL) == SQLITE_OK)
+  if(sqlite3_prepare_v2(db, "SELECT r.film_id, f.folder FROM main.lighthouse_roll_info r"
+                            " JOIN main.film_rolls f ON f.id = r.film_id WHERE r.internal = 1", -1, &st, NULL) == SQLITE_OK)
   {
-    GList *ids = NULL;
-    while(sqlite3_step(st) == SQLITE_ROW) ids = g_list_prepend(ids, GINT_TO_POINTER(sqlite3_column_int(st, 0)));
+    GList *ids = NULL, *stray = NULL;
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const int id = sqlite3_column_int(st, 0);
+      if(_is_merged_folder((const char *)sqlite3_column_text(st, 1))) ids = g_list_prepend(ids, GINT_TO_POINTER(id));
+      else stray = g_list_prepend(stray, GINT_TO_POINTER(id));
+    }
     sqlite3_finalize(st);
+    // marked by the id reuse above in an older version, and since pointed back at its own folder: leave it there
+    for(GList *i = stray; i; i = g_list_next(i))
+      _stack_sql(db, "UPDATE main.lighthouse_roll_info SET internal = 0,"
+                     " name = CASE WHEN name IN ('Merged photos', 'Denoised photos', 'Merged and denoised photos')"
+                     " THEN NULL ELSE name END WHERE film_id = ?1", GPOINTER_TO_INT(i->data), 0);
+    g_list_free(stray);
     for(GList *i = ids; i; i = g_list_next(i))
     {
       if(!dir) dir = dt_bridge_merged_dir();
@@ -7169,8 +7195,10 @@ char *dt_bridge_list_images_json(int limit, const char *folder, int rating,
                        "              WHERE ti.imgid = i.id AND (t.name = ?5 OR substr(t.name, 1, length(?5) + 1) = ?5 || '|'))");
   // the sources of a merge made with "hide the sources" stay in the project but are left out of the list
   if(!include_hidden)
+    // only while the result is there: once it is removed its sources are the only way to those photos
     g_string_append(q, " AND i.id NOT IN (SELECT s.source_id FROM main.lighthouse_merge_sources s"
-                       "   JOIN main.lighthouse_merges m ON m.result_id = s.result_id WHERE m.hide_sources = 1)");
+                       "   JOIN main.lighthouse_merges m ON m.result_id = s.result_id WHERE m.hide_sources = 1"
+                       "   AND m.result_id IN (SELECT id FROM main.images))");
   g_string_append(q, " ORDER BY i.id");
 
   int color_idx = -1;

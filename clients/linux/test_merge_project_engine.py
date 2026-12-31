@@ -75,5 +75,23 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
     assert [r["name"] for r in rolls if not r.get("in_project")] == ["Iceland trip"], rolls
     pic = eng.call("render", input={"imgid": new}, width=200, height=200).result(60)
     assert not pic.is_error and len(pic.image_bytes) > 1000
+    # removing a merged picture gives back the sources it hid, and its folder's record goes with the folder: the folder
+    # imported next gets the same id, and must not be taken for part of the project (issues 326, 327)
+    eng.call("remerge", imgid=new, settings={"exposure": 0.5}, hide_sources=True).result(300)
+    assert [i["imgid"] for i in eng.call("list_images").result(30).json] == [new]
+    eng.call("remove_images", imgids=[new]).result(60)
+    assert [i["imgid"] for i in eng.call("list_images").result(30).json] == ids, "the hidden sources are back"
+    other = os.path.join(tmp, "other")
+    os.makedirs(other)
+    shutil.copy(sys.argv[2], os.path.join(other, "c.jpg"))
+    eng.call("import_images", folder=other).result(120)
+
+    def others():
+        return [(r["name"], os.path.normpath(r["folder"]), bool(r.get("in_project")))
+                for r in eng.call("list_film_rolls").result(30).json if r["name"] != "Iceland trip"]
+    assert others() == [("other", other, False)], others()
+    eng.close()
+    eng = Engine(moved, sys.argv[1])
+    assert others() == [("other", other, False)], ("still its own folder after a restart", others())
     eng.close()
 print("merge project ok")

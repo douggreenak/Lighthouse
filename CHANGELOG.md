@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Removing a merged picture brings back the source photos it had hidden.
+- A folder imported after removing a merged picture is no longer taken for part of the project.
 - Linux: uninstalling no longer deletes the local copy of projects on a network share, which could hold the only copy of
   an edit.
 
