@@ -37,6 +37,13 @@ def pump(ms):
         ctx.iteration(False)
 
 
+def wait(done, seconds=60):
+    """Pump until done() is true: a busy build machine needs longer than any fixed pause."""
+    end = GLib.get_monotonic_time() + seconds * 1000000
+    while not done() and GLib.get_monotonic_time() < end:
+        pump(100)
+
+
 class App(Adw.Application):
     passed = False
 
@@ -62,7 +69,7 @@ class App(Adw.Application):
         assert page.show.index == 0
         page.show.interval = 2
         page._arm()
-        pump(2800)
+        wait(lambda: page.show.index != 0, 15)
         assert page.show.index == 1, "it moved on by itself: %d" % page.show.index
         page._on_key(None, Gdk.KEY_space, 0, 0)
         assert not page.show.playing

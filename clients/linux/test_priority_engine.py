@@ -25,14 +25,14 @@ def main(binary, image):
             ids = [i["imgid"] for i in eng.call("list_images").result(60).json]
             out = os.path.join(tmp, "out")
             bulk = [eng.call("thumbnail", imgid=i, size=256) for i in ids]
-            bulk += [eng.call("export_images", imgids=[i], out_dir=out, format="jpeg") for i in ids[:4]]
+            bulk += [eng.call("export_images", imgids=[i], out_dir=out, format="jpeg") for i in ids]
             time.sleep(0.1)                        # the engine is busy with the first of them
             eng.call("list_images").result(60)
             unfinished = sum(not f.done() for f in bulk)
             assert unfinished >= 3, "list_images waited for the queued bulk work (%d left)" % unfinished
             for f in bulk:
                 assert not f.result(300).is_error
-            assert len(os.listdir(out)) == 4, os.listdir(out)
+            assert len(os.listdir(out)) == len(ids), os.listdir(out)
         finally:
             eng.close()
     print("priority engine test ok")

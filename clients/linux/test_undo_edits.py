@@ -44,6 +44,13 @@ def expose(photo, ev):
     eng.call("render", input={"imgid": photo.imgid}, width=64, height=64, stack=stack_for(values, set())).result(120)
 
 
+def wait(done, seconds=60):
+    """Pump until done() is true: a busy build machine needs longer than any fixed pause."""
+    end = GLib.get_monotonic_time() + seconds * 1000000
+    while not done() and GLib.get_monotonic_time() < end:
+        pump(100)
+
+
 class App(Adw.Application):
     def do_activate(self):
         try:
@@ -60,8 +67,12 @@ class App(Adw.Application):
             assert before[0] != before[1] != before[2], before
             w.selection.select_all()
 
+            seen = [0]      # toasts already dealt with
+
             def undone(how, *changed):
-                pump(1500)
+                # the toast comes when the engine has done every photo
+                wait(lambda: len(toasts) > seen[0] and toasts[-1].get_button_label() == "Undo")
+                pump(500)
                 now = [edits(p) for p in (a, b, c)]
                 assert now != before, "%s changed nothing" % how
                 assert toasts[-1].get_button_label() == "Undo", (how, toasts[-1].get_title())
@@ -70,7 +81,9 @@ class App(Adw.Application):
                 else:
                     toasts[-1].emit("button-clicked")
                     toasts[-1].dismiss()
+                wait(lambda: [edits(p) for p in (a, b, c)] == before)
                 pump(1500)
+                seen[0] = len(toasts)
                 assert [edits(p) for p in (a, b, c)] == before, (how, [edits(p) for p in (a, b, c)], before)
                 assert not w._cull_undo, "used up"
 

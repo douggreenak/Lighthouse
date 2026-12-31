@@ -200,7 +200,7 @@ check(waiter.is_alive(), "nothing new: the question is held")
 sent_at = time.time()
 eng.live(imgid=ids[0], values={"exposure.exposure": -0.5})
 waiter.join(10)
-check(asked.get("answer", {}).get("values") == {"exposure.exposure": -0.5} and asked["at"] - sent_at < 0.3,
+check(asked.get("answer", {}).get("values") == {"exposure.exposure": -0.5} and asked["at"] - sent_at < 5,      # far below the 20 s the question is held
       "the app's slider reaches the tablet at once: %r" % asked)
 eng.live(imgid=ids[1], open=True)
 time.sleep(0.2)

@@ -188,6 +188,10 @@ class App(Adw.Application):
         pump(1000)
         ed.local_panel._add("ellipse")
         pump(1000)
+        for _ in range(600):        # until the undo step of adding it has closed, so the move is a step of its own
+            if not ed._group_id:
+                break
+            pump(100)
         e = ed.local_panel.selected
         hx, hy = geo.handles(e.shape, mv._rect())["center"]
         mv._begin(mv.gesture, hx, hy)

@@ -48,6 +48,13 @@ def click(x, y):
     pump(150)
 
 
+def wait(done, seconds=60):
+    """Pump until done() is true: a busy build machine needs longer than any fixed pause."""
+    end = GLib.get_monotonic_time() + seconds * 1000000
+    while not done() and GLib.get_monotonic_time() < end:
+        pump(100)
+
+
 def flagged():
     return sorted(i["imgid"] for i in eng.call("list_images").result(60).json if i.get("flagged"))
 
@@ -68,16 +75,21 @@ class App(Adw.Application):
             photo = None
             child = cell.get_first_child()
             photo = child._item.get_item()
+            states = [photo.flagged]        # every change of the flag, however late the click arrives
+            photo.connect("notify::flagged", lambda p, _: states.append(p.flagged) if p.flagged != states[-1] else None)
             ox, oy = w.get_surface_transform()
             for x, y in ((b.get_width() / 2, b.get_height() / 2), (3, b.get_height() / 2), (b.get_width() / 2, b.get_height() - 3)):
-                before = photo.flagged
+                before, seen = photo.flagged, len(states)
                 click(b.get_x() + ox + x, b.get_y() + oy + y)
+                wait(lambda: len(states) > seen, 10)
                 got = w.grid.pick(*w.translate_coordinates(w.grid, b.get_x() + x, b.get_y() + y), Gtk.PickFlags.DEFAULT) if photo.flagged == before else None
                 assert photo.flagged != before, "missed at %d,%d: picked %r css %r" % (x, y, got, got and got.get_css_name())
             assert photo.flagged and flagged() == [photo.imgid], flagged()
             # quick clicks, none lost
+            seen = len(states)
             for _ in range(5):
                 click(b.get_x() + ox + 20, b.get_y() + oy + 20)
+            wait(lambda: len(states) >= seen + 5, 10)
             assert not photo.flagged, "five more clicks: off"
             pump(1500)
             assert flagged() == [], flagged()

@@ -8,8 +8,8 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import tmpclean  # noqa: F401
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
@@ -46,6 +46,13 @@ def pump(ms):
         ctx.iteration(False)
 
 
+def wait(done, seconds=60):
+    """Pump until done() is true: a busy build machine needs longer than any fixed pause."""
+    end = GLib.get_monotonic_time() + seconds * 1000000
+    while not done() and GLib.get_monotonic_time() < end:
+        pump(100)
+
+
 class App(Adw.Application):
     def do_activate(self):
         try:
@@ -57,9 +64,10 @@ class App(Adw.Application):
 
     def _run(self):
         slow = projects._copy_files
+        go, released = threading.Event(), []
 
-        def slowly(src, dst, progress=None):        # a slow share: the copy takes a second
-            time.sleep(1.0)
+        def slowly(src, dst, progress=None):        # a slow share: the copy does not end until the window has ticked
+            released.append(go.wait(30))
             return slow(src, dst, progress)
         projects._copy_files = slowly
         loaded = projects.load(share + "/Trip.lighthouse")
@@ -71,9 +79,14 @@ class App(Adw.Application):
         self.recents = projects.Recents(base + "/recent.json")
         self.import_dir = None
         self.open_project(loaded)
-        pump(600)
+        wait(lambda: len(ticks) >= 4, 20)
         assert len(ticks) >= 4, ("the window stays alive while the catalog is copied", len(ticks))
-        pump(7000)
+        go.set()
+
+        def opened():
+            return [w for w in self.get_windows() if isinstance(w, A.LibraryWindow) and w.store.get_n_items() == 3]
+        wait(opened)
+        assert released and all(released), ("the copy ran off the main thread", released)
         wins = [w for w in self.get_windows() if isinstance(w, A.LibraryWindow)]
         assert wins and wins[0].store.get_n_items() == 3, [w for w in self.get_windows()]
         assert os.path.isfile(loaded.configdir + "/library.db") or os.path.isfile(loaded.configdir + "/data.db")
