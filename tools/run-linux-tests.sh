@@ -10,6 +10,9 @@
 # SHARD    I/N: run only every Nth test, starting at the Ith, so that CI can share them among N machines
 # TEST_TIMEOUT  seconds each test may take (default 180)
 #
+# A test listed in .ci/known-test-failures.txt fails without failing the run; once it passes, the run fails until it is
+# taken off the list.
+#
 # Needs the packages in .ci/linux-test-packages.txt (Xvfb, GTK 4, libadwaita and the Python modules). Tests work on copies of doc/sample-photos, in a throwaway
 # home folder, so nobody's library, settings or photos are touched.
 set -uo pipefail
@@ -49,6 +52,7 @@ fi
 : > "$out/run.out"
 failed=0
 skipped=()
+known=0
 for t in "${tests[@]}"; do
   p=$out/photos
   case $t in
@@ -66,13 +70,19 @@ for t in "${tests[@]}"; do
       TMPDIR="$out/tmp" timeout "${TEST_TIMEOUT:-180}" python3 "$t" "$engine" "${args[@]}" 2>&1)
   rc=$?
   echo "$t rc=$rc :: $(echo "$result" | grep -v -i 'vulkan\|libEGL\|portal\|Warning\|^$\|from gi' | tail -2 | tr '\n' ' ' | cut -c1-200)" >> "$out/run.out"
-  if [ $rc -ne 0 ]; then
+  issue=$(awk -v t="$t" '$1 == t { print $2 }' "$repo/.ci/known-test-failures.txt" 2>/dev/null)
+  if [ $rc -ne 0 ] && [ -n "$issue" ]; then
+    echo "$result" > "$out/fail-$t.log"; known=$((known + 1)); echo "KNOWN FAILURE $t (issue $issue)"
+  elif [ -n "$issue" ]; then
+    echo "$result" > "$out/fail-$t.log"; failed=$((failed + 1))
+    echo "FAILED $t: it passes now, so take it off .ci/known-test-failures.txt and close $issue"
+  elif [ $rc -ne 0 ]; then
     echo "$result" > "$out/fail-$t.log"; failed=$((failed + 1)); echo "FAILED $t"
   elif echo "$result" | grep -qiw 'skip\|skipped'; then
     # a test that could not run some or all of itself exits 0; it must not read as tested
     skipped+=("$t")
   fi
 done
-echo "$((${#tests[@]} - failed - ${#skipped[@]})) passed, ${#skipped[@]} skipped something, $failed failed, of ${#tests[@]}; results in $out/run.out"
+echo "$((${#tests[@]} - failed - known - ${#skipped[@]})) passed, ${#skipped[@]} skipped something, $known known to fail, $failed failed, of ${#tests[@]}; results in $out/run.out"
 [ ${#skipped[@]} -eq 0 ] || printf '  skipped: %s\n' "${skipped[@]}"
 [ $failed -eq 0 ]

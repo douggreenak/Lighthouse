@@ -31,7 +31,9 @@ jobs:
         btype: [Release]
         target: [build]
         generator: [Ninja]
-        eco: [-DDONT_USE_INTERNAL_LIBRAW=ON]
+        # not tuned to the build machine's processor: the test jobs run the build on other ones, where it stopped with
+        # "illegal instruction"
+        eco: ["-DDONT_USE_INTERNAL_LIBRAW=ON -DBINARY_PACKAGE_BUILD=ON"]
         name_suffix: [""]
     env:
       DISTRO: ${{ matrix.distro }}
