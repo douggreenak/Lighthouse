@@ -4,6 +4,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- A project on a network share now takes its merged photos, saved versions and AI masks along.
+- Reopening such a project while, or after, its catalog was only partly copied back no longer opens the share's older
+  catalog over your work.
 - Import with options no longer skips a different photo that happens to have the same name: it is copied as name_2.
 - A preset saved from an edited photo holds what the photo looks like, not every step that led there. Presets saved
   before need saving again.

@@ -60,12 +60,58 @@ public enum ProjectSync {
         }
     }
 
+    /// What the engine keeps beside the catalog: merged photos, saved versions, AI masks.
+    static let folders = ["merged", "saved-versions", "lighthouse-mattes"]
+
+    /// The files in the folders beside the catalog, as sorted "folder/.../name" paths. A share that stops answering
+    /// throws, so that it never looks like a folder emptied on purpose.
+    static func folderFiles(_ root: URL) throws -> [String] {
+        let fm = FileManager.default
+        var found: [String] = []
+        for folder in folders {
+            var dir: ObjCBool = false
+            let top = root.appendingPathComponent(folder).path
+            guard fm.fileExists(atPath: top, isDirectory: &dir), dir.boolValue else { continue }
+            for sub in try fm.subpathsOfDirectory(atPath: top) {
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: top + "/" + sub, isDirectory: &isDir), !isDir.boolValue,
+                   isStateFile((sub as NSString).lastPathComponent) { found.append(folder + "/" + sub) }
+            }
+        }
+        return found.sorted()
+    }
+
+    private static func unchanged(_ a: URL, _ b: URL) -> Bool {
+        func look(_ u: URL) -> (Int64, Int)? {
+            guard let x = try? FileManager.default.attributesOfItem(atPath: u.path) else { return nil }
+            return ((x[.size] as? NSNumber)?.int64Value ?? 0, Int((x[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0))
+        }
+        guard let x = look(a), let y = look(b) else { return false }
+        return x == y
+    }
+
+    /// Bring `dst` up to date with `src`: the catalog files and the folders beside them. A file is deleted from `dst`
+    /// only if it is in `synced`, those both sides had when they last met. Returns the folder files both now have.
+    static func sync(from src: URL, to dst: URL, synced: [String], progress: ((String) -> Void)? = nil) throws -> [String] {
+        let there = try folderFiles(src)
+        // the folders first: a catalog must not name a file that has not arrived
+        try copyFiles(from: src, to: dst, extra: there.filter { !unchanged(src.appendingPathComponent($0), dst.appendingPathComponent($0)) }, progress: progress)
+        for name in Set(synced).subtracting(there) {
+            let parts = name.split(separator: "/").map(String.init)
+            let gone = dst.appendingPathComponent(name)
+            if let first = parts.first, folders.contains(first), !parts.contains(".."), FileManager.default.fileExists(atPath: gone.path) {
+                try FileManager.default.removeItem(at: gone)
+            }
+        }
+        return there
+    }
+
     /// Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one.
     /// `progress` hears what is being copied and how much of it is done.
-    static func copyFiles(from src: URL, to dst: URL, progress: ((String) -> Void)? = nil) throws {
+    static func copyFiles(from src: URL, to dst: URL, extra: [String] = [], progress: ((String) -> Void)? = nil) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: dst, withIntermediateDirectories: true)
-        let names = try fm.contentsOfDirectory(atPath: src.path).sorted().filter { name in
+        let names = try extra + fm.contentsOfDirectory(atPath: src.path).sorted().filter { name in
             var dir: ObjCBool = false
             return name != stampName && fm.fileExists(atPath: src.appendingPathComponent(name).path, isDirectory: &dir) && !dir.boolValue && isStateFile(name)
         }
@@ -73,6 +119,7 @@ public enum ProjectSync {
         var done: Int64 = 0
         for name in names {
             let from = src.appendingPathComponent(name), tmp = dst.appendingPathComponent(name + ".tmp-lh")
+            try fm.createDirectory(at: tmp.deletingLastPathComponent(), withIntermediateDirectories: true)
             fm.createFile(atPath: tmp.path, contents: nil)
             let fin = try FileHandle(forReadingFrom: from), fout = try FileHandle(forWritingTo: tmp)
             defer { try? fin.close(); try? fout.close() }
@@ -89,15 +136,15 @@ public enum ProjectSync {
         }
     }
 
-    private struct Stamp: Codable { var remote: [String]; var local: [String]; var synced: Int }
+    private struct Stamp: Codable { var remote: [String]; var local: [String]; var synced: Int; var files: [String]? }
 
     private static func readStamp(_ folder: URL) -> Stamp? {
         (try? Data(contentsOf: folder.appendingPathComponent(stampName))).flatMap { try? JSONDecoder().decode(Stamp.self, from: $0) }
     }
 
-    private static func writeStamp(_ project: Project) throws {
+    private static func writeStamp(_ project: Project, files: [String], local: [String]? = nil) throws {
         guard let remote = project.remote else { return }
-        let s = Stamp(remote: signature(remote), local: signature(project.configDir), synced: Int(Date().timeIntervalSince1970))
+        let s = Stamp(remote: signature(remote), local: local ?? signature(project.configDir), synced: Int(Date().timeIntervalSince1970), files: files)
         try JSONEncoder().encode(s).write(to: project.configDir.appendingPathComponent(stampName))
     }
 
@@ -115,24 +162,31 @@ public enum ProjectSync {
             let remoteSig = signature(remote), localSig = signature(project.configDir)
             let stamp = readStamp(project.configDir)
             if remoteSig.isEmpty { return nil }                  // nothing on the share yet: the local copy is the project
+            var synced = stamp?.files ?? []
             if stamp == nil || localSig.isEmpty {
-                try copyFiles(from: remote, to: project.configDir, progress: progress)     // first time on this computer
+                synced = try sync(from: remote, to: project.configDir, synced: synced, progress: progress)     // first time on this computer
             } else if remoteSig == stamp?.remote {
                 return nil                                       // the share is as it was: this computer's copy is current
             } else if localSig == stamp?.local {
-                try copyFiles(from: remote, to: project.configDir, progress: progress)     // changed on the share only: take it
+                synced = try sync(from: remote, to: project.configDir, synced: synced, progress: progress)     // changed on the share only: take it
+            } else if remoteSig.allSatisfy({ stamp?.remote.contains($0) == true || localSig.contains($0) }) {
+                // nothing there but what was last synced and what is here: our own write-back, cut off part way. this
+                // computer's copy is the whole one, and is written back at the next close
+                try writeStamp(project, files: synced, local: stamp?.local)
+                return nil
             } else {
                 // edited on both sides since they last met: the share's wins, and what was here is kept beside it
-                let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
-                let aside = URL(fileURLWithPath: project.configDir.path + ".conflict-" + f.string(from: Date()))
+                let format = DateFormatter()
+                format.dateFormat = "yyyyMMdd-HHmmss"
+                let aside = URL(fileURLWithPath: project.configDir.path + ".conflict-" + format.string(from: Date()))
                 try fm.copyItem(at: project.configDir, to: aside)
                 try? fm.removeItem(at: aside.appendingPathComponent("cache"))
                 try? fm.removeItem(at: aside.appendingPathComponent("backups"))
-                try copyFiles(from: remote, to: project.configDir, progress: progress)
-                try writeStamp(project)
+                synced = try sync(from: remote, to: project.configDir, synced: synced, progress: progress)
+                try writeStamp(project, files: synced)
                 return "This project was changed on the share by someone else while it was edited here. The share's version is open; the version from this computer is kept in \(aside.path)"
             }
-            try writeStamp(project)
+            try writeStamp(project, files: synced)
         } catch {
             throw Project.Failure(message: "Could not read the project on the network share: \(error.localizedDescription)")
         }
@@ -149,8 +203,8 @@ public enum ProjectSync {
         let theirs = signature(remote)
         if !theirs.isEmpty, let met = readStamp(project.configDir), theirs != met.remote { return false }
         do {
-            try copyFiles(from: project.configDir, to: remote)
-            try writeStamp(project)
+            let synced = readStamp(project.configDir)?.files ?? []
+            try writeStamp(project, files: try sync(from: project.configDir, to: remote, synced: synced))
             return true
         } catch { return false }       // the share is away: the copy here stays, and the next time the project is opened pushes it
     }

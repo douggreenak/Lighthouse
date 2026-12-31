@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A project on a network share keeps its catalog on the local disk and is copied back to the share (no display)."""
 import os
+import shutil
 import sys
 import tempfile
 import tmpclean  # noqa: F401
@@ -88,9 +89,39 @@ assert read(net.configdir, "library.db") == "catalog theirs"
 kept = [n for n in os.listdir(os.path.dirname(net.configdir)) if ".conflict-" in n]
 assert kept and read(os.path.join(os.path.dirname(net.configdir), kept[0]), "library.db") == "catalog mine"
 
+# what the engine keeps beside the catalog goes both ways, deletions too (issue 329)
+P.push(net)
+write(net.configdir + "/merged", "hdr.tif", "merged picture", 40)
+write(net.configdir + "/saved-versions/IMG_1", "warm.xmp", "a version", 40)
+write(net.configdir + "/lighthouse-mattes", "sky.png", "a matte", 40)
+write(net.configdir, "library.db", "catalog v5", 4)
+assert P.push(net)
+assert read(net.remote + "/saved-versions/IMG_1", "warm.xmp") == "a version"
+os.environ["LIGHTHOUSE_DATA_DIR"] = os.path.dirname(os.path.dirname(other.configdir))
+assert P.prepare(other) is None
+assert read(other.configdir + "/merged", "hdr.tif") == "merged picture"
+assert read(other.configdir + "/lighthouse-mattes", "sky.png") == "a matte"
+os.remove(other.configdir + "/merged/hdr.tif")
+write(other.configdir, "library.db", "catalog v6", 3)
+assert P.push(other) and not os.path.exists(other.remote + "/merged/hdr.tif")
+os.environ["LIGHTHOUSE_DATA_DIR"] = os.path.dirname(os.path.dirname(net.configdir))
+write(net.configdir + "/merged", "never-synced.tif", "only here")
+assert P.prepare(net) is None and not os.path.exists(net.configdir + "/merged/hdr.tif")
+assert read(net.configdir + "/merged", "never-synced.tif") == "only here"
+
+# a write-back cut off part way is ours, not someone else's change: the whole copy here is kept (issue 330)
+write(net.configdir, "data.db", "data v1", 30)
+write(net.configdir, "library.db", "catalog v7", 30)
+assert P.push(net)
+write(net.configdir, "data.db", "data v2 longer", 2)
+write(net.configdir, "library.db", "catalog v8 with the ratings", 2)
+shutil.copy2(net.configdir + "/data.db", net.remote + "/data.db")      # one of the two arrived
+assert P.prepare(net) is None and read(net.configdir, "library.db") == "catalog v8 with the ratings"
+assert P.push(net) and read(net.remote, "library.db") == "catalog v8 with the ratings"
+
 # a share that is away: pushing says no and keeps the local copy
 net.remote = "/proc/not-writable/x.library"
-assert P.push(net) is False and read(net.configdir, "library.db") == "catalog theirs"
+assert P.push(net) is False and read(net.configdir, "library.db") == "catalog v8 with the ratings"
 
 # the share is disconnected: the project still opens, from the copy on this computer, and says so
 os.rename(share, share + ".unplugged")

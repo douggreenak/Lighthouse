@@ -66,9 +66,9 @@ class App(Adw.Application):
         slow = projects._copy_files
         go, released = threading.Event(), []
 
-        def slowly(src, dst, progress=None):        # a slow share: the copy does not end until the window has ticked
+        def slowly(src, dst, *more):                # a slow share: the copy does not end until the window has ticked
             released.append(go.wait(30))
-            return slow(src, dst, progress)
+            return slow(src, dst, *more)
         projects._copy_files = slowly
         loaded = projects.load(share + "/Trip.lighthouse")
         ticks = []

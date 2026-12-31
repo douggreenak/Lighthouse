@@ -3403,6 +3403,8 @@ class LighthouseApp(Adw.Application):
 
         def work():
             try:
+                # closed a moment ago, it may still be on its way back to the share
+                Engine.wait_closed(project.configdir)
                 result["note"] = projects.prepare(
                     project, lambda t: GLib.idle_add(lambda: (detail.set_text(t), False)[-1]))
             except projects.ProjectError as e:

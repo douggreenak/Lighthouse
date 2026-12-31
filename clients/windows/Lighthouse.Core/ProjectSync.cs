@@ -14,6 +14,8 @@ public static class ProjectSync
 {
     public const string StampName = ".lighthouse-sync.json";
     private static readonly string[] Databases = ["data.db", "library.db"];
+    // what the engine keeps beside the catalog: merged photos, saved versions, AI masks
+    private static readonly string[] Folders = ["merged", "saved-versions", "lighthouse-mattes"];
 
     /// <summary>True for a UNC path or a drive mapped to a share. LIGHTHOUSE_FORCE_NETWORK=1 says yes (for tests).</summary>
     public static bool IsNetworkPath(string path)
@@ -75,16 +77,52 @@ public static class ProjectSync
         return sig;
     }
 
+    /// <summary>The files in the folders beside the catalog, as sorted "folder/.../name" paths. A share that stops
+    /// answering throws, so that it never looks like a folder emptied on purpose.</summary>
+    private static List<string> FolderFiles(string root) => Folders
+        .Select(f => Path.Combine(root, f)).Where(Directory.Exists)
+        .SelectMany(top => Directory.GetFiles(top, "*", SearchOption.AllDirectories))
+        .Where(f => IsStateFile(Path.GetFileName(f)))
+        .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
+        .Order(StringComparer.Ordinal).ToList();
+
+    private static bool Unchanged(string a, string b)
+    {
+        var x = new FileInfo(a);
+        var y = new FileInfo(b);
+        return x.Exists && y.Exists && x.Length == y.Length
+               && new DateTimeOffset(x.LastWriteTimeUtc).ToUnixTimeSeconds() == new DateTimeOffset(y.LastWriteTimeUtc).ToUnixTimeSeconds();
+    }
+
+    /// <summary>Bring `dst` up to date with `src`: the catalog files and the folders beside them. A file is deleted from
+    /// `dst` only if it is in `synced`, those both sides had when they last met. Returns the folder files both now have.</summary>
+    private static List<string> Sync(string src, string dst, IEnumerable<string> synced, Action<string>? progress = null)
+    {
+        var there = FolderFiles(src);
+        // the folders first: a catalog must not name a file that has not arrived
+        CopyFiles(src, dst, progress, there.Where(n => !Unchanged(Path.Combine(src, n), Path.Combine(dst, n))));
+        foreach (var name in synced.Except(there))
+        {
+            var parts = name.Split('/');
+            var gone = Path.Combine(dst, name);
+            if (Folders.Contains(parts[0]) && !parts.Contains("..") && File.Exists(gone)) File.Delete(gone);
+        }
+        return there;
+    }
+
     /// <summary>Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one.</summary>
-    private static void CopyFiles(string src, string dst, Action<string>? progress = null)
+    private static void CopyFiles(string src, string dst, Action<string>? progress = null, IEnumerable<string>? extra = null)
     {
         Directory.CreateDirectory(dst);
-        var files = new DirectoryInfo(src).GetFiles().Where(f => f.Name != StampName && IsStateFile(f.Name)).OrderBy(f => f.Name).ToList();
-        var total = Math.Max(1, files.Sum(f => f.Length));
+        var files = (extra ?? []).Select(n => (Name: n, File: new FileInfo(Path.Combine(src, n))))
+            .Concat(new DirectoryInfo(src).GetFiles().Where(f => f.Name != StampName && IsStateFile(f.Name)).OrderBy(f => f.Name).Select(f => (Name: f.Name, File: f)))
+            .ToList();
+        var total = Math.Max(1, files.Sum(f => f.File.Length));
         long done = 0;
-        foreach (var f in files)
+        foreach (var (name, f) in files)
         {
-            var tmp = Path.Combine(dst, f.Name + ".tmp-lh");
+            var tmp = Path.Combine(dst, name + ".tmp-lh");
+            Directory.CreateDirectory(Path.GetDirectoryName(tmp)!);
             using (var fin = f.OpenRead())
             using (var fout = File.Create(tmp))
             {
@@ -98,27 +136,28 @@ public static class ProjectSync
                 }
             }
             File.SetLastWriteTimeUtc(tmp, f.LastWriteTimeUtc);
-            File.Move(tmp, Path.Combine(dst, f.Name), true);
+            File.Move(tmp, Path.Combine(dst, name), true);
         }
     }
 
-    private static (List<string> Remote, List<string> Local)? ReadStamp(string folder)
+    private static (List<string> Remote, List<string> Local, List<string> Files)? ReadStamp(string folder)
     {
         try
         {
             if (JsonNode.Parse(File.ReadAllText(Path.Combine(folder, StampName))) is not JsonObject o) return null;
             List<string> Get(string k) => (o[k] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").ToList() ?? [];
-            return (Get("remote"), Get("local"));
+            return (Get("remote"), Get("local"), Get("files"));
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException) { return null; }
     }
 
-    private static void WriteStamp(Project p)
+    private static void WriteStamp(Project p, List<string> files, List<string>? local = null)
     {
         var o = new JsonObject
         {
             ["remote"] = new JsonArray(Signature(p.Remote!).Select(s => (JsonNode)s).ToArray()),
-            ["local"] = new JsonArray(Signature(p.ConfigDir).Select(s => (JsonNode)s).ToArray()),
+            ["local"] = new JsonArray((local ?? Signature(p.ConfigDir)).Select(s => (JsonNode)s).ToArray()),
+            ["files"] = new JsonArray(files.Select(s => (JsonNode)s).ToArray()),
             ["synced"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         };
         File.WriteAllText(Path.Combine(p.ConfigDir, StampName), o.ToJsonString());
@@ -139,20 +178,28 @@ public static class ProjectSync
             var local = Signature(p.ConfigDir);
             var stamp = ReadStamp(p.ConfigDir);
             if (remote.Count == 0) return null;                  // nothing on the share yet: the local copy is the project
-            if (stamp is null || local.Count == 0) CopyFiles(p.Remote, p.ConfigDir, progress);          // first time on this computer
-            else if (remote.SequenceEqual(stamp.Value.Remote)) return null;                               // the share is as it was
-            else if (local.SequenceEqual(stamp.Value.Local)) CopyFiles(p.Remote, p.ConfigDir, progress); // changed on the share only: take it
+            var synced = stamp?.Files ?? [];
+            if (stamp is null || local.Count == 0) synced = Sync(p.Remote, p.ConfigDir, synced, progress);    // first time on this computer
+            else if (remote.SequenceEqual(stamp.Value.Remote)) return null;                                   // the share is as it was
+            else if (local.SequenceEqual(stamp.Value.Local)) synced = Sync(p.Remote, p.ConfigDir, synced, progress); // changed on the share only: take it
+            else if (remote.All(e => stamp.Value.Remote.Contains(e) || local.Contains(e)))
+            {
+                // nothing there but what was last synced and what is here: our own write-back, cut off part way. this
+                // computer's copy is the whole one, and is written back at the next close
+                WriteStamp(p, synced, stamp.Value.Local);
+                return null;
+            }
             else
             {
                 // edited on both sides since they last met: the share's wins, and what was here is kept beside it
                 var aside = p.ConfigDir.TrimEnd('\\', '/') + ".conflict-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
                 CopyTree(p.ConfigDir, aside);
-                CopyFiles(p.Remote, p.ConfigDir, progress);
-                WriteStamp(p);
+                synced = Sync(p.Remote, p.ConfigDir, synced, progress);
+                WriteStamp(p, synced);
                 return "This project was changed on the share by someone else while it was edited here. The share's version is open; "
                        + "the version from this computer is kept in " + aside;
             }
-            WriteStamp(p);
+            WriteStamp(p, synced);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -181,8 +228,7 @@ public static class ProjectSync
             var stamp = ReadStamp(p.ConfigDir);
             var theirs = Signature(p.Remote);
             if (theirs.Count > 0 && stamp is { } met && !theirs.SequenceEqual(met.Remote)) return false;
-            CopyFiles(p.ConfigDir, p.Remote);
-            WriteStamp(p);
+            WriteStamp(p, Sync(p.ConfigDir, p.Remote, stamp?.Files ?? []));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }    // the share is away: the next open pushes it

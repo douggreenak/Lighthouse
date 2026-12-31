@@ -392,6 +392,7 @@ final class LibraryModel {
         if project.remote != nil {       // on a network share: the catalog is worked on from a copy on this disk
             message = "Opening the project from the network share…"
             busyCount += 1
+            await pushing.removeValue(forKey: project.configDir.path)?.value     // closed a moment ago
             let result: Result<String?, Error> = await Task.detached {
                 Result { try ProjectSync.prepare(project, progress: { text in Task { @MainActor in LibraryModel.shared.message = text } }) }
             }.value
@@ -413,11 +414,13 @@ final class LibraryModel {
 
     /// Close the engine and, for a project on a network share, write the working copy back to the share. The engine is
     /// closed first so the catalog is whole; the copy goes on in the background.
+    private var pushing: [String: Task<Void, Never>] = [:]     // write-backs still running, by work folder
+
     func pushToShare() {
         guard let engine else { return }
         guard let project, project.remote != nil else { engine.close(); return }
         message = "Saving the project to the network share…"
-        Task.detached {
+        pushing[project.configDir.path] = Task.detached {
             engine.closeAndWait()
             let ok = ProjectSync.push(project)
             await MainActor.run { LibraryModel.shared.message = ok ? "Project saved to the network share" : "Not saved to the network share: it is away or was changed there. The copy on this computer is kept for next time" }

@@ -78,6 +78,14 @@ class Engine:
     _closing = {}          # configdir -> the thread still shutting its engine down
     _closing_lock = threading.Lock()
 
+    @staticmethod
+    def wait_closed(configdir, timeout=600):
+        """Wait for an engine still closing on this library, and for what follows its close."""
+        with Engine._closing_lock:
+            pending = Engine._closing.get(os.path.realpath(configdir))
+        if pending is not None:
+            pending.join(timeout=timeout)
+
     def __init__(self, configdir, binary=None, extra_core_args=()):
         self.binary = binary or find_engine()
         if not self.binary:
@@ -296,5 +304,5 @@ class Engine:
                     pass
         t = threading.Thread(target=work)
         with Engine._closing_lock:
-            Engine._closing[self.configdir] = t
+            Engine._closing[os.path.realpath(self.configdir)] = t
         t.start()

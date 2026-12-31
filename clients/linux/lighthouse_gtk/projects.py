@@ -174,6 +174,8 @@ def load(path):
 # -- a project on a network share ---------------------------------------------------------------------------------
 STAMP = ".lighthouse-sync.json"
 _DB_FILES = ("data.db", "library.db")
+# what the engine keeps beside the catalog: merged photos, saved versions, AI masks
+_FOLDERS = ("merged", "saved-versions", "lighthouse-mattes")
 
 
 def _is_state_file(name):
@@ -193,17 +195,56 @@ def _signature(folder):
     return sig
 
 
-def _copy_files(src, dst, progress=None):
+def _folder_files(root):
+    """The files in the folders beside the catalog, as sorted "folder/.../name" paths."""
+    def fail(e):
+        raise e             # a share that stops answering must not look like a folder emptied on purpose
+    found = []
+    for folder in _FOLDERS:
+        top = os.path.join(root, folder)
+        if not os.path.isdir(top):
+            continue
+        for at, _dirs, names in os.walk(top, onerror=fail):
+            found += [os.path.relpath(os.path.join(at, n), root).replace(os.sep, "/") for n in names if _is_state_file(n)]
+    return sorted(found)
+
+
+def _unchanged(a, b):
+    try:
+        sa, sb = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    return sa.st_size == sb.st_size and int(sa.st_mtime) == int(sb.st_mtime)
+
+
+def _sync(src, dst, synced, progress=None):
+    """Bring `dst` up to date with `src`: the catalog files and the folders beside them. A file is deleted from `dst`
+    only if it is in `synced`, those both sides had when they last met, so one this computer or this version of the
+    app has never seen is left alone. Returns the folder files both sides now have."""
+    there = _folder_files(src)
+    # the folders first: a catalog must not name a file that has not arrived
+    _copy_files(src, dst, progress, [n for n in there if not _unchanged(os.path.join(src, n), os.path.join(dst, n))])
+    for name in set(synced) - set(there):
+        if name.split("/")[0] in _FOLDERS and ".." not in name.split("/"):
+            try:
+                os.remove(os.path.join(dst, name))
+            except FileNotFoundError:
+                pass
+    return there
+
+
+def _copy_files(src, dst, progress=None, extra=()):
     """Copy the state files of `src` into `dst`, each written aside and renamed so a broken link leaves the old one.
     `progress(text)` hears what is being copied and how much of it is done."""
     os.makedirs(dst, exist_ok=True)
-    names = [n for n in sorted(os.listdir(src))
-             if n != STAMP and os.path.isfile(os.path.join(src, n)) and _is_state_file(n)]
+    names = list(extra) + [n for n in sorted(os.listdir(src))
+                           if n != STAMP and os.path.isfile(os.path.join(src, n)) and _is_state_file(n)]
     total = sum(os.path.getsize(os.path.join(src, n)) for n in names) or 1
     done = 0
     for name in names:
         full = os.path.join(src, name)
         tmp = os.path.join(dst, name + ".tmp-lh")
+        os.makedirs(os.path.dirname(tmp), exist_ok=True)
         with open(full, "rb") as fin, open(tmp, "wb") as fout:
             while True:
                 chunk = fin.read(8 << 20)          # big reads: each one is a round trip on a share
@@ -226,9 +267,10 @@ def _read_stamp(folder):
         return {}
 
 
-def _write_stamp(project):
+def _write_stamp(project, files, local=None):
     with open(os.path.join(project.configdir, STAMP), "w", encoding="utf-8") as f:
-        json.dump({"remote": _signature(project.remote), "local": _signature(project.configdir),
+        json.dump({"remote": _signature(project.remote), "files": files,
+                   "local": _signature(project.configdir) if local is None else local,
                    "synced": int(time.time())}, f)
 
 
@@ -251,21 +293,27 @@ def prepare(project, progress=None):
         local_sig = _signature(project.configdir)
         if not remote_sig:
             return None                                    # nothing on the share yet: the local copy is the project
+        synced = stamp.get("files") or []
         if not stamp or not local_sig:
-            _copy_files(project.remote, project.configdir, progress)       # first time on this computer
+            synced = _sync(project.remote, project.configdir, synced, progress)     # first time on this computer
         elif remote_sig == stamp.get("remote"):
             return None                                    # the share is as it was: this computer's copy is current
         elif local_sig == stamp.get("local"):
-            _copy_files(project.remote, project.configdir, progress)       # changed on the share only: take it
+            synced = _sync(project.remote, project.configdir, synced, progress)     # changed on the share only: take it
+        elif all(e in (stamp.get("remote") or []) or e in local_sig for e in remote_sig):
+            # nothing there but what was last synced and what is here: our own write-back, cut off part way. this
+            # computer's copy is the whole one, and is written back at the next close
+            _write_stamp(project, synced, stamp.get("local"))
+            return None
         else:
             # edited on both sides since they last met: the share's wins, and what was here is kept beside it
             aside = "%s.conflict-%s" % (project.configdir.rstrip("/\\"), time.strftime("%Y%m%d-%H%M%S"))
             shutil.copytree(project.configdir, aside, ignore=shutil.ignore_patterns("cache", "backups"))
-            _copy_files(project.remote, project.configdir, progress)
-            _write_stamp(project)
+            synced = _sync(project.remote, project.configdir, synced, progress)
+            _write_stamp(project, synced)
             return ("This project was changed on the share by someone else while it was edited here. The share's version "
                     "is open; the version from this computer is kept in %s" % aside)
-        _write_stamp(project)
+        _write_stamp(project, synced)
     except OSError as e:
         raise ProjectError("Could not read the project on the network share: %s" % (e.strerror or e)) from e
     return None
@@ -283,8 +331,7 @@ def push(project):
         theirs = _signature(project.remote)
         if theirs and stamp and theirs != stamp.get("remote"):
             return False
-        _copy_files(project.configdir, project.remote)
-        _write_stamp(project)
+        _write_stamp(project, _sync(project.configdir, project.remote, stamp.get("files") or []))
     except (OSError, ValueError):
         return False        # the share is away: the copy here stays, and the next time the project is opened pushes it
     return True
