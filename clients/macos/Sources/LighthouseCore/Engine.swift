@@ -116,8 +116,12 @@ public actor Engine {
         let reader = stdout.fileHandleForReading
         Task { [weak self] in
             do {
-                for try await line in reader.bytes.lines {
-                    await self?.handle(line: line)
+                // split at newlines only: `lines` also splits at U+2028, U+2029 and U+0085, which may be in a keyword
+                var line = [UInt8]()
+                for try await byte in reader.bytes {
+                    if byte != 0x0A { line.append(byte); continue }
+                    await self?.handle(line: String(decoding: line, as: UTF8.self))
+                    line.removeAll(keepingCapacity: true)
                 }
             } catch {}
             await self?.finish()
@@ -152,7 +156,7 @@ public actor Engine {
         nextID += 1
         let id = nextID
         let message: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
-        var data = try JSONSerialization.data(withJSONObject: message)
+        var data = try JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
         data.append(0x0A)
         return try await withCheckedThrowingContinuation { cont in
             waiting[id] = cont
@@ -171,7 +175,7 @@ public actor Engine {
         var params: [String: Any] = ["imgid": imgid, "values": values]
         if open { params["open"] = true }
         let message: [String: Any] = ["jsonrpc": "2.0", "method": "lighthouse/live", "params": params]
-        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        guard var data = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes) else { return }
         data.append(0x0A)
         try? input.write(contentsOf: data)
     }
@@ -181,7 +185,7 @@ public actor Engine {
         if stopped { return }
         let mask: Any = title.map { ["title": $0, "values": values] as [String: Any] } ?? NSNull()
         let message: [String: Any] = ["jsonrpc": "2.0", "method": "lighthouse/live", "params": ["imgid": imgid, "state": ["mask": mask]]]
-        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        guard var data = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes) else { return }
         data.append(0x0A)
         try? input.write(contentsOf: data)
     }

@@ -395,7 +395,8 @@ static gchar *_read_message(FILE *in, char **line, size_t *cap)
 // the app's live slider values are taken as they arrive: in the queue they would wait for the picture being drawn
 static gboolean _take_live(const char *msg)
 {
-  if(!strstr(msg, "\"lighthouse/live\"")) return FALSE;
+  // cheap filter before parsing; a writer may also spell the slash "\/"
+  if(!strstr(msg, "\"lighthouse/live\"") && !strstr(msg, "\"lighthouse\\/live\"")) return FALSE;
   gboolean taken = FALSE;
   JsonParser *parser = json_parser_new();
   if(json_parser_load_from_data(parser, msg, -1, NULL))
@@ -589,7 +590,7 @@ static gboolean _preview_superseded(mcp_input_t *q, const char *msg)
 static gboolean _is_thumbnail(const char *msg)
 {
   // the tool name, not any text that mentions it: `"name"` then a colon (any spacing) then "thumbnail"
-  if(!strstr(msg, "\"tools/call\"")) return FALSE;
+  if(!strstr(msg, "\"tools/call\"") && !strstr(msg, "\"tools\\/call\"")) return FALSE;
   for(const char *k = strstr(msg, "\"name\""); k; k = strstr(k + 6, "\"name\""))
   {
     const char *c = k + 6;

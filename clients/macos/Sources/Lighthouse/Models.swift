@@ -414,7 +414,7 @@ final class LibraryModel {
 
     /// Close the engine and, for a project on a network share, write the working copy back to the share. The engine is
     /// closed first so the catalog is whole; the copy goes on in the background.
-    private var pushing: [String: Task<Void, Never>] = [:]     // write-backs still running, by work folder
+    private(set) var pushing: [String: Task<Void, Never>] = [:]     // write-backs still running, by work folder
 
     func pushToShare() {
         guard let engine else { return }
@@ -430,6 +430,12 @@ final class LibraryModel {
     /// Back to the welcome screen: the engine stops and the library is emptied from view.
     func closeProject() {
         guard project != nil || engine != nil else { return }
+        // an edit still waiting for its delay is saved first, while there is an engine to take it
+        if let editor = activeEditor {
+            activeEditor = nil
+            Task { await editor.commit(); closeProject() }
+            return
+        }
         opened = nil
         pushToShare()
         engine = nil

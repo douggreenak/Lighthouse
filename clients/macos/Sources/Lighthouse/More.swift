@@ -31,9 +31,18 @@ extension LibraryModel {
         activeEditor?.comparing = false      // the unedited picture was framed the old way
         busyCount += 1
         defer { busyCount -= 1 }
+        let editor = editor(of: photos)
+        let before = await editor?.snapshot()
         let r = try? await engine.call("transform_images", ["imgids": photos.map(\.id), "op": op])
         if r == nil || r!.isError { message = "Could not change the photo: \(r?.text ?? "")" }
         await editsChanged(photos)
+        if r?.isError == false { editor?.addStep(before) }
+    }
+
+    /// The editor, when its photo is one of these: a change to them is then a step of its Undo too.
+    private func editor(of photos: [Photo]) -> EditorModel? {
+        guard let editor = activeEditor, photos.contains(where: { $0.id == editor.photo.id }) else { return nil }
+        return editor
     }
 
     /// Edits were changed behind the editor's back: new thumbnails, and the open photo is read again.
@@ -68,6 +77,8 @@ extension LibraryModel {
         await activeEditor?.commit()
         busyCount += 1
         defer { busyCount -= 1 }
+        let editor = editor(of: targets)
+        let own = await editor?.snapshot()
         let kept = await keepEdits(targets)
         guard let r = try? await engine.call("match_exposures", ["reference": source.id, "imgids": targets.map(\.id)]), !r.isError,
               let d = try? r.decodeJSON() as? [String: Any], let matched = d["matched"] as? Int else {
@@ -75,6 +86,7 @@ extension LibraryModel {
             return
         }
         await editsChanged(targets)
+        editor?.addStep(own)
         let skipped = d["skipped"] as? Int ?? 0
         sayUndoable("Matched the exposure of \(matched) photo\(matched == 1 ? "" : "s")"
             + (skipped > 0 ? ", \(skipped) without shooting details left alone" : ""), matched > 0 ? kept : nil)
@@ -90,6 +102,8 @@ extension LibraryModel {
         guard !stack.isEmpty else { message = "That photo has no edits to copy"; return }
         busyCount += 1
         defer { busyCount -= 1 }
+        let editor = editor(of: targets)
+        let own = await editor?.snapshot()
         let before = await keepEdits(targets)
         var refused = 0
         for p in targets {
@@ -97,6 +111,7 @@ extension LibraryModel {
             if r == nil || r!.isError { refused += 1 }
         }
         await editsChanged(targets)
+        editor?.addStep(own)
         if refused > 0 { message = "Could not change \(refused) of \(targets.count) photos"; return }
         sayUndoable("\(done) onto \(targets.count) photo\(targets.count == 1 ? "" : "s")", before)
     }

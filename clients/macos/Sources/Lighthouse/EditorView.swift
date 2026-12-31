@@ -103,15 +103,12 @@ struct EditorView: View {
             }
             library.activeEditor = model
             await model.load()
+            applyTool()              // a new photo's model knows nothing of the tool that is open
             focused = true
             if let what = library.developNext { library.developNext = nil; develop(what) }
         }
         .onChange(of: tool, initial: true) { _, t in
-            model.stopPicking()
-            model.healing = t == .heal
-            model.placingSpots = t == .heal          // opened to place spots: ready for the first click
-            model.masking = t == .masks
-            if t == .masks { model.beginMasking() }
+            applyTool()
             if t != nil { showPanel = true; model.cropping = false }
         }
         .onChange(of: model.cropping) { _, on in if on { tool = nil } }
@@ -123,6 +120,14 @@ struct EditorView: View {
         .onReceive(NotificationCenter.default.publisher(for: .copySettings)) { _ in Task { await model.copySettings() } }
         .onReceive(NotificationCenter.default.publisher(for: .pasteSettings)) { _ in Task { await model.pasteSettings() } }
         .onReceive(NotificationCenter.default.publisher(for: .resetEdits)) { _ in Task { await model.resetEverything() } }
+    }
+
+    private func applyTool() {
+        model.stopPicking()
+        model.healing = tool == .heal
+        model.placingSpots = tool == .heal          // opened to place spots: ready for the first click
+        model.masking = tool == .masks
+        if tool == .masks { model.beginMasking() }
     }
 
     // MARK: - picture

@@ -1054,7 +1054,8 @@ final class EditorModel {
         let strokes = brush.strokes
         if strokes.isEmpty { return }
         let lines = strokes.map { $0.map { (x: $0[0], y: $0[1]) } }
-        let found = AiRemove.plan(painted: lines, radius: brush.strokeBrush(0).size, aspect: max(pictureRatio, 0.01), pixels: photoPixels())
+        let found = AiRemove.plan(painted: lines, radius: brush.strokeBrush(0).size, aspect: displayedAspect.height > 0 ? Double(displayedAspect.width / displayedAspect.height) : pictureRatio,
+                                  pixels: photoPixels())
         var clean = LocalAdjustment(k: -1, kind: .brush)
         clean.hardness = brush.hardness
         removalBrush = clean
@@ -1222,6 +1223,23 @@ final class EditorModel {
     func tabletKept(_ kept: TabletChange.Kept) {
         guard undoStack.last?.tablet == true else { return }
         undoStack[undoStack.count - 1].swap = Snapshot(id: kept.snapshot, historyEnd: kept.historyEnd)
+    }
+
+    /// The edits as they are, before something outside the editor changes them.
+    func snapshot() async -> Snapshot? {
+        await commit()
+        guard let r = try? await engine.call("keep_history", ["imgids": [photo.id]]), !r.isError,
+              let now = (try? r.decodeJSON() as? [[String: Any]])?.first,
+              let id = now["snapshot"] as? Int, let end = now["history_end"] as? Int else { return nil }
+        return Snapshot(id: id, historyEnd: end)
+    }
+
+    /// Such a change is one step of Undo here: it goes back to the snapshot taken before it.
+    func addStep(_ before: Snapshot?) {
+        guard let before else { return }
+        undoStack.append(UndoStep(values: values, preset: nil, swap: before, extras: extras))
+        redoStack.removeAll()
+        sync()
     }
 
     /// Exchange the photo's edits for the kept ones, keeping these so that the other direction can come back.

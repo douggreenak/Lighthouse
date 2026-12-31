@@ -24,9 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     // quitting with an edit still waiting for its delay: save it, then go
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let editor = LibraryModel.shared.activeEditor else { return .terminateNow }
+        let editor = LibraryModel.shared.activeEditor
+        let saving = Array(LibraryModel.shared.pushing.values)    // a project still going back to its share
+        if editor == nil && saving.isEmpty { return .terminateNow }
         Task { @MainActor in
-            await editor.commit()
+            await editor?.commit()
+            for task in saving { await task.value }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -128,11 +131,16 @@ struct LighthouseApp: App {
             CommandGroup(replacing: .undoRedo) {
                 // the menu takes the key before the grid sees it, so it has to serve both
                 Button("Undo") {
-                    if LibraryModel.shared.opened == nil { LibraryModel.shared.undoCull() }
+                    // while typing, undo is the text's: not a rating or an edit behind it
+                    if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+                    else if LibraryModel.shared.opened == nil { LibraryModel.shared.undoCull() }
                     else { NotificationCenter.default.post(name: .undoEdit, object: nil) }
                 }
                     .keyboardShortcut("z", modifiers: .command)
-                Button("Redo") { NotificationCenter.default.post(name: .redoEdit, object: nil) }
+                Button("Redo") {
+                    if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                    else { NotificationCenter.default.post(name: .redoEdit, object: nil) }
+                }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandMenu("Photo") {
@@ -215,7 +223,10 @@ struct LighthouseApp: App {
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting(lib.contextPhotos.map(\.url))
                     }
-                    Button("Remove or Move to Trash…") { Task { await lib.removePhotos(lib.contextPhotos) } }
+                    Button("Remove or Move to Trash…") {
+                        if let text = NSApp.keyWindow?.firstResponder as? NSText { text.deleteToBeginningOfLine(nil) }
+                        else { Task { await lib.removePhotos(lib.contextPhotos) } }
+                    }
                         .keyboardShortcut(.delete, modifiers: .command)
                 }
                 Divider()

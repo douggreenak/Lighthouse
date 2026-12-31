@@ -4,6 +4,10 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Mac: the tablet follows the open photo and mask again; Undo in a text field undoes typing; Masks and Heal work on
+  the next photo; Rotate, Flip, Apply Previous and Match Exposure can be undone in the editor; closing or quitting
+  right after an edit keeps it; Paint to remove is placed right on upright and cropped photos; unusual characters in
+  keywords no longer leave the library loading.
 - Lightroom: a preset changes only the settings it mentions, brings its tone curve on Linux too, and sidecars
   rewritten by other tools are read on Mac and Windows. Mask settings from a catalog now have their full strength.
 - Fixed a memory fault when applying a preset.
