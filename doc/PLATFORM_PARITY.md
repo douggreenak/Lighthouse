@@ -2,7 +2,9 @@
 
 Audited 2026-12-21 against v1.0.53 sources; the macOS and Windows gaps were closed in v1.0.54 (see the changelog) (engine tools called by each client, menu and button labels, source search).
 The engine is shared, so every engine feature exists everywhere; the gaps are in the three clients.
-"Yes" means the code is there. It does not mean it was looked at on a real machine (see each client's HANDOFF.md).
+"Yes" means the code is there. It does not mean it was looked at on a real machine (see [HANDOFF.md](../HANDOFF.md)).
+The table has not been audited since v1.0.54; what was added later was built for all three clients, and the screens added
+in 1.0.89 and 1.0.90 have mostly not been seen running on Windows or macOS.
 
 | Feature | Linux | macOS | Windows |
 |---|---|---|---|

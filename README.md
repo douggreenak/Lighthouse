@@ -8,7 +8,7 @@ Lighthouse is a cross-platform (Linux, Windows, macOS) photo library and non-des
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs-site/images/mac/editor.dark.webp"><img src="docs-site/images/mac/editor.light.webp" alt="Lighthouse for macOS, editing"></picture>
 
-See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
+Working on it? Start with [HANDOFF.md](HANDOFF.md). See the [roadmap](ROADMAP.md) for where the project is headed and the [release notes](CHANGELOG.md) for what changed in each version.
 
 ## Native clients
 

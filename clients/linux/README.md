@@ -53,10 +53,14 @@ library lock.
 
 ## Known gaps
 
-- The engine is not restarted if it crashes; requests fail with an error.
-- The picture-area tools (brush, spots, crop frame, mask handles) need a pointer; see issue #57.
+- The open issues are the list; [HANDOFF.md](../../HANDOFF.md) summarizes them.
+- Painting with the brush and placing spots need a pointer; crops and masks can be moved from the keyboard (#57).
 - Headless machines without a session bus can stall for about 25 s at start on
   desktop-portal timeouts; run under `dbus-run-session` there.
+
+## Tests
+
+`tools/run-linux-tests.sh` runs all of them against a built engine (see the top of the script).
 
 ## Installing
 
@@ -67,12 +71,6 @@ finds `lighthouse-engine` in the same prefix. This is the base a Flatpak (#19) b
 
 ## Lightroom develop settings
 
-In the app, the menu button next to Export has "Import Lightroom edits" for a catalog or a folder of sidecars. The same thing is available as a command: `lr_develop.py` copies Lightroom's edits onto photos already imported into Lighthouse, from
-Lightroom's XMP sidecars (`--folder`) or from a catalog (`--catalog`). Exposure, contrast,
-highlights, shadows, whites, blacks, texture, clarity, dehaze, vibrance, saturation,
-sharpening, noise reduction, vignette and grain carry over, because the sliders here use
-Lightroom's ranges. Tone curves, HSL, split toning, calibration, crops and masks do not;
-each photo's list of what was left out is printed. Photos that already have edits are left
-alone unless `--force`. Tested on made-up sidecars and a made-up catalog only: the numbers
-match, but whether the picture looks the same as in Lightroom has not been checked against
-real Lightroom output.
+In the app, the menu button next to Export has "Import Lightroom edits" for a catalog or a folder of sidecars. What
+comes across and what does not is listed in [the migration guide](../../doc/MIGRATING_FROM_LIGHTROOM.md). `lr_develop.py`
+is an older command-line version that carries over only the basic sliders.

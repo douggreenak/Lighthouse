@@ -42,7 +42,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Calibration (camera primaries) | Yes | |
 | Defringe | Yes | |
 | Find sensor dust | Yes: **Find dust** heals the specks on smooth areas | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
-| Lens Blur | Partly: an even blur through any mask, with a one-click background blur; it does not grow with distance | [#205](https://github.com/douggreenak/Lighthouse/issues/205) |
+| Lens Blur | Partly: an even blur through any mask, and **Depth blur**, which grows with distance from what you click (a model on your computer). No bokeh shapes | [#205](https://github.com/douggreenak/Lighthouse/issues/205) |
 | Camera profiles and profile browser | Yes: built-in looks and camera-matching styles under Presets, with an Amount slider |  |
 | Convert to DNG | No, left out: photos are edited from the raw files as they are |  |
 | Vignette, grain | Yes |  |
@@ -52,7 +52,7 @@ What Lighthouse has, has in part, or does not have, module by module. Each gap l
 | Red eye and pet eye | Yes: click the pupil | [#144](https://github.com/douggreenak/Lighthouse/issues/144) |
 | Gradient, radial and brush masks | Yes, six per photo |  |
 | Select subject, sky, background | Yes |  |
-| Select objects and people | No | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
+| Select objects and people | Partly: click an object (it is outlined as you point); no parts of a person | [#75](https://github.com/douggreenak/Lighthouse/issues/75) |
 | Range masks (luminance, color, depth) | Luminance and color, with an eyedropper. No depth range | [#58](https://github.com/douggreenak/Lighthouse/issues/58) |
 | Add, subtract and intersect masks | Yes: gradients, radials, the brush, the subject and the sky can be combined, erased from by hand and limited to a range |  |
 | Full slider set inside a mask | Yes, except the tone curve and hue |  |

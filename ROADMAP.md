@@ -12,16 +12,8 @@ Lighthouse 1.0 is the first release that covers a Lightroom Classic workflow end
 - Installers: a `.run` setup and an AppImage for Linux, one universal `.dmg` for Apple Silicon and Intel Macs, a Windows installer. None is signed or notarized, by choice. Each updates itself from inside the app.
 - Documentation site: https://douggreenak.github.io/Lighthouse/
 
-### What 1.0 means
-
-Lighthouse 1.0 is a promise about what works, not about what is missing. The limits, stated up front:
-
-- **Not signed.** macOS and Windows warn on first run. The install page says how to get past it.
-- **Lightroom import is partial.** Ratings, labels, flags, keywords, collections, simple smart collections, virtual copies, crops, curves, color grading, HSL and the basic sliders come across. Local adjustments, spot removal, black and white, AI masks and camera profiles do not; the import names them. See [doc/MIGRATING_FROM_LIGHTROOM.md](doc/MIGRATING_FROM_LIGHTROOM.md).
-- **Sky is a simple rule.** Select sky and Select background are in (1.0.31) and share the subject model; sky is found by colour and position, so night skies and aerial views report none. Only tested with the real model on Linux. Subject selection is not in the Intel Mac build.
-- **Accessibility is partly done.** Every control has an accessible name (Linux checked in the real accessibility tree), and the sliders work from the keyboard, but painting a brush, placing spots and dragging crop or mask handles need a pointer, and no one has yet used a screen reader or checked high contrast by eye (#57).
-- **Preview speed.** Measured on Linux with a 24-megapixel file: 14 ms at 512 px, 51 ms at 1024 px, 126 ms at 1600 px once open (#46, closed). A real compressed raw and Windows are not measured. Exports and thumbnails run in the background without holding up edits.
-- **Tested by CI on all three systems; run by hand mostly on Linux, an Intel Mac and a Mac VM; the Windows PC has been offline since 1.0.24.** Apple Silicon is built and smoke-tested by CI but has had little hands-on testing.
+What it does not do, stated up front, is in [the known limits](docs-site/content/limits.md) and the
+[comparison with Lightroom Classic](docs-site/content/comparison.md). The state at handover is in [HANDOFF.md](HANDOFF.md).
 
 ## Milestones
 
@@ -32,12 +24,11 @@ Lighthouse 1.0 is a promise about what works, not about what is missing. The lim
 | [v1.0 Lightroom parity](https://github.com/douggreenak/Lighthouse/milestone/6) | Masks, healing, batch edit, map, print, slideshow, culling | done |
 | [v1.1 Polish](https://github.com/douggreenak/Lighthouse/milestone/7) | Sky and background masks, card detection, preview speed, accessibility | done except the hands-on screen reader and keyboard pass (#57) |
 
-## Next up, in order
+## Next up
 
-1. **Lightroom local adjustments on import.** The reason many people will try this and the largest gap in the importer. Needs a catalog that contains graduated filters, radial filters and brushes to build against.
-2. **Preview speed.** The latency target is met on Linux (#46, closed). Still to do: measure with a real raw file and on Windows, and check Mac slider smoothness and the Windows filmstrip on real hardware.
-3. **Accessibility (#57).** Keyboard operation of the picture-area tools, then a pass with Orca, NVDA and VoiceOver, and high contrast on Windows and Mac.
-4. **A better sky model.** A model trained for the sky would also find night skies; the registry has none yet.
+The open issues, summarized in [HANDOFF.md](HANDOFF.md). Most of what is left needs hardware (HDR and wide-gamut screens),
+a person (screen readers) or a model with a suitable license (generative removal). Importing Lightroom's linear gradients,
+spot removal and black and white mixer is not done either.
 
 ## Ideas for making it better
 
@@ -109,12 +100,10 @@ Grouped by what they buy. None of these is promised; the ones that earn an issue
 
 ## Rules of the road
 
-- The GTK 3 app stays as the full editor on every platform until a native client matches it.
-- The Mac is tested on an Intel Mac and a Mac VM, Windows by CI only while the Windows PC is offline. Issues labeled `needs-device-testing` need someone with that hardware.
+- The GTK 3 app stays available as the classic editor on every platform.
+- Issues labeled `needs-device-testing` need someone with that hardware.
 - Dates are not promised. Milestones are ordered by dependency, not by calendar.
 
 ## Open questions
 
-- Apple Developer account for signing and notarization (issue #25).
-- Windows code signing certificate (issue #30).
-- Whether to offer any library sync (issue #43).
+Code signing and library sync were decided against for now.
