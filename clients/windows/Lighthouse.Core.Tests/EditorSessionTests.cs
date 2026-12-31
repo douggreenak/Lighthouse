@@ -87,7 +87,8 @@ public class EditorSessionTests
     public async Task ADragUsesTheSmallPreviewThenSettlesAndCommitsOnce()
     {
         var e = new StubEngine();
-        var s = Make(e);
+        // saving only well after the drag: a late step of the drag must not look like the end of it
+        var s = new EditorSession(e, 5, settleMs: 40, commitMs: 2000, groupMs: 60);
         await s.LoadAsync();
         await Task.Delay(60);
         e.Calls.Clear();
@@ -98,6 +99,40 @@ public class EditorSessionTests
         Assert.Equal(1, e.Count("render"));
         var stack = e.Last("render").Args["stack"]!.AsArray();
         Assert.Equal("exposure", stack[0]!["operation"]!.GetValue<string>());
+    }
+
+    /// <summary>Keeps what is posted to it until asked, to run it in an order of the test's choosing.</summary>
+    private sealed class HeldContext : SynchronizationContext
+    {
+        private readonly List<(SendOrPostCallback Run, object? State)> _held = [];
+        public override void Post(SendOrPostCallback d, object? state) { lock (_held) _held.Add((d, state)); }
+        public void RunNewestFirst()
+        {
+            (SendOrPostCallback Run, object? State)[] now;
+            lock (_held) { now = [.. _held]; _held.Clear(); }
+            foreach (var (run, state) in now.Reverse()) run(state);
+        }
+    }
+
+    [Fact]
+    public void ADragRequestLeftOverDoesNotFollowTheFullPreview()
+    {
+        // an interface thread that was busy finds the drag's next step and the settling both waiting, in either order
+        var before = SynchronizationContext.Current;
+        var held = new HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            var e = new StubEngine();
+            var s = new EditorSession(e, 5, settleMs: 40, commitMs: 60_000, groupMs: 60_000);
+            Assert.True(s.LoadAsync().IsCompleted);
+            s.SetValue("exposure.exposure", 0.1);       // asks for a small preview at once
+            s.SetValue("exposure.exposure", 0.2);       // waits for the next step of the drag
+            Thread.Sleep(300);                          // both timers are up
+            for (var i = 0; i < 20; i++) { held.RunNewestFirst(); Thread.Sleep(50); }   // the settling before the drag's step
+            Assert.Equal(EditorSession.PreviewSize, e.Last("preview").Args["size"]!.GetValue<int>());
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
     }
 
     [Fact]

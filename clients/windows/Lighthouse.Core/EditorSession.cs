@@ -1028,6 +1028,8 @@ public sealed class EditorSession
     private async Task SettleAsync(CancellationTokenSource cts)
     {
         try { await Task.Delay(_settleMs, cts.Token); } catch (OperationCanceledException) { return; }
+        // a drag step still waiting would ask for the small preview after this one, and it would stay on screen
+        _dragPending = false;
         RequestPreview();
     }
 
