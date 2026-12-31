@@ -1,6 +1,6 @@
 # Handoff
 
-For an agent (or person) taking over Lighthouse. Written 2026-12-30, at release 1.0.90. GitHub issues are the source of
+For an agent (or person) taking over Lighthouse. Written 2026-12-30, at release 1.0.90; open issues updated 2026-12-31. GitHub issues are the source of
 truth for what is open; this file says how the work is done.
 
 ## Start here
@@ -21,6 +21,8 @@ Windows PC; you have no access to them or to any of their logins, and nothing he
 ## Where things stand
 
 - **Released:** 1.0.90 (Linux `.run` and AppImage, Windows setup, macOS universal disk image).
+- **On `main`, not yet released:** about sixty fixes noted under 1.0.91 in CHANGELOG.md. The Mac and Windows ones
+  were made on Linux: they are compiled and unit tested by CI only, and none has been seen running.
 - **Open issues:**
 
 | Issue | What is left | What it needs |
