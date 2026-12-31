@@ -3105,6 +3105,9 @@ public sealed partial class EditorView : UserControl
     {
         var focus = FocusManager.GetFocusedElement(XamlRoot);
         if (focus is TextBox) return;
+        // the arrows nudge the selected curve point: they are not for stepping to another photo
+        if (ReferenceEquals(focus, _curveCanvas) && _curveGrab is not null
+            && e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down) return;
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         // Alt and the arrows move what the open tool has selected (crop frame, spot or mask); with Shift they size it

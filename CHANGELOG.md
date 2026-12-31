@@ -4,6 +4,9 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Windows: Paste settings and Reset edits from the filmstrip stay; updating works with accented user names; curve
+  points can be nudged with the arrows; removing the open photo moves on; a second export no longer changes the
+  running one; file names sort as people count them.
 - Mac: the tablet follows the open photo and mask again; Undo in a text field undoes typing; Masks and Heal work on
   the next photo; Rotate, Flip, Apply Previous and Match Exposure can be undone in the editor; closing or quitting
   right after an edit keeps it; Paint to remove is placed right on upright and cropped photos; unusual characters in

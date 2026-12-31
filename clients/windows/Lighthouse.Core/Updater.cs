@@ -173,7 +173,7 @@ public static class Updater
     public static void StageFolder(string staged, string installDir, string exeName, int pid, string workDir)
     {
         var script = Path.Combine(workDir, "apply-update.ps1");
-        File.WriteAllText(script, ScriptText(staged, installDir, exeName, pid));
+        WriteScript(script, ScriptText(staged, installDir, exeName, pid));
         var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
         if (IsWritable(installDir))
             Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
@@ -198,7 +198,7 @@ public static class Updater
         if (Directory.Exists(staged)) Directory.Delete(staged, true);
         ZipFile.ExtractToDirectory(zipPath, staged);
         var script = Path.Combine(workDir, "apply-update.ps1");
-        File.WriteAllText(script, ScriptText(staged, installDir, exeName, pid));
+        WriteScript(script, ScriptText(staged, installDir, exeName, pid));
         var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
         // an all-users install (Program Files) is not writable by a normal user: ask Windows for permission
         if (IsWritable(installDir))
@@ -212,10 +212,14 @@ public static class Updater
     public static void StageInstaller(string setupPath, string installDir, string exeName, int pid, string workDir)
     {
         var script = Path.Combine(workDir, "apply-update.ps1");
-        File.WriteAllText(script, InstallerScriptText(setupPath, installDir, exeName, pid));
+        WriteScript(script, InstallerScriptText(setupPath, installDir, exeName, pid));
         var args = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
         Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true });
     }
+
+    // with a byte order mark: without it Windows PowerShell reads the script in the ANSI code page, and a folder
+    // name with accented or non-Latin letters comes out wrong
+    public static void WriteScript(string path, string text) => File.WriteAllText(path, text, new System.Text.UTF8Encoding(true));
 
     public static string InstallerScriptText(string setupPath, string installDir, string exeName, int pid)
     {

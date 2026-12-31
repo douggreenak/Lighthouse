@@ -80,6 +80,11 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
         return sorted;
     }
 
+    /// <summary>File names as people count them: IMG_2 before IMG_10. Numbers are padded so that the rest of the
+    /// comparison stays ordinary text order, as in filters.py on Linux.</summary>
+    public static string NaturalKey(string name) =>
+        System.Text.RegularExpressions.Regex.Replace(name.ToLowerInvariant(), @"\d+", m => m.Value.PadLeft(12, '0'));
+
     private List<JsonNode> Sorted(List<JsonNode> list)
     {
         switch (Sort)
@@ -94,9 +99,9 @@ public sealed record LibraryFilter(int Rating = 0, string? Color = null, bool Re
                 return list.OrderByDescending(im => im["changed"]?.GetValue<long>() ?? 0).ThenBy(Id).ToList();
             case "type":
                 return list.OrderBy(im => Path.GetExtension(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(), StringComparer.Ordinal)
-                           .ThenBy(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(), StringComparer.Ordinal).ThenBy(Id).ToList();
+                           .ThenBy(im => NaturalKey(Path.GetFileName(im["path"]?.GetValue<string>() ?? "")), StringComparer.Ordinal).ThenBy(Id).ToList();
             case "name":
-                return list.OrderBy(im => Path.GetFileName(im["path"]?.GetValue<string>() ?? "").ToLowerInvariant(),
+                return list.OrderBy(im => NaturalKey(Path.GetFileName(im["path"]?.GetValue<string>() ?? "")),
                                     StringComparer.Ordinal).ThenBy(Id).ToList();
             case "rating":
                 // a rejected photo goes last whatever stars it kept

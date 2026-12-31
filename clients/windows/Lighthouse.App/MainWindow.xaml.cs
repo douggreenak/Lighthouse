@@ -762,6 +762,8 @@ public sealed partial class MainWindow : Window
         if (photos.Count == 0) { ShowToast("Select photos to paste onto.", InfoBarSeverity.Informational); return; }
         try
         {
+            // a change still waiting in the editor is saved first, or it would be saved over what is pasted
+            if (_editor is not null) await _editor.SaveNowAsync();
             var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
             {
@@ -771,8 +773,8 @@ public sealed partial class MainWindow : Window
                     ["stack"] = stackToPaste.DeepClone(),
                 });
                 if (r.IsError) throw new EngineException(r.Text);
-                PhotoEdited(p);
             }
+            AfterEdit(photos);
             ToastUndo($"Pasted settings onto {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", kept);
         }
         catch (EngineException e) { ShowToast("Could not paste: " + e.Message, InfoBarSeverity.Error); }
@@ -885,12 +887,11 @@ public sealed partial class MainWindow : Window
         if (photos.Count == 0) { ShowToast("Select photos first.", InfoBarSeverity.Informational); return; }
         try
         {
+            if (_editor is not null) await _editor.SaveNowAsync();
             var kept = await KeepEditsAsync(photos);
             foreach (var p in photos)
-            {
                 await _engine.CallAsync("reset_history", new JsonObject { ["imgid"] = p.ImgId });
-                PhotoEdited(p);
-            }
+            AfterEdit(photos);
             ToastUndo($"Reset the edits of {photos.Count} photo{(photos.Count == 1 ? "" : "s")}.", kept);
         }
         catch (EngineException e) { ShowToast("Could not reset: " + e.Message, InfoBarSeverity.Error); }
@@ -1813,12 +1814,16 @@ public sealed partial class MainWindow : Window
         var run = new ExportRun(ids.Count, folder);
         _exports.Add(run);
         ShowExports();
+        // read once: another export started while this one runs saves its own choices over these
+        var strip = Prefs.GetBool("export.private");
+        var noLocation = Prefs.GetBool("export.nolocation");
+        var more = Prefs.GetString("export.more", "{}");
         for (var i = 0; i < ids.Count && !run.Over; i++)
         {
             var args = ExportOptions.Arguments(new[] { ids[i] }, folder, format, quality, longEdge);
-            if (Prefs.GetBool("export.private")) args["strip_metadata"] = true;
-            else if (Prefs.GetBool("export.nolocation")) args["remove_location"] = true;
-            ExportOptions.Add(args, JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject);
+            if (strip) args["strip_metadata"] = true;
+            else if (noLocation) args["remove_location"] = true;
+            ExportOptions.Add(args, JsonNode.Parse(more) as JsonObject);
             args["sequence"] = i + 1;
             try
             {

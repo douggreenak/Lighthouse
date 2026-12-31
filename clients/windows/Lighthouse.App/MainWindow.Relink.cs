@@ -85,7 +85,7 @@ public sealed partial class MainWindow
     {
         var r = await _engine!.CallAsync(tool, args);
         var failed = r.IsError ? null : (r.Json as JsonObject)?["failed"] as JsonArray;
-        await RefreshAsync();
+        await RefreshPastRemovedAsync();
         if (r.IsError) ShowToast(r.Text, InfoBarSeverity.Error);
         else if (failed is { Count: > 0 })
             ShowToast(failed.Count + " could not be moved to the Recycle Bin: " + failed[0]?["error"]?.GetValue<string>(), InfoBarSeverity.Warning);
@@ -316,13 +316,25 @@ public sealed partial class MainWindow
             if (r.IsError) { ShowToast(r.Text, InfoBarSeverity.Error); return; }
             var n = (r.Json?["removed"] as JsonArray)?.Count ?? 0;
             var failed = r.Json?["failed"] as JsonArray;
-            await RefreshAsync();
+            await RefreshPastRemovedAsync();
             if (failed is { Count: > 0 })
                 ShowToast($"{failed.Count} could not be moved to the Recycle Bin and stayed in the library: {failed[0]?["error"]}", InfoBarSeverity.Warning);
             else
                 ShowToast($"{n} photo{(n == 1 ? "" : "s")} {(trash ? "moved to the Recycle Bin" : "removed from the library")}", InfoBarSeverity.Success);
         }
         catch (EngineException ex) { ShowToast(ex.Message, InfoBarSeverity.Error); }
+    }
+
+    /// <summary>Show the list again after photos may have left it. The editor does not stay on one that is gone: it
+    /// moves to the photo now in that place, or closes.</summary>
+    private async Task RefreshPastRemovedAsync()
+    {
+        var open = _editor?.Photo;
+        var at = open is null ? -1 : _photos.IndexOf(open);
+        await RefreshAsync();
+        if (open is null || _editor is null || _photos.Any(p => p.ImgId == open.ImgId)) return;
+        CloseEditor();
+        if (_photos.Count > 0) OpenEditor(_photos[Math.Clamp(at, 0, _photos.Count - 1)]);
     }
 
     /// <summary>Edits live in the project and no .xmp file is made beside the photos unless asked: this asks.</summary>

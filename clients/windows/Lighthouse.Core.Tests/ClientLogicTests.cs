@@ -509,6 +509,25 @@ public class LightroomCollectionTests
     }
 
     [Fact]
+    public void FileNamesSortAsPeopleCountThem()
+    {
+        var names = new[] { "IMG_10.jpg", "img_2.jpg", "IMG_1.jpg" };
+        Assert.Equal(["IMG_1.jpg", "img_2.jpg", "IMG_10.jpg"], names.OrderBy(LibraryFilter.NaturalKey, StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void UpdateScriptKeepsAccentedFolders()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            Updater.WriteScript(path, "'C:\\Users\\José'");
+            Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, File.ReadAllBytes(path).Take(3).ToArray());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void SmartCollectionRulesAreEvaluated()
     {
         const double now = 1_800_000_000;
