@@ -87,12 +87,15 @@ class App(Adw.Application):
         w.close_editor()
         pump(3000)
         assert all(w.store.get_item(i).texture is not None for i in range(3))
+        # a photo already listed keeps its object, so wait for the listing itself to arrive
+        listed, reloaded = [], w._reloaded
+        w._reloaded = lambda seq, images: (listed.append(seq), reloaded(seq, images))[1]
         w.reload()
-        for _ in range(200):
+        for _ in range(3000):
             pump(10)
-            if w.store.get_item(0) is not first:
+            if listed:
                 break
-        assert w.store.get_item(0) is not first, "the list was not read again"
+        assert listed, "the list was not read again"
         assert all(w.store.get_item(i).texture is not None for i in range(3)), "a thumbnail had to load a second time"
         print("prefetch ok")
         self.quit()

@@ -47,7 +47,7 @@ public class EditorSessionTests
         s.SyncedTo = synced.Add;
         await s.LoadAsync();
         s.SetValue("exposure.exposure", 0.5);
-        await Task.Delay(400);
+        await Until(() => synced.Count == 2);
         var renders = e.Calls.Where(c => c.Tool == "render").ToList();
         Assert.Equal(3, renders.Count);
         Assert.Equal([5, 7, 8], renders.Select(c => c.Args["input"]!["imgid"]!.GetValue<int>()).ToArray());
@@ -59,6 +59,13 @@ public class EditorSessionTests
 
     private static EditorSession Make(StubEngine e) => new(e, 5, settleMs: 40, commitMs: 120, groupMs: 60);
 
+    /// <summary>Wait for what the session's timers are to do: a busy build machine runs them late.</summary>
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 1000 && !done(); i++) await Task.Delay(10);
+        Assert.True(done(), "the editor session did not get there in time");
+    }
+
     [Fact]
     public async Task LoadReadsSizeAndHistoryAndAsksForAPreview()
     {
@@ -68,7 +75,7 @@ public class EditorSessionTests
         byte[]? png = null;
         s.PreviewReady += b => png = b;
         await s.LoadAsync();
-        await Task.Delay(100);
+        await Until(() => png is not null);
         Assert.Equal(6000, s.LongEdge);
         Assert.Equal(0.5, s.Values["exposure.exposure"]);
         Assert.Contains("exposure", s.ActiveOps);
@@ -86,8 +93,8 @@ public class EditorSessionTests
         e.Calls.Clear();
         for (var i = 1; i <= 5; i++) { s.SetValue("exposure.exposure", i * 0.1); await Task.Delay(5); }
         Assert.Equal(EditorSession.DragSize, e.Calls.First(c => c.Tool == "preview").Args["size"]!.GetValue<int>());
-        await Task.Delay(500);
-        Assert.Equal(EditorSession.PreviewSize, e.Last("preview").Args["size"]!.GetValue<int>());
+        await Until(() => e.Count("render") > 0 && e.Last("preview").Args["size"]!.GetValue<int>() == EditorSession.PreviewSize);
+        await Task.Delay(200);          // time for a second save, which there must not be
         Assert.Equal(1, e.Count("render"));
         var stack = e.Last("render").Args["stack"]!.AsArray();
         Assert.Equal("exposure", stack[0]!["operation"]!.GetValue<string>());
@@ -227,12 +234,12 @@ public class EditorSessionTests
         s.PartInView = _ => (view, 6000);
         s.SetZoom(true);
         s.ViewMoved();
-        await Task.Delay(120);
+        await Until(() => e.Last("preview").Args["region"] is not null);
         var asked = e.Last("preview").Args;         // only the part in view, at the photo's own size
         Assert.Equal(6000, asked["size"]!.GetValue<int>());
         Assert.Equal(0.4, asked["region"]![0]!.GetValue<double>());
         s.SetZoom(false);
-        await Task.Delay(50);
+        await Until(() => e.Last("preview").Args["region"] is null);
         Assert.Null(e.Last("preview").Args["region"]);
     }
 
