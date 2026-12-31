@@ -246,7 +246,7 @@ class Adjustment:
                 params = dict(FIXED.get(op, {}), **EXTRA.get(op, {}))
                 # a module's other fields stay at their defaults; only the sliders we own are set
                 for s in mine:
-                    params[s.field] = self.value(s.key) * s.factor + s.offset
+                    params[s.field] = s.engine(self.value(s.key))
                 out.append({"operation": op, "multi_priority": self.k, "create": True, "params": params,
                             "mask": self.mask()})
             elif op in self.active_ops:

@@ -416,7 +416,7 @@ public sealed class LocalAdjustment
                     foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
                 if (DevelopTable.Extra.TryGetValue(op, out var extraFields))
                     foreach (var kv in extraFields) ps[kv.Key] = kv.Value;
-                foreach (var p in mine) ps[p.Field] = Value(p.Key) * p.Factor + p.Offset;
+                foreach (var p in mine) ps[p.Field] = p.Engine(Value(p.Key));
                 list.Add(new JsonObject
                 {
                     ["operation"] = op, ["multi_priority"] = K, ["create"] = true, ["params"] = ps, ["mask"] = Mask(),

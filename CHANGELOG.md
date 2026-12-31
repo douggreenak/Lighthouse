@@ -4,6 +4,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- A mask's Blur below 7, or a calibration saturation at -100, no longer stops the photo's edits from being saved, and
+  a save that fails now says so.
 - Paste and Sync work again when the source photo has a vignette, spot removal or a tone curve. The tone curve is
   copied; spots stay with their own photo.
 - Undo after a paste, sync, preset or reset no longer removes work done on a photo afterwards; that photo is left as

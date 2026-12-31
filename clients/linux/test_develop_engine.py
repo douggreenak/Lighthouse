@@ -84,6 +84,20 @@ def main(binary, image):
             off = {k: (want[k], got[k]) for k in want
                    if abs(want[k] - got[k]) > 1e-3 * max(1.0, abs(want[k]))}
             assert not off, "history did not read back (want, got): %s" % off
+
+            # every end of every slider, and a step either side of its middle, must be something the engine saves: one
+            # value out of a module's range gets the whole stack refused, and every other change with it (issue 380)
+            refused = []
+            for s in ALL:
+                for v in (s.lo, s.hi, s.neutral - s.step, s.neutral + s.step):
+                    if not s.lo <= v <= s.hi or s.is_neutral(v):
+                        continue
+                    stack = stack_for({s.key: v}) if s not in LOCAL_ONLY else \
+                        [{"operation": s.op, "params": {s.field: s.engine(v)}}]
+                    r = eng.call("commit_edit", imgid=imgid, stack=stack).result(120)
+                    if r.is_error:
+                        refused.append((s.key, v, r.text))
+            assert not refused, "positions the engine refuses: %s" % refused
         finally:
             eng.close()
     print("develop sliders ok (%d)" % len(ALL))

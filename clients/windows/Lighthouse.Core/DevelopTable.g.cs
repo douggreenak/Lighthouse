@@ -167,11 +167,11 @@ public static partial class DevelopTable
             new("Calibration", new DevParam[]
             {
                 new("Red hue", "primaries", "red_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
-                new("Red saturation", "primaries", "red_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Red saturation", "primaries", "red_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0, Minimum: 0.01),
                 new("Green hue", "primaries", "green_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
-                new("Green saturation", "primaries", "green_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Green saturation", "primaries", "green_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0, Minimum: 0.01),
                 new("Blue hue", "primaries", "blue_hue", -100.0, 100.0, 1.0, 0.0, 0.0052359878, "", 0, true, 0.0),
-                new("Blue saturation", "primaries", "blue_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0),
+                new("Blue saturation", "primaries", "blue_purity", -100.0, 100.0, 1.0, 0.0, 0.01, "", 0, true, 1.0, Minimum: 0.01),
             }),
         }),
         new("geometry", "Geometry", new DevGroup[]
@@ -195,7 +195,7 @@ public static partial class DevelopTable
     // sliders only masks offer
     public static readonly DevParam[] LocalOnly =
     {
-        new("Blur", "blurs", "radius", 0.0, 100.0, 1.0, 0.0, 0.64, "", 0, false, 0.0),
+        new("Blur", "blurs", "radius", 0.0, 100.0, 1.0, 0.0, 0.64, "", 0, false, 0.0, Minimum: 4.0),
     };
 
     // fields the engine needs besides the sliders; they also mark a module as ours

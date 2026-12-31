@@ -24,6 +24,11 @@ class Slider:
     decimals: int = 0
     signed: bool = True
     offset: float = 0.0     # engine value = value * factor + offset
+    minimum: float = None   # the least the module takes; it refuses the whole save for less
+
+    def engine(self, value):
+        v = value * self.factor + self.offset
+        return v if self.minimum is None else max(self.minimum, v)
 
     @property
     def key(self):
@@ -177,11 +182,11 @@ SECTIONS = (
              signed=False)),
         _g("Calibration",
            S("Red hue", "primaries", "red_hue", -100, 100, factor=0.0052359878),
-           S("Red saturation", "primaries", "red_purity", -100, 100, factor=0.01, offset=1.0),
+           S("Red saturation", "primaries", "red_purity", -100, 100, factor=0.01, offset=1.0, minimum=0.01),
            S("Green hue", "primaries", "green_hue", -100, 100, factor=0.0052359878),
-           S("Green saturation", "primaries", "green_purity", -100, 100, factor=0.01, offset=1.0),
+           S("Green saturation", "primaries", "green_purity", -100, 100, factor=0.01, offset=1.0, minimum=0.01),
            S("Blue hue", "primaries", "blue_hue", -100, 100, factor=0.0052359878),
-           S("Blue saturation", "primaries", "blue_purity", -100, 100, factor=0.01, offset=1.0)),
+           S("Blue saturation", "primaries", "blue_purity", -100, 100, factor=0.01, offset=1.0, minimum=0.01)),
     )),
     Section("geometry", "Geometry", "object-rotate-right-symbolic", (
         _g("Crop",
@@ -211,7 +216,7 @@ WB_PRESETS = (("As shot", 0, 0), ("Daylight", 5500, 0), ("Cloudy", 6500, 0), ("S
               ("Tungsten", 2850, 0), ("Fluorescent", 3800, 20), ("Flash", 5500, 0))
 
 # sliders only masks offer: blurring the whole photo is of no use
-LOCAL_ONLY = (S("Blur", "blurs", "radius", 0, 100, factor=0.64, signed=False),)
+LOCAL_ONLY = (S("Blur", "blurs", "radius", 0, 100, factor=0.64, signed=False, minimum=4),)
 ALL = tuple(s for sec in SECTIONS for s in sec.sliders) + LOCAL_ONLY
 
 # Lightroom's Temperature is a white balance in absolute Kelvin, not a shift from the picture as shot like the Temp
@@ -278,7 +283,7 @@ def stack_for(values, active_ops=()):
         if any(not s.is_neutral(values.get(s.key, s.neutral)) for s in mine):
             params = dict(FIXED.get(op, {}), **EXTRA.get(op, {}))
             for s in mine:
-                params[s.field] = values.get(s.key, s.neutral) * s.factor + s.offset
+                params[s.field] = s.engine(values.get(s.key, s.neutral))
             stack.append({"operation": op, "params": params})
         elif op in active_ops:
             stack.append({"operation": op, "enabled": False})

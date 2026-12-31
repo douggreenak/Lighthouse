@@ -1690,7 +1690,9 @@ final class EditorModel {
         for i in locals.indices { locals[i].commit(localEntries) }
         spotSet.commit(spotEntries)
         locals.removeAll { $0.removed }
-        _ = try? await engine.call("commit_edit", ["imgid": photo.id, "stack": curveEntries + stack + localEntries + spotEntries])
+        let saved = try? await engine.call("commit_edit", ["imgid": photo.id, "stack": curveEntries + stack + localEntries + spotEntries])
+        // a refused save loses every change since the last one: never in silence
+        if saved == nil || saved!.isError { status = "Could not save the edit: \(saved?.text ?? "the engine did not answer")" }
         library.photoEdited(photo, ownPicture: true)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
         let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }

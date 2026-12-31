@@ -19,17 +19,20 @@ public struct DevParam: Identifiable, Sendable {
     public let decimals: Int
     public let signed: Bool
     public let offset: Double          // engine value = value * factor + offset
+    public let minimum: Double         // the least the module takes; it refuses the whole save for less
 
     public var id: String { key }
     public var key: String { "\(op).\(field)" }
 
     public init(_ label: String, _ op: String, _ field: String, _ lo: Double, _ hi: Double,
                 step: Double = 1, neutral: Double = 0, factor: Double = 1,
-                unit: String = "", decimals: Int = 0, signed: Bool = true, offset: Double = 0) {
+                unit: String = "", decimals: Int = 0, signed: Bool = true, offset: Double = 0, minimum: Double = -.infinity) {
         self.label = label; self.op = op; self.field = field; self.lo = lo; self.hi = hi
         self.step = step; self.neutral = neutral; self.factor = factor
-        self.unit = unit; self.decimals = decimals; self.signed = signed; self.offset = offset
+        self.unit = unit; self.decimals = decimals; self.signed = signed; self.offset = offset; self.minimum = minimum
     }
+
+    public func engine(_ value: Double) -> Double { Swift.max(minimum, value * factor + offset) }
 
     public func show(_ value: Double) -> String {
         // round first so a small negative value reads "+0", not "-0"
@@ -243,11 +246,11 @@ public enum Develop {
             ]),
             DevGroup("Calibration", [
                 P("Red hue", "primaries", "red_hue", -100, 100, factor: 0.0052359878),
-                P("Red saturation", "primaries", "red_purity", -100, 100, factor: 0.01, offset: 1),
+                P("Red saturation", "primaries", "red_purity", -100, 100, factor: 0.01, offset: 1, minimum: 0.01),
                 P("Green hue", "primaries", "green_hue", -100, 100, factor: 0.0052359878),
-                P("Green saturation", "primaries", "green_purity", -100, 100, factor: 0.01, offset: 1),
+                P("Green saturation", "primaries", "green_purity", -100, 100, factor: 0.01, offset: 1, minimum: 0.01),
                 P("Blue hue", "primaries", "blue_hue", -100, 100, factor: 0.0052359878),
-                P("Blue saturation", "primaries", "blue_purity", -100, 100, factor: 0.01, offset: 1),
+                P("Blue saturation", "primaries", "blue_purity", -100, 100, factor: 0.01, offset: 1, minimum: 0.01),
             ]),
         ]),
         DevSection(id: "geometry", title: "Geometry", symbol: "crop.rotate", groups: [
@@ -282,7 +285,7 @@ public enum Develop {
     ]
 
     /// Sliders only masks offer: blurring the whole photo is of no use.
-    public static let localOnly: [DevParam] = [P("Blur", "blurs", "radius", 0, 100, factor: 0.64, signed: false)]
+    public static let localOnly: [DevParam] = [P("Blur", "blurs", "radius", 0, 100, factor: 0.64, signed: false, minimum: 4)]
 
     public static let allParams: [DevParam] = sections.flatMap(\.params) + localOnly
     private static let byKey: [String: DevParam] = Dictionary(uniqueKeysWithValues: allParams.map { ($0.key, $0) })
@@ -325,7 +328,7 @@ public enum Develop {
                 var params: [String: Any] = [:]
                 for (k, v) in fixed[op] ?? [:] { params[k] = v }
                 for (k, v) in extra[op] ?? [:] { params[k] = v }
-                for p in mine { params[p.field] = (values[p.key] ?? p.neutral) * p.factor + p.offset }
+                for p in mine { params[p.field] = p.engine(values[p.key] ?? p.neutral) }
                 stack.append(["operation": op, "params": params])
             } else if activeOps.contains(op) {
                 stack.append(["operation": op, "enabled": false])

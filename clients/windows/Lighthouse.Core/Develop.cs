@@ -11,8 +11,13 @@ namespace Lighthouse.Core;
 /// </summary>
 public sealed record DevParam(
     string Label, string Op, string Field, double Lo, double Hi, double Step,
-    double Neutral, double Factor, string Unit, int Decimals, bool Signed, double Offset = 0.0)
+    double Neutral, double Factor, string Unit, int Decimals, bool Signed, double Offset = 0.0,
+    double Minimum = double.NegativeInfinity)
 {
+    /// <summary>The module's value for a slider position; never under what the module takes, which would get the
+    /// whole save refused.</summary>
+    public double Engine(double value) => Math.Max(Minimum, value * Factor + Offset);
+
     public string Key => $"{Op}.{Field}";
 
     /// <summary>What the slider does, in a sentence: its tool-tip.</summary>
@@ -98,7 +103,7 @@ public static partial class DevelopTable
                     foreach (var kv in fixedFields) ps[kv.Key] = kv.Value;
                 if (Extra.TryGetValue(op, out var extraFields))
                     foreach (var kv in extraFields) ps[kv.Key] = kv.Value;
-                foreach (var p in mine) ps[p.Field] = Value(p) * p.Factor + p.Offset;
+                foreach (var p in mine) ps[p.Field] = p.Engine(Value(p));
                 stack.Add(new JsonObject { ["operation"] = op, ["params"] = ps });
             }
             else if (activeOps?.Contains(op) == true)

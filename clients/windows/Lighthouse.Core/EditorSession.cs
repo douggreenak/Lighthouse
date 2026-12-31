@@ -1130,10 +1130,12 @@ public sealed class EditorSession
         foreach (var e in spotEntries) sent.Add(e);
         try
         {
-            await _engine.CallAsync("render", new()
+            var saved = await _engine.CallAsync("render", new()
             {
                 ["input"] = new JsonObject { ["imgid"] = ImgId }, ["width"] = 64, ["height"] = 64, ["stack"] = sent,
             });
+            // a refused save loses every change since the last one: never in silence
+            if (saved.IsError) { Status?.Invoke("Could not save the edit: " + saved.Text); return; }
         }
         catch (EngineException e) { Status?.Invoke(e.Message); return; }
         Edited?.Invoke();

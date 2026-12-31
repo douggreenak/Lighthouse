@@ -2688,9 +2688,18 @@ class EditorPage(Gtk.Box):
         gstack = [e for e in stack if e.get("multi_priority", 0) == 0]
         on, off = ops_in_stack(gstack), {e["operation"] for e in gstack if not e.get("enabled", True)}
         self.active_ops = (self.active_ops | on) - off
-        fut.add_done_callback(lambda _f: GLib.idle_add(self.window.photo_edited, self.photo, True))
+        fut.add_done_callback(lambda f, photo=self.photo: GLib.idle_add(self._saved, f, photo))
         self._auto_sync(stack)
         self._dirty_ops = set()
+        return GLib.SOURCE_REMOVE
+
+    def _saved(self, future, photo):
+        """A refused save loses every change made since the last one: never in silence."""
+        if future.exception() is not None:
+            self.window.toast("Could not save the edit: %s" % future.exception())
+        elif future.result().is_error:
+            self.window.toast("Could not save the edit: %s" % future.result().text)
+        self.window.photo_edited(photo, True)
         return GLib.SOURCE_REMOVE
 
     def _curve_stack(self):

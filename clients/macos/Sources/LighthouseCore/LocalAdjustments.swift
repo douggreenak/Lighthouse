@@ -325,7 +325,7 @@ public struct LocalAdjustment: Identifiable, Equatable {
                 var params: [String: Any] = [:]
                 for (k, v) in Develop.fixed[op] ?? [:] { params[k] = v }
                 for (k, v) in Develop.extra[op] ?? [:] { params[k] = v }
-                for p in mine { params[p.field] = value(p.key) * p.factor + p.offset }
+                for p in mine { params[p.field] = p.engine(value(p.key)) }
                 out.append(["operation": op, "multi_priority": k, "create": true, "params": params, "mask": mask()])
             } else if activeOps.contains(op) {
                 out.append(["operation": op, "multi_priority": k, "enabled": false])

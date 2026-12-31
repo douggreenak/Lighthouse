@@ -488,7 +488,8 @@
         if (ex) { for (f in ex) { if (ex.hasOwnProperty(f)) { params[f] = ex[f]; } } }
         for (j = 0; j < mine.length; j++) {
           var val = v[mine[j].key]; if (val === undefined) { val = mine[j].neutral; }
-          params[mine[j].field] = val * mine[j].factor + mine[j].offset;
+          var out = val * mine[j].factor + mine[j].offset;
+          params[mine[j].field] = mine[j].minimum === undefined ? out : Math.max(mine[j].minimum, out);
         }
         stack.push({ operation: op, params: params });
       } else if (activeOps[op]) {
