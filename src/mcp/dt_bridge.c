@@ -1058,6 +1058,77 @@ static gboolean _plausible_image(const char *path, char **why)
   return ok;
 }
 
+static gboolean _same_bytes(const char *a, const char *b);
+
+// copy `src` to `to` unless something is there already; TRUE when `to` then holds the same as `src`
+static gboolean _copy_if_absent(const char *src, const char *to)
+{
+  if(!g_file_test(to, G_FILE_TEST_EXISTS))
+  {
+    gchar *dir = g_path_get_dirname(to);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(dir);
+    GFile *a = g_file_new_for_path(src), *b = g_file_new_for_path(to);
+    g_file_copy(a, b, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
+    g_object_unref(a);
+    g_object_unref(b);
+  }
+  return _same_bytes(src, to);
+}
+
+// the AI masks the edits of a file (all its versions) read, by their name in the project's lighthouse-mattes folder
+static GPtrArray *_mattes_of(const dt_imgid_t imgid)
+{
+  GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+  dt_iop_module_so_t *so = dt_iop_get_module_so("rasterfile");
+  sqlite3_stmt *st = NULL;
+  if(so && so->have_introspection && so->get_p
+     && sqlite3_prepare_v2(dt_database_get(darktable.db),
+                           "SELECT DISTINCT h.op_params, h.module FROM main.history AS h, main.images AS o, main.images AS i"
+                           " WHERE i.id = ?1 AND o.film_id = i.film_id AND o.filename = i.filename AND h.imgid = o.id"
+                           " AND h.operation = 'rasterfile'", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    while(sqlite3_step(st) == SQLITE_ROW)
+    {
+      const void *params = sqlite3_column_blob(st, 0);
+      if(!params || sqlite3_column_int(st, 1) != so->version()) continue;
+      const char *file = so->get_p(params, "file");
+      if(!file) continue;
+      // the field need not be terminated; a name with a folder in it is not one of ours
+      gchar *name = g_strndup(file, DT_MAX_FILENAME_LEN - 1), *leaf = g_path_get_basename(name);
+      if(*name && !strcmp(name, leaf))
+        g_ptr_array_add(files, g_steal_pointer(&name));
+      g_free(name);
+      g_free(leaf);
+    }
+    sqlite3_finalize(st);
+  }
+  return files;
+}
+
+// masks that came beside a photo go into the project, where its edit looks for them
+static void _bring_mattes(const dt_imgid_t imgid, const char *path)
+{
+  gchar *dir = g_path_get_dirname(path);
+  gchar *beside = g_build_filename(dir, DT_MATTE_DIR, NULL);
+  if(g_file_test(beside, G_FILE_TEST_IS_DIR))
+  {
+    GPtrArray *files = _mattes_of(imgid);
+    for(guint i = 0; i < files->len; i++)
+    {
+      gchar *from = g_build_filename(beside, g_ptr_array_index(files, i), NULL);
+      char *to = dt_matte_path(g_ptr_array_index(files, i));
+      if(g_file_test(from, G_FILE_TEST_IS_REGULAR)) _copy_if_absent(from, to);
+      g_free(from);
+      g_free(to);
+    }
+    g_ptr_array_free(files, TRUE);
+  }
+  g_free(beside);
+  g_free(dir);
+}
+
 static dt_imgid_t _import_file_impl(const char *path, const gboolean canonical, dt_filmid_t *created_film,
                                     gboolean *created_image, GList **created_ids, char **err)
 {
@@ -1116,6 +1187,7 @@ static dt_imgid_t _import_file_impl(const char *path, const gboolean canonical, 
   const dt_imgid_t high = _max_image_id();
   const dt_imgid_t id = dt_image_import(filmid, path, TRUE, FALSE);
   if(created_image) *created_image = dt_is_valid_imgid(id) && !had_image;
+  if(dt_is_valid_imgid(id) && !had_image) _bring_mattes(id, path);
   // sidecar duplicates are rows of their own, so the caller owns all of them.
   // with no baseline it can only prove it owns the one id: a stale row left
   // behind beats sweeping the roll blind and deleting pre-existing images
@@ -5156,7 +5228,7 @@ static void _collect_folder(const char *folder, gboolean recursive, GPtrArray *o
     {
       // a symlinked directory can point at an ancestor, and the walk would
       // then never terminate
-      if(recursive && !g_file_test(full, G_FILE_TEST_IS_SYMLINK))
+      if(recursive && !g_file_test(full, G_FILE_TEST_IS_SYMLINK) && strcmp(name, DT_MATTE_DIR))
         _collect_folder(full, TRUE, out);
       g_free(full);
     }
@@ -6044,27 +6116,79 @@ char *dt_bridge_sharpness_json(void *imgids_jsonarray, char **err)
   return out;
 }
 
-// for a move: take the sidecar along, then remove an original whose copy is certain
-static gboolean _remove_original(const char *src, const char *to)
+// the names in a folder, read once however many photos ask
+static GHashTable *_names_in(GHashTable *listings, const char *dir)
 {
-  if(!_same_bytes(src, to)) return FALSE;
-  gchar *xmp = g_strconcat(src, ".xmp", NULL), *to_xmp = g_strconcat(to, ".xmp", NULL);
-  gboolean copied = FALSE, ok = TRUE;
-  if(g_file_test(xmp, G_FILE_TEST_EXISTS))
+  GHashTable *names = g_hash_table_lookup(listings, dir);
+  if(names) return names;
+  names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  GDir *d = g_dir_open(dir, 0, NULL);
+  const char *name;
+  while(d && (name = g_dir_read_name(d))) g_hash_table_add(names, g_strdup(name));
+  if(d) g_dir_close(d);
+  g_hash_table_insert(listings, g_strdup(dir), names);
+  return names;
+}
+
+// what belongs beside `src` goes beside its copy `to`, under the copy's name: its sidecars (photo.ext.xmp, Adobe's
+// photo.xmp, photo_01.ext.xmp of a virtual copy) and the masks of its folder. TRUE when all of them arrived; `taken`
+// gets the sidecars' paths, for a move to remove
+static gboolean _ingest_sidecars(const char *src, const char *to, GHashTable *listings, GPtrArray *taken)
+{
+  gchar *dir = g_path_get_dirname(src), *todir = g_path_get_dirname(to);
+  gchar *base = g_path_get_basename(src), *tobase = g_path_get_basename(to);
+  const char *dot = strrchr(base, '.'), *todot = strrchr(tobase, '.');
+  gchar *stem = dot ? g_strndup(base, dot - base) : g_strdup(base);
+  gchar *tostem = todot ? g_strndup(tobase, todot - tobase) : g_strdup(tobase);
+  GHashTable *names = _names_in(listings, dir);
+  gboolean ok = TRUE;
+  for(int n = -1; n < 100; n++)
   {
-    gchar *dir = g_path_get_dirname(to_xmp), *name = g_path_get_basename(to_xmp);
-    char *why = NULL;
-    gchar *made = _ingest_copy(xmp, dir, name, &copied, &why);
-    ok = made && _same_bytes(xmp, made);
-    if(ok) g_unlink(xmp);
-    g_free(made);
-    g_free(why);
-    g_free(dir);
+    gchar *name = n < 0 ? g_strconcat(stem, ".xmp", NULL)
+                : n == 0 ? g_strconcat(base, ".xmp", NULL)
+                : g_strdup_printf("%s_%02d%s.xmp", stem, n, dot ? dot : "");
+    if(g_hash_table_contains(names, name))
+    {
+      gchar *toname = n < 0 ? g_strconcat(tostem, ".xmp", NULL)
+                    : n == 0 ? g_strconcat(tobase, ".xmp", NULL)
+                    : g_strdup_printf("%s_%02d%s.xmp", tostem, n, todot ? todot : "");
+      gchar *from = g_build_filename(dir, name, NULL), *there = g_build_filename(todir, toname, NULL);
+      if(_copy_if_absent(from, there))
+        g_ptr_array_add(taken, g_strdup(from));
+      else
+        ok = FALSE;
+      g_free(from);
+      g_free(there);
+      g_free(toname);
+    }
     g_free(name);
   }
-  g_free(xmp);
-  g_free(to_xmp);
-  return ok && !g_unlink(src);
+  if(g_hash_table_contains(names, DT_MATTE_DIR))
+  {
+    gchar *mattes = g_build_filename(dir, DT_MATTE_DIR, NULL);
+    GHashTableIter it;
+    gpointer key;
+    g_hash_table_iter_init(&it, _names_in(listings, mattes));
+    while(g_hash_table_iter_next(&it, &key, NULL))
+    {
+      gchar *from = g_build_filename(mattes, key, NULL), *there = g_build_filename(todir, DT_MATTE_DIR, key, NULL);
+      _copy_if_absent(from, there);
+      g_free(from);
+      g_free(there);
+    }
+    g_free(mattes);
+  }
+  g_free(dir); g_free(todir); g_free(base); g_free(tobase); g_free(stem); g_free(tostem);
+  return ok;
+}
+
+// for a move: remove an original, and its sidecars already copied, once the copy is certain
+static gboolean _remove_original(const char *src, const char *to, const GPtrArray *sidecars)
+{
+  if(!_same_bytes(src, to)) return FALSE;
+  if(g_unlink(src)) return FALSE;
+  for(guint i = 0; i < sidecars->len; i++) g_unlink(g_ptr_array_index(sidecars, i));
+  return TRUE;
 }
 
 char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gboolean recursive,
@@ -6103,6 +6227,8 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
   int n_copied = 0, n_have = 0, n_backup = 0, n_known = 0, n_moved = 0, n_videos = 0;
   // originals a move may remove: only those this run made the copy of, which cannot then be the same file
   GPtrArray *from = g_ptr_array_new_with_free_func(g_free), *made = g_ptr_array_new_with_free_func(g_free);
+  GPtrArray *beside = g_ptr_array_new_with_free_func((GDestroyNotify)g_ptr_array_unref);     // each one's sidecars
+  GHashTable *listings = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_hash_table_destroy);
   for(guint i = 0; i < files->len; i++)
   {
     const char *src = g_ptr_array_index(files, i);
@@ -6133,12 +6259,22 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
       g_free(bname);
       if(!bt) { g_free(to); g_free(name); json_array_unref(copies); g_ptr_array_free(files, TRUE); g_ptr_array_free(from, TRUE); g_ptr_array_free(made, TRUE); return NULL; }
       if(bc) n_backup++;
+      if(!video)
+      {
+        GPtrArray *unused = g_ptr_array_new_with_free_func(g_free);
+        _ingest_sidecars(src, bt, listings, unused);
+        g_ptr_array_unref(unused);
+      }
       g_free(bt);
     }
-    if(move && copied)
+    GPtrArray *taken = g_ptr_array_new_with_free_func(g_free);
+    const gboolean whole = video || _ingest_sidecars(src, to, listings, taken);
+    // an original whose sidecar did not arrive stays
+    if(move && copied && whole)
     {
       g_ptr_array_add(from, g_strdup(src));
       g_ptr_array_add(made, g_strdup(to));
+      g_ptr_array_add(beside, g_ptr_array_ref(taken));
     }
     if(video)
     {
@@ -6147,6 +6283,7 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     }
     else
       json_array_add_string_element(copies, to);
+    g_ptr_array_unref(taken);
     g_free(to);
     g_free(name);
   }
@@ -6177,12 +6314,14 @@ char *dt_bridge_ingest_images_json(const char *folder, void *paths_jsonarray, gb
     g_object_unref(told);
     for(guint i = 0; i < from->len; i++)
       if(!g_hash_table_contains(bad, g_ptr_array_index(made, i))
-         && _remove_original(g_ptr_array_index(from, i), g_ptr_array_index(made, i)))
+         && _remove_original(g_ptr_array_index(from, i), g_ptr_array_index(made, i), g_ptr_array_index(beside, i)))
         n_moved++;
     g_hash_table_destroy(bad);
   }
   g_ptr_array_free(from, TRUE);
   g_ptr_array_free(made, TRUE);
+  g_ptr_array_free(beside, TRUE);
+  g_hash_table_destroy(listings);
   if(!imported) return NULL;
 
   JsonParser *parser = json_parser_new();
@@ -8504,6 +8643,16 @@ char *dt_bridge_copy_with_edits_json(void *imgids_jsonarray, const char *destina
       sidecar = g_strdup_printf("%s/%s.xmp", destination, name);
     if(!dt_exif_xmp_write(id, sidecar, TRUE)) n_edits++;
     g_free(sidecar);
+    GPtrArray *mattes = _mattes_of(id);
+    for(guint m = 0; m < mattes->len; m++)
+    {
+      char *from = dt_matte_path(g_ptr_array_index(mattes, m));
+      gchar *to = g_build_filename(destination, DT_MATTE_DIR, g_ptr_array_index(mattes, m), NULL);
+      if(g_file_test(from, G_FILE_TEST_IS_REGULAR)) _copy_if_absent(from, to);
+      g_free(from);
+      g_free(to);
+    }
+    g_ptr_array_free(mattes, TRUE);
   }
   g_hash_table_destroy(copied);
   g_list_free(l);
