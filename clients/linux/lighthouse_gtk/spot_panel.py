@@ -93,7 +93,10 @@ class SpotPanel(Gtk.Box):
         one = self.spots.current()
         self.remove.set_sensitive(one is not None)
         if one:                                     # size and kind show the selected spot's own
+            # shown only: a spot smaller than the slider goes must not be enlarged by being selected
+            self.size.quiet = True
             self.size.scale.set_value(one.radius * 100)
+            self.size.quiet = False
             self._algos[one.algo].set_active(True)
 
     def _set(self, **values):

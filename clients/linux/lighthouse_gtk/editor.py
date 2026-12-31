@@ -1653,6 +1653,9 @@ class EditorPage(Gtk.Box):
             scale.set_value(self.values[key])
             label.set_text(s.show(self.values[key]))
         self._loading = False
+        self._syncing = True          # the crop bar's own Angle slider follows, without writing back
+        self.crop_angle.set_value(self.values.get("ashift.rotation", 0.0))
+        self._syncing = False
         if extras is not None and not preset:
             self._restore_extras(extras)
         self._extras_base = self._extras()

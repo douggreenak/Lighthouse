@@ -4,6 +4,13 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Linux: closing during an export or a large paste now asks first, and can close when it is done.
+- Linux: Update and restart waits for a network-share project to be saved back.
+- Linux: Paste and Reset on the open photo show at once and are no longer undone by the next slider.
+- Linux: "Open With" on photos offers to import them.
+- Linux: restoring a backup or importing a Lightroom catalog works from folders with # or ? in their names.
+- Linux: selecting a tiny dust spot no longer enlarges it, Undo while cropping updates the Angle slider, and update
+  downloads are cleared away.
 - Import with options brings along the ratings, labels, keywords and edits in XMP files, and Copy with edits takes AI
   selection masks with it.
 - Rotating after going back in History turns the photo once, not twice.

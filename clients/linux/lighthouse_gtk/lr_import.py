@@ -7,6 +7,8 @@ from . import curve as curve_mod
 from . import lr_local
 from .lightroom import parse_lua, parse_xmp, to_curves, to_values
 
+from .restore import read_only_uri
+
 TABLE = {s.key: s for s in ALL}
 LOCAL_KEY = "_local"      # the catalog's masks and the picture's aspect, carried beside the plain settings
 CATALOG_QUERY = """
@@ -59,7 +61,7 @@ def from_folder(folder):
 def from_catalog(catalog, path_map):
     """Yield (photo path, settings, copy) per catalog entry; `copy` is None for the photo itself and the
     virtual copy's name (possibly "") for a virtual copy, which shares the master's file."""
-    db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
+    db = sqlite3.connect(read_only_uri(catalog), uri=True)
     cols = {r[1] for r in db.execute("PRAGMA table_info(Adobe_images)")}
     if {"masterImage", "copyName"} <= cols:
         copy = "CASE WHEN i.masterImage IS NOT NULL AND i.masterImage != i.id_local THEN COALESCE(i.copyName, '') END"
@@ -235,7 +237,7 @@ def collections_from_catalog(catalog, path_map):
     """(collections, smart): a dict of collection path -> photo paths, and the names of the smart collections
     that could not be copied. A smart collection whose rules are understood is evaluated now and kept as an
     ordinary collection. A collection inside a collection set is named "Set|Collection"."""
-    db = sqlite3.connect("file:%s?mode=ro" % catalog, uri=True)
+    db = sqlite3.connect(read_only_uri(catalog), uri=True)
     try:
         rows = db.execute("SELECT id_local, name, creationId, parent FROM AgLibraryCollection").fetchall()
         members = db.execute(IMAGE_PATHS).fetchall()

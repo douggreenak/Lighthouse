@@ -640,6 +640,9 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         body.append(self.strip_grip)
         body.append(self.stack)
         self._exports = []          # the ExportRuns on their way
+        self._bulk = 0              # pastes and resets on their way
+        self._closing_anyway = self._close_when_done = self._then_welcome = False
+        self._asking = None
         body.append(self._export_bar())
         body.append(self.denoise_bar())
         view = Adw.ToolbarView(content=body)
@@ -1267,6 +1270,9 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         if not photos:
             self.toast("Select photos to paste onto")
             return
+        if self.editor is not None:
+            self.editor.save_now()
+        self._bulk += 1
         kept = self.keep_edits(photos)
         futures = [self.busy_for(self.engine.call("render", input={"imgid": p.imgid}, width=64, height=64, stack=stack))
                    for p in photos]
@@ -1276,13 +1282,11 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
                 refused = [r.text for r in [f.result() for f in futures] if r.is_error]
             except EngineError as e:
                 refused = [str(e)]
+            GLib.idle_add(self._after_edit, photos)     # also when refused: some may have taken it
+            GLib.idle_add(self._bulk_done)
             if refused:
                 GLib.idle_add(self.toast, "Could not paste: %s" % refused[0])
-                for p in photos:                # some may have taken it
-                    GLib.idle_add(self.photo_edited, p)
                 return
-            for p in photos:
-                GLib.idle_add(self.photo_edited, p)
             GLib.idle_add(self.toast_undo, "Pasted settings onto %d photo%s" % (len(photos), "" if len(photos) == 1 else "s"), kept)
 
         futures[-1].add_done_callback(done)
@@ -1311,12 +1315,15 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         if not photos:
             self.toast("Select photos first")
             return
+        if self.editor is not None:
+            self.editor.save_now()
+        self._bulk += 1
         kept = self.keep_edits(photos)
         futures = [self.busy_for(self.engine.call("reset_history", imgid=p.imgid)) for p in photos]
 
         def done(_f):
-            for p in photos:
-                GLib.idle_add(self.photo_edited, p)
+            GLib.idle_add(self._after_edit, photos)
+            GLib.idle_add(self._bulk_done)
             if any(f.exception() is not None or f.result().is_error for f in futures):
                 GLib.idle_add(self.toast, "Could not reset every photo")
                 return
@@ -2278,6 +2285,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
     def _export_finished(self, run):
         self._exports.remove(run)
         self._show_exports()
+        GLib.idle_add(self._close_if_done)
         text, any_done = run.summary()
         if any_done:
             t = Adw.Toast(title=text, button_label="Show folder", timeout=10)
@@ -3154,6 +3162,7 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
 
     def _update_result(self):
         """After an update: say it worked, or say plainly that it did not and what the installer reported."""
+        updater.clear_downloads()
         done = updater.finish_pending()
         if done is None:
             return
@@ -3225,16 +3234,25 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
         if err:
             self._error("Could not update: " + err)
             return
+        engine_pid = self.engine._proc.pid
+        configdir = self.engine.configdir
+        self._closing_anyway = True
         self._on_close()
         updater.mark_pending(self._offered_rel)      # the next start says whether it worked
-        engine_pid = self.engine._proc.pid
-        try:
-            self.engine.close()                      # saves and lets go of the library before the new copy opens it
-        except Exception:                            # noqa: BLE001 - the update goes on
-            pass
-        if updater.installed_dir():
-            updater.run_installer(target, [engine_pid])       # here target is the downloaded installer
-        updater.restart(target)
+        saving = Adw.AlertDialog(heading="Saving the project…", body="Lighthouse restarts when it is done.")
+        saving.present(self)
+
+        def hand_over():
+            if updater.installed_dir():
+                updater.run_installer(target, [engine_pid])       # here target is the downloaded installer
+            updater.restart(target)
+
+        def wait():
+            # the engine saving and, for a project on a network share, the catalog going back there: both must be done
+            # before this process ends
+            Engine.wait_closed(configdir, timeout=None)
+            GLib.idle_add(hand_over)
+        threading.Thread(target=wait, daemon=True).start()
 
     def _error(self, message):
         if self._engine_gone and "engine" in message:
@@ -3309,12 +3327,63 @@ class LibraryWindow(more.MoreActions, denoise.DenoiseActions, Adw.ApplicationWin
 
     def close_project(self):
         """Back to the welcome screen: this project's window and engine close, the app stays."""
-        app = self.get_application()
-        if hasattr(app, "show_welcome"):
-            app.show_welcome()
+        # the welcome screen comes once the window has agreed to close
+        self._then_welcome = hasattr(self.get_application(), "show_welcome")
         self.close()
 
+    def _working(self):
+        """What closing now would cut short, in words, or None."""
+        if any(not run.cancelled for run in self._exports):
+            return "An export is still running."
+        if self._bulk:
+            return "Settings are still being applied to photos."
+        return None
+
+    def _ask_before_closing(self, what):
+        dlg = Adw.AlertDialog(heading="Still working", body=what + " Closing now leaves the rest undone.")
+        dlg.add_response("cancel", "Keep open")
+        dlg.add_response("now", "Close now")
+        dlg.add_response("after", "Close when finished")
+        dlg.set_response_appearance("now", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("after")
+        dlg.set_close_response("cancel")
+
+        def answer(_d, response):
+            self._asking = None
+            if response == "now":
+                self._closing_anyway = True
+                # once the question has gone: a close while it is up only dismisses it
+                GLib.idle_add(self.close)
+            elif response == "after":
+                self._close_when_done = True
+                self._close_if_done()
+            else:
+                self._then_welcome = False
+        dlg.connect("response", answer)
+        self._asking = dlg
+        dlg.present(self)
+
+    def _close_if_done(self):
+        if self._close_when_done and not self._working():
+            self._close_when_done = False
+            if self._asking is not None:
+                self._asking.force_close()
+                self._asking = None
+            GLib.idle_add(self.close)
+        return GLib.SOURCE_REMOVE
+
+    def _bulk_done(self):
+        self._bulk -= 1
+        self._close_if_done()
+        return GLib.SOURCE_REMOVE
+
     def _on_close(self, *_a):
+        what = None if self._closing_anyway else self._working()
+        if what:
+            self._ask_before_closing(what)
+            return True
+        if self._then_welcome:
+            self.get_application().show_welcome()
         if not self.is_fullscreen():
             prefs.put("window", {"w": self.get_width(), "h": self.get_height(), "max": self.is_maximized()})
         if self.editor is not None:
@@ -3342,14 +3411,19 @@ STRIP_TILE_PX = 72       # a thumbnail in the editor's filmstrip, until the stri
 STRIP_MIN_PX, STRIP_MAX_PX = 44, 220
 
 
+# what the menu entry offers to open
+PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
+
+
 class LighthouseApp(Adw.Application):
     """With `configdir` (or `project`) given the library opens at once; otherwise the welcome screen asks."""
 
-    def __init__(self, configdir=None, import_dir=None, project=None, recents=None):
+    def __init__(self, configdir=None, import_dir=None, project=None, recents=None, files=()):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.configdir = configdir
         self.import_dir = import_dir
         self.project_path = project
+        self.import_files = list(files)      # pictures to bring into whichever project is opened
         self.recents = recents or default_recents()
         self.welcome = None
         self.connect("activate", self._on_activate)
@@ -3370,6 +3444,10 @@ class LighthouseApp(Adw.Application):
             self.open_project(projects.Project(None, "Lighthouse", self.configdir))
         else:
             self.show_welcome()
+            if self.import_files:
+                n = len(self.import_files)
+                self.welcome.toast.add_toast(Adw.Toast(title="Open or create a project to import %s" % (
+                    "the photo" if n == 1 else "the %d photos" % n), timeout=0))
 
     def show_welcome(self):
         if self.welcome is not None:
@@ -3454,15 +3532,21 @@ class LighthouseApp(Adw.Application):
         if self.import_dir:
             win.import_folder(self.import_dir)
             self.import_dir = None
+        if getattr(self, "import_files", None):
+            win.import_paths(self.import_files)
+            self.import_files = []
 
 
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog="lighthouse-gtk", description="Lighthouse for GNOME")
     ap.add_argument("--configdir", help="open this engine config directory (holds the library) at once, with no welcome screen")
-    ap.add_argument("project", nargs="?", help="a .lighthouse project file to open")
+    ap.add_argument("files", nargs="*", metavar="file", help="a .lighthouse project to open, or photos to import into one")
     ap.add_argument("--import-dir", help="import this folder at start")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args(argv)
     diag.install()
-    return LighthouseApp(args.configdir, args.import_dir, args.project).run([sys.argv[0]])
+    # "Open With" in a file manager hands over photos; anything else is meant as a project
+    photos = [os.path.abspath(f) for f in args.files if os.path.splitext(f)[1].lower() in PHOTO_TYPES]
+    others = [f for f in args.files if os.path.splitext(f)[1].lower() not in PHOTO_TYPES]
+    return LighthouseApp(args.configdir, args.import_dir, others[0] if others else None, files=photos).run([sys.argv[0]])

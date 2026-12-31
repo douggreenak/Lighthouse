@@ -1,8 +1,14 @@
 """Restore the library database from one of its backups (made by the engine's backup_library)."""
 import os
+import pathlib
 import shutil
 import sqlite3
 import time
+
+
+def read_only_uri(path):
+    """A SQLite address for `path`: a # or ? in a folder name must not end it."""
+    return pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
 
 
 class RestoreError(Exception):
@@ -12,7 +18,7 @@ class RestoreError(Exception):
 def check_backup(path):
     """The number of photos in a backup, or RestoreError when it is not a sound library."""
     try:
-        db = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        db = sqlite3.connect(read_only_uri(path), uri=True)
         try:
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise RestoreError("That backup is damaged.")

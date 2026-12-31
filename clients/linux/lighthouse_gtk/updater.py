@@ -178,6 +178,17 @@ def mark_pending(rel, current=None):
         json.dump({"to": rel["tag"], "from": current or __version__}, f)
 
 
+def clear_downloads():
+    """An installed copy keeps what it downloaded to update itself; once it runs again, that is only taking room."""
+    d = installed_dir()
+    folder = os.path.join(d, "updates") if d else ""
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        try:
+            os.remove(os.path.join(folder, name))
+        except OSError:
+            pass
+
+
 def finish_pending(current=None):
     """On start: None when no update was in progress, ("ok", text) when this is the version that was being installed (or a
     newer one), ("failed", text) when the update did not take effect (still the old version). Clears the record."""
