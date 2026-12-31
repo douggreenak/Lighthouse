@@ -272,7 +272,7 @@ class LocalPanel(Gtk.Box):
             return
         self.on_added()
         self.erasing, self.part = False, None
-        self.adjustments = [x for x in self.adjustments if not x.removed] + [made]
+        self._put(made)
         self.selected = made
         self._rebuild()
         self._reveal(self._cards[id(made)])
@@ -324,6 +324,14 @@ class LocalPanel(Gtk.Box):
         self.changed()
         return True
 
+    def _put(self, a):
+        """Add a mask. One removed a moment ago, and not yet saved as gone, gives its number to the new one, which
+        takes over what that one had switched on: the next save then changes or switches off each of those."""
+        for old in self.adjustments:
+            if old.removed and old.k == a.k:
+                a.active_ops |= old.active_ops
+        self.adjustments = [x for x in self.adjustments if not (x.removed and x.k == a.k)] + [a]
+
     def _add(self, kind, shape=None, invert=False, values=None):
         self.on_added()          # before anything changes: Cancel in the masking panel goes back to this
         a = local.new_adjustment(self.adjustments, kind, shape)
@@ -332,7 +340,7 @@ class LocalPanel(Gtk.Box):
         a.invert = invert
         a.values.update(values or {})
         self.erasing, self.part = False, None
-        self.adjustments = [x for x in self.adjustments if not x.removed] + [a]
+        self._put(a)
         self.selected = a
         self._rebuild()
         self._reveal(self._cards[id(a)])

@@ -1030,15 +1030,13 @@ public sealed partial class EditorView : UserControl
         { StatusText.Text = "All six local adjustments are used; remove one first"; return; }
         a.Invert = mode == "background";
         foreach (var (key, v) in _subjectValues ?? []) a.Set(key, v);
-        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
-        _session.Locals.Add(a);
+        LocalAdjustment.Put(_session.Locals, a);
         // depth blur: what is farther still gets a stronger blur of its own
         if (found?["far"]?.GetValue<string>() is { } far
             && LocalAdjustment.Subject(new JsonObject { ["type"] = "raster", ["matte"] = far }, _session.Locals) is { } b)
         {
             b.Set("blurs.radius", LocalAdjustment.DepthFarRadius);
-            _session.Locals.RemoveAll(x => x.Removed && x.K == b.K);
-            _session.Locals.Add(b);
+            LocalAdjustment.Put(_session.Locals, b);
         }
         ShowMask(a);
         StatusText.Text = "";
@@ -1112,8 +1110,7 @@ public sealed partial class EditorView : UserControl
     {
         if (LocalAdjustment.New(false, _session.Locals) is not { } a) return;
         a.Range = LocalAdjustment.RangeSpec.New(type);
-        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
-        _session.Locals.Add(a);
+        LocalAdjustment.Put(_session.Locals, a);
         RebuildLocals();
         _session.LocalsChanged();
     }
@@ -1123,8 +1120,7 @@ public sealed partial class EditorView : UserControl
         EndCompare();
         StopPicking();
         if (LocalAdjustment.New(ellipse, _session.Locals, brush) is not { } a) return;
-        _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
-        _session.Locals.Add(a);
+        LocalAdjustment.Put(_session.Locals, a);
         ShowMask(a);
         RebuildLocals();
         _session.LocalsChanged();
@@ -1171,8 +1167,7 @@ public sealed partial class EditorView : UserControl
                     StatusText.Text = "All the masks are in use; remove one in Masks first";
                     return;
                 }
-                _session.Locals.RemoveAll(x => x.Removed && x.K == a.K);
-                _session.Locals.Add(a);
+                LocalAdjustment.Put(_session.Locals, a);
                 _maskLocal = a;
                 RebuildLocals();
                 _session.LocalsChanged();
@@ -1331,8 +1326,7 @@ public sealed partial class EditorView : UserControl
         twin.Click += (_, _) =>
         {
             if (a.Duplicate(_session.Locals) is not { } made) return;
-            _session.Locals.RemoveAll(x => x.Removed && x.K == made.K);
-            _session.Locals.Add(made);
+            LocalAdjustment.Put(_session.Locals, made);
             ShowMask(made);
             RebuildLocals();
             _session.LocalsChanged();

@@ -370,6 +370,41 @@ else:
         b.tap_sel("#v-undo")
         check(b.js(val) == edited, "Undo brings the value back")
         time.sleep(1.5)
+        # a save the connection loses is sent again until it arrives (issue 356)
+        b.js("(function(){var s=XMLHttpRequest.prototype.send;window.dropped=0;XMLHttpRequest.prototype.send=function(d){var x=this;"
+             "if(!window.dropped&&String(d).indexOf('commit_edit')>=0){window.dropped=1;setTimeout(function(){x.onerror()},10);return}"
+             "return s.call(this,d)}})()")
+
+        def saved_exposure():
+            h = eng.call("get_history", imgid=current).result(30).json
+            return [x["fields"]["exposure"] for x in h if x["operation"] == "exposure" and x["enabled"]][-1:]
+
+        had = saved_exposure()
+        b.tap(pr[0], pr[1])
+        time.sleep(5)
+        check(b.js("window.dropped") == 1 and saved_exposure() and saved_exposure() != had,
+              "the lost save arrived (%s, was %s)" % (saved_exposure(), had))
+        # Undo reaches a photo the filter has since hidden (issue 355)
+        eng.call("set_rating", imgids=ids[:2], rating=4).result(30)
+        b.tap_sel("#v-back")
+        b.tap_sel("#lib-refresh")
+        time.sleep(1.5)
+        b.js("(function(){var s=document.getElementById('minstars');s.value='4';s.dispatchEvent(new Event('change'))})()")
+        b.wait("document.querySelectorAll('.tile').length==2", "two four-star photos")
+        b.tap_sel(".tile")
+        b.wait("document.querySelectorAll('.row').length>60", "viewer again")
+        time.sleep(1.0)
+        first = b.js("document.getElementById('v-name').textContent")
+        b.tap_sel("#stars .star:nth-child(1)")
+        time.sleep(0.5)
+        b.tap_sel("#v-next")
+        b.wait("document.getElementById('v-name').textContent!=" + json.dumps(first), "the other one")
+        time.sleep(1.0)
+        b.tap_sel("#v-undo")
+        b.wait("document.getElementById('v-name').textContent==" + json.dumps(first), "back to the hidden photo")
+        time.sleep(1.5)
+        ratings = {im["imgid"]: im["rating"] for im in eng.call("list_images").result(30).json}
+        check(ratings[ids[0]] == 4 and ratings[ids[1]] == 4, "Undo gave the hidden photo its stars back %s" % ratings)
         # Lighthouse restarted: the page signs in again with the PIN it remembers
         old = b.js("window.localStorage.getItem('lh_token')")
         eng.call("remote_stop").result(10)

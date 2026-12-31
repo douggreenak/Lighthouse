@@ -187,6 +187,15 @@ public sealed class LocalAdjustment
     public bool Invert { get; set; }
     public bool Removed { get; set; }
     public Dictionary<string, double> Values { get; } = new();
+    /// <summary>Add a mask. One removed a moment ago, and not yet saved as gone, gives its number to the new one, which
+    /// takes over what that one had switched on: the next save then changes or switches off each of those.</summary>
+    public static void Put(List<LocalAdjustment> locals, LocalAdjustment a)
+    {
+        foreach (var old in locals.Where(x => x.Removed && x.K == a.K)) a.ActiveOps.UnionWith(old.ActiveOps);
+        locals.RemoveAll(x => x.Removed && x.K == a.K);
+        locals.Add(a);
+    }
+
     public HashSet<string> ActiveOps { get; private set; } = [];
 
     public LocalAdjustment(int k, bool ellipse, bool brush = false)

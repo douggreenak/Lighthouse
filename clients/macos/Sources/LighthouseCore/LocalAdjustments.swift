@@ -424,3 +424,14 @@ public struct LocalAdjustment: Identifiable, Equatable {
         return found.keys.sorted().compactMap { found[$0] }.filter { !$0.activeOps.isEmpty }
     }
 }
+
+extension [LocalAdjustment] {
+    /// Add a mask. One removed a moment ago, and not yet saved as gone, gives its number to the new one, which takes
+    /// over what that one had switched on: the next save then changes or switches off each of those.
+    public mutating func put(_ a: LocalAdjustment) {
+        var a = a
+        for old in self where old.removed && old.k == a.k { a.activeOps.formUnion(old.activeOps) }
+        removeAll { $0.removed && $0.k == a.k }
+        append(a)
+    }
+}

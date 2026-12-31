@@ -149,7 +149,11 @@ public sealed class EditorSession
     public void CropEditEnded() => ValuesReset?.Invoke();
 
     /// <summary>The tone curve was edited: preview it and save it shortly.</summary>
-    public void CurveChanged() => LocalsChanged();
+    public void CurveChanged()
+    {
+        _dirtyOps.Add("rgbcurve");
+        LocalsChanged();
+    }
 
     /// <summary>A local adjustment was added, moved or removed: preview it and save it shortly.</summary>
     /// <summary>Look for sensor dust and heal it. Returns how many spots were added, or why it could not look.</summary>
@@ -381,6 +385,7 @@ public sealed class EditorSession
         {
             Values[key] = _liveSent[key] = node!.GetValue<double>();
             _dirtyOps.Add(key.Split('.')[0]);
+            ActiveOps.Add(key.Split('.')[0]);     // the tablet saves it: taking it back here has to switch it off
         }
         LiveMoved?.Invoke(moved.Select(kv => kv.Key).ToList());
         DragPreview();
@@ -806,10 +811,15 @@ public sealed class EditorSession
     {
         _group?.Cancel();
         _group = null;
+        // undo and redo are edits too, for auto sync
+        foreach (var (key, value) in step.Values)
+            if (!Values.TryGetValue(key, out var had) || had != value) _dirtyOps.Add(key.Split('.')[0]);
+        var curvesBefore = string.Concat(CurveEntries().Select(e => e.ToJsonString()));
         _loading = true;
         Values = new(step.Values);
         _loading = false;
         if (step.Extras is { } extras) PutExtras(extras);
+        if (string.Concat(CurveEntries().Select(e => e.ToJsonString())) != curvesBefore) _dirtyOps.Add("rgbcurve");
         ValuesReset?.Invoke();
         SendLive();                 // a tablet follows an undo at once
         SendMask();
@@ -1139,7 +1149,9 @@ public sealed class EditorSession
         }
         catch (EngineException e) { Status?.Invoke(e.Message); return; }
         Edited?.Invoke();
-        await SyncAsync(stack);
+        var synced = new JsonArray();
+        foreach (var e in curveEntries.Concat(stack.Select(x => (JsonObject)x!))) synced.Add(e.DeepClone());
+        await SyncAsync(synced);
     }
 
     /// <summary>Copy the modules changed since the last save onto the synced photos.</summary>

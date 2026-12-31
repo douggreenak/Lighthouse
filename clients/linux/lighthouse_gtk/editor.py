@@ -1353,6 +1353,8 @@ class EditorPage(Gtk.Box):
                 scale.set_value(value)
                 label.set_text(s.show(value))
                 self._dirty_ops.add(s.op)
+                if value != s.neutral:      # the tablet saves it: known here, so that taking it back switches it off
+                    self.active_ops.add(s.op)
         self._loading = False
         self._update_dots()
         self._drag_preview()
@@ -1611,6 +1613,8 @@ class EditorPage(Gtk.Box):
         self.spot_panel.spots.selected = None
         self.spot_panel.refresh()
         curves = copy.deepcopy(extras["curves"])
+        if curves != self.curve_panel.curves():
+            self._dirty_ops.add("rgbcurve")
         self.curve_panel.set_channels(curves)
         self.curve_panel.set_linked(*curves["rgb"])
         self.spot_view.queue_draw()
@@ -1647,6 +1651,7 @@ class EditorPage(Gtk.Box):
         if self._group_id:
             GLib.source_remove(self._group_id)
             self._group_id = 0
+        self._dirty_ops.update(s.op for key, (_scale, _label, s) in self._scales.items() if self.values[key] != values[key])
         self._loading = True
         self.values = dict(values)
         for key, (scale, label, s) in self._scales.items():
@@ -2714,6 +2719,7 @@ class EditorPage(Gtk.Box):
 
     def _curve_changed(self):
         if not self._loading:
+            self._dirty_ops.add("rgbcurve")
             self._checkpoint()
         self._update_tool_dots()
         self._request_preview(self._draft_size())
@@ -2920,7 +2926,9 @@ class EditorPage(Gtk.Box):
     def _auto_sync(self, stack):
         """With auto sync on, the modules changed here are copied to the rest of the synced group."""
         others = self.window.sync_targets(self.photo)
-        changed = [e for e in stack if e.get("multi_priority", 0) == 0 and e["operation"] in self._dirty_ops]
+        changed = [e for e in stack if e["operation"] in self._dirty_ops and (
+            e.get("multi_priority", 0) == 0
+            or (e["operation"] == "rgbcurve" and e.get("multi_priority") == curve_mod.CHANNEL_INSTANCE))]
         for other in others:
             if changed:
                 self.engine.call("render", input={"imgid": other.imgid}, width=64, height=64,

@@ -260,7 +260,7 @@ final class EditorModel {
     private var channelsActive = false
     var curve: ToneCurve {
         get { curves[channel] }
-        set { curves[channel] = newValue }
+        set { curves[channel] = newValue; if loaded { dirtyOps.insert("rgbcurve") } }
     }
     private func curveEntries() -> [[String: Any]] {
         var list = [[String: Any]]()
@@ -342,8 +342,7 @@ final class EditorModel {
     func duplicateLocal(_ k: Int) {
         guard let made = locals.first(where: { $0.k == k })?.duplicate(among: locals) else { return }
         checkpointExtras()
-        locals.removeAll { $0.removed && $0.k == made.k }
-        locals.append(made)
+        locals.put(made)
         show(made.k)
         changed()
     }
@@ -714,7 +713,7 @@ final class EditorModel {
         guard let step = undoStack.popLast() else { return }
         if let kept = step.swap { Task { await swap(kept, step, redoing: false) }; sync(); return }
         redoStack.append(UndoStep(values: values, preset: step.preset, reset: step.reset, move: step.move, tablet: step.tablet, extras: extras))
-        values = step.values; restore(step.extras); sync()
+        take(step); sync()
         if let snapshot = step.reset { Task { await restoreReset(snapshot) } }
         else if let preset = step.preset { Task { await revertPreset(nBefore: preset.nBefore) } } else { changed() }
     }
@@ -726,8 +725,17 @@ final class EditorModel {
         if let move = step.move { Task { await changeHistory(move, redoing: true) }; sync(); return }
         if step.reset != nil { Task { await resetEverything(redoing: true) }; sync(); return }
         undoStack.append(UndoStep(values: values, preset: step.preset, tablet: step.tablet, extras: extras))
-        values = step.values; restore(step.extras); sync()
+        take(step); sync()
         if let preset = step.preset { Task { await reapplyPreset(preset.name) } } else { changed() }
+    }
+
+    /// What a step of Undo or Redo puts back; a change like any other, so Auto sync carries it along.
+    private func take(_ step: UndoStep) {
+        for (key, value) in step.values where values[key] != value { dirtyOps.insert(String(key.prefix { $0 != "." })) }
+        let before = curves
+        values = step.values
+        restore(step.extras)
+        if curves != before { dirtyOps.insert("rgbcurve") }
     }
 
     /// Undo a preset by cutting the history back to its length before.
@@ -813,8 +821,7 @@ final class EditorModel {
         stopPicking()
         guard let a = LocalAdjustment.new(kind, among: locals) else { return }
         checkpointExtras()
-        locals.removeAll { $0.removed && $0.k == a.k }
-        locals.append(a)
+        locals.put(a)
         show(a.k)
         changed()
     }
@@ -919,8 +926,7 @@ final class EditorModel {
                 self.status = "All the masks are in use; remove one in Masks first"
                 return
             }
-            self.locals.removeAll { $0.removed && $0.k == a.k }
-            self.locals.append(a)
+            self.locals.put(a)
             self.show(a.k)
             self.changed()
             self.status = "Eye fixed. It is in Masks, to adjust or remove"
@@ -996,13 +1002,11 @@ final class EditorModel {
             a.invert = mode == "background"
             for (key, v) in subjectValues { a.set(key, to: v) }
             checkpointExtras()
-            locals.removeAll { $0.removed && $0.k == a.k }
-            locals.append(a)
+            locals.put(a)
             // depth blur: what is farther still gets a stronger blur of its own
             if let far = obj["far"] as? String, var b = LocalAdjustment.subject(["type": "raster", "matte": far], among: locals) {
                 b.set("blurs.radius", to: LocalAdjustment.depthFarRadius)
-                locals.removeAll { $0.removed && $0.k == b.k }
-                locals.append(b)
+                locals.put(b)
             }
             show(a.k)
             status = ""
@@ -1198,6 +1202,7 @@ final class EditorModel {
             next[key] = value
             liveSent[key] = value
             dirtyOps.insert(String(key.prefix { $0 != "." }))
+            activeOps.insert(String(key.prefix { $0 != "." }))    // the tablet saves it: taking it back here switches it off
         }
         values = next
         lastEdit = ContinuousClock.now
@@ -1695,7 +1700,7 @@ final class EditorModel {
         if saved == nil || saved!.isError { status = "Could not save the edit: \(saved?.text ?? "the engine did not answer")" }
         library.photoEdited(photo, ownPicture: true)   // the cached thumbnail no longer matches
         // auto sync: the modules changed here follow onto the rest of the synced group
-        let changed = stack.filter { dirtyOps.contains($0["operation"] as? String ?? "") }
+        let changed = (curveEntries + stack).filter { dirtyOps.contains($0["operation"] as? String ?? "") }
         dirtyOps = []
         if !changed.isEmpty {
             for other in library.syncTargets(for: photo) {

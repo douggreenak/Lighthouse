@@ -61,9 +61,24 @@
   }
 
   // call(name, args, cb): cb(error text or null, data)
+  var NO_CONNECTION = 'No connection to the computer';
+
+  // the page is being closed or left: what still waits to be saved goes out in a way that survives that
+  function lastSaves() {
+    flushCommit();
+    if (!navigator.sendBeacon || !token) { return; }
+    // the one under way too: leaving may cut it off, and saving the same twice does no harm
+    var left = (inFlight ? [inFlight] : []).concat(writes);
+    for (var i = 0; i < left.length; i++) {
+      if (left[i].name === 'commit_edit') {
+        navigator.sendBeacon('/api/call?t=' + token, JSON.stringify({ name: left[i].name, arguments: left[i].args }));
+      }
+    }
+  }
+
   function call(name, args, cb) {
     request('POST', '/api/call', { name: name, arguments: args || {} }, 'text', function (status, text) {
-      if (status !== 200) { cb(status ? String(text) : 'No connection to the computer', null); return; }
+      if (status !== 200) { cb(status ? String(text) : NO_CONNECTION, null); return; }
       var r;
       try { r = JSON.parse(text); } catch (e) { cb('Bad answer', null); return; }
       if (r.isError) { cb(typeof r.data === 'string' ? r.data : 'Error', null); return; }
@@ -73,14 +88,23 @@
 
   // changes to a photo are sent one at a time, in the order they were made: sent together, a save still on its way
   // could land after the reset or preset that was meant to replace it
-  var writes = [], writing = false;
+  var writes = [], writing = false, inFlight = null;
   function write(name, args, cb) { writes.push({ name: name, args: args, cb: cb }); nextWrite(); }
   function nextWrite() {
     if (writing || !writes.length) { return; }
     writing = true;
     var w = writes.shift();
+    inFlight = w;
     call(w.name, w.args, function (err, data) {
+      // a save that never reached the computer stays first in line, so nothing made after it can overtake it
+      if (err === NO_CONNECTION && w.name === 'commit_edit') {
+        writes.unshift(w);
+        if (cur) { $('v-msg').textContent = NO_CONNECTION + '. The change is sent when it answers again.'; }
+        window.setTimeout(function () { writing = false; nextWrite(); }, 2000);
+        return;
+      }
       writing = false;
+      inFlight = null;
       w.cb(err, data);
       nextWrite();
     });
@@ -843,10 +867,19 @@
     var s = from[from.length - 1];
     if (s.id !== idOf(cur)) {
       // the last change was to another photo: go back to it first, so that what is taken back can be seen
-      for (var i = 0; i < shown.length; i++) {
-        if (idOf(shown[i]) === s.id) { afterOpen = function () { takeBack(from, to); }; openPhoto(i); return; }
-      }
-      from.pop(); syncUndo(); return;          // the filter no longer shows it
+      var again = function () { takeBack(from, to); };
+      if (openById(s.id, again)) { return; }
+      // the filter no longer shows it: all of its folder, then all folders
+      $('minstars').value = '0'; applyFilter();
+      if (openById(s.id, again)) { return; }
+      $('roll').value = '0';
+      call('list_images', {}, function (err, data) {
+        if (err) { $('v-msg').textContent = err; return; }       // the step is kept for another try
+        images = data.images || data;
+        applyFilter();
+        if (!openById(s.id, again)) { from.pop(); syncUndo(); $('v-msg').textContent = 'That photo is no longer in the library'; }
+      });
+      return;
     }
     from.pop();
     if (s.mark) { to.push({ id: s.id, mark: markOf(cur) }); setMark(s.mark); syncUndo(); return; }
@@ -857,6 +890,12 @@
     stepNote = from === undoStack ? { undo: true } : { before: globalValues(values) };
     pushOpen = true;
     applySnapshot(s.values); syncUndo();
+  }
+  function openById(id, then) {
+    for (var i = 0; i < shown.length; i++) {
+      if (idOf(shown[i]) === id) { afterOpen = then; openPhoto(i); return true; }
+    }
+    return false;
   }
   // run a tool that replaces the photo's edits, having kept the ones it has now on `steps`
   function replaceEdits(tool, args, steps, redoing) {
@@ -1042,6 +1081,8 @@
     $('pin').addEventListener('keydown', function (ev) { if (ev.keyCode === 13) { login(); } }, false);
     $('roll').addEventListener('change', loadImages, false);
     $('minstars').addEventListener('change', applyFilter, false);
+    window.addEventListener('pagehide', lastSaves, false);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { lastSaves(); } }, false);
     $('grid').addEventListener('scroll', scheduleVisible, false);
     tapOrClick('lib-refresh', function () { loadLibrary(true); });
     tapOrClick('v-back', backToLibrary);

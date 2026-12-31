@@ -4,6 +4,10 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.91
 
+- Tablet: a save the connection lost is sent again, and Undo reaches photos the filter or folder hides.
+- A change made on the tablet can be taken back on the computer.
+- A mask added right after deleting another no longer keeps the deleted one's effect.
+- With Auto sync on, Undo, Redo and tone curve changes reach the other photos too.
 - Linux: closing during an export or a large paste now asks first, and can close when it is done.
 - Linux: Update and restart waits for a network-share project to be saved back.
 - Linux: Paste and Reset on the open photo show at once and are no longer undone by the next slider.
