@@ -31,7 +31,7 @@ extension LibraryModel {
         activeEditor?.comparing = false      // the unedited picture was framed the old way
         busyCount += 1
         defer { busyCount -= 1 }
-        let editor = editor(of: photos)
+        let editor = editorShowing(photos)
         let before = await editor?.snapshot()
         let r = try? await engine.call("transform_images", ["imgids": photos.map(\.id), "op": op])
         if r == nil || r!.isError { message = "Could not change the photo: \(r?.text ?? "")" }
@@ -40,7 +40,7 @@ extension LibraryModel {
     }
 
     /// The editor, when its photo is one of these: a change to them is then a step of its Undo too.
-    private func editor(of photos: [Photo]) -> EditorModel? {
+    private func editorShowing(_ photos: [Photo]) -> EditorModel? {
         guard let editor = activeEditor, photos.contains(where: { $0.id == editor.photo.id }) else { return nil }
         return editor
     }
@@ -77,7 +77,7 @@ extension LibraryModel {
         await activeEditor?.commit()
         busyCount += 1
         defer { busyCount -= 1 }
-        let editor = editor(of: targets)
+        let editor = editorShowing(targets)
         let own = await editor?.snapshot()
         let kept = await keepEdits(targets)
         guard let r = try? await engine.call("match_exposures", ["reference": source.id, "imgids": targets.map(\.id)]), !r.isError,
@@ -102,7 +102,7 @@ extension LibraryModel {
         guard !stack.isEmpty else { message = "That photo has no edits to copy"; return }
         busyCount += 1
         defer { busyCount -= 1 }
-        let editor = editor(of: targets)
+        let editor = editorShowing(targets)
         let own = await editor?.snapshot()
         let before = await keepEdits(targets)
         var refused = 0
