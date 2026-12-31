@@ -115,6 +115,7 @@ extension LibraryModel {
         o.quality = d.object(forKey: "export.quality") as? Int ?? o.quality
         o.longEdge = d.integer(forKey: "export.size")
         o.stripMetadata = d.bool(forKey: "export.private")
+        o.removeLocation = d.bool(forKey: "export.nolocation")
         o.nameTemplate = d.string(forKey: "export.name") ?? ""
         o.colorSpace = d.string(forKey: "export.space") ?? ""
         o.sharpenFor = d.string(forKey: "export.sharpen") ?? ""
@@ -135,6 +136,7 @@ extension LibraryModel {
         d.set(o.quality, forKey: "export.quality")
         d.set(o.longEdge, forKey: "export.size")
         d.set(o.stripMetadata, forKey: "export.private")
+        d.set(o.removeLocation, forKey: "export.nolocation")
         d.set(o.nameTemplate, forKey: "export.name")
         d.set(o.colorSpace, forKey: "export.space")
         d.set(o.sharpenFor, forKey: "export.sharpen")

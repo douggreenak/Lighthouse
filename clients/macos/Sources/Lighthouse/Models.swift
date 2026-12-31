@@ -435,6 +435,10 @@ final class LibraryModel {
         engine = nil
         folderWatch?.cancel(); folderStates = nil; folderBanner = ""; missingRolls = []; relinkAsked = false; relinkRolls = nil
         allPhotos = []; rolls = []; tags = []; selection = []; syncGroup = []; survey = nil
+        // all that names photos by id, or points into this project, would act on the next one
+        undoSteps = []; previousPhoto = nil
+        watchTask?.cancel(); watchTask = nil; watched = nil
+        selectedRoll = nil; selectedTag = nil; filter = LibraryFilter()
         seenThumbnails.removeAllObjects(); seenPictures.removeAllObjects()      // another project numbers its photos from 1 too
         buildTask?.cancel(); thumbTask?.cancel()
         viewsBuilt = []; thumbsBuilt = []
@@ -1118,8 +1122,9 @@ final class LibraryModel {
         defer { busyCount -= 1 }
         guard let engine else { return }
         let entries = await Task.detached { catalog ? Lightroom.fromCatalog(path) : Lightroom.fromFolder(path) }.value
+        await activeEditor?.commit()      // before, or its old values are saved over what comes in
         var (counts, log) = await Lightroom.apply(entries, using: engine)
-        for p in photos { photoEdited(p) }
+        await editsChanged(photos)
         if catalog {
             let found = await Task.detached { Lightroom.collections(inCatalog: path) }.value
             let got = await Lightroom.applyCollections(found.collections, using: engine)
@@ -1155,12 +1160,13 @@ final class LibraryModel {
         var merged = Develop.neutralValues()
         merged.merge(values) { _, new in new }
         let stack = curves + Develop.stack(for: merged)
+        await activeEditor?.commit()      // before, or its old values are saved over the preset
         let kept = await keepEdits(photos)
         var refused: String?
         for p in photos {
             let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             if r == nil || r!.isError { refused = r?.text ?? "the engine did not answer" }
-            photoEdited(p)
+            await editsChanged([p])
         }
         if let refused { message = "Could not paste: \(refused)"; return }
         sayUndoable("Applied \(name.isEmpty ? url.lastPathComponent : name) to \(photos.count) photo\(photos.count == 1 ? "" : "s")"
@@ -1488,7 +1494,7 @@ final class LibraryModel {
     }
 
     /// Paste the copied settings; `only` limits it to the modules of one develop section.
-    func pasteSettings(to photos: [Photo], only section: DevSection? = nil) async {
+    func pasteSettings(to photos: [Photo], only section: DevSection? = nil, reload: Bool = true) async {
         busyCount += 1
         defer { busyCount -= 1 }
         guard let engine, var stack = clipboard, !stack.isEmpty, !photos.isEmpty else { return }
@@ -1497,12 +1503,13 @@ final class LibraryModel {
             stack = stack.filter { ops.contains($0["operation"] as? String ?? "") }
             if stack.isEmpty { message = "The copied settings have nothing in \(section.title)"; return }
         }
+        if reload { await activeEditor?.commit() }      // before, or its old values are saved over the paste
         let kept = await keepEdits(photos)
         var refused: String?
         for p in photos {
             let r = try? await engine.call("commit_edit", ["imgid": p.id, "stack": stack])
             if r == nil || r!.isError { refused = r?.text ?? "the engine did not answer" }
-            photoEdited(p)
+            if reload { await editsChanged([p]) } else { photoEdited(p) }
         }
         if let refused { message = "Could not paste: \(refused)"; return }
         sayUndoable("Pasted settings onto \(photos.count) photo\(photos.count == 1 ? "" : "s")", kept)

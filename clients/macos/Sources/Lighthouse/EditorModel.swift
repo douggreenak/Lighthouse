@@ -1756,7 +1756,7 @@ final class EditorModel {
 
     func pasteSettings() async {
         await commit()
-        await library.pasteSettings(to: [photo])
+        await library.pasteSettings(to: [photo], reload: false)    // reloaded below
         checkpointAfterExternalChange()
         await reloadFromHistory()
     }
