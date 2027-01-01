@@ -26,12 +26,11 @@ Windows PC; you have no access to them or to any of their logins, and nothing he
 
 | Issue | What is left | What it needs |
 |---|---|---|
-| [#322](https://github.com/douggreenak/Lighthouse/issues/322) KDE: app sometimes does not open | cause unknown | the reporter's logs, or a Plasma Wayland machine |
-| [#75](https://github.com/douggreenak/Lighthouse/issues/75) Painting and AI | generative Remove, selecting parts of people, reflection removal | an inpainting model with a permissive license, and a way to store its pixels in the edit |
-| [#217](https://github.com/douggreenak/Lighthouse/issues/217) Assisted culling | closed eyes, sharpness of a face | test material; see "No pictures of people" below |
-| [#210](https://github.com/douggreenak/Lighthouse/issues/210) HDR | HDR editing and output | an HDR display |
-| [#63](https://github.com/douggreenak/Lighthouse/issues/63) Display color | wide-gamut output, showing the display profile | a wide-gamut display |
-| [#57](https://github.com/douggreenak/Lighthouse/issues/57) Accessibility | a screen reader pass, high contrast on Windows and macOS | a person listening and looking |
+| [#322](https://github.com/douggreenak/Lighthouse/issues/322) KDE: app sometimes does not open | not reproduced under headless KWin; the AppImage now writes `~/.local/state/lighthouse/start.log` | the reporter's log, or a Plasma Wayland machine |
+| [#75](https://github.com/douggreenak/Lighthouse/issues/75) Painting and AI | reflection removal (Fill with AI does inpainting; people parts were dropped) | a reflection model with a permissive license |
+| [#210](https://github.com/douggreenak/Lighthouse/issues/210) HDR | HDR editing and display (AVIF and JPEG XL export is done) | an HDR display |
+| [#63](https://github.com/douggreenak/Lighthouse/issues/63) Display color | a look at the screen profile support on a wide-gamut screen | a wide-gamut display |
+| [#57](https://github.com/douggreenak/Lighthouse/issues/57) Accessibility | high contrast on Windows, NVDA, Orca and VoiceOver by ear | a Windows desktop; a person listening |
 | [#320](https://github.com/douggreenak/Lighthouse/issues/320) Network share loss | released; only a look on a real Windows screen | a Windows desktop, or the owner's eyes |
 
 - **Built but not looked at on screen:** on Windows and macOS, the screens added in 1.0.89 and 1.0.90 (printing
