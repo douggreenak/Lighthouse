@@ -373,7 +373,7 @@ static JsonNode *_tool_preview(JsonObject *args)
   size_t len = 0;
   char *err = NULL;
   const char *fmt = args && json_object_has_member(args, "format") ? json_object_get_string_member(args, "format") : "png";
-  const gboolean jpeg = !g_strcmp0(fmt, "jpeg");
+  gboolean jpeg = !g_strcmp0(fmt, "jpeg");
   if(g_strcmp0(fmt, "png") && !jpeg) return _text_result("preview: format must be png or jpeg", TRUE);
   dt_bridge_preview_set_jpeg_quality(_arg_int(args, "quality", 95));
   dt_bridge_preview_set_dust(_arg_bool(args, "show_dust", FALSE));
@@ -405,6 +405,10 @@ static JsonNode *_tool_preview(JsonObject *args)
     if(!profile) return _text_result("preview: proof needs a profile", TRUE);
     dt_bridge_preview_set_proof(profile, !g_strcmp0(_arg_string(proof, "intent"), "relative"), _arg_bool(proof, "warn", FALSE));
   }
+  // a proof shows what an sRGB file would give, so it stays sRGB. a tagged picture needs a format that carries the tag
+  const char *screen = pn ? NULL : _arg_string(args, "screen");
+  if(!g_strcmp0(screen, "p3")) jpeg = TRUE;
+  dt_bridge_preview_set_screen(screen);
   dt_bridge_preview_set_region(region ? xywh : NULL);
   dt_bridge_preview_set_style(style);
   const gboolean drawn = dt_bridge_preview_png(imgid, CLAMP(_arg_int(args, "size", 1024), 16, region ? 65536 : 8192), stack, jpeg, &png,
@@ -412,6 +416,7 @@ static JsonNode *_tool_preview(JsonObject *args)
   dt_bridge_preview_set_region(NULL);
   dt_bridge_preview_set_style(NULL);
   dt_bridge_preview_set_proof(NULL, FALSE, FALSE);
+  dt_bridge_preview_set_screen(NULL);
   if(!drawn)
   {
     if(dt_bridge_preview_cancelled())

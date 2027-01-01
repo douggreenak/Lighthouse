@@ -160,6 +160,7 @@ Render a library image with a stack of edits applied on top of its current histo
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
+| `screen` | string | no | the screen the picture is for, when it shows more colors than sRGB or has its own profile: 'p3' (a Display P3 JPEG tagged as such, for a system that converts it) or the path of the screen's ICC profile (the pixels are converted to it, untagged). left out: sRGB |
 | `proof` | object | no | soft proof: {profile: a path from list_proof_profiles, intent: perceptual (default) or relative, warn: paint colors the profile cannot reproduce gray}. shows how an sRGB export would come out; changes nothing |
 | `imgid` | integer | yes | library image id |
 | `size` | integer | no | longest side in pixels, 64 to 2048, default 1024 |

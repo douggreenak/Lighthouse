@@ -8,7 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import folders, prefs  # noqa: E402
+from . import folders, prefs, screen_color  # noqa: E402
 from . import info as info_dialog  # noqa: E402
 from . import preset_list  # noqa: E402
 from .people import PeopleDialog  # noqa: E402
@@ -549,7 +549,7 @@ class LightsOut(Gtk.Window):
             if data:
                 GLib.idle_add(self._show, photo, data)
 
-        self.window.engine.call("preview", imgid=photo.imgid, size=2048, format="jpeg").add_done_callback(done)
+        self.window.engine.call("preview", imgid=photo.imgid, size=2048, format="jpeg", **screen_color.args()).add_done_callback(done)
 
     def _show(self, photo, data):
         if photo is self.photo:

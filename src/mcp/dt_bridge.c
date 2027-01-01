@@ -2534,6 +2534,30 @@ static void _free_cb(void *p) { g_free(p); }
 
 // render the committed history of `imgid` to a plain cairo RGB24 surface that
 // owns its pixel buffer (freed when the surface is destroyed)
+// what the preview being drawn is for: sRGB (darktable's "display" space here), Display P3 tagged so that the system
+// converts it to the screen, or a screen's own ICC profile converted to after drawing in a space that covers it
+static dt_colorspaces_color_profile_type_t _screen_space = DT_COLORSPACE_DISPLAY;
+static const char *_screen_file = NULL;
+static gboolean _screen_tag = FALSE;
+
+void dt_bridge_preview_set_screen(const char *screen)
+{
+  _screen_space = DT_COLORSPACE_DISPLAY;
+  _screen_file = NULL;
+  _screen_tag = FALSE;
+  if(!screen || !*screen) return;
+  if(!strcmp(screen, "p3"))
+  {
+    _screen_space = DT_COLORSPACE_DISPLAY_P3;
+    _screen_tag = TRUE;
+    return;
+  }
+  const int space = mcp_screen_space(screen);
+  if(!space) return;      // a profile that cannot be read: the picture stays sRGB
+  _screen_space = space == 2 ? DT_COLORSPACE_ADOBERGB : DT_COLORSPACE_DISPLAY_P3;
+  _screen_file = screen;
+}
+
 static cairo_surface_t *_render_to_surface(dt_imgid_t imgid, int w, int h,
                                            int history_end, char **err)
 {
@@ -2569,7 +2593,7 @@ static cairo_surface_t *_render_to_surface(dt_imgid_t imgid, int w, int h,
       imgid, "memory", &fmt, (dt_imageio_module_data_t *)&dat,
       TRUE, TRUE, FALSE /*hq*/, TRUE /*upscale*/, FALSE /*is_scaling*/, 1.0,
       FALSE /*thumbnail*/, NULL /*filter*/, FALSE /*copy_meta*/, FALSE /*export_masks*/,
-      DT_COLORSPACE_DISPLAY, NULL, DT_INTENT_LAST, NULL, NULL,
+      _screen_space, NULL, DT_INTENT_LAST, NULL, NULL,
       1, 1, NULL /*metadata*/, history_end);
 
   if(failed || dat.width == 0 || dat.height == 0)
@@ -3079,6 +3103,18 @@ static gboolean _encode_jpeg(cairo_surface_t *surf, const int quality, uint8_t *
   if(quality >= 95)
     for(int c = 0; c < 3; c++) cinfo.comp_info[c].h_samp_factor = cinfo.comp_info[c].v_samp_factor = 1;
   jpeg_start_compress(&cinfo, TRUE);
+  if(_screen_tag)
+  {
+    const dt_colorspaces_color_profile_t *p3 = dt_colorspaces_get_profile(DT_COLORSPACE_DISPLAY_P3, "",
+                                                                          DT_PROFILE_DIRECTION_ANY);
+    cmsUInt32Number icc_len = 0;
+    if(p3 && cmsSaveProfileToMem(p3->profile, NULL, &icc_len))
+    {
+      JOCTET *icc = g_malloc(icc_len);
+      if(cmsSaveProfileToMem(p3->profile, icc, &icc_len)) jpeg_write_icc_profile(&cinfo, icc, icc_len);
+      g_free(icc);
+    }
+  }
   unsigned char *row = g_malloc((size_t)w * 3);
   while(cinfo.next_scanline < cinfo.image_height)
   {
@@ -3624,6 +3660,7 @@ typedef struct _live_t
   GList *touched;           // the modules the last preview's stack touched
   char instances[256];      // the extra module instances (local adjustments) the stack asked for, see _instances_of
   GList *placed;            // _live_place_t: where each of those sits in the pipe
+  dt_colorspaces_color_profile_type_t space;    // what the kept pipe draws in
 } _live_t;
 
 // an extra instance that is not in the saved history loses its place in the pipe whenever the history is rewound, so
@@ -3831,7 +3868,8 @@ static gboolean _live_build(const dt_imgid_t src, const dt_imgid_t dup, const ch
   // the same kind of pipe a one-off preview used: an export one, so the pictures do not change
   _live.pipe.type = DT_DEV_PIXELPIPE_EXPORT;
   _live.pipe.levels = IMAGEIO_RGB | IMAGEIO_INT8;
-  dt_dev_pixelpipe_set_icc(&_live.pipe, DT_COLORSPACE_DISPLAY, NULL, DT_INTENT_LAST);
+  dt_dev_pixelpipe_set_icc(&_live.pipe, _screen_space, NULL, DT_INTENT_LAST);
+  _live.space = _screen_space;
   dt_dev_pixelpipe_set_input(&_live.pipe, &_live.dev, (float *)_live.buf.buf,
                              _live.buf.width, _live.buf.height, _live.buf.iscale);
   dt_dev_pixelpipe_create_nodes(&_live.pipe, &_live.dev);
@@ -4627,10 +4665,10 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
   const gboolean quick = !_preview_style && (size <= 3600 || _region_on) && !g_getenv("LIGHTHOUSE_NO_LIVE") && _stack_is_simple((JsonArray *)stack_jsonarray);
   char instances[sizeof(_live.instances)];
   _instances_of((JsonArray *)stack_jsonarray, instances, sizeof(instances));
-  const gboolean same_shape = _live.ready && !strcmp(instances, _live.instances);
+  const gboolean same_shape = _live.ready && !strcmp(instances, _live.instances) && _live.space == _screen_space;
   if(!quick || !same_shape || _live.dup != _scratch.dup || strcmp(key, _live.key) != 0)
   {
-    const gboolean keep_pipe = quick && _live.ready && _live.dup == _scratch.dup;
+    const gboolean keep_pipe = quick && _live.ready && _live.dup == _scratch.dup && _live.space == _screen_space;
     if(!keep_pipe) _live_drop();
     dt_history_copy_and_paste_on_image(imgid, _scratch.dup, FALSE, NULL, TRUE, TRUE, FALSE);
     if(keep_pipe) { _live_rebase(key, (JsonArray *)stack_jsonarray); how = "rebase"; }
@@ -4691,6 +4729,16 @@ static gboolean _preview_png(int imgid, int size, void *stack_jsonarray, gboolea
     cairo_surface_mark_dirty(surf);
   }
   if(_preview_dust) _dust_view(surf);
+  if(_screen_file)
+  {
+    cairo_surface_flush(surf);
+    const dt_colorspaces_color_profile_t *from = dt_colorspaces_get_profile(_screen_space, "", DT_PROFILE_DIRECTION_ANY);
+    if(from)
+      mcp_screen_apply(cairo_image_surface_get_data(surf), cairo_image_surface_get_width(surf),
+                       cairo_image_surface_get_height(surf), cairo_image_surface_get_stride(surf), from->profile,
+                       _screen_file);
+    cairo_surface_mark_dirty(surf);
+  }
   gboolean ok = FALSE;
   if(jpeg)
   {

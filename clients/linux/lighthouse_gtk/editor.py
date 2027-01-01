@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import prefs  # noqa: E402
+from . import prefs, screen_color  # noqa: E402
 from .split_view import SplitView  # noqa: E402
 from .region_view import RegionView, covers, part_in_view, picture_rect  # noqa: E402
 from .history_view import HistoryButton  # noqa: E402
@@ -920,6 +920,11 @@ class EditorPage(Gtk.Box):
         self.proof_warn.connect("toggled", lambda _b: self._proof_changed())
         box.append(self.proof_choice)
         box.append(self.proof_warn)
+        screen = screen_color.profile()
+        named = Gtk.Label(label="Screen profile: %s" % (os.path.basename(screen) if screen else "sRGB"),
+                          css_classes=["dim-label", "caption"], xalign=0, wrap=True, max_width_chars=32,
+                          tooltip_text=screen or "Photos are shown as sRGB; the desktop may convert that to the screen")
+        box.append(named)
         pop = Gtk.Popover(child=box)
         pop.connect("show", lambda _p: self._load_proofs())
         self.proof_btn.set_popover(pop)
@@ -947,7 +952,10 @@ class EditorPage(Gtk.Box):
             self._request_preview()
 
     def _proof_args(self):
-        return {"proof": self.proof} if self.proof else {}
+        """How the preview's colors are drawn: a soft proof, or else for the screen."""
+        if self.proof:
+            return {"proof": self.proof}
+        return screen_color.args()
 
     def _view_moved(self):
         """Panned or zoomed: soon after, draw what came into view. Not once per pixel moved, and one at a time."""

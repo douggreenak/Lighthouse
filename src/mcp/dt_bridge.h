@@ -323,6 +323,8 @@ char *dt_bridge_auto_perspective_json(int imgid, void *stack_jsonarray, gboolean
 
 /** proof the previews that follow with this ICC profile (see mcp_proof.h); NULL turns it off */
 void dt_bridge_preview_set_proof(const char *profile, gboolean relative, gboolean warn);
+/** draw the next previews for a screen: "p3", the path of its ICC profile, or NULL for sRGB */
+void dt_bridge_preview_set_screen(const char *screen);
 
 /** the picture as edited as 4 floats a pixel, for models; free with dt_free_align */
 float *dt_bridge_render_rgba(int imgid, int size, int *width, int *height, char **err);

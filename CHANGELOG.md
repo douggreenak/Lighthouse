@@ -6,6 +6,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 - Fill with AI: tick it under Paint to remove and what you paint is filled in with new detail, on this
   computer (a 208 MB model, downloaded once after asking).
+- Wide-gamut and profiled screens: the photo is drawn for the screen (Linux under X11), and the Proof menu names the
+  profile in use.
 
 ## 1.0.91
 

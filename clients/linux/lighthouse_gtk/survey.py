@@ -9,6 +9,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from .app_text import rating_text  # noqa: E402
 from .culling import action_for, plan  # noqa: E402
+from . import screen_color  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 SURVEY_SIZE = 900
@@ -123,7 +124,7 @@ class SurveyPage(Adw.NavigationPage):
             if data:
                 GLib.idle_add(self._show, pic, data)
 
-        self.window.engine.call("preview", imgid=photo.imgid, size=size, format="jpeg").add_done_callback(done)
+        self.window.engine.call("preview", imgid=photo.imgid, size=size, format="jpeg", **screen_color.args()).add_done_callback(done)
 
     @staticmethod
     def _show(pic, data):

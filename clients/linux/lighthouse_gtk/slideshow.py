@@ -7,6 +7,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
+from . import screen_color  # noqa: E402
 from .engine import EngineError  # noqa: E402
 from .slideshow_state import Show  # noqa: E402
 
@@ -82,7 +83,7 @@ class SlideshowPage(Adw.NavigationPage):
                 data = None
             GLib.idle_add(self._arrived, photo.imgid, data, token, show)
 
-        self.window.engine.call("preview", imgid=photo.imgid, size=SIZE, format="jpeg").add_done_callback(done)
+        self.window.engine.call("preview", imgid=photo.imgid, size=SIZE, format="jpeg", **screen_color.args()).add_done_callback(done)
 
     def _arrived(self, imgid, data, token, show):
         if data:

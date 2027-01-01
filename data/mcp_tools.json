@@ -341,6 +341,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "screen": { "type": "string", "description": "the screen the picture is for, when it shows more colors than sRGB or has its own profile: 'p3' (a Display P3 JPEG tagged as such, for a system that converts it) or the path of the screen's ICC profile (the pixels are converted to it, untagged). left out: sRGB" },
         "proof": { "type": "object", "description": "soft proof: {profile: a path from list_proof_profiles, intent: perceptual (default) or relative, warn: paint colors the profile cannot reproduce gray}. shows how an sRGB export would come out; changes nothing" },
         "imgid": {
           "type": "integer",

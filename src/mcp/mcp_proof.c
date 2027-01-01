@@ -175,3 +175,43 @@ gboolean mcp_proof_apply(uint8_t *bgrx, int width, int height, int stride, const
   cmsDeleteContext(ctx);
   return ok;
 }
+
+static cmsHPROFILE _screen_profile(const char *path)
+{
+  cmsHPROFILE p = path ? cmsOpenProfileFromFile(path, "r") : NULL;
+  if(p && cmsGetColorSpace(p) != cmsSigRgbData)
+  {
+    cmsCloseProfile(p);
+    p = NULL;
+  }
+  return p;
+}
+
+int mcp_screen_space(const char *path)
+{
+  cmsHPROFILE p = _screen_profile(path);
+  if(!p) return 0;
+  const cmsCIEXYZ *green = cmsReadTag(p, cmsSigGreenColorantTag);
+  const double sum = green ? green->X + green->Y + green->Z : 0.0;
+  // green's x: about 0.32 for sRGB, 0.285 for P3, 0.23 for Adobe RGB
+  const int space = sum > 0.0 && green->X / sum < 0.26 ? 2 : 1;
+  cmsCloseProfile(p);
+  return space;
+}
+
+gboolean mcp_screen_apply(uint8_t *bgrx, int width, int height, int stride, void *from, const char *path)
+{
+  cmsHPROFILE to = _screen_profile(path);
+  cmsHTRANSFORM t = to && from
+    ? cmsCreateTransform(from, TYPE_BGRA_8, to, TYPE_BGRA_8, INTENT_RELATIVE_COLORIMETRIC,
+                         cmsFLAGS_COPY_ALPHA | cmsFLAGS_BLACKPOINTCOMPENSATION)
+    : NULL;
+  if(t)
+  {
+    for(int y = 0; y < height; y++)
+      cmsDoTransform(t, bgrx + (size_t)y * stride, bgrx + (size_t)y * stride, width);
+    cmsDeleteTransform(t);
+  }
+  if(to) cmsCloseProfile(to);
+  return t != NULL;
+}

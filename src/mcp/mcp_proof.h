@@ -32,3 +32,9 @@ JsonNode *mcp_proof_profiles(void);
 // what the profile cannot reproduce gray. returns FALSE with a reason when the profile cannot be used
 gboolean mcp_proof_apply(uint8_t *bgrx, int width, int height, int stride, const char *profile, gboolean relative,
                          gboolean warn, char **err);
+
+// a screen's own ICC profile. which space to draw in before converting to it: 0 when it cannot be used, 1 Display P3,
+// 2 Adobe RGB (screens whose green reaches past P3's)
+int mcp_screen_space(const char *path);
+// turn pixels (as for a proof) from the space `from` (a cmsHPROFILE) into the screen's, in place
+gboolean mcp_screen_apply(uint8_t *bgrx, int width, int height, int stride, void *from, const char *path);

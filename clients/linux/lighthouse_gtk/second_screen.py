@@ -8,6 +8,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
+from . import screen_color  # noqa: E402
 from .engine import EngineError  # noqa: E402
 
 LOOK_EVERY = 1200       # ms between looks for another photo or a changed edit
@@ -75,7 +76,7 @@ class SecondScreen(Adw.Window):
                 history = self.engine.call("get_history", imgid=imgid).result(120)
                 state = (imgid, history.text)
                 if state != shown:
-                    res = self.engine.call("preview", imgid=imgid, size=SIZE, format="jpeg").result(300)
+                    res = self.engine.call("preview", imgid=imgid, size=SIZE, format="jpeg", **screen_color.args()).result(300)
                     if not res.is_error and res.image_bytes:
                         GLib.idle_add(self._show, state, res.image_bytes)
                         return
