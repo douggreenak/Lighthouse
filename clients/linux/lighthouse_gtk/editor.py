@@ -542,7 +542,8 @@ class EditorPage(Gtk.Box):
                                 tooltip_text="Make a clean copy of a grainy photo. Best for photos taken in low light")
                 inner.append(ai)
             for s in group.sliders:
-                row = self._slider_row(s)
+                # the grading groups repeat "Hue" and "Amount": heard, each has to say which it is
+                row = self._slider_row(s, said="%s %s" % (group.title, s.label.lower()) if sec.id == "grading" else None)
                 inner.append(row)
                 if sec.id == "hsl":
                     self._mixer_rows.setdefault(s.label, []).append(row)
@@ -562,6 +563,8 @@ class EditorPage(Gtk.Box):
         if not expander:
             return inner
         box = Gtk.Expander(label_widget=head, child=inner, expanded=(sec.id == "basic"))
+        # or its name for a screen reader is every word of the header and the section
+        box.update_property([Gtk.AccessibleProperty.LABEL], [sec.title])
         self._expanders[sec.id] = box
         box.set_visible(sec.id not in prefs.get("hidden_sections", []))
         box.connect("notify::expanded", self._solo)
@@ -645,7 +648,8 @@ class EditorPage(Gtk.Box):
         for s in sec.sliders:
             self._scales[s.key][0].set_value(s.neutral)
 
-    def _slider_row(self, s):
+    def _slider_row(self, s, said=None):
+        said = said or s.label
         row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         head = Gtk.Box()
         name = Gtk.Label(label=s.label, xalign=0, hexpand=True)
@@ -656,7 +660,7 @@ class EditorPage(Gtk.Box):
         reset = Gtk.Button(icon_name="edit-undo-symbolic", css_classes=["flat", "circular", "mini"], opacity=0.0, sensitive=False,
                            valign=Gtk.Align.CENTER, margin_start=4,
                            tooltip_text="Reset %s to %s" % (s.label, s.show(s.neutral)))
-        reset.update_property([Gtk.AccessibleProperty.LABEL], ["Reset " + s.label])
+        reset.update_property([Gtk.AccessibleProperty.LABEL], ["Reset " + said])
         head.append(reset)
         adj = Gtk.Adjustment(value=s.neutral, lower=s.lo, upper=s.hi, step_increment=s.step,
                              page_increment=s.step * 10)
@@ -667,7 +671,7 @@ class EditorPage(Gtk.Box):
             scale.add_css_class(track_class(s.key))
         if s.key != "ashift.rotation":       # GTK pulls a drag onto a mark, and Angle must go anywhere
             scale.add_mark(s.neutral, Gtk.PositionType.BOTTOM, None)
-        scale.update_property([Gtk.AccessibleProperty.LABEL], [s.label])
+        scale.update_property([Gtk.AccessibleProperty.LABEL], [said])
         scalekeys.attach(scale)
         if s.key == "ashift.rotation":
             wheel.turns(scale)

@@ -10,6 +10,8 @@ The notes for each release also appear on its [GitHub release page](https://gith
   profile in use.
 - HDR export: JPEG XL or AVIF (AVIF is new in the format list) with highlights brighter than white.
 - Linux AppImage: starts from a menu are logged to `~/.local/state/lighthouse/start.log`, as with the installer.
+- Linux screen readers: section headers say just their name, and the color grading sliders say whether they are for
+  shadows, midtones, highlights or everything.
 
 ## 1.0.91
 
