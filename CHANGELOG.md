@@ -2,6 +2,11 @@
 
 The notes for each release also appear on its [GitHub release page](https://github.com/douggreenak/Lighthouse/releases). The first release, 0.1.0, was the unchanged fork.
 
+## 1.0.92
+
+- Linux: Fill with AI. Tick it under Paint to remove and what you paint is filled in with new detail, on this
+  computer (a 208 MB model, downloaded once after asking).
+
 ## 1.0.91
 
 - Windows: Paste settings and Reset edits from the filmstrip stay; updating works with accented user names; curve

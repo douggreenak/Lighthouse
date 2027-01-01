@@ -2786,6 +2786,15 @@ class EditorPage(Gtk.Box):
             return
         pt = self.picture.get_paintable()
         aspect = pt.get_intrinsic_width() / max(pt.get_intrinsic_height(), 1) if pt else 1.5
+        if self.spot_panel.ai.get_active():
+            painted = [[[float(q[0]), float(q[1])] for q in line] for line in strokes]
+            radius = local_adj.stroke_cfg(shape, 0)[0]
+            shape["points"].clear()
+            shape.pop("breaks", None)
+            shape.pop("cfg", None)
+            self.mask_view.queue_draw()
+            self._ai_remove(self.photo, painted, radius)
+            return
         found = ai_remove.plan_painted(strokes, local_adj.stroke_cfg(shape, 0)[0], aspect, self._photo_pixels())
         shape["points"].clear()
         shape.pop("breaks", None)
@@ -2803,6 +2812,56 @@ class EditorPage(Gtk.Box):
         self._spots_changed()
         self._loading = False
         self._extras_base = self._extras()
+
+    def _ai_remove(self, photo, strokes, radius):
+        """Fill in what was painted. The fill is the engine's own step, so undo swaps the edits from before back in."""
+        if self.photo is not photo or self._loading:
+            return
+        self._flush_commit()
+        if self._group_id:
+            GLib.source_remove(self._group_id)
+            self._group_id = 0
+        self._loading = True
+        before = (dict(self.values), self._extras())
+        self.status.set_text("Filling in what you painted\u2026")
+        kept = {}
+
+        def keep(f):
+            try:
+                kept.update(f.result().json[0])
+            except Exception:       # noqa: BLE001 - the fill that follows reports what is wrong
+                pass
+
+        def filled(f):
+            try:
+                res = f.result()
+                error = res.text if res.is_error else ""
+            except Exception as e:  # noqa: BLE001 - a stopped engine
+                error = str(e)
+
+            def finish():
+                if not error:
+                    self.window.photo_edited(photo, True)
+                if self.photo is not photo:
+                    return GLib.SOURCE_REMOVE
+                self.status.set_text("")
+                if error:
+                    self._loading = False
+                    if "not downloaded" in error:
+                        self.subject.ask_for_remove(lambda: self._ai_remove(photo, strokes, radius))
+                    else:
+                        self.window.toast(error)
+                    return GLib.SOURCE_REMOVE
+                if "snapshot" in kept:
+                    box = {"to": {"snapshot": kept["snapshot"], "history_end": kept["history_end"]}}
+                    self._undo.append((before[0], ("kept", box), before[1]))
+                    del self._undo[:-UNDO_LIMIT]
+                    self._redo.clear()
+                    self._sync_undo()
+                return self._after_revert()
+            GLib.idle_add(finish)
+        self.engine.call("keep_history", imgids=[photo.imgid]).add_done_callback(keep)
+        self.engine.call("ai_remove", imgid=photo.imgid, strokes=strokes, radius=radius).add_done_callback(filled)
 
     def _spots_changed(self):
         self._update_tool_dots()

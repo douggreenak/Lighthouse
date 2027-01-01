@@ -24,12 +24,24 @@ class SubjectFlow:
     def toast(self, message):
         self.editor.window.toast(message)
 
+    then = None
+
+    def ask_for_remove(self, then):
+        """Offer the model "Fill with AI" needs, and run `then` once it is here."""
+        if self.busy:
+            return
+        self.busy = True
+        self._ask({"id": "lighthouse-inpaint", "name": "LaMa"}, "Download the fill model?",
+                  "Lighthouse fills in what you remove on this computer; nothing about your photos is sent anywhere. "
+                  "It needs a model (208 MB) downloaded once, from Hugging Face.", then)
+
     def start(self, mode="subject", values=None):
         """The Select subject, sky or background button: make sure the model is there, then wait for a click on the
         picture (sky needs none)."""
         self.cancel()                 # another choice while waiting for the click
         if self.busy:
             return
+        self.then = None
         self.mode = mode
         self.values = values          # the sliders an adaptive preset gives the new mask
         self.busy = True
@@ -77,7 +89,7 @@ class SubjectFlow:
 
     def _ask(self, model, heading="Download the subject selection model?",
              body="Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. "
-                  "It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face."):
+                  "It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.", then=None):
         dlg = Adw.AlertDialog(heading=heading, body=body)
         dlg.add_response("cancel", "Not now")
         dlg.add_response("download", "Download")
@@ -87,6 +99,7 @@ class SubjectFlow:
             if response != "download":
                 self.busy = False
                 return
+            self.then = then
             self._download(model)
         dlg.connect("response", answered)
         dlg.present(self.editor.get_root())
@@ -127,7 +140,12 @@ class SubjectFlow:
             self.busy = False
             self.toast("Could not download the model: %s" % e)
             return
-        self._arm()
+        then, self.then = self.then, None
+        if then:                      # a model for something other than selecting
+            self.busy = False
+            then()
+        else:
+            self._arm()
 
     def _arm(self):
         if self.mode == "sky":

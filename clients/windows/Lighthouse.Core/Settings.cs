@@ -9,7 +9,7 @@ public static class Settings
     public static readonly HashSet<string> NotCopied =
     [
         "colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
-        "finalscale", "dither", "temperature", "lens", "mask_manager",
+        "finalscale", "dither", "temperature", "lens", "mask_manager", "lighthousefill",
     ];
 
     /// <summary>The red, green and blue tone curves live in an instance of their own.</summary>

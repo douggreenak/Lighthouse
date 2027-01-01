@@ -1080,15 +1080,19 @@ static gboolean _copy_if_absent(const char *src, const char *to)
 static GPtrArray *_mattes_of(const dt_imgid_t imgid)
 {
   GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
-  dt_iop_module_so_t *so = dt_iop_get_module_so("rasterfile");
+  static const char *const ops[] = { "rasterfile", "lighthousefill" };
+  for(int k = 0; k < 2; k++)
+  {
+  dt_iop_module_so_t *so = dt_iop_get_module_so(ops[k]);
   sqlite3_stmt *st = NULL;
   if(so && so->have_introspection && so->get_p
      && sqlite3_prepare_v2(dt_database_get(darktable.db),
                            "SELECT DISTINCT h.op_params, h.module FROM main.history AS h, main.images AS o, main.images AS i"
                            " WHERE i.id = ?1 AND o.film_id = i.film_id AND o.filename = i.filename AND h.imgid = o.id"
-                           " AND h.operation = 'rasterfile'", -1, &st, NULL) == SQLITE_OK)
+                           " AND h.operation = ?2", -1, &st, NULL) == SQLITE_OK)
   {
     sqlite3_bind_int(st, 1, imgid);
+    sqlite3_bind_text(st, 2, ops[k], -1, SQLITE_STATIC);
     while(sqlite3_step(st) == SQLITE_ROW)
     {
       const void *params = sqlite3_column_blob(st, 0);
@@ -1103,6 +1107,7 @@ static GPtrArray *_mattes_of(const dt_imgid_t imgid)
       g_free(leaf);
     }
     sqlite3_finalize(st);
+  }
   }
   return files;
 }
@@ -8092,6 +8097,96 @@ gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size
 }
 
 // a point given on the view, as fractions of the photo a matte covers
+void dt_bridge_view_to_fill(const int imgid, float *xy, const int n)
+{
+  _frame_close();      // what was kept of the photo may be from before the last edit
+  if(!_frame_for_image(imgid)) return;
+  dt_iop_module_t *fill = dt_iop_get_module_by_op_priority(_frame.dev->iop, "lighthousefill", -1);
+  dt_dev_pixelpipe_iop_t *piece = fill ? dt_dev_distort_get_iop_pipe(_frame.dev, &_frame.pipe, fill) : NULL;
+  if(!piece || piece->buf_in.width < 1 || piece->buf_in.height < 1) return;
+  for(int i = 0; i < n; i++)
+  {
+    float q[2] = { xy[2 * i] * _frame.vw, xy[2 * i + 1] * _frame.vh };
+    if(dt_dev_distort_backtransform_plus(_frame.dev, &_frame.pipe, fill->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, q, 1)
+       && isfinite(q[0]) && isfinite(q[1]))
+    {
+      xy[2 * i] = q[0] / piece->buf_in.width;
+      xy[2 * i + 1] = q[1] / piece->buf_in.height;
+    }
+  }
+}
+
+gboolean dt_bridge_view_aspect(const int imgid, double *aspect)
+{
+  if(!_require_image(imgid, "remove", NULL)) return FALSE;
+  _frame_close();
+  if(_frame_for_image(imgid) && _frame.vh > 0)
+    *aspect = (double)_frame.vw / _frame.vh;
+  else
+  {
+    const dt_image_t *img = dt_image_cache_get(imgid, 'r');
+    if(!img) return FALSE;
+    const gboolean turned = dt_image_orientation(img) & ORIENTATION_SWAP_XY;
+    *aspect = img->height > 0 ? (double)(turned ? img->height : img->width) / (turned ? img->width : img->height) : 1.0;
+    dt_image_cache_read_release(img);
+  }
+  return TRUE;
+}
+
+char *dt_bridge_fill_file(const int imgid)
+{
+  dt_iop_module_so_t *so = dt_iop_get_module_so("lighthousefill");
+  sqlite3_stmt *st = NULL;
+  char *file = NULL;
+  if(so && so->have_introspection && so->get_p
+     && sqlite3_prepare_v2(dt_database_get(darktable.db),
+                           "SELECT h.op_params, h.enabled FROM main.history AS h, main.images AS i"
+                           " WHERE i.id = ?1 AND h.imgid = i.id AND h.num < i.history_end"
+                           " AND h.operation = 'lighthousefill' ORDER BY h.num DESC LIMIT 1", -1, &st, NULL) == SQLITE_OK)
+  {
+    sqlite3_bind_int(st, 1, imgid);
+    if(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 1))
+    {
+      const void *params = sqlite3_column_blob(st, 0);
+      const char *name = params ? so->get_p(params, "file") : NULL;
+      if(name && *name) file = g_strndup(name, 63);
+    }
+    sqlite3_finalize(st);
+  }
+  return file;
+}
+
+gboolean dt_bridge_set_fill(const int imgid, const char *file, char **err)
+{
+  if(_read_only) { _seterr(err, "server is --read-only: cannot change photo %d", imgid); return FALSE; }
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, imgid);
+  dt_dev_pop_history_items_ext(&dev, dev.history_end);
+  dt_iop_module_t *mod = dt_iop_get_module_by_op_priority(dev.iop, "lighthousefill", 0);
+  char *name = mod ? mod->get_p(mod->params, "file") : NULL;
+  if(!name)
+  {
+    dt_dev_cleanup(&dev);
+    _seterr(err, "the AI remove module is not available");
+    return FALSE;
+  }
+  memset(mod->params, 0, mod->params_size);
+  g_strlcpy(name, file, 64);
+  mod->enabled = TRUE;
+  const int first_new = dev.history_end;
+  dt_dev_add_history_item_ext(&dev, mod, TRUE, TRUE);
+  _history_tidy(&dev, first_new);
+  dt_database_start_transaction(darktable.db);
+  dt_dev_write_history_ext(&dev, imgid);
+  dt_database_release_transaction(darktable.db);
+  dt_dev_cleanup(&dev);
+  dt_image_cache_set_change_timestamp(imgid);
+  dt_image_write_sidecar_file(imgid);
+  dt_mipmap_cache_remove(imgid);
+  return TRUE;
+}
+
 void dt_bridge_view_to_matte(const int imgid, double *x, double *y)
 {
   if(!_frame_for_image(imgid)) return;

@@ -5,7 +5,8 @@ Pure logic, no GTK: the window feeds it an engine history and gets a stack back.
 
 # the engine adds these on its own, or they belong to one photo, so they are never copied
 NOT_COPIED = frozenset(["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic", "highlights",
-                        "finalscale", "dither", "temperature", "lens", "mask_manager"])
+                        "finalscale", "dither", "temperature", "lens", "mask_manager",
+                        "lighthousefill"])
 
 
 # the red, green and blue tone curves live in an instance of their own (curve.CHANNEL_INSTANCE)

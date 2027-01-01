@@ -58,6 +58,7 @@ for t in "${tests[@]}"; do
   p=$out/photos
   case $t in
     test_depth_blur.py | test_hover_select.py) args=("$p/Coneflowers.jpg") ;;
+    test_ai_fill.py) args=("$p/Sand_dunes_dawn.jpg") ;;
     test_merge_engine.py | test_preview_accuracy.py | test_merge_project_engine.py)
       args=("$p/Glacier_aerial.jpg" "$p/Grand_Canyon_sunset.jpg") ;;
     *) args=("$p/Peak_aerial.jpg") ;;

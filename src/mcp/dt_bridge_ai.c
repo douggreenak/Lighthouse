@@ -115,8 +115,8 @@ char *dt_bridge_ai_download_json(const char *model_id, char **err)
     _err(err, "give a model id (see list_ai_models)");
     return NULL;
   }
-  // the depth model is our own, not one of the registry's
-  if(!strcmp(model_id, "lighthouse-depth"))
+  // the depth and remove models are our own, not the registry's
+  if(!strcmp(model_id, "lighthouse-depth") || !strcmp(model_id, "lighthouse-inpaint"))
   {
     char *why = NULL;
     if(!dt_matte_download(model_id, _download_progress, &why))

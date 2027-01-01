@@ -290,6 +290,16 @@ gboolean dt_bridge_matte_preview_png(const int imgid, const char *file, int size
 void dt_bridge_view_to_matte(const int imgid, double *x, double *y);
 /** and back */
 void dt_bridge_matte_to_view(const int imgid, double *x, double *y);
+/** `n` points of the view (x,y fractions), moved to the input of the AI remove module */
+void dt_bridge_view_to_fill(const int imgid, float *xy, const int n);
+/** the width over the height of the photo as edited now */
+gboolean dt_bridge_view_aspect(const int imgid, double *aspect);
+/** the file of the photo's AI removals (g_free it), or NULL when it has none */
+char *dt_bridge_fill_file(const int imgid);
+/** give the photo the removals in `file`, as a step of its history */
+gboolean dt_bridge_set_fill(const int imgid, const char *file, char **err);
+/** fill in what `strokes`, painted with a brush of `radius`, cover with an inpainting model */
+char *dt_bridge_fill_json(const int imgid, void *strokes_jsonarray, const double radius, char **err);
 char *dt_bridge_segment_json(int imgid, void *points_jsonarray, const char *model_id, const char *target,
                              const gboolean prepare, char **err);
 /** whether the models kept for the next click have not been needed for a while, and letting go of them */

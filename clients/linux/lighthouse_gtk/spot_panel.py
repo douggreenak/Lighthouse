@@ -35,8 +35,12 @@ class SpotPanel(Gtk.Box):
             if removing:
                 removing(self.paint.get_active())
         self.paint.connect("toggled", painting)
+        self.ai = Gtk.CheckButton(label="Fill with AI",
+                                  tooltip_text="What you paint is filled in with new detail, made on this computer. For "
+                                               "things that cannot be covered by copying another part of the photo")
         if removing:
             self.append(self.paint)
+            self.append(self.ai)
         if fix_eye:
             eye = Gtk.Button(label="Fix red or pet eye",
                              tooltip_text="Click the glowing pupil. Spot size sets how big an area is fixed")

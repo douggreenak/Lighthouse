@@ -17,6 +17,7 @@ add_executable(darktable-mcp
   dt_bridge.c
   dt_bridge_ai.c
   dt_bridge_denoise.c
+  dt_bridge_fill.c
   dt_bridge_matte.c
   dt_bridge_faces.c
   dt_bridge_layout.c

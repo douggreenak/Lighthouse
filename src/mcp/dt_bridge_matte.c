@@ -50,6 +50,10 @@ static const _matte_model_t _models[] = {
   { "lighthouse-face-match", "face matching (SFace, Apache-2.0, Zhong et al.)",
     "https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec.onnx",
     "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", 112, { 0 }, { 0 }, "face" },
+  // for Remove with AI (dt_bridge_fill.c)
+  { "lighthouse-inpaint", "remove (LaMa, Apache-2.0, Suvorov et al.)",
+    "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
+    "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6", 512, { 0 }, { 0 }, "inpaint" },
 };
 
 static const _matte_model_t *_model(const char *id)

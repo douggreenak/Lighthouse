@@ -1457,7 +1457,7 @@ final class LibraryModel {
 
     /// Modules the engine adds on its own, or that belong to one photo; never copied.
     private static let notCopied: Set<String> = ["colorin", "colorout", "gamma", "flip", "rawprepare", "demosaic",
-                                                 "highlights", "finalscale", "dither", "temperature", "lens", "mask_manager"]
+                                                 "highlights", "finalscale", "dither", "temperature", "lens", "mask_manager", "lighthousefill"]
 
     /// Copy the edits of a photo as a stack, to paste onto others. Only simple
     /// scalar settings are carried over; use a preset for a complete copy.

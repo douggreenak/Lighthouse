@@ -267,6 +267,16 @@ A precise selection (the `matte` that segment returns, used by a mask shape {typ
 | `invert` | boolean | no | show what is not selected |
 | `edge` | boolean | no | only a white line around the selection |
 
+### `ai_remove`
+
+Remove something from a photo by filling it in with an inpainting model that runs on this computer. Give what to remove as painted `strokes` with the brush `radius`. The fill is a step of the photo's history and follows its other edits. Needs download_ai_model with lighthouse-inpaint first. Takes a few seconds.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `imgid` | integer | yes | the photo |
+| `strokes` | array of array | yes | painted lines, each a list of [x, y] points as fractions of the image as it is shown |
+| `radius` | number | no | the brush, as a fraction of the shorter side (default 0.02) |
+
 ### `segment`
 
 Select the sky, or a subject by clicking on it (label 0 clicks say what to leave out). Returns `matte`, a pixel-precise selection to use in a local adjustment's mask `shapes` as {type: raster, matte}, and `shape`, a traced `path` outline of it. Runs local models on the photo (a few seconds). Needs download_ai_model first. For the sky pass target `sky`: no points are needed. For the background, select the subject and set `invert` on the local adjustment.
