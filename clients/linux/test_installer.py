@@ -82,6 +82,11 @@ def main():
         assert said[0] == "gtk clean %s/usr/bin/lighthouse-engine-run" % image and said[1] == "a.jpg", said
         assert sh(apprun, "darktable", "a.jpg", env=aenv).strip() == "classic a.jpg"
         assert sh(apprun, "a.jpg", env=dict(aenv, HAVE_ADW="1")).strip() == "classic a.jpg"
+        # from a menu there is nobody to read what is printed, so it is written down
+        state = os.path.join(tmp, "image-state")
+        subprocess.run([apprun], env=dict(aenv, XDG_STATE_HOME=state), check=True, timeout=60,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert "starting the AppImage" in open(os.path.join(state, "lighthouse/start.log")).read()
         del aenv["APPIMAGE"]
         assert sh(apprun, "a.jpg", env=aenv).strip() == "classic a.jpg", "as the installed launchers call it"
 
