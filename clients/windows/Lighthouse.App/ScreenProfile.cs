@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Lighthouse.Core;
 
-namespace Lighthouse.App;
+namespace Lighthouse;
 
 /// <summary>Asks Windows which ICC profile the monitor a window is on has.</summary>
 internal static class ScreenProfile
