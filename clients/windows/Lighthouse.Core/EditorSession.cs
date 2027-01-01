@@ -561,6 +561,34 @@ public sealed class EditorSession
     /// <summary>Every edit of this photo back to its default: sliders, masks, spots, curve and presets. One undo step.</summary>
     public Task ResetAllAsync() => ResetAsync(redoing: false);
 
+    /// <summary>Fill in what was painted ("Fill with AI"). The fill is the engine's own step of history, so one Undo
+    /// puts the edits from before back. The engine's reason when it could not, else null.</summary>
+    public async Task<string?> FillAsync(JsonArray strokes, double radius)
+    {
+        if (_loading) return "The photo is still loading";
+        await FlushCommitAsync();
+        _group?.Cancel();
+        _group = null;
+        var before = new Dictionary<string, double>(Values);
+        _loading = true;
+        try
+        {
+            var kept = await _engine.CallAsync("keep_history", new() { ["imgids"] = new JsonArray(ImgId) });
+            var r = await _engine.CallAsync("ai_remove", new() { ["imgid"] = ImgId, ["strokes"] = strokes, ["radius"] = radius });
+            if (r.IsError) return r.Text;
+            if (!kept.IsError && kept.Json is JsonArray { Count: > 0 } list && list[0] is JsonObject d)
+                _undo.Add(new UndoStep(before, null, Swap: ((int?)d["snapshot"] ?? 0, (int?)d["history_end"] ?? 0)));
+            if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
+            _redo.Clear();
+            UndoChanged?.Invoke();
+            await ReloadHistoryAsync();
+            Edited?.Invoke();
+            return null;
+        }
+        catch (EngineException e) { return e.Message; }
+        finally { _loading = false; }
+    }
+
     private async Task ResetAsync(bool redoing)
     {
         if (_loading) return;

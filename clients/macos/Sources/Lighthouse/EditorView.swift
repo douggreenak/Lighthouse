@@ -82,12 +82,15 @@ struct EditorView: View {
             DevelopPanel(model: model, tool: $tool).inspectorColumnWidth(min: 280, ideal: 320, max: 400)
         }
         .toolbar { toolbar }
-        .alert(model.subjectOffer == "lighthouse-depth" ? "Download the depth model?" : "Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
+        .alert(model.subjectOffer == "lighthouse-inpaint" ? "Download the fill model?"
+               : model.subjectOffer == "lighthouse-depth" ? "Download the depth model?" : "Download the subject selection model?", isPresented: Binding(get: { model.subjectOffer != nil },
                                                                               set: { if !$0 { model.subjectOffer = nil } })) {
             Button("Download") { model.downloadSubjectModel() }
             Button("Not now", role: .cancel) { model.subjectOffer = nil }
         } message: {
-            Text(model.subjectOffer == "lighthouse-depth"
+            Text(model.subjectOffer == "lighthouse-inpaint"
+                 ? "Lighthouse fills in what you remove on this computer; nothing about your photos is sent anywhere. It needs a model (208 MB) downloaded once, from Hugging Face."
+                 : model.subjectOffer == "lighthouse-depth"
                  ? "Lighthouse works out how far away things are on this computer; nothing about your photos is sent anywhere. It needs a model (99 MB) downloaded once, from Hugging Face."
                  : "Lighthouse finds the subject on this computer; nothing about your photos is sent anywhere. It needs model files (about 500 MB) downloaded once, from GitHub and Hugging Face.")
         }

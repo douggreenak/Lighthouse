@@ -4,7 +4,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 
 ## 1.0.92
 
-- Linux: Fill with AI. Tick it under Paint to remove and what you paint is filled in with new detail, on this
+- Fill with AI: tick it under Paint to remove and what you paint is filled in with new detail, on this
   computer (a 208 MB model, downloaded once after asking).
 
 ## 1.0.91

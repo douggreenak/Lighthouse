@@ -1090,6 +1090,7 @@ public sealed partial class EditorView : UserControl
         if (strokes.Count == 0) return;
         var radius = brush.StrokeBrush(0).Size;
         _removalBrush = null;
+        if (_removeAi?.IsChecked == true) { DrawMask(); await FillPaintedAsync(strokes, radius); return; }
         var pixels = await PhotoPixelsAsync();
         var found = AiRemove.PlanPainted(strokes, radius, _pixelHeight > 0 ? (double)_pixelWidth / _pixelHeight : 1.5, pixels);
         if (found.Count == 0 || found.Count > SpotSet.MaxSpots - _session.Spots.Spots.Count)
@@ -1104,6 +1105,44 @@ public sealed partial class EditorView : UserControl
         ShowSpot();
         DrawMask();
         _session.LocalsChanged();
+    }
+
+    private CheckBox? _removeAi;
+    private bool _filling;
+
+    private async Task FillPaintedAsync(List<List<(double X, double Y)>> strokes, double radius)
+    {
+        if (_filling) { StatusText.Text = "Still filling in the last one"; return; }
+        _filling = true;
+        var session = _session;
+        try
+        {
+            JsonArray Lines() => new(strokes.Select(l => (JsonNode)new JsonArray(l.Select(q => (JsonNode)new JsonArray(q.X, q.Y)).ToArray())).ToArray());
+            StatusText.Text = "Filling in what you painted\u2026";
+            var error = await Working(() => session.FillAsync(Lines(), radius));
+            if (error?.Contains("not downloaded") == true)
+            {
+                var ask = new ContentDialog
+                {
+                    Title = "Download the fill model?", XamlRoot = XamlRoot, PrimaryButtonText = "Download", CloseButtonText = "Not now",
+                    DefaultButton = ContentDialogButton.Primary,
+                    Content = new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = "Lighthouse fills in what you remove on this computer; nothing about your photos is sent anywhere. It needs a model (208 MB) downloaded once, from Hugging Face.",
+                    },
+                };
+                if (await ask.ShowInTurnAsync() != ContentDialogResult.Primary) { StatusText.Text = ""; return; }
+                StatusText.Text = "Downloading the model\u2026 this takes a minute";
+                var d = await Working(() => _engine.CallAsync("download_ai_model", new JsonObject { ["model"] = "lighthouse-inpaint" }));
+                if (d.IsError) { StatusText.Text = "Could not download the model: " + d.Text; return; }
+                StatusText.Text = "Filling in what you painted\u2026";
+                error = await Working(() => session.FillAsync(Lines(), radius));
+            }
+            StatusText.Text = error is null ? "" : "Could not fill that in: " + error;
+            DrawMask();
+        }
+        finally { _filling = false; }
     }
 
     private void AddRange(string type)
@@ -1200,6 +1239,9 @@ public sealed partial class EditorView : UserControl
         ToolTipService.SetToolTip(_removeTool, "Paint over an object and it is healed away when you let go. Spot size is the brush size");
         _removeTool.Click += (_, _) => { if (_removeTool.IsChecked == true) { _spotTool.IsChecked = false; EndCompare(); } _removalBrush = null; DrawMask(); };
         inner.Children.Add(_removeTool);
+        _removeAi = new CheckBox { Content = "Fill with AI" };
+        ToolTipService.SetToolTip(_removeAi, "What you paint is filled in with new detail, made on this computer. For things that cannot be covered by copying another part of the photo");
+        inner.Children.Add(_removeAi);
         var size = (StackPanel)LocalRow("Spot size", 1, 20, 1, SpotSet.DefaultRadius * 100, v => _session.Spots.Change(radius: v / 100), 0, "%");
         _spotSize = (Slider)size.Children[1];
         inner.Children.Add(size);

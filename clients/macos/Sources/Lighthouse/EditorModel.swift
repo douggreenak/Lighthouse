@@ -960,7 +960,10 @@ final class EditorModel {
         Task {
             defer { busyWithSubject = false; working -= 1 }
             let r = try? await engine.call("download_ai_model", ["model": id])
-            if let r, !r.isError { armSubject() } else { status = "Could not download the model: \(r?.text ?? "the engine stopped")" }
+            if let r, !r.isError {
+                if id != "lighthouse-inpaint" { armSubject() }
+                else if let w = fillWaiting { fillWaiting = nil; status = ""; fill(w.strokes, radius: w.radius) }
+            } else { status = "Could not download the model: \(r?.text ?? "the engine stopped")" }
         }
     }
 
@@ -1036,6 +1039,37 @@ final class EditorModel {
     /// "Paint to remove" is on: the brush paints a stroke that is turned into heal spots, in place of a mask.
     var removing: Bool { removalBrush != nil }
     var removalBrush: LocalAdjustment?
+    /// "Fill with AI": what is painted is filled in with new detail, not healed from elsewhere.
+    var fillWithAI = false
+    @ObservationIgnored private var filling = false
+    @ObservationIgnored private var fillWaiting: (strokes: [[[Double]]], radius: Double)?     // for the model's download
+
+    /// The fill is the engine's own step of history, so Undo puts the edits from before back.
+    private func fill(_ strokes: [[[Double]]], radius: Double) {
+        guard !filling else { status = "Still filling in the last one"; return }
+        filling = true
+        working += 1
+        status = "Filling in what you painted\u{2026}"
+        Task {
+            defer { filling = false; working -= 1 }
+            let before = await snapshot()
+            let r = try? await engine.call("ai_remove", ["imgid": photo.id, "strokes": strokes, "radius": radius])
+            guard let r, !r.isError else {
+                if r?.text.contains("not downloaded") == true {
+                    status = ""
+                    fillWaiting = (strokes, radius)
+                    subjectOffer = "lighthouse-inpaint"
+                } else {
+                    status = "Could not fill that in: \(r?.text ?? "the engine stopped")"
+                }
+                return
+            }
+            status = ""
+            addStep(before)
+            library.photoEdited(photo, ownPicture: true)
+            await reloadFromHistory()
+        }
+    }
 
     func setRemoving(_ on: Bool) {
         if on == removing { return }
@@ -1054,11 +1088,16 @@ final class EditorModel {
         let strokes = brush.strokes
         if strokes.isEmpty { return }
         let lines = strokes.map { $0.map { (x: $0[0], y: $0[1]) } }
-        let found = AiRemove.plan(painted: lines, radius: brush.strokeBrush(0).size, aspect: displayedAspect.height > 0 ? Double(displayedAspect.width / displayedAspect.height) : pictureRatio,
+        let found = fillWithAI ? [] : AiRemove.plan(painted: lines, radius: brush.strokeBrush(0).size,
+                                  aspect: displayedAspect.height > 0 ? Double(displayedAspect.width / displayedAspect.height) : pictureRatio,
                                   pixels: photoPixels())
         var clean = LocalAdjustment(k: -1, kind: .brush)
         clean.hardness = brush.hardness
         removalBrush = clean
+        if fillWithAI {
+            fill(strokes.map { $0.map { [Double($0[0]), Double($0[1])] } }, radius: Double(brush.strokeBrush(0).size))
+            return
+        }
         if found.isEmpty || found.count > SpotSet.maxSpots - spotSet.spots.count {
             status = found.isEmpty ? "That is too much to remove at once; paint a smaller area" : "There are too many spots; remove some first"
             return

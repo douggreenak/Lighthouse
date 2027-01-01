@@ -959,6 +959,8 @@ struct SpotSection: View {
                 Toggle(isOn: Binding(get: { model.removing }, set: { model.setRemoving($0) })) { Text("Paint to remove").frame(maxWidth: .infinity) }
                     .toggleStyle(.button).font(.callout)
                     .help("Paint over an object and it is healed away when you let go. Spot size is the brush size")
+                Toggle("Fill with AI", isOn: $model.fillWithAI).font(.callout)
+                    .help("What you paint is filled in with new detail, made on this computer. For things that cannot be covered by copying another part of the photo")
                 Picker("Mode", selection: Binding(get: { model.spotSet.algo }, set: { v in changeSpot { $0.change(algo: v) } })) {
                     Text("Heal").tag("heal")
                     Text("Clone").tag("clone")
