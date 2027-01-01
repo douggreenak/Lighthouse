@@ -80,7 +80,7 @@ public sealed class SlideshowWindow : Window
     {
         try
         {
-            var r = await _engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = Size, ["format"] = "jpeg" });
+            var r = await _engine.CallAsync("preview", ScreenColor.For(new JsonObject { ["imgid"] = photo.ImgId, ["size"] = Size, ["format"] = "jpeg" }));
             if (r.IsError || r.ImageBytes is not { } bytes) return;
             var bmp = new BitmapImage();
             using var stream = new InMemoryRandomAccessStream();

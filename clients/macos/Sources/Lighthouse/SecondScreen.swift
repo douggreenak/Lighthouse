@@ -28,7 +28,7 @@ struct SecondScreenView: View {
         guard let history = try? await engine.call("get_history", ["imgid": photo.id]) else { return }
         let state = "\(photo.id) " + history.text
         guard state != shown,
-              let r = try? await engine.call("preview", ["imgid": photo.id, "size": 2560, "format": "jpeg"]),
+              let r = try? await engine.call("preview", forScreen(["imgid": photo.id, "size": 2560, "format": "jpeg"])),
               let data = r.imageData, let picture = NSImage(data: data) else { return }
         image = picture
         shown = state

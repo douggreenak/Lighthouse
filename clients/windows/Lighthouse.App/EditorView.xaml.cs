@@ -201,6 +201,11 @@ public sealed partial class EditorView : UserControl
         var warn = new ToggleMenuFlyoutItem { Text = "Gray out colors it cannot print", IsChecked = _session.ProofWarn };
         warn.Click += (_, _) => { _session.ProofWarn = warn.IsChecked; _session.Redraw(); };
         ProofMenu.Items.Add(warn);
+        ProofMenu.Items.Add(new MenuFlyoutItem
+        {
+            Text = "Screen profile: " + (ScreenColor.Profile.Length > 0 ? System.IO.Path.GetFileName(ScreenColor.Profile) : "sRGB"),
+            IsEnabled = false,
+        });
         ProofMenu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (name, path) in _proofs.Prepend(("Off", "")))
         {

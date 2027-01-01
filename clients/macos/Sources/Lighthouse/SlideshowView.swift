@@ -48,7 +48,7 @@ struct SlideshowView: View {
 
     private func fetch() async {
         for photo in [show.current, show.upcoming].compactMap({ $0 }) where images[photo.id] == nil {
-            guard let engine, let r = try? await engine.call("preview", ["imgid": photo.id, "size": 2000, "format": "jpeg"]),
+            guard let engine, let r = try? await engine.call("preview", forScreen(["imgid": photo.id, "size": 2000, "format": "jpeg"])),
                   let data = r.imageData, let img = NSImage(data: data) else { continue }
             images[photo.id] = img
         }

@@ -61,6 +61,7 @@ public sealed class EditorSession
     private void AddProof(JsonObject args)
     {
         if (ProofProfile.Length > 0) args["proof"] = new JsonObject { ["profile"] = ProofProfile, ["warn"] = ProofWarn };
+        else ScreenColor.For(args);
     }
 
     public async Task<List<(string Name, string Path)>> ProofProfilesAsync()
@@ -894,7 +895,7 @@ public sealed class EditorSession
         await FlushCommitAsync();       // the look goes on top of the saved edits
         try
         {
-            var r = await _engine.CallAsync("preview", new() { ["imgid"] = ImgId, ["size"] = 1600, ["format"] = "jpeg", ["style"] = preset.Name });
+            var r = await _engine.CallAsync("preview", ScreenColor.For(new() { ["imgid"] = ImgId, ["size"] = 1600, ["format"] = "jpeg", ["style"] = preset.Name }));
             return r.IsError ? null : r.ImageBytes;
         }
         catch (EngineException) { return null; }

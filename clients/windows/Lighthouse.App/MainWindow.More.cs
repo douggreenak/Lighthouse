@@ -512,7 +512,7 @@ public sealed partial class MainWindow
             var wanted = photo;
             try
             {
-                var r = await engine.CallAsync("preview", new JsonObject { ["imgid"] = wanted.ImgId, ["size"] = 2048, ["format"] = "jpeg" });
+                var r = await engine.CallAsync("preview", ScreenColor.For(new JsonObject { ["imgid"] = wanted.ImgId, ["size"] = 2048, ["format"] = "jpeg" }));
                 if (r.IsError || r.ImageBytes is not { } bytes || wanted != photo) return;
                 var bmp = new BitmapImage();
                 using var stream = new InMemoryRandomAccessStream();

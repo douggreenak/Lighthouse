@@ -53,6 +53,10 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // the screen's color profile, asked again when the window is moved: it may be on another monitor now
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        ScreenProfile.Read(window);
+        AppWindow.Changed += (_, moved) => { if (moved.DidPositionChange) ScreenProfile.Read(window); };
         AutoAdvanceItem.IsChecked = AutoAdvance;
         BuildPasteOnlyMenu();
         Title = "Lighthouse";

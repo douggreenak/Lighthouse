@@ -1603,6 +1603,7 @@ final class EditorModel {
                                        "quality": draft ? 90 : 98, "stack": stack, "show_dust": showDust]
             if let region { args["region"] = region }
             if !proofProfile.isEmpty { args["proof"] = ["profile": proofProfile, "warn": proofWarn] as [String: Any] }
+            if proofProfile.isEmpty { args = forScreen(args) }
             do { r = try await engine.call("preview", args) }
             catch {
                 if mine == seq { busy = false }
@@ -1779,7 +1780,7 @@ final class EditorModel {
             guard let preset else { tryImage = nil; return }
             guard !tryBusy else { return }          // the newest one is asked for when the picture under way arrives
             tryBusy = true
-            let r = try? await engine.call("preview", ["imgid": photo.id, "size": 1600, "format": "jpeg", "style": preset.name])
+            let r = try? await engine.call("preview", forScreen(["imgid": photo.id, "size": 1600, "format": "jpeg", "style": preset.name]))
             var img: NSImage?
             if let data = r?.imageData { img = await Task.detached { Self.decode(data) }.value }
             tryBusy = false

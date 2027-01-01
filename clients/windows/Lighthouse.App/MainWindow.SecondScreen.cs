@@ -41,7 +41,7 @@ public sealed partial class MainWindow
                 var state = $"{photo.ImgId} {history.Text}";
                 if (state != shown)
                 {
-                    var r = await engine.CallAsync("preview", new JsonObject { ["imgid"] = photo.ImgId, ["size"] = 2560, ["format"] = "jpeg" });
+                    var r = await engine.CallAsync("preview", ScreenColor.For(new JsonObject { ["imgid"] = photo.ImgId, ["size"] = 2560, ["format"] = "jpeg" }));
                     if (!r.IsError && r.ImageBytes is { } bytes)
                     {
                         var bmp = new BitmapImage();

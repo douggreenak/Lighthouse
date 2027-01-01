@@ -249,6 +249,7 @@ struct EditorView: View {
                     ForEach(model.proofProfiles, id: \.path) { Text($0.name).tag($0.path) }
                 }
                 Toggle("Gray Out Colors It Cannot Print", isOn: $model.proofWarn)
+                Text("Screen profile: \(NSScreen.main?.colorSpace?.localizedName ?? "sRGB")")
             }
             .help("Soft proof: see how the photo will print")
             .task { await model.loadProofProfiles() }

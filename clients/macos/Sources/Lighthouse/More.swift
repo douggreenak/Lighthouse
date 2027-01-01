@@ -359,7 +359,7 @@ final class LightsOut: NSWindow {
         guard let engine = library?.engine else { return }
         let wanted = photo.id
         Task { [weak self] in
-            guard let r = try? await engine.call("preview", ["imgid": wanted, "size": 2048, "format": "jpeg"]),
+            guard let r = try? await engine.call("preview", forScreen(["imgid": wanted, "size": 2048, "format": "jpeg"])),
                   let data = r.imageData, let self, self.photo.id == wanted else { return }
             self.picture.image = NSImage(data: data)
         }
