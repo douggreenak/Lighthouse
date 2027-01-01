@@ -23,6 +23,16 @@ if [[ -n $APPIMAGE && -f "$HERE/usr/bin/lighthouse-gtk" ]] ; then
   elif [[ -n "$CALLED" && -e "$HERE/usr/bin/$CALLED" ]] ; then
     WANTED=$CALLED
   fi
+  # started from a menu or a file manager, whatever is printed goes nowhere anyone looks: keep it, to tell why a start
+  # failed, in the same file as the installed app's (tools/make-installer.sh)
+  if [[ -z $WANTED || $WANTED == lighthouse-gtk ]] && [[ ! -t 2 ]]; then
+    log="${XDG_STATE_HOME:-$HOME/.local/state}/lighthouse/start.log"
+    if mkdir -p "${log%/*}" 2>/dev/null && touch "$log" 2>/dev/null; then
+      [[ $(wc -c < "$log") -lt 1000000 ]] || mv -f "$log" "$log.1"
+      exec >>"$log" 2>&1
+      echo "$(date '+%F %T') starting the AppImage: ${XDG_SESSION_TYPE:-unknown} session, ${XDG_CURRENT_DESKTOP:-unknown desktop}"
+    fi
+  fi
   if [[ -z $WANTED || $WANTED == lighthouse-gtk ]] && python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("Adw","1"); from gi.repository import Adw; import sys; sys.exit(0 if Adw.get_major_version()==1 and Adw.get_minor_version()>=6 else 1)' 2>/dev/null ; then
     [[ "${1:-}" == lighthouse-gtk ]] && shift
     export LIGHTHOUSE_ENGINE="$HERE/usr/bin/lighthouse-engine-run"

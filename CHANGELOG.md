@@ -9,6 +9,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
 - Wide-gamut and profiled screens: the photo is drawn for the screen (on Linux, under X11), and the Proof menu names the
   profile in use.
 - HDR export: JPEG XL or AVIF (AVIF is new in the format list) with highlights brighter than white.
+- Linux AppImage: starts from a menu are logged to `~/.local/state/lighthouse/start.log`, as with the installer.
 
 ## 1.0.91
 
