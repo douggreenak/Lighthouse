@@ -825,6 +825,7 @@ Develop and write image files: one image via input, or several via imgids. names
 | `height` | integer | no | bounding box in pixels, not a target size: the image is fitted inside width x height keeping aspect ratio, so the smaller constraint wins. omit or pass 0 to leave a dimension unconstrained; omit both and the image is exported at full resolution, as the engine's own export does |
 | `name_template` | string | no | file names for out_dir, with {name} {seq} {date} {year} {month} {day}; the source's name when omitted |
 | `color_space` | string | no | color space of the written files |
+| `hdr` | boolean | no | write HDR files: avif or jxl in PQ Rec2020, ordinary white at 203 nits, and highlights of a photo that uses the sigmoid tone mapper up to four times brighter. color_space is not used |
 | `sharpen_for` | string | no | output sharpening for where the file will be seen |
 | `watermark` | string | no | text to put on the written files |
 | `watermark_position` | integer | no | 0-8, row by row from the top left; 8 is bottom right |

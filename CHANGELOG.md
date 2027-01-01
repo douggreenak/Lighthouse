@@ -8,6 +8,7 @@ The notes for each release also appear on its [GitHub release page](https://gith
   computer (a 208 MB model, downloaded once after asking).
 - Wide-gamut and profiled screens: the photo is drawn for the screen (on Linux, under X11), and the Proof menu names the
   profile in use.
+- HDR export: JPEG XL or AVIF (AVIF is new in the format list) with highlights brighter than white.
 
 ## 1.0.91
 

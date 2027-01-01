@@ -1694,7 +1694,13 @@ public sealed partial class MainWindow : Window
         var folderText = new TextBlock { Text = folder, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var choose = new Button { Content = "Choose…" };
         choose.Click += async (_, _) => { if (await PickFolderAsync() is { } f) { folder = f; folderText.Text = f; } };
-        format.SelectionChanged += (_, _) => quality.Visibility = ExportOptions.Formats[format.SelectedIndex].Lossy ? Visibility.Visible : Visibility.Collapsed;
+        var hdr = new CheckBox { Content = "HDR: highlights brighter than white, for HDR screens", Visibility = Visibility.Collapsed };
+        bool Hdr() => hdr.IsChecked == true && ExportOptions.CanBeHdr(ExportOptions.Formats[Math.Max(0, format.SelectedIndex)].Id);
+        format.SelectionChanged += (_, _) =>
+        {
+            quality.Visibility = ExportOptions.Formats[format.SelectedIndex].Lossy ? Visibility.Visible : Visibility.Collapsed;
+            hdr.Visibility = ExportOptions.CanBeHdr(ExportOptions.Formats[format.SelectedIndex].Id) ? Visibility.Visible : Visibility.Collapsed;
+        };
         var folderRow = new Grid { ColumnSpacing = 8 };
         folderRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         folderRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -1708,6 +1714,7 @@ public sealed partial class MainWindow : Window
         var strip = new CheckBox { Content = "Remove all information: location, camera, dates, keywords", IsChecked = Prefs.GetBool("export.private") };
         var more = JsonNode.Parse(Prefs.GetString("export.more", "{}")) as JsonObject ?? new JsonObject();
         string Kept(string key) => more[key]?.ToString() ?? "";
+        hdr.IsChecked = more["hdr"] is not null;
         var extra = new StackPanel { Spacing = 12 };
         var names = new TextBox { Header = "File names", PlaceholderText = "{date}_{seq}", Text = Kept("name_template") };
         ComboBox Choice(string header, (string Title, string Value)[] choices, string key)
@@ -1754,6 +1761,7 @@ public sealed partial class MainWindow : Window
             mark.Text = Text("watermark");
             position.SelectedIndex = At(ExportOptions.Positions, "watermark_position");
             limit.Value = double.TryParse(Text("max_kb"), out var kept) ? kept : 0;
+            hdr.IsChecked = o["hdr"] is not null;
         };
         var nameBox = new TextBox { PlaceholderText = "Name, such as Web or Print", Width = 220 };
         var nameOk = new Button { Content = "Save" };
@@ -1765,7 +1773,7 @@ public sealed partial class MainWindow : Window
             if (name.Length == 0) return;
             var o = ExportOptions.More(names.Text.Trim(), ExportOptions.ColorSpaces[Math.Max(0, space.SelectedIndex)].Value,
                 ExportOptions.SharpenFor[Math.Max(0, sharpen.SelectedIndex)].Value, mark.Text.Trim(),
-                ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value);
+                ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value, Hdr());
             o["format"] = ExportOptions.Formats[Math.Max(0, format.SelectedIndex)].Id;
             o["quality"] = double.IsNaN(quality.Value) ? 92 : (int)quality.Value;
             o["size"] = ExportOptions.Sizes[Math.Max(0, size.SelectedIndex)].LongEdge;
@@ -1788,7 +1796,7 @@ public sealed partial class MainWindow : Window
         savedRow.Children.Add(keep);
         Grid.SetColumn(forget, 2);
         savedRow.Children.Add(forget);
-        foreach (var c in new UIElement[] { savedRow, format, quality, size, folderRow, place, strip, expander }) panel.Children.Add(c);
+        foreach (var c in new UIElement[] { savedRow, format, quality, hdr, size, folderRow, place, strip, expander }) panel.Children.Add(c);
         var dialog = new ContentDialog
         {
             Title = "Export", Content = new ScrollViewer { Content = panel }, PrimaryButtonText = "Export", CloseButtonText = "Cancel",
@@ -1804,7 +1812,7 @@ public sealed partial class MainWindow : Window
         Prefs.Set("export.nolocation", place.IsChecked == true);
         Prefs.Set("export.more", ExportOptions.More(names.Text.Trim(), ExportOptions.ColorSpaces[Math.Max(0, space.SelectedIndex)].Value,
             ExportOptions.SharpenFor[Math.Max(0, sharpen.SelectedIndex)].Value, mark.Text.Trim(),
-            ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value).ToJsonString());
+            ExportOptions.Positions[Math.Max(0, position.SelectedIndex)].Value, double.IsNaN(limit.Value) ? 0 : (int)limit.Value, Hdr()).ToJsonString());
         Prefs.Set("export.format", f.Id);
         Prefs.Set("export.quality", quality_.ToString());
         Prefs.Set("export.size", size_.ToString());

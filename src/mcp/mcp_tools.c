@@ -1144,6 +1144,7 @@ static JsonNode *_tool_export_images(JsonObject *args)
     .watermark_opacity = CLAMP(_arg_int(args, "watermark_opacity", 70), 1, 100),
     .watermark_size = CLAMP(_arg_int(args, "watermark_size", 30), 1, 100),
     .max_kb = _arg_int(args, "max_kb", 0),
+    .hdr = _arg_bool(args, "hdr", FALSE),
     .sequence = _arg_int(args, "sequence", 1),
   };
   dt_bridge_export_options(&options);

@@ -5,7 +5,9 @@ namespace Lighthouse.Core;
 public static class ExportOptions
 {
     public static readonly (string Title, string Id, bool Lossy)[] Formats =
-        [("JPEG", "jpeg", true), ("PNG", "png", false), ("TIFF", "tiff", false), ("WebP", "webp", true), ("JPEG XL", "jxl", true)];
+        [("JPEG", "jpeg", true), ("PNG", "png", false), ("TIFF", "tiff", false), ("WebP", "webp", true), ("JPEG XL", "jxl", true), ("AVIF", "avif", true)];
+    /// <summary>The formats that can be written in HDR.</summary>
+    public static bool CanBeHdr(string format) => format is "jxl" or "avif";
     public static readonly (string Title, int LongEdge)[] Sizes =
         [("Original size", 0), ("3840 px", 3840), ("2560 px", 2560), ("1920 px", 1920), ("1080 px", 1080)];
 
@@ -17,7 +19,7 @@ public static class ExportOptions
         [("Bottom right", "8"), ("Bottom left", "6"), ("Center", "4"), ("Top right", "2"), ("Top left", "0")];
 
     /// <summary>The choices under "More options", holding only what was chosen.</summary>
-    public static JsonObject More(string names, string space, string sharpen, string watermark, string position, int maxKb)
+    public static JsonObject More(string names, string space, string sharpen, string watermark, string position, int maxKb, bool hdr = false)
     {
         var more = new JsonObject();
         if (names.Length > 0) more["name_template"] = names;
@@ -25,6 +27,7 @@ public static class ExportOptions
         if (sharpen.Length > 0) more["sharpen_for"] = sharpen;
         if (watermark.Length > 0) { more["watermark"] = watermark; more["watermark_position"] = int.Parse(position); }
         if (maxKb > 0) more["max_kb"] = maxKb;
+        if (hdr) more["hdr"] = true;
         return more;
     }
 

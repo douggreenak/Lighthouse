@@ -50,6 +50,10 @@ struct ExportSheet: View {
                     }
                 }
             }
+            if options.format.canBeHDR {
+                Toggle("HDR: highlights brighter than white, for HDR screens",
+                       isOn: Binding(get: { options.hdr == true }, set: { options.hdr = $0 }))
+            }
             Picker("Longest side", selection: $options.longEdge) {
                 ForEach(ExportOptions.sizes, id: \.longEdge) { Text($0.title).tag($0.longEdge) }
             }

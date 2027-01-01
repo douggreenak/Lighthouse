@@ -374,6 +374,8 @@ gboolean dt_bridge_import_style(const char *path, char **err);
 /** what an export does besides developing and resizing; strings are borrowed for the call */
 typedef struct dt_bridge_export_options_t
 {
+  /** AVIF or JPEG XL in HDR: PQ Rec2020, ordinary white at 203 nits and highlights above it */
+  gboolean hdr;
   gboolean strip_metadata;     // leave out location, camera, times and keywords
   gboolean remove_location;    // leave out only where it was taken
   gboolean no_history;         // do not write the edits into the file: it is to be edited further

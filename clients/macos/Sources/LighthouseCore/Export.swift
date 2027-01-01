@@ -1,10 +1,11 @@
 import Foundation
 
 public enum ExportFormat: String, CaseIterable, Identifiable, Sendable, Codable {
-    case jpeg, png, tiff, webp, jxl
+    case jpeg, png, tiff, webp, jxl, avif
     public var id: String { rawValue }
     public var title: String { rawValue == "jpeg" ? "JPEG" : rawValue == "webp" ? "WebP" : rawValue == "jxl" ? "JPEG XL" : rawValue.uppercased() }
-    public var isLossy: Bool { self == .jpeg || self == .webp || self == .jxl }
+    public var isLossy: Bool { self == .jpeg || self == .webp || self == .jxl || self == .avif }
+    public var canBeHDR: Bool { self == .jxl || self == .avif }
 }
 
 public struct ExportOptions: Sendable, Codable {
@@ -20,6 +21,7 @@ public struct ExportOptions: Sendable, Codable {
     public var watermark = ""
     public var watermarkPosition = 8   // 0-8, row by row from the top left
     public var maxKB = 0
+    public var hdr: Bool?      // optional, so that settings saved before there was one still load
 
     public static let colorSpaces: [(title: String, value: String)] =
         [("sRGB", ""), ("Adobe RGB", "adobe_rgb"), ("Display P3", "p3"), ("ProPhoto RGB", "prophoto")]
@@ -36,6 +38,7 @@ public struct ExportOptions: Sendable, Codable {
         if !sharpenFor.isEmpty { args["sharpen_for"] = sharpenFor }
         if !watermark.isEmpty { args["watermark"] = watermark; args["watermark_position"] = watermarkPosition }
         if maxKB > 0 { args["max_kb"] = maxKB }
+        if hdr == true && format.canBeHDR { args["hdr"] = true }
     }
     public var folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Lighthouse Exports", isDirectory: true)

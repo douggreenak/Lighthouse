@@ -10442,6 +10442,43 @@ void dt_bridge_export_options(const dt_bridge_export_options_t *options)
   _export_opts = options ? *options : (dt_bridge_export_options_t){ 0 };
 }
 
+// HDR: the pipe hands over linear Rec2020 in which 1 is ordinary white; the format gets it encoded for PQ with that
+// white at 203 nits (ITU-R BT.2408), so what is brighter than white stays brighter
+#define HDR_WHITE_NITS 203.0f
+#define HDR_HEADROOM 4.0     // sigmoid's target white, as a multiple of ordinary white
+
+static int (*_hdr_format_write)(struct dt_imageio_module_data_t *, const char *, const void *,
+                                dt_colorspaces_color_profile_type_t, const char *, void *, int, dt_imgid_t, int, int,
+                                struct dt_dev_pixelpipe_t *, const gboolean) = NULL;
+
+static float _pq(const float nits)
+{
+  const float y = powf(CLAMP(nits / 10000.0f, 0.0f, 1.0f), 2610.0f / 16384.0f);
+  return powf((3424.0f / 4096.0f + 2413.0f / 128.0f * y) / (1.0f + 2392.0f / 128.0f * y), 2523.0f / 32.0f);
+}
+
+static int _hdr_write(struct dt_imageio_module_data_t *data, const char *filename, const void *in,
+                      dt_colorspaces_color_profile_type_t over_type, const char *over_filename, void *exif, int exif_len,
+                      dt_imgid_t imgid, int num, int total, struct dt_dev_pixelpipe_t *pipe, const gboolean export_masks)
+{
+  const size_t n = (size_t)4 * data->width * data->height;
+  float *out = dt_alloc_align_float(n);
+  if(!out) return 1;
+  const float *const linear = in;
+  DT_OMP_FOR()
+  for(size_t k = 0; k < n; k += 4)
+  {
+    for(int c = 0; c < 3; c++) out[k + c] = _pq(linear[k + c] * HDR_WHITE_NITS);
+    out[k + 3] = linear[k + 3];
+  }
+  const int failed = _hdr_format_write(data, filename, out, DT_COLORSPACE_PQ_REC2020, "", exif, exif_len, imgid, num,
+                                       total, pipe, export_masks);
+  dt_free_align(out);
+  return failed;
+}
+
+static int _hdr_bpp(struct dt_imageio_module_data_t *data) { return 32; }
+
 static gboolean _write_export(dt_imgid_t imgid, const char *filename,
                               dt_imageio_module_format_t *fmt, int quality,
                               int width, int height, int history_end,
@@ -10467,7 +10504,18 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
     }
   }
 
+  // PQ needs more than 8 bits; both writers take their depth from the settings
+  int depth_saved = 0;
+  const char *depth_key = !_export_opts.hdr ? NULL
+                          : !strcmp(fmt->plugin_name, "avif") ? "plugins/imageio/format/avif/bpp"
+                                                              : "plugins/imageio/format/jxl/bpp";
+  if(depth_key)
+  {
+    depth_saved = dt_conf_get_int(depth_key);
+    dt_conf_set_int(depth_key, !strcmp(fmt->plugin_name, "avif") ? 10 : 16);
+  }
   dt_imageio_module_data_t *fdata = fmt->get_params(fmt);
+  if(depth_key) dt_conf_set_int(depth_key, depth_saved);
   if(qkey) { dt_conf_set_int(qkey, qsaved); g_free(qkey); }
   if(!fdata)
   {
@@ -10498,6 +10546,15 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
              : !strcmp(space, "p3") ? DT_COLORSPACE_DISPLAY_P3
              : DT_COLORSPACE_SRGB;
   gchar *icc_filename = dt_conf_get_string("plugins/lighttable/export/iccprofile");
+  dt_imageio_module_format_t hdr;
+  if(_export_opts.hdr)
+  {
+    hdr = *fmt;
+    _hdr_format_write = fmt->write_image;
+    hdr.write_image = _hdr_write;
+    hdr.bpp = _hdr_bpp;
+    icc_type = DT_COLORSPACE_LIN_REC2020;
+  }
   const dt_iop_color_intent_t icc_intent =
     dt_conf_get_int("plugins/lighttable/export/iccintent");
 
@@ -10510,7 +10567,7 @@ static gboolean _write_export(dt_imgid_t imgid, const char *filename,
 
   // NB: returns FALSE on success
   const gboolean failed = dt_imageio_export_with_flags(
-      imgid, filename, fmt, fdata,
+      imgid, filename, _export_opts.hdr ? &hdr : fmt, fdata,
       _export_opts.strip_metadata /*ignore_exif*/, FALSE /*display_byteorder*/, high_quality, upscale,
       FALSE /*is_scaling*/, 1.0, FALSE /*thumbnail*/, NULL /*filter*/,
       !_export_opts.strip_metadata /*copy_metadata*/, FALSE /*export_masks*/,
@@ -10565,6 +10622,19 @@ static JsonArray *_export_stack(void)
   return stack;
 }
 
+// whether the photo's tone mapper is the one whose white can be raised
+static gboolean _uses_sigmoid(const dt_imgid_t id)
+{
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, id);
+  dt_dev_pop_history_items_ext(&dev, dev.history_end);
+  const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(dev.iop, "sigmoid", 0);
+  const gboolean used = m && m->enabled;
+  dt_dev_cleanup(&dev);
+  return used;
+}
+
 // write one photo: from a scratch copy when the export adds to its edits, and at a lower quality until a size limit
 // is met
 static gboolean _write_export_choices(const dt_imgid_t id, const char *target, dt_imageio_module_format_t *fmt,
@@ -10575,6 +10645,14 @@ static gboolean _write_export_choices(const dt_imgid_t id, const char *target, d
   int end = history_end;
   dt_mcp_xmp_mute_t mute = { NULL, FALSE };
   JsonArray *stack = _export_stack();
+  if(_export_opts.hdr && _uses_sigmoid(id))
+  {
+    JsonObject *params = json_object_new(), *entry = json_object_new();
+    json_object_set_double_member(params, "display_white_target", 100.0 * HDR_HEADROOM);
+    json_object_set_string_member(entry, "operation", "sigmoid");
+    json_object_set_object_member(entry, "params", params);
+    json_array_add_object_element(stack, entry);
+  }
   gboolean ok = TRUE;
   if(json_array_get_length(stack))
   {
@@ -10602,7 +10680,8 @@ static gboolean _write_export_choices(const dt_imgid_t id, const char *target, d
     GStatBuf st;
     if(!ok || limit <= 0 || g_stat(target, &st) || st.st_size <= limit) break;
     // only the lossy formats have a quality to give up
-    if(strcmp(fmt->plugin_name, "jpeg") && strcmp(fmt->plugin_name, "webp") && strcmp(fmt->plugin_name, "jxl")) break;
+    if(strcmp(fmt->plugin_name, "jpeg") && strcmp(fmt->plugin_name, "webp") && strcmp(fmt->plugin_name, "jpegxl")
+       && strcmp(fmt->plugin_name, "avif")) break;
     const int next = (quality > 0 ? quality : 92) - 8;
     if(next < 20) break;
     quality = next;
@@ -10682,6 +10761,11 @@ gboolean dt_bridge_export_images(const char *in_path, int imgid_in,
   }
 
   dt_imageio_module_format_t *fmt = _pick_format(format_name, out_path, err);
+  if(fmt && _export_opts.hdr && strcmp(fmt->plugin_name, "avif") && strcmp(fmt->plugin_name, "jpegxl"))
+  {
+    _seterr(err, "export_images: HDR needs the avif or jxl format");
+    return FALSE;
+  }
   if(!fmt) return FALSE;
 
   // the extension the module itself appends, so the name matches the bytes

@@ -12,7 +12,8 @@ from .engine import EngineError  # noqa: E402
 from .export_run import short_path  # noqa: E402
 
 FORMATS = [("JPEG", "jpeg", True), ("PNG", "png", False), ("TIFF", "tiff", False),
-           ("WebP", "webp", True), ("JPEG XL", "jxl", True)]
+           ("WebP", "webp", True), ("JPEG XL", "jxl", True), ("AVIF", "avif", True)]
+HDR_FORMATS = ("jxl", "avif")
 SIZES = [("Original size", 0), ("3840 px", 3840), ("2560 px", 2560), ("1920 px", 1920),
          ("1080 px", 1080)]
 
@@ -78,12 +79,18 @@ class ExportDialog(Adw.Dialog):
         self.quality_row.set_value(min(100, max(1, int(last.get("quality", 92)))))
         group.add(self.quality_row)
 
+        self.hdr_row = Adw.SwitchRow(title="HDR", subtitle="Highlights brighter than white, for HDR screens",
+                                     active=bool((last.get("more") or {}).get("hdr")))
+        group.add(self.hdr_row)
+
         self.size_row = Adw.ComboRow(title="Longest side",
                                      model=Gtk.StringList.new([s[0] for s in SIZES]))
         group.add(self.size_row)
         edges = [s[1] for s in SIZES]
         if last.get("size") in edges:
             self.size_row.set_selected(edges.index(last["size"]))
+        self._format_changed()
+
         self._format_changed()
 
         self.location_row = Adw.SwitchRow(title="Remove location", subtitle="Where the photo was taken",
@@ -144,6 +151,8 @@ class ExportDialog(Adw.Dialog):
         if not hasattr(self, "quality_row"):
             return          # the saved format is chosen before the quality row exists
         self.quality_row.set_visible(FORMATS[self.format_row.get_selected()][2])
+        if hasattr(self, "hdr_row"):
+            self.hdr_row.set_visible(FORMATS[self.format_row.get_selected()][1] in HDR_FORMATS)
 
     def _choose_folder(self, _btn):
         dlg = Gtk.FileDialog(title="Export to folder", initial_folder=folders.start(self.folder))
@@ -158,7 +167,7 @@ class ExportDialog(Adw.Dialog):
 
     def settings(self):
         """Everything chosen here, as it is remembered and saved under a name."""
-        return {"format": FORMATS[self.format_row.get_selected()][1], "quality": int(self.quality_row.get_value()),
+        chosen = {"format": FORMATS[self.format_row.get_selected()][1], "quality": int(self.quality_row.get_value()),
                 "folder": self.folder, "size": SIZES[self.size_row.get_selected()][1],
                 "private": self.private_row.get_active(), "no_location": self.location_row.get_active(),
                 "more": {"name_template": self.name_row.get_text().strip(),
@@ -167,6 +176,9 @@ class ExportDialog(Adw.Dialog):
                          "watermark": self.watermark_row.get_text().strip(),
                          "watermark_position": POSITIONS[self.position_row.get_selected()][1],
                          "max_kb": int(self.limit_row.get_value())}}
+        if self.hdr_row.get_active() and chosen["format"] in HDR_FORMATS:
+            chosen["more"]["hdr"] = True
+        return chosen
 
     def apply(self, settings):
         def pick(row, values, value):
@@ -180,6 +192,7 @@ class ExportDialog(Adw.Dialog):
         self.private_row.set_active(bool(settings.get("private")))
         self.location_row.set_active(bool(settings.get("no_location")))
         more = settings.get("more") or {}
+        self.hdr_row.set_active(bool(more.get("hdr")))
         self.name_row.set_text(str(more.get("name_template") or ""))
         self.watermark_row.set_text(str(more.get("watermark") or ""))
         for row, choices, key in ((self.space_row, COLOR_SPACES, "color_space"), (self.sharpen_row, SHARPEN_FOR, "sharpen_for")):
